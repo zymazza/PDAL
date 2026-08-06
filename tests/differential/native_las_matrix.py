@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Generate deterministic LAS adversaries and compare native PDG with PDAL."""
+"""Generate deterministic LAS boundary cases and compare native PDG with PDAL."""
 
 from __future__ import annotations
 
 import argparse
 import os
-import random
 import shutil
 import struct
 import subprocess
@@ -49,11 +48,11 @@ def point_record(case: Case, index: int) -> bytes:
     base_bytes = POINT_BYTES[case.point_format]
     record = bytearray(base_bytes + case.extra_bytes)
     seed = case.point_format * 1000003 + index
-    randomizer = random.Random(seed)
     for axis in range(3):
         struct.pack_into("<i", record, axis * 4,
                          coordinate(index, axis, seed))
-    struct.pack_into("<H", record, 12, randomizer.randrange(0x10000))
+    struct.pack_into("<H", record, 12,
+                     (index * 4051 + case.point_format * 7919) & 0xFFFF)
 
     if case.point_format <= 3:
         return_number = index % 5 + 1

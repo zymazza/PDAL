@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,11 @@ struct DefaultTranslationMetadata
 
 [[nodiscard]] std::string oracleSoftwareId();
 [[nodiscard]] bool supportsDefaultTranslation(const FileView& input) noexcept;
+[[nodiscard]] std::size_t defaultTranslationSize(const FileView& input);
+void translateDefaultInto(const FileView& input,
+                          const DefaultTranslationMetadata& metadata,
+                          std::span<std::byte> output,
+                          std::size_t maximumWorkers = 0);
 [[nodiscard]] std::vector<std::byte>
 translateDefault(const FileView& input,
                  const DefaultTranslationMetadata& metadata,

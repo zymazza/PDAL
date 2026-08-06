@@ -127,6 +127,13 @@ include(${PDAL_CMAKE_DIR}/utfcpp.cmake)
 # from http://stackoverflow.com/questions/1435953/how-can-i-pass-git-sha1-to-compiler-as-definition-using-cmake
 include(GetGitRevisionDescription)
 get_git_head_revision(GIT_REFSPEC GIT_SHA1)
+if (WITH_PDG)
+    include(${PDAL_CMAKE_DIR}/pdg-oracle.cmake)
+    # The compatibility oracle's observable writer metadata belongs to the
+    # pinned upstream source, not to later commits on this implementation
+    # branch.
+    set(GIT_SHA1 "${PDG_ORACLE_COMMIT}")
+endif()
 
 # needs to come before configuration of pdal_features
 if(APPLE)
@@ -415,8 +422,6 @@ if (WITH_PDG)
     if (CMAKE_VERSION VERSION_LESS 3.28)
         message(FATAL_ERROR "PDG requires CMake 3.28 or newer")
     endif()
-
-    include(${PDAL_CMAKE_DIR}/pdg-oracle.cmake)
 
     if (PDG_ENABLE_CUDA)
         enable_language(CUDA)

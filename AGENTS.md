@@ -93,6 +93,9 @@ numeric-tolerance language in `spec.md`. See decision D0002.
   geospatial files under `/home/zy/Downloads`.
 - Never upload, commit, rename, or modify corpus files. Tests write derived
   artifacts only below the configured build directory or `/tmp`.
+- Use named, deterministic boundary fixtures and fixed arithmetic sequences.
+  Do not add open-ended random input generators; turn each important case into
+  a small, bounded, reviewable regression recipe.
 - A differential failure must report the first differing byte and, for LAS,
   the decoded header/VLR/EVLR/point-record field responsible.
 - Never bless new golden output merely because the implementation changed.

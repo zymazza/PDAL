@@ -110,3 +110,27 @@ their historical text.
   mutation engine. Weekly stress expands enumerated combinations and fault
   injection; parser changes cannot land without preserving every prior named
   regression.
+
+## D0007 — Exact host translation maps files and specializes canonical records
+
+- Date: 2026-08-06
+- Status: accepted
+- Context: The first exact host writer allocated complete input and output
+  vectors and decoded every field even when a LAS 1.4 format-7/8 record already
+  matched the default 36-byte output layout. Those copies and conversions were
+  the measured bottleneck on the 21.97-million-point reference case.
+- Decision: Map regular LAS input read-only and translate directly into a
+  final-sized adjacent output mapping. Publish the output only after successful
+  completion, preserving the oracle's no-overwrite behavior. For format 7 or 8
+  with 0.01 XYZ scales and zero offsets, copy the first 36 record bytes exactly
+  while reducing raw integer bounds and return counts. Keep the general field
+  conversion for all other supported inputs. Embed the pinned oracle commit in
+  observable PDAL writer metadata for `WITH_PDG` builds. Same-machine trials of
+  2, 4, 5, 6, 8, 12, and 24 workers select five as the canonical-copy default;
+  `PDG_NATIVE_WORKERS` remains an internal measurement override.
+- Consequences: The native path avoids whole-file input/output vectors and
+  reaches the specification's host-throughput target in exploratory testing.
+  Automatic, single-worker, and many-worker output hashes are identical, and
+  both Release and ASan/UBSan match the pinned PDAL bytes on the 790,953,999-byte
+  case. Other machines may retune the internal worker override until a portable
+  topology-aware policy is implemented.

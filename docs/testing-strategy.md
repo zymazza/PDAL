@@ -45,7 +45,7 @@ artifacts. On failure it reports:
 2. the producing pipeline stage, where stage-bisection can determine it;
 3. for LAS/LAZ/COPC, the decoded header field, VLR/EVLR record, chunk, point
    index, dimension, raw bytes, scale/offset, and decoded values;
-4. the smallest fixture/pipeline reproducer found by delta debugging;
+4. the smallest named fixture and pipeline that reproduce the difference;
 5. the environment manifest and exact rerun command.
 
 Golden manifests store hashes and small redistributable outputs. Large or
@@ -161,7 +161,7 @@ chunking, tile size, allocator reuse, host thread count, and warm/cold state.
 Every strict artifact must retain the same hash. Randomized stages use a pinned
 counter-based seed and are compared to the oracle's exact sequence.
 
-### 5. Numeric adversaries
+### 5. Numeric boundary cases
 
 Independently compare GPU math to integer or high-precision reference code at
 condition-number extremes, eigenvalue multiplicities, nearly collinear/planar
@@ -169,13 +169,13 @@ neighborhoods, cancellation-heavy reductions, UTM-scale offsets, tile edges,
 and radius/kNN tie distances. Exact mode also checks evaluation and reduction
 order against the oracle.
 
-### 6. Deterministic reader robustness and fault injection
+### 6. Deterministic reader boundaries and I/O failure handling
 
 Use declarative, structure-aware generators for every native reader. Enumerate
 field boundaries and replay valid and previously failing corpus members with
 pinned recipes and hashes. Require bounded memory, bounded work, no hangs, and
-oracle-consistent acceptance/rejection. Inject short reads, I/O errors,
-allocation failures, corrupt chunk tables, invalid hierarchies, and
+oracle-consistent acceptance/rejection. Simulate short reads, I/O errors,
+allocation failures, invalid chunk tables, invalid hierarchies, and
 cancellation at each async boundary. Every failure becomes a small named unit
 or differential regression case.
 
@@ -228,6 +228,15 @@ the Git working-tree snapshot hash, CMake flags, input/pipeline hashes, cache
 state, CPU/GPU/toolkit/storage data, median, p5/p95, and throughput. A report is
 not written if any exactness check fails.
 
+The native CLI maps read-only input and writes directly into a caller-owned,
+mapped output that remains unpublished until translation succeeds. Unit tests
+initialize that output with nonzero bytes, require exact equality with the
+vector-returning API, reject an incorrectly sized output span, and compare
+automatic, one-worker, and many-worker results. The generated format-7 case
+uses 131,073 points and an arithmetic scan-angle sequence spanning every
+16-bit encoding. A 21,970,934-point local format-7 case is also compared in
+both Release and host-sanitizer builds before performance results are recorded.
+
 ## Pipeline coverage generation
 
 Maintain a stage/option interaction model rather than attempting an exhaustive
@@ -249,8 +258,8 @@ kernel ran.
   performance smoke, memcheck, and racecheck for changed kernels.
 - Nightly: stratified local corpus, all reference pipelines, full performance
   regression, multiple tile budgets, and PDAL baseline replay.
-- Weekly: exhaustive generated boundary matrices, out-of-core stress, fault
-  injection, cold-cache I/O, and supported compiler/toolkit matrix.
+- Weekly: exhaustive generated boundary matrices, out-of-core stress, I/O
+  failure simulation, cold-cache I/O, and supported compiler/toolkit matrix.
 
 CI publishes machine-readable manifests and failure bundles but never raw
 restricted input data.

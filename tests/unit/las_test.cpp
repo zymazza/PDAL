@@ -446,6 +446,24 @@ TEST(LasDefaultTranslation, EmptyCloudHasCanonicalZeroBounds)
               (std::array<std::uint64_t, 15>{}));
 }
 
+TEST(LasDefaultTranslation, CallerOwnedOutputMatchesVectorApiExactly)
+{
+    const auto bytes = syntheticLasPoints(7, 65537);
+    const pdg::las::FileView input(bytes);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    const auto expected = pdg::las::translateDefault(input, metadata, 3);
+    ASSERT_EQ(pdg::las::defaultTranslationSize(input), expected.size());
+
+    std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+    pdg::las::translateDefaultInto(input, metadata, actual, 3);
+    EXPECT_EQ(actual, expected);
+
+    actual.pop_back();
+    EXPECT_THROW(pdg::las::translateDefaultInto(input, metadata, actual, 1),
+                 pdg::las::Error);
+}
+
 TEST(LasDefaultTranslation, WorkerCountCannotChangeOutputBytes)
 {
     constexpr std::size_t PointCount = 131073;
@@ -455,7 +473,9 @@ TEST(LasDefaultTranslation, WorkerCountCannotChangeOutputBytes)
         1, 2024, pdg::las::oracleSoftwareId()};
     const auto serial = pdg::las::translateDefault(input, metadata, 1);
     const auto parallel = pdg::las::translateDefault(input, metadata, 17);
+    const auto automatic = pdg::las::translateDefault(input, metadata);
     EXPECT_EQ(parallel, serial);
+    EXPECT_EQ(automatic, serial);
 }
 
 TEST(LocalLasCorpus, OptionalUncompressedFileRoundTripsExactly)

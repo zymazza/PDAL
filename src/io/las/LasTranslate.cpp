@@ -27,6 +27,7 @@ static_assert(std::endian::native == std::endian::little,
 
 constexpr std::size_t OutputHeaderBytes = 375;
 constexpr std::size_t OutputPointBytes = 36;
+constexpr std::size_t CanonicalCopyDefaultWorkers = 5;
 constexpr double OutputScale = 0.01;
 
 template <typename T>
@@ -202,16 +203,13 @@ void writePoint(std::span<std::byte> record, const Point& point)
 struct alignas(64) Summary
 {
     bool populated = false;
-    std::array<double, 3> minimum{};
-    std::array<double, 3> maximum{};
+    std::array<std::int32_t, 3> minimum{};
+    std::array<std::int32_t, 3> maximum{};
     std::array<std::uint64_t, 15> returns{};
 
-    void add(const Point& point)
+    void addRaw(const std::array<std::int32_t, 3>& coordinate,
+                std::uint8_t returnNumber)
     {
-        std::array<double, 3> coordinate;
-        for (std::size_t axis = 0; axis < 3; ++axis)
-            coordinate[axis] =
-                static_cast<double>(point.coordinate[axis]) * OutputScale;
         if (!populated)
         {
             minimum = coordinate;
@@ -226,8 +224,13 @@ struct alignas(64) Summary
                 maximum[axis] = std::max(maximum[axis], coordinate[axis]);
             }
         }
-        if (point.returnNumber >= 1 && point.returnNumber <= returns.size())
-            ++returns[point.returnNumber - 1U];
+        if (returnNumber >= 1 && returnNumber <= returns.size())
+            ++returns[returnNumber - 1U];
+    }
+
+    void add(const Point& point)
+    {
+        addRaw(point.coordinate, point.returnNumber);
     }
 
     void merge(const Summary& other)
@@ -250,6 +253,40 @@ struct alignas(64) Summary
             returns[index] += other.returns[index];
     }
 };
+
+bool canCopyCanonicalModernRecords(const Header& header) noexcept
+{
+    if (header.pointFormat != 7 && header.pointFormat != 8)
+        return false;
+    for (std::size_t axis = 0; axis < 3; ++axis)
+        if (header.scale[axis] != OutputScale || header.offset[axis] != 0.0)
+            return false;
+    return true;
+}
+
+void copyCanonicalModernRange(const FileView& input,
+                              std::span<std::byte> output, std::size_t begin,
+                              std::size_t end, Summary& summary)
+{
+    const Header& header = input.header();
+    const std::size_t stride = header.pointRecordLength;
+    const std::byte* source =
+        input.bytes().data() + header.pointDataOffset + begin * stride;
+    std::byte* destination =
+        output.data() + OutputHeaderBytes + begin * OutputPointBytes;
+    for (std::size_t index = begin; index < end; ++index)
+    {
+        std::memcpy(destination, source, OutputPointBytes);
+        std::array<std::int32_t, 3> coordinate;
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            std::memcpy(&coordinate[axis], source + axis * sizeof(std::int32_t),
+                        sizeof(std::int32_t));
+        summary.addRaw(coordinate,
+                       std::to_integer<std::uint8_t>(source[14]) & 0x0fU);
+        source += stride;
+        destination += OutputPointBytes;
+    }
+}
 
 void translateRange(const FileView& input, std::span<std::byte> output,
                     std::size_t begin, std::size_t end, Summary& summary)
@@ -284,8 +321,14 @@ void writeHeader(std::span<std::byte> output, std::uint64_t pointCount,
     {
         write(output, 131 + axis * sizeof(double), OutputScale);
         write<double>(output, 155 + axis * sizeof(double), 0.0);
-        const double minimum = summary.populated ? summary.minimum[axis] : 0.0;
-        const double maximum = summary.populated ? summary.maximum[axis] : 0.0;
+        const double minimum =
+            summary.populated
+                ? static_cast<double>(summary.minimum[axis]) * OutputScale
+                : 0.0;
+        const double maximum =
+            summary.populated
+                ? static_cast<double>(summary.maximum[axis]) * OutputScale
+                : 0.0;
         write(output, 179 + axis * 16U, maximum);
         write(output, 187 + axis * 16U, minimum);
     }
@@ -325,6 +368,13 @@ translateDefault(const FileView& input,
                  const DefaultTranslationMetadata& metadata,
                  std::size_t maximumWorkers)
 {
+    std::vector<std::byte> output(defaultTranslationSize(input));
+    translateDefaultInto(input, metadata, output, maximumWorkers);
+    return output;
+}
+
+std::size_t defaultTranslationSize(const FileView& input)
+{
     if (!supportsDefaultTranslation(input))
         throw Error("LAS input is outside the exact native translation "
                     "compatibility envelope");
@@ -334,23 +384,49 @@ translateDefault(const FileView& input,
         throw Error("native LAS translation output size overflows size_t");
     const std::size_t outputBytes =
         OutputHeaderBytes + static_cast<std::size_t>(count) * OutputPointBytes;
-    std::vector<std::byte> output(outputBytes);
+    return outputBytes;
+}
+
+void translateDefaultInto(const FileView& input,
+                          const DefaultTranslationMetadata& metadata,
+                          std::span<std::byte> output,
+                          std::size_t maximumWorkers)
+{
+    const std::size_t outputBytes = defaultTranslationSize(input);
+    if (output.size() != outputBytes)
+        throw Error("native LAS translation output span has the wrong size");
+    std::fill_n(output.begin(), OutputHeaderBytes, std::byte{});
+    const std::uint64_t count = input.header().pointCount;
     const std::size_t pointCount = static_cast<std::size_t>(count);
     constexpr std::size_t MinimumPointsPerWorker = 65536;
     const std::size_t usefulWorkers =
         pointCount / MinimumPointsPerWorker +
         static_cast<std::size_t>(pointCount % MinimumPointsPerWorker != 0);
+    const bool copyCanonicalModern =
+        canCopyCanonicalModernRecords(input.header());
+    const std::size_t hardwareWorkers =
+        std::max<std::size_t>(1, std::thread::hardware_concurrency());
+    const std::size_t defaultWorkers =
+        copyCanonicalModern
+            ? std::min(hardwareWorkers, CanonicalCopyDefaultWorkers)
+            : hardwareWorkers;
     const std::size_t availableWorkers =
-        maximumWorkers
-            ? maximumWorkers
-            : std::max<std::size_t>(1, std::thread::hardware_concurrency());
+        maximumWorkers ? maximumWorkers : defaultWorkers;
     const std::size_t workerCount =
         std::max<std::size_t>(1, std::min(usefulWorkers, availableWorkers));
     std::vector<Summary> workerSummaries(workerCount);
     std::vector<std::exception_ptr> workerErrors(workerCount);
+    const auto translate =
+        [&](std::size_t begin, std::size_t end, Summary& summary)
+    {
+        if (copyCanonicalModern)
+            copyCanonicalModernRange(input, output, begin, end, summary);
+        else
+            translateRange(input, output, begin, end, summary);
+    };
 
     if (workerCount == 1)
-        translateRange(input, output, 0, pointCount, workerSummaries[0]);
+        translate(0, pointCount, workerSummaries[0]);
     else
     {
         std::vector<std::thread> workers;
@@ -369,8 +445,7 @@ translateDefault(const FileView& input,
                 {
                     try
                     {
-                        translateRange(input, output, begin, end,
-                                       workerSummaries[worker]);
+                        translate(begin, end, workerSummaries[worker]);
                     }
                     catch (...)
                     {
@@ -389,7 +464,6 @@ translateDefault(const FileView& input,
     for (const Summary& workerSummary : workerSummaries)
         summary.merge(workerSummary);
     writeHeader(output, count, summary, metadata);
-    return output;
 }
 
 } // namespace pdg::las

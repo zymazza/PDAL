@@ -20,18 +20,26 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
 - Exactness: the default, option-free LAS `translate` path is native for the
   conservative envelope in D0004. Its deterministic host conversion maps
   formats 0–3 and 6–8 to the exact PDAL 2.10 default format-7 bytes; every
-  other CLI behavior delegates to the sibling pinned PDAL binary. Differential
-  coverage includes every native source format, NaN payloads, color, nonzero
-  offsets/scales, empty input, unknown trailing record bytes, a forced
-  multithreaded case, malformed-header fallback, success/failure diagnostics,
-  and dynamic metadata.
+  other CLI behavior delegates to the sibling pinned PDAL binary. Input and
+  output are now mapped, so the host path writes into the final-sized backing
+  store without whole-file vector copies. Canonical format-7/8 records use an
+  exact 36-byte copy-and-summary path. Differential coverage includes every
+  native source format, NaN payloads, color, nonzero offsets/scales, empty
+  input, unknown trailing record bytes, a forced multithreaded case,
+  malformed-header fallback, success/failure diagnostics, and dynamic
+  metadata.
 - Validation: release differential tests are green on a 21,970,934-point,
-  790,953,999-byte derived local LAS. The same case is byte-identical under
-  ASan/UBSan. The sanitizer lane found and drove removal of a dangling
-  metadata-view lifetime bug. Host debug/release and CUDA debug/release builds
-  are green; device-runtime tests remain skipped because no driver is visible.
-  Deterministic malformed-header regression tests also prove impossible
-  VLR/EVLR counts are rejected before allocation.
+  790,953,999-byte derived local LAS through both the mapped Release and
+  ASan/UBSan CLIs. Host Debug/Release and sanitizer suites complete 25 checks;
+  CUDA Debug/Release suites complete 31 checks with four environment-dependent
+  cases explicitly skipped because neither a local corpus path nor a CUDA
+  device is available. Deterministic malformed-header regression tests prove
+  impossible VLR/EVLR counts are rejected before allocation.
+- Performance: short same-machine tuning trials across 2, 4, 5, 6, 8, 12, and
+  24 workers selected five for the canonical copy path. The best exploratory
+  median was 5.69 GB/s and 158.2 million points/s with exact output; a clean,
+  committed ten-sample benchmark is the remaining checkpoint before this is
+  entered in `BENCHMARKS.md`.
 - CUDA translation: the complete format-7 pack kernel, integer bounds/return
   reductions, bounded pinned staging, and multi-chunk assembly compile for the
   production architecture matrix. It remains behind the D0005 experimental
@@ -60,10 +68,11 @@ and a fresh session has enough written guidance to continue safely.
 
 ## P0 — Executable scaffold and exact LAS vertical slice
 
-Status: in progress. The exact multithreaded host writer and conservative CLI
-selection are complete. A full CUDA writer is integrated behind an
-experimental gate and compiles, but device-runtime exactness, CUDA sanitizer,
-overlap, and performance gates require the reference GPU runner.
+Status: in progress. The exact mapped host writer, canonical modern-record
+copy path, and conservative CLI selection are complete. A full CUDA writer is
+integrated behind an experimental gate and compiles, but device-runtime
+exactness, CUDA sanitizer, overlap, and performance gates require the reference
+GPU runner. The mapped-host checkpoint still needs a clean recorded benchmark.
 
 ### P0.1 Build spine
 
@@ -149,7 +158,7 @@ are recorded with raw benchmark and accuracy artifacts.
   `writers.gdal`, and `ground`/`density`.
 - Use deterministic integer or fixed-order accumulation in compatibility mode.
   Fast atomics stay behind `--fast` when their bytes differ.
-- Test tiles alone and mosaicked, with adversarial halo/seam cases and exact
+- Test tiles alone and mosaicked, with boundary-heavy halo/seam cases and exact
   raster metadata/block-layout checks.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative

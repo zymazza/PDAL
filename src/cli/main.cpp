@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -15,7 +16,6 @@
 #include <ctime>
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <span>
@@ -26,6 +26,8 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace
@@ -69,25 +71,188 @@ bool hasLasExtension(const std::filesystem::path& path)
     return extension == ".las";
 }
 
-bool readFile(const std::filesystem::path& path, std::vector<std::byte>& bytes)
+std::size_t nativeWorkerLimit()
 {
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(path, error) || error)
-        return false;
-    const std::uintmax_t fileBytes = std::filesystem::file_size(path, error);
-    if (error || fileBytes > std::numeric_limits<std::size_t>::max() ||
-        fileBytes > static_cast<std::uintmax_t>(
-                        std::numeric_limits<std::streamsize>::max()))
-        return false;
-    bytes.resize(static_cast<std::size_t>(fileBytes));
-    std::ifstream input(path, std::ios::binary);
-    if (!input)
-        return false;
-    if (!bytes.empty())
-        input.read(reinterpret_cast<char*>(bytes.data()),
-                   static_cast<std::streamsize>(bytes.size()));
-    return static_cast<bool>(input) || bytes.empty();
+    const char* configured = std::getenv("PDG_NATIVE_WORKERS");
+    if (!configured || !*configured)
+        return 0;
+    const std::string_view text(configured);
+    std::size_t value = 0;
+    const auto [end, error] =
+        std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() || !value)
+        throw std::invalid_argument(
+            "PDG_NATIVE_WORKERS must be a positive integer");
+    return value;
 }
+
+class MappedInput
+{
+public:
+    explicit MappedInput(const std::filesystem::path& path)
+    {
+        m_descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (m_descriptor < 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to open native LAS input");
+        try
+        {
+            struct stat status{};
+            if (::fstat(m_descriptor, &status) != 0)
+                throw std::system_error(errno, std::generic_category(),
+                                        "unable to stat native LAS input");
+            if (!S_ISREG(status.st_mode) || status.st_size < 0)
+                throw std::runtime_error(
+                    "native LAS input is not a regular file");
+            const std::uintmax_t fileBytes =
+                static_cast<std::uintmax_t>(status.st_size);
+            if (fileBytes > std::numeric_limits<std::size_t>::max())
+                throw std::overflow_error(
+                    "native LAS input exceeds the host address space");
+            m_size = static_cast<std::size_t>(fileBytes);
+            if (m_size)
+            {
+                m_data = ::mmap(nullptr, m_size, PROT_READ, MAP_PRIVATE,
+                                m_descriptor, 0);
+                if (m_data == MAP_FAILED)
+                {
+                    m_data = nullptr;
+                    throw std::system_error(errno, std::generic_category(),
+                                            "unable to map native LAS input");
+                }
+            }
+        }
+        catch (...)
+        {
+            reset();
+            throw;
+        }
+    }
+
+    MappedInput(const MappedInput&) = delete;
+    MappedInput& operator=(const MappedInput&) = delete;
+
+    ~MappedInput()
+    {
+        reset();
+    }
+
+    [[nodiscard]] std::span<const std::byte> bytes() const noexcept
+    {
+        return {static_cast<const std::byte*>(m_data), m_size};
+    }
+
+private:
+    void reset() noexcept
+    {
+        if (m_data)
+        {
+            ::munmap(m_data, m_size);
+            m_data = nullptr;
+        }
+        if (m_descriptor >= 0)
+        {
+            ::close(m_descriptor);
+            m_descriptor = -1;
+        }
+    }
+
+    int m_descriptor = -1;
+    void* m_data = nullptr;
+    std::size_t m_size = 0;
+};
+
+class MappedOutput
+{
+public:
+    MappedOutput(const std::filesystem::path& path, std::size_t size,
+                 bool& created)
+        : m_size(size)
+    {
+        created = false;
+        if (size > static_cast<std::size_t>(std::numeric_limits<off_t>::max()))
+            throw std::overflow_error(
+                "native LAS output exceeds the file offset domain");
+        m_descriptor =
+            ::open(path.c_str(),
+                   O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
+        if (m_descriptor < 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to create native LAS output");
+        created = true;
+        try
+        {
+            if (::ftruncate(m_descriptor, static_cast<off_t>(size)) != 0)
+                throw std::system_error(errno, std::generic_category(),
+                                        "unable to size native LAS output");
+            m_data = ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                            m_descriptor, 0);
+            if (m_data == MAP_FAILED)
+            {
+                m_data = nullptr;
+                throw std::system_error(errno, std::generic_category(),
+                                        "unable to map native LAS output");
+            }
+        }
+        catch (...)
+        {
+            reset();
+            throw;
+        }
+    }
+
+    MappedOutput(const MappedOutput&) = delete;
+    MappedOutput& operator=(const MappedOutput&) = delete;
+
+    ~MappedOutput()
+    {
+        reset();
+    }
+
+    [[nodiscard]] std::span<std::byte> bytes() noexcept
+    {
+        return {static_cast<std::byte*>(m_data), m_size};
+    }
+
+    void close()
+    {
+        int failure = 0;
+        if (m_data)
+        {
+            if (::munmap(m_data, m_size) != 0)
+                failure = errno;
+            m_data = nullptr;
+        }
+        if (m_descriptor >= 0)
+        {
+            if (::close(m_descriptor) != 0 && !failure)
+                failure = errno;
+            m_descriptor = -1;
+        }
+        if (failure)
+            throw std::system_error(failure, std::generic_category(),
+                                    "unable to close native LAS output");
+    }
+
+private:
+    void reset() noexcept
+    {
+        if (m_data)
+        {
+            ::munmap(m_data, m_size);
+            m_data = nullptr;
+        }
+        if (m_descriptor >= 0)
+        {
+            ::close(m_descriptor);
+            m_descriptor = -1;
+        }
+    }
+
+    int m_descriptor = -1;
+    void* m_data = nullptr;
+    std::size_t m_size;
+};
 
 bool writeFileExclusive(const std::filesystem::path& path,
                         std::span<const std::byte> bytes, bool& created)
@@ -155,10 +320,8 @@ bool tryNativeTranslate(int argc, char** argv)
     bool temporaryOwned = false;
     try
     {
-        std::vector<std::byte> inputBytes;
-        if (!readFile(inputPath, inputBytes))
-            return false;
-        const pdg::las::FileView input(inputBytes);
+        const MappedInput mappedInput(inputPath);
+        const pdg::las::FileView input(mappedInput.bytes());
         if (!pdg::las::supportsDefaultTranslation(input))
             return false;
 
@@ -197,13 +360,20 @@ bool tryNativeTranslate(int argc, char** argv)
             throw pdg::las::Error(
                 "requested input is outside the exact CUDA envelope");
 #endif
-        if (output.empty())
-            output = pdg::las::translateDefault(input, metadata);
         temporaryPath = outputPath;
         temporaryPath += ".pdg-native-" + std::to_string(::getpid());
         if (std::filesystem::exists(temporaryPath, error) || error)
             return false;
-        if (!writeFileExclusive(temporaryPath, output, temporaryOwned))
+        if (output.empty())
+        {
+            MappedOutput mappedOutput(temporaryPath,
+                                      pdg::las::defaultTranslationSize(input),
+                                      temporaryOwned);
+            pdg::las::translateDefaultInto(
+                input, metadata, mappedOutput.bytes(), nativeWorkerLimit());
+            mappedOutput.close();
+        }
+        else if (!writeFileExclusive(temporaryPath, output, temporaryOwned))
             return false;
         if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
             throw std::system_error(errno, std::generic_category(),
