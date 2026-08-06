@@ -1,4 +1,5 @@
 #include <pdg/Plan.hpp>
+#include <pdg/stages/Crop.hpp>
 #include <pdg/stages/Range.hpp>
 
 #include <nlohmann/json.hpp>
@@ -205,6 +206,25 @@ std::vector<std::string> rangeSpecifications(const Json& node)
     return specifications;
 }
 
+std::string cropBounds(const Json& node)
+{
+    const auto position = node.find("bounds");
+    if (position == node.end() || !position->is_string())
+        throw PlanError(
+            "filters.crop native execution requires one bounds string");
+    return position->get<std::string>();
+}
+
+bool cropOutside(const Json& node)
+{
+    const auto position = node.find("outside");
+    if (position == node.end())
+        return false;
+    if (!position->is_boolean())
+        throw PlanError("filters.crop outside must be a boolean");
+    return position->get<bool>();
+}
+
 FerryProgram compileFerry(const Json& node, DimensionRegistry& dimensions,
                           StageDescriptor& descriptor)
 {
@@ -333,6 +353,25 @@ PredicateProgram compileRange(const Json& node, DimensionRegistry& dimensions,
     catch (const ExpressionError& error)
     {
         throw PlanError(std::string("invalid filters.range limits: ") +
+                        error.what());
+    }
+    descriptor.reads = program.reads;
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+PredicateProgram compileCrop(const Json& node, DimensionRegistry& dimensions,
+                             StageDescriptor& descriptor)
+{
+    PredicateProgram program;
+    try
+    {
+        program = compileCropPredicate(cropBounds(node), cropOutside(node),
+                                       dimensions);
+    }
+    catch (const ExpressionError& error)
+    {
+        throw PlanError(std::string("invalid filters.crop bounds: ") +
                         error.what());
     }
     descriptor.reads = program.reads;
@@ -623,6 +662,30 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload =
                     compileRange(node, dimensions, stage.descriptor);
+                stage.preferredResidency =
+                    predicateSupportsExactDevice(
+                        std::get<PredicateProgram>(stage.payload))
+                        ? MemoryKind::Device
+                        : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.crop")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const bool supportedOptions =
+                hasOnlyOptions(
+                    node, {"type", "tag", "inputs", "bounds", "outside"}) &&
+                node.contains("bounds") && node.at("bounds").is_string() &&
+                (!node.contains("outside") || node.at("outside").is_boolean());
+            if (supportedOptions)
+            {
+                stage.payload = compileCrop(node, dimensions, stage.descriptor);
                 stage.preferredResidency =
                     predicateSupportsExactDevice(
                         std::get<PredicateProgram>(stage.payload))

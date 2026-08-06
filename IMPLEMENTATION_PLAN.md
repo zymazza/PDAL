@@ -31,27 +31,28 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
 - Exactness: the default LAS path maps input/output and converts formats 0–3
   and 6–8 to exact PDAL 2.10 default format-7 bytes. Canonical format-7/8
   records use an exact 36-byte copy-and-summary path. The hybrid executor fuses
-  contiguous assign/ferry/expression/range regions while retaining every
-  surrounding PDAL stage in-process. Its packed streaming boundary transfers
-  each AoS batch once, transposes only touched fields, preserves custom device
-  intermediates, and repacks only writes. The direct CUDA LAS path also fuses
+  contiguous assign/ferry/expression/range/single-bounds-crop regions while
+  retaining every surrounding PDAL stage in-process. Its packed streaming
+  boundary transfers each AoS batch once, transposes only touched fields,
+  preserves custom device intermediates, and repacks only writes. The direct
+  CUDA LAS path also fuses
   ordered predicates, stable compaction, exact bounds/return recount, and
   final-size truncation. Unproven options, layout widening, reader order, or
   conversion failures delegate before output is emitted.
-- Validation: Host Debug registers 89 tests (88 pass and the opt-in local LAS
-  corpus case skips); CUDA Debug registers 124 (123 pass on the RTX 4090 and
-  the same opt-in case skips). This includes 36 exact CUDA/host/fallback
-  process differentials, reader matrices across LAS/LAZ, BPF, PLY, PCD, text,
-  and sorted COPC, ordered range/expression process cases, and generated
-  formats 0–3 and 6–8. ASan/UBSan passes all 60 configured host unit checks
-  (59 pass and the same opt-in corpus case skips).
-  Memcheck, initcheck, and synccheck cover all 24 CUDA kernel tests; racecheck
-  covers 22, including separate compact four-launch regressions for lane reuse
-  with and without stable filtering. All tools report zero errors or hazards.
-  The separate `pdal-upstream-tests` preset builds the modified fork with
-  `WITH_TESTS=ON`; all 142 configuration-dependent tests from PDAL's published
-  procedure pass in one sequential run, including remote STAC/EPT/COPC
-  fixtures.
+- Validation: Host Debug and Release each register 101 tests (100 pass and the
+  opt-in local LAS corpus case skips); CUDA Debug and Release each register 142
+  (141 pass on the RTX 4090 and the same opt-in case skips). The CUDA build has
+  51 process differential entries, including reader matrices across LAS/LAZ,
+  BPF, PLY, PCD, text, and sorted COPC; ordered range/expression/crop cases;
+  explicit fallback boundaries; and generated formats 0–3 and 6–8.
+  ASan/UBSan passes all 65 configured host checks (64 pass and the opt-in case
+  skips), and seven crop process cases match with a libasan-first instrumented
+  candidate. Memcheck, initcheck, and synccheck cover the 24-test broad CUDA
+  matrix plus the new crop predicate; racecheck covers its 22-test lane plus
+  crop. All tools report zero errors or hazards. The separate
+  `pdal-upstream-tests` preset builds the modified fork with `WITH_TESTS=ON`;
+  all 142 configuration-dependent tests from PDAL's published procedure pass,
+  including the remote STAC/EPT/COPC fixtures.
 - Performance: same-machine tuning trials across 2, 4, 5, 6, 8, 12, and 24
   workers selected five for the canonical copy path. Clean benchmark B0002 at
   commit `90e18d976` records a 0.140319 s median, 5.6368 GB/s, and 156.58
@@ -71,7 +72,7 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   host-equivalence, and Compute Sanitizer gates pass on the RTX 4090. Pure
   translation remains behind the D0005 experimental CLI gate because the
   mapped host copy path is faster. The same two-lane pipeline now executes
-  ordered expression/range predicates, CUB-stable compaction, post-filter
+  ordered expression/range/crop predicates, CUB-stable compaction, post-filter
   bounds and return histograms, and exact final-size output. D0010/D0011
   automatically select CUDA only for a measured, sufficiently large and
   compute-heavy fused point-program envelope.
@@ -122,10 +123,10 @@ Status: in progress. The exact mapped host writer, canonical modern-record
 copy path, conservative CLI selection, device-runtime exactness, CUDA
 sanitizers, overlap profiling, and full-PDAL fallback shell are complete on the
 reference RTX 4090. Pure translation remains host-selected because it wins its
-same-machine gate; compute-heavy assign/ferry/expression/range regions have a
-separate automatic CUDA envelope. The mapped-host checkpoint is B0002, the
-first fused CUDA checkpoint is B0005, and D0011 defines the broader execution
-architecture.
+same-machine gate; compute-heavy assign/ferry/expression/range/crop regions
+have a separate automatic CUDA envelope. The mapped-host checkpoint is B0002,
+the first fused CUDA checkpoint is B0005, and D0011 defines the broader
+execution architecture.
 
 ### P0.1 Build spine
 
@@ -174,13 +175,13 @@ recorded. The performance target remains at least 5 GB/s on the reference rig.
 
 Status: in progress. Typed DAG planning, liveness/residency accounting, the
 exact expression VM, assign/ferry lowering, expression/range predicates,
-stable host/CUDA compaction, adjacent one-pass fusion, native LAS selection,
-and deterministic generated oracle matrices are implemented. Compatible
-regions now execute inside otherwise unchanged PDAL pipelines through a
-bounded batch-stream interface, while the direct LAS route uses two-lane
-overlap, exact filtered output, and profile-guided selection. The remaining P1
-stage families and 70%-of-roofline exit gate are not complete; hardware-counter
-access was unavailable, so no roofline percentage is claimed.
+single-bounds 2D/3D crop, stable host/CUDA compaction, adjacent one-pass fusion,
+native LAS selection, and deterministic generated oracle matrices are
+implemented. Compatible regions now execute inside otherwise unchanged PDAL
+pipelines through a bounded batch-stream interface, while the direct LAS route
+uses two-lane overlap, exact filtered output, and profile-guided selection. The
+remaining P1 stage families and 70%-of-roofline exit gate are not complete;
+hardware-counter access was unavailable, so no roofline percentage is claimed.
 
 1. Parse PDAL pipeline JSON into a typed DAG and stage descriptors.
 2. Implement dimension liveness, residency transitions, VRAM estimation,

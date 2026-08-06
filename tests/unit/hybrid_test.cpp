@@ -98,6 +98,33 @@ TEST(HybridPipeline, FusesRangeWithAdjacentPointPrograms)
     EXPECT_EQ(occurrences(rewritten.json, "filters.range"), 1U);
 }
 
+TEST(HybridPipeline, FusesOnlySingleBoundsCropEnvelope)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"json(["in.las",
+          {"type":"filters.assign","value":"Scratch = Intensity * 2"},
+          {"type":"filters.crop","bounds":"([0,10],[20,30])",
+           "outside":true},
+          {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+          "out.las"])json");
+
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(rewritten.fusedStages, 3U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridPointProgramStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.crop"), 1U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"json(["in.las",
+              {"type":"filters.crop",
+               "bounds":["([0,1],[0,1])","([2,3],[2,3])"]},
+              {"type":"filters.crop","bounds":"([0,1],[0,1])",
+               "a_srs":"EPSG:4326"},
+              "out.las"])json");
+    EXPECT_EQ(unsupported.pointProgramRegions, 0U);
+    EXPECT_EQ(occurrences(unsupported.json, pdg::HybridPointProgramStage), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.crop"), 2U);
+}
+
 TEST(HybridPipeline, FlagsUnsortedParallelReaderOrder)
 {
     const pdg::HybridPipelineRewrite unsafe = pdg::rewriteHybridPipeline(

@@ -27,7 +27,7 @@ as the sibling PDAL executable:
 
 | Driver family | Configured | Available through `pdg` | GPU-native now |
 | --- | ---: | ---: | ---: |
-| Filters | 84 | 84 | 4 |
+| Filters | 84 | 84 | 5 |
 | Readers | 24 | 24 | 1 direct format family |
 | Writers | 14 | 14 | 1 direct format family |
 | Total | 122 | 122 | See execution paths below |
@@ -40,8 +40,8 @@ dependency matrix remains an F0/P5 release task.
 
 | Path | Current coverage | Compatibility behavior | Validation |
 | --- | --- | --- | --- |
-| Direct CUDA LAS | Uncompressed LAS formats 0–3 and 6–8 through the exact default format-7 writer; ordered `filters.assign`, `filters.ferry`, `filters.expression`, and `filters.range` regions | Stable point order after filtering, exact header/bounds/return summaries, atomic no-overwrite publication | Generated all-format/chunk matrices, exact process differentials, large all-pass and selective differentials, four Compute Sanitizer tools |
-| In-process CUDA region | Contiguous assign/ferry/expression/range regions within otherwise ordinary linear PDAL pipelines | Original reader, host filters, writer, options, and stage order remain intact; only a proven region is replaced | Host/CUDA differentials through LAS/LAZ, BPF, PLY, PCD, and text readers; sorted COPC standard-mode differential |
+| Direct CUDA LAS | Uncompressed LAS formats 0–3 and 6–8 through the exact default format-7 writer; ordered `filters.assign`, `filters.ferry`, `filters.expression`, `filters.range`, and single-bounds `filters.crop` regions | Stable point order after filtering, exact header/bounds/return summaries, atomic no-overwrite publication | Generated all-format/chunk matrices, exact process differentials, large all-pass and selective differentials, four Compute Sanitizer tools |
+| In-process CUDA region | Contiguous assign/ferry/expression/range/single-bounds-crop regions within otherwise ordinary linear PDAL pipelines | Original reader, host filters, writer, options, and stage order remain intact; only a proven region is replaced | Host/CUDA differentials through LAS/LAZ, BPF, PLY, PCD, and text readers; sorted COPC standard-mode differential |
 | In-process host region | The same point-program region when CUDA is unsupported or below its performance gate | Uses the exact host VM and stable host compaction without changing the rest of the PDAL graph | Host reader matrix and ASan/UBSan |
 | Mapped-host LAS | Exact default translation and exact assign/ferry programs where the specialized host path wins | Byte-identical canonical writer output | Generated LAS matrix and large process differentials |
 | Unchanged PDAL | Every other configured stage, option, application, plugin, graph shape, I/O format, and failure path | Original PDAL implementation receives the original command or remains an untouched stage in the hybrid graph | 142/142 published upstream PDAL tests plus fallback process differentials |
@@ -63,12 +63,14 @@ The following stages are GPU-native in their documented exact option envelope:
   semantics;
 - `filters.expression`: stable filtering with the exact conditional VM;
 - `filters.range`: grouped bounds, negation, inclusive/exclusive endpoints,
-  and NaN behavior lowered to the same predicate primitive.
+  and NaN behavior lowered to the same predicate primitive;
+- `filters.crop`: one 2D or 3D bounds string, optional Boolean `outside`,
+  inclusive faces, stable compaction, and PDAL-compatible NaN behavior.
 
 Unsupported expression functions, type-widening ferry mappings, unproven
-coordinate/layout semantics, unstable reader order, option-rich variants, or
-non-linear/tagged graphs remain on PDAL. Eligibility is checked before point
-data or output is emitted.
+coordinate/layout semantics, multi-bounds or geometry/SRS crop variants,
+unstable reader order, option-rich variants, or non-linear/tagged graphs remain
+on PDAL. Eligibility is checked before point data or output is emitted.
 Failures are part of compatibility: for example, a value-dependent PDAL ferry
 conversion failure must not become a successful CUDA result.
 
@@ -95,8 +97,8 @@ waits for that port: unchanged PDAL remains the compatibility implementation.
 ```sh
 build/pdg-cuda-release/bin/pdg --drivers
 
-ctest --preset pdg-host-debug
-ctest --preset pdg-cuda-debug
+ctest --test-dir build/pdg-host-debug --output-on-failure
+ctest --test-dir build/pdg-cuda-debug --output-on-failure
 
 cmake --build --preset pdal-upstream-tests
 ctest --preset pdal-upstream-tests

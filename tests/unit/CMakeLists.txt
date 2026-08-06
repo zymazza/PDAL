@@ -1,6 +1,7 @@
 add_executable(pdg_unit_tests
     compaction_test.cpp
     coordinate_test.cpp
+    crop_test.cpp
     dimension_test.cpp
     expression_test.cpp
     ferry_test.cpp

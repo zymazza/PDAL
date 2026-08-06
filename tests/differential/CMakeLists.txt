@@ -143,6 +143,67 @@ add_test(NAME pdg_hybrid_range_fused_host_exact
 set_tests_properties(pdg_hybrid_range_fused_host_exact
     PROPERTIES LABELS "differential;hybrid;host;exact;range;compaction")
 
+foreach(kind IN ITEMS 2d 3d_outside)
+    if(kind STREQUAL "2d")
+        set(pipeline hybrid-crop-2d.json)
+    else()
+        set(pipeline hybrid-crop-3d-outside.json)
+    endif()
+    add_test(NAME pdg_hybrid_crop_${kind}_host_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_DISABLE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_crop_${kind}_host_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/${pipeline}
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_crop_${kind}_host_exact
+        PROPERTIES LABELS
+            "differential;hybrid;host;exact;crop;compaction")
+endforeach()
+
+add_test(NAME pdg_hybrid_crop_same_srs_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_crop_same_srs_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/interesting.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-crop-2d.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_crop_same_srs_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;crop;spatial-reference")
+
+add_test(NAME pdg_hybrid_crop_empty_standard_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_crop_empty_standard_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/no-points.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-crop-empty-standard.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_crop_empty_standard_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;crop;empty;standard-mode")
+
 add_test(NAME pdg_hybrid_two_regions_host_exact
     COMMAND ${CMAKE_COMMAND} -E env
         PDG_REQUIRE_HYBRID=1
@@ -238,6 +299,50 @@ if(PDG_ENABLE_CUDA)
                 "differential;cuda;exact;point-program;compaction;${kind}")
     endforeach()
 
+    add_test(NAME pdg_hybrid_crop_same_srs_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_CUDA_CHUNK_POINTS=2
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_crop_same_srs_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/interesting.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-crop-2d.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_crop_same_srs_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;crop;spatial-reference")
+
+    foreach(kind IN ITEMS 2d 3d_outside)
+        if(kind STREQUAL "2d")
+            set(pipeline hybrid-crop-2d.json)
+        else()
+            set(pipeline hybrid-crop-3d-outside.json)
+        endif()
+        add_test(NAME pdg_cuda_ordered_crop_${kind}_exact
+            COMMAND ${CMAKE_COMMAND} -E env
+                PDG_REQUIRE_CUDA_POINT_PROGRAM=1
+                PDG_CUDA_CHUNK_POINTS=2
+                ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+                --oracle $<TARGET_FILE:pdal>
+                --candidate $<TARGET_FILE:pdg_cli>
+                --case pdg_cuda_ordered_crop_${kind}_exact
+                --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+                --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+                --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+                --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/${pipeline}
+                -- pipeline pipeline.json)
+        set_tests_properties(pdg_cuda_ordered_crop_${kind}_exact
+            PROPERTIES LABELS
+                "differential;cuda;exact;point-program;compaction;crop")
+    endforeach()
+
     add_test(NAME pdg_hybrid_assign_ferry_cuda_exact
         COMMAND ${CMAKE_COMMAND} -E env
             PDG_REQUIRE_HYBRID=1
@@ -306,6 +411,32 @@ if(PDG_ENABLE_CUDA)
     set_tests_properties(pdg_hybrid_range_fused_cuda_exact
         PROPERTIES LABELS "differential;hybrid;cuda;exact;range;compaction")
 
+    foreach(kind IN ITEMS 2d 3d_outside)
+        if(kind STREQUAL "2d")
+            set(pipeline hybrid-crop-2d.json)
+        else()
+            set(pipeline hybrid-crop-3d-outside.json)
+        endif()
+        add_test(NAME pdg_hybrid_crop_${kind}_cuda_exact
+            COMMAND ${CMAKE_COMMAND} -E env
+                PDG_REQUIRE_HYBRID=1
+                PDG_REQUIRE_CUDA_HYBRID=1
+                PDG_CUDA_CHUNK_POINTS=2
+                ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+                --oracle $<TARGET_FILE:pdal>
+                --candidate $<TARGET_FILE:pdg_cli>
+                --case pdg_hybrid_crop_${kind}_cuda_exact
+                --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+                --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+                --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+                --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/${pipeline}
+                -- pipeline pipeline.json)
+        set_tests_properties(pdg_hybrid_crop_${kind}_cuda_exact
+            PROPERTIES LABELS
+                "differential;hybrid;cuda;exact;crop;compaction")
+    endforeach()
+
     add_test(NAME pdg_hybrid_two_regions_cuda_exact
         COMMAND ${CMAKE_COMMAND} -E env
             PDG_REQUIRE_HYBRID=1
@@ -359,6 +490,32 @@ if(PDG_ENABLE_CUDA)
         PROPERTIES LABELS
             "differential;hybrid;cuda;exact;reader-matrix;stream-mode")
 endif()
+
+foreach(kind IN ITEMS multibounds reproject invalid)
+    if(kind STREQUAL "multibounds")
+        set(pipeline crop-multibounds-fallback.json)
+        set(input simple.las)
+    elseif(kind STREQUAL "reproject")
+        set(pipeline crop-reproject-fallback.json)
+        set(input interesting.las)
+    else()
+        set(pipeline crop-invalid-fallback.json)
+        set(input simple.las)
+    endif()
+    add_test(NAME pdg_crop_${kind}_fallback_matches_oracle
+        COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_crop_${kind}_fallback_matches_oracle
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/${input}
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/${pipeline}
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_crop_${kind}_fallback_matches_oracle
+        PROPERTIES LABELS "differential;fallback;exact;crop")
+endforeach()
 
 add_test(NAME pdg_fallback_assign_coordinate_matches_oracle
     COMMAND ${Python3_EXECUTABLE}

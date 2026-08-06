@@ -12,6 +12,7 @@ set(PDG_CORE_SOURCES
     plan/Hybrid.cpp
     plan/Pipeline.cpp
     stages/Assign.cpp
+    stages/Crop.cpp
     stages/Ferry.cpp
     stages/Range.cpp)
 

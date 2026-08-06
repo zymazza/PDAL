@@ -219,6 +219,47 @@ TEST(PipelinePlan, CompilesRangeIntoTheStablePredicatePrimitive)
     EXPECT_TRUE(predicate.expression.boolean);
 }
 
+TEST(PipelinePlan, CompilesSingleBoundsCropIntoTheStablePredicatePrimitive)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"json(["in.las", {"type":"filters.crop",
+             "bounds":"([0,10],[20,30],[-5,5])", "outside":true},
+             "out.las"])json",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& filter = plan.stages()[1];
+    EXPECT_TRUE(filter.native);
+    EXPECT_EQ(filter.descriptor.kind, pdg::StageKind::Split);
+    EXPECT_TRUE(filter.descriptor.preservesOrder);
+    const auto& predicate = std::get<pdg::PredicateProgram>(filter.payload);
+    EXPECT_EQ(predicate.reads.size(), 3U);
+    EXPECT_TRUE(predicate.expression.boolean);
+
+    const std::vector<std::string> fallbackPipelines = {
+        R"json(["in.las", {"type":"filters.crop",
+             "bounds":["([0,1],[0,1])", "([2,3],[2,3])"]},
+             "out.las"])json",
+        R"json(["in.las", {"type":"filters.crop",
+             "bounds":"([0,1],[0,1])", "a_srs":"EPSG:4326"},
+             "out.las"])json",
+        R"json(["in.las", {"type":"filters.crop",
+             "bounds":"([0,1],[0,1])", "outside":"true"},
+             "out.las"])json",
+    };
+    for (const std::string& pipeline : fallbackPipelines)
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(pipeline, fallbackDimensions);
+        EXPECT_FALSE(fallback.summary().allStagesNative) << pipeline;
+        EXPECT_TRUE(std::holds_alternative<pdg::FallbackStagePlan>(
+            fallback.stages()[1].payload))
+            << pipeline;
+    }
+}
+
 TEST(PipelinePlan, ResolvesExplicitInputsAndRejectsInvalidPipelines)
 {
     pdg::DimensionRegistry dimensions;

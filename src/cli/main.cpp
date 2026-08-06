@@ -700,7 +700,8 @@ bool tryNativePipeline(int argc, char** argv)
                  (stages[index].descriptor.type != "filters.ferry" &&
                   stages[index].descriptor.type != "filters.assign" &&
                   stages[index].descriptor.type != "filters.expression" &&
-                  stages[index].descriptor.type != "filters.range")))
+                  stages[index].descriptor.type != "filters.range" &&
+                  stages[index].descriptor.type != "filters.crop")))
                 return false;
         }
         const auto* reader =

@@ -179,11 +179,12 @@ a sibling branch observes. Unit coverage must keep the linearity classifier
 closed until branch ownership and aliasing receive explicit differentials.
 
 The current reader matrix runs the same ordered
-assign/expression/range/ferry region through LAS/LAZ, BPF, PLY, PCD, and text
-streaming readers. Standard mode adds sorted COPC. Generated pipeline files use
-mode-specific directories so sorted and streaming matrices remain race-free
-under parallel CTest. Unsupported input ordering or writer execution-mode
-changes must select untouched PDAL rather than silently changing point order.
+assign/expression/range/crop/ferry region through LAS/LAZ, BPF, PLY, PCD, and
+text streaming readers. Standard mode adds sorted COPC. Generated pipeline
+files use mode-specific directories so sorted and streaming matrices remain
+race-free under parallel CTest. Unsupported input ordering or writer
+execution-mode changes must select untouched PDAL rather than silently changing
+point order.
 
 ### 1. Exact unit and serialization tests
 
@@ -286,14 +287,18 @@ malformed expressions, identical 1-vs-7-worker output, a five-stage
 assign/ferry/assign process differential, and a full host-math process
 differential. Expression/range coverage adds inclusive/exclusive bounds,
 negated groups, NaNs, stable survivor order, all-pass, reject-all, selective,
-empty-output, and post-filter header/bounds/return summaries. CUDA tests cover
-all destination types, ordered chains crossing kernel launches, exact special
-values, raw unaligned packed fields, stable compaction across every physical
-type, and generic/encoded coordinates. A compact 1,025-point selective case
-forces four launches so both stream/allocation lanes drain and are reused; it
-checks survivor order and packed field values. On the RTX 4090 all device tests
-pass in Debug and Release, and memcheck, initcheck, racecheck, and synccheck
-report zero errors or hazards.
+empty-output, and post-filter header/bounds/return summaries. Crop coverage
+adds inclusive 2D/3D boxes, `outside`, NaN coordinates, empty standard-mode
+input, same-SRS input, direct and in-process execution, and conservative
+fallback for multiple bounds, reprojection, malformed bounds, and geometry
+variants. CUDA tests cover all destination types, ordered chains crossing
+kernel launches, exact special values, raw unaligned packed fields, stable
+compaction across every physical type, and generic/encoded coordinates. A
+compact 1,025-point selective case forces four launches so both
+stream/allocation lanes drain and are reused; it checks survivor order and
+packed field values. On the RTX 4090 all device tests pass in Debug and
+Release, and memcheck, initcheck, racecheck, and synccheck report zero errors
+or hazards.
 
 ### 8. Performance and roofline tests
 

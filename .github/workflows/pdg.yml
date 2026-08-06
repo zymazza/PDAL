@@ -134,7 +134,7 @@ jobs:
       - name: Runtime tests
         run: |
           build/pdg-cuda-release/bin/pdg doctor
-          ctest --preset pdg-cuda-release
+          ctest --test-dir build/pdg-cuda-release --output-on-failure
       - name: CUDA memcheck and initialization checks
         run: |
           compute-sanitizer --tool memcheck --error-exitcode=99 \

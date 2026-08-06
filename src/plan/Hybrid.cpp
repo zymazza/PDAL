@@ -76,6 +76,15 @@ bool eligiblePointStage(const Json& stage)
         const auto limits = stage.find("limits");
         return limits != stage.end() && stringOrStringArray(*limits);
     }
+    if (stageType == "filters.crop")
+    {
+        if (!hasOnlyKeys(stage, {"type", "bounds", "outside"}))
+            return false;
+        const auto bounds = stage.find("bounds");
+        const auto outside = stage.find("outside");
+        return bounds != stage.end() && bounds->is_string() &&
+               (outside == stage.end() || outside->is_boolean());
+    }
     return false;
 }
 

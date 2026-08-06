@@ -329,3 +329,39 @@ their historical text.
   pipelines without claiming unproved DAG semantics. Non-linear pipelines
   retain complete functionality through unchanged PDAL, but are not yet
   counted as in-process GPU-native coverage.
+
+## D0013 — Lower exact bounding-box crop to stable fused compaction
+
+- Date: 2026-08-06
+- Status: accepted; extends D0011's reusable point-selection wave
+- Context: Bounding-box crop is a common spatial cull and a prerequisite for
+  larger tiled and neighborhood pipelines. PDAL's full crop stage also supports
+  multiple output views, assigned spatial references, reprojection, polygons,
+  OGR geometry, and center/distance selection. Treating all of those forms as
+  one kernel would mix distinct view, geometry, and error semantics before the
+  shared spatial engine exists. Returning points to host merely to perform the
+  common box test would break fusion with adjacent point programs.
+- Decision: Compile exactly one parenthesized 2D or 3D bounds string and an
+  optional Boolean `outside` into the existing ordered predicate VM. Preserve
+  inclusive faces, BOX2D/BOX3D NaN behavior, input order, and exact post-filter
+  LAS summaries. Fuse the predicate with adjacent assign, ferry, expression,
+  range, and crop operations in both the direct LAS path and the in-process
+  packed bridge. Multiple bounds, `a_srs`, centers, polygons, OGR options,
+  tagged/branching graphs, malformed bounds, and all other crop forms execute
+  through unchanged PDAL. Do not enable a crop-specific automatic CUDA path
+  until a clean same-machine break-even matrix establishes its threshold.
+- Evidence: Host tests cover inclusive 2D/3D faces, whitespace, outside
+  inversion, NaNs, and unsupported grammar. Direct and hybrid Host/CUDA process
+  differentials match complete artifacts with two-point CUDA chunks, selective
+  output, same-SRS input, and empty standard-mode input. The generic reader
+  matrix now crosses LAS, LAZ, BPF, PLY, PCD, text, and sorted COPC with crop in
+  the fused region. Explicit multi-bounds, reprojection, and malformed cases
+  match the original fallback. The crop device regression passes memcheck,
+  initcheck, synccheck, and racecheck with zero findings, and the fork passes
+  all 142 tests in the published upstream suite.
+- Consequences: `filters.crop` is the fifth GPU-native filter envelope and the
+  first spatial cull, while every extant crop form remains usable immediately.
+  The next geometry expansion should reuse the planned shared spatial engine
+  and add multi-view/process differentials rather than broadening this parser
+  speculatively. Functional coverage and native coverage remain separately
+  reported.

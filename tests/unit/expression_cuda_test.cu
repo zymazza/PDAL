@@ -2,6 +2,7 @@
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
 #include <pdg/stages/Assign.hpp>
+#include <pdg/stages/Crop.hpp>
 #include <pdg/stages/Expression.hpp>
 #include <pdg/stages/Range.hpp>
 
@@ -462,4 +463,71 @@ TEST(CudaPredicate, RangeBoundsNegationAndNanMatchHostBitForBit)
                                    cudaMemcpyDeviceToHost, stream));
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
     EXPECT_EQ(actual, expected);
+}
+
+TEST(CudaPredicate, CropBoundsOutsideAndNanMatchHostBitForBit)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    constexpr std::size_t Count = 65537;
+    pdg::DimensionRegistry dimensions;
+    const pdg::DimensionId x(pdg::StandardDimension::X);
+    const pdg::DimensionId y(pdg::StandardDimension::Y);
+    const pdg::DimensionId z(pdg::StandardDimension::Z);
+    const pdg::PredicateProgram predicate = pdg::compileCropPredicate(
+        "([-10,10],[-20,20],[-30,30])", true, dimensions);
+
+    pdg::HostMemoryResource hostMemory;
+    auto deviceMemory = pdg::makeCudaMemoryResource(8U * 1024U * 1024U);
+    pdg::PointBatch host(Count, cudaAssignCoordinates(), dimensions,
+                         hostMemory);
+    pdg::PointBatch device(Count, cudaAssignCoordinates(), dimensions,
+                           *deviceMemory);
+    for (pdg::PointBatch* batch : {&host, &device})
+    {
+        for (pdg::DimensionId id : {x, y, z})
+            batch->materialize(id, pdg::DimensionType::Double);
+        batch->setSize(Count);
+    }
+    ASSERT_TRUE(pdg::predicateSupportsExactDevice(device, predicate));
+    for (std::size_t index = 0; index < Count; ++index)
+    {
+        host.data<double>(x)[index] =
+            static_cast<double>(static_cast<std::int32_t>(index % 45U) - 22);
+        host.data<double>(y)[index] =
+            static_cast<double>(static_cast<std::int32_t>(index % 65U) - 32);
+        host.data<double>(z)[index] =
+            static_cast<double>(static_cast<std::int32_t>(index % 85U) - 42);
+    }
+    host.data<double>(x)[0] = -10.0;
+    host.data<double>(y)[0] = -20.0;
+    host.data<double>(z)[0] = -30.0;
+    host.data<double>(x)[1] = 10.0;
+    host.data<double>(y)[1] = 20.0;
+    host.data<double>(z)[1] = 30.0;
+    host.data<double>(x)[2] = std::numeric_limits<double>::quiet_NaN();
+    host.data<double>(y)[3] = std::numeric_limits<double>::quiet_NaN();
+    host.data<double>(z)[4] = std::numeric_limits<double>::quiet_NaN();
+    for (pdg::DimensionId id : {x, y, z})
+        copyToDevice(device, host, id);
+
+    std::vector<std::uint8_t> expected(Count);
+    pdg::evaluatePredicate(host, predicate, expected.data(), 1);
+    std::unique_ptr<pdg::Allocation> deviceKeep =
+        deviceMemory->allocate(Count, alignof(std::uint8_t));
+    pdg::evaluatePredicate(device, predicate,
+                           static_cast<std::uint8_t*>(deviceKeep->data()));
+    std::vector<std::uint8_t> actual(Count);
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(device.nativeStreamHandle());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(actual.data(), deviceKeep->data(), Count,
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    EXPECT_EQ(actual, expected);
+    EXPECT_EQ(actual[0], 0U);
+    EXPECT_EQ(actual[1], 0U);
+    EXPECT_EQ(actual[2], 1U);
+    EXPECT_EQ(actual[3], 1U);
+    EXPECT_EQ(actual[4], 1U);
 }

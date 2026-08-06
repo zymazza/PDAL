@@ -77,6 +77,10 @@ def pipeline(case: Case, original_streamable: bool) -> dict[str, object]:
                 "expression": "Scratch == Scratch && X < Y",
             },
             {
+                "type": "filters.crop",
+                "bounds": "([-1e9,1e9],[-1e9,1e9],[-1e9,1e9])",
+            },
+            {
                 "type": "filters.assign",
                 "value": "Classification = 5 WHERE Z >= lowest()",
             },

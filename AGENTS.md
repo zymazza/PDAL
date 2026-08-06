@@ -138,7 +138,7 @@ ctest --preset pdal-upstream-tests
 
 cmake --preset pdg-cuda-release
 cmake --build --preset pdg-cuda-release
-ctest --preset pdg-cuda-release
+ctest --test-dir build/pdg-cuda-release --output-on-failure
 ```
 
 Run the published upstream PDAL preset sequentially. Some upstream suites share
