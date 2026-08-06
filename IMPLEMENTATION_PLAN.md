@@ -63,8 +63,10 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   the same program, so arbitrary adjacent assign/ferry chains execute in one
   logical-value LAS pass. Custom intermediate dimensions are supported when
   the default writer ignores them; layout widening and lossy reader/writer
-  boundaries delegate to pinned PDAL. B0003 remains the latest committed P1
-  measurement until the fused assign/ferry benchmark is recorded.
+  boundaries delegate to pinned PDAL. Clean benchmark B0004 at commit
+  `ae49f86f3` records a 0.775411 s median, 1.0200 GB/s, and 28.3346 million
+  points/s for a five-stage fused assign/ferry pipeline: 11.041x the pinned
+  oracle median with the same output hash.
 - Corpus: the ignored `build/local-corpus.json` currently indexes 4,550 files
   (152,501,521,208 bytes), including 217 LAS/LAZ/COPC candidates across eight
   valid header strata and four deliberately or accidentally truncated files.

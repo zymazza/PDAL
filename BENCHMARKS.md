@@ -113,3 +113,47 @@ This measures the complete default reader/ferry/writer process, including
 pipeline parsing, canonical translation, the ordered dimension copy, header
 summary handling, and publication. It is a host result and makes no GPU
 performance claim.
+
+## B0004 — Exact fused host LAS assign/ferry point program
+
+- Recorded: 2026-08-06 15:19:08 UTC
+- PDG commit: `ae49f86f38c9643c40cf22afee89c84390dd4c63`
+  (clean tree)
+- Oracle commit: `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+  (PDAL 2.10.0)
+- Mode/build: exact, Release, GCC 16.1.1, `-O3 -DNDEBUG`, CUDA disabled
+- Machine: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM, NVMe/ext4,
+  Linux 7.1.3; CPU governor `powersave`; CUDA toolkit 13.3. The installed
+  GeForce RTX 4090 and driver 610.43.03 were confirmed immediately before the
+  trial but were masked from and unused by this host-only benchmark.
+- Input: LAS 1.4 format 7, 21,970,934 points, 790,953,999 bytes, SHA-256
+  `2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`
+- Pipeline: `assign(Scratch, Classification) -> ferry(Classification=>UserData)
+  -> assign(PointSourceId, ReturnNumber)`; normalized SHA-256
+  `1be50fff19e47dffdbc98cb079115ce8f04ff6c0908932881f5f9b007775d998`;
+  template SHA-256
+  `df2e2418b069bae967fbbfef517e8706d3c36c3d20a3ff0fd65cbae33c2dccc9`
+- Protocol: two warmups per executable, ten measured samples each, alternating
+  oracle/candidate order, warm page cache with no explicit eviction
+
+| Executable | Median | p5 | p95 | GB/s | M points/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 8.561544 s | 8.521377 s | 8.764694 s | 0.0924 | 2.5662 |
+| PDG mapped host fused VM | 0.775411 s | 0.761737 s | 0.823678 s | 1.0200 | 28.3346 |
+
+Median speedup: **11.041x**. Every warmup and measured artifact had size
+790,953,999 and SHA-256
+`361ee2ef2e586430eb4ffa0ad4ab2c149e95b1a307c199f75047e4560bab72ef`.
+The runner also required identical status, stdout, and stderr. Candidate binary
+SHA-256 was
+`06250400a4a6bc2d9e8065164916cbdecc176f977f21bcc390d4a9e46f5f8a8f`;
+oracle binary SHA-256 was
+`11daa7678c67f77c7aa43903ccabcec2d08442832af8ee6693de082458ca60d8`.
+The raw report is
+`build/benchmarks/host-las-22m-assign-ferry-fused-ae49f86f3.json`.
+
+This measures the complete five-stage process. PDG lowers all four pointwise
+operations into one ordered logical-value batch pass; pinned PDAL executes the
+three filters independently. It is a host-native result and does not claim GPU
+speed. Device-resident VM throughput and transfer break-even remain separate
+profile gates.
