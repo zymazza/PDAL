@@ -207,6 +207,18 @@ returns status 124 unless the exact CUDA path actually produced the candidate
 artifact; this prevents an automatic host fallback from creating a false
 positive GPU result.
 
+The first P1 ferry lane checks the pinned PDAL `numericCast` contract across
+all 100 source/destination physical type pairs, ordered dependencies, empty
+sources, coordinate encoding, conversion-failure preservation, and exact
+serial/parallel bytes. Whole-file process differentials cover LAS formats 0–3
+and 6–8 with chained standard-field mappings, coordinate destinations, modern
+scan angles, flags, colors, bounds, and return histograms. Named fallback cases
+cover custom dimensions and upstream layout-type widening. Legacy scan-angle
+sources and noncanonical original XYZ sources are rejected by native selection
+because filters observe their pre-writer logical values. CUDA builds add all
+destination types and an 18-operation chain crossing kernel launches; those
+device cases skip explicitly until a physical GPU is visible.
+
 ### 8. Performance and roofline tests
 
 Benchmark exact and fast modes independently on the same machine and input.
@@ -227,6 +239,11 @@ alternates oracle/candidate order and records raw samples, executable hashes,
 the Git working-tree snapshot hash, CMake flags, input/pipeline hashes, cache
 state, CPU/GPU/toolkit/storage data, median, p5/p95, and throughput. A report is
 not written if any exactness check fails.
+
+Passing `--pipeline path.json` to the same runner benchmarks a pipeline instead
+of `translate`. The runner replaces only the first reader and final writer
+filenames for each isolated invocation, hashes the normalized pipeline, and
+retains the same exactness precondition and alternating measurement order.
 
 The native CLI maps read-only input and writes directly into a caller-owned,
 mapped output that remains unpublished until translation succeeds. Unit tests

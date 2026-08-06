@@ -134,3 +134,33 @@ their historical text.
   both Release and ASan/UBSan match the pinned PDAL bytes on the 790,953,999-byte
   case. Other machines may retune the internal worker override until a portable
   topology-aware policy is implemented.
+
+## D0008 — The first P1 ferry path uses a conservative logical-value envelope
+
+- Date: 2026-08-06
+- Status: accepted
+- Context: `filters.ferry` looks like a byte copy, but upstream preparation
+  resolves the source and destination layout types to a common type. This can
+  widen even an existing standard destination. Filters also observe reader
+  logical values before the LAS writer quantizes coordinates and scan angles;
+  applying ferry after producing canonical format-7 records is exact only when
+  those source values survive canonicalization.
+- Decision: Compile pipeline JSON into a typed DAG with ordered ferry programs,
+  reverse dimension liveness, residency transitions, transfer counts, and
+  byte estimates. The first native CLI pipeline envelope is exactly one
+  default `readers.las -> filters.ferry -> writers.las` chain within D0004.
+  It accepts only standard dimensions already present in the reader layout,
+  mappings that leave upstream's resolved destination type unchanged, modern
+  scan-angle sources, and original XYZ sources whose scale is 0.01 and offset
+  is zero. Scan-angle destinations, custom dimensions, widening mappings,
+  legacy scan-angle sources, rewritten-coordinate sources, and other pipeline
+  shapes use the pinned PDAL fallback. Coordinate destinations remain native;
+  bounds and logical return histograms are recomputed when affected.
+- Consequences: Every accepted mapping can execute over the proven canonical
+  writer without changing what the filter observed. The envelope is narrower
+  than the ferry kernel's numeric capability, but unsupported cases remain
+  exactly correct through fallback. Host execution covers every numeric
+  physical type and preserves mapping order. The CUDA ordered program compiles
+  for the production architecture matrix and has device equivalence tests, but
+  automatic device selection waits for the physical-GPU sanitizer and
+  performance gate.

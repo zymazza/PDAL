@@ -4,16 +4,22 @@ set(PDG_CORE_SOURCES
     core/memory.cpp
     core/point_batch.cpp
     io/las/Las.cpp
+    io/las/LasFerry.cpp
     io/las/LasPointIo.cpp
-    io/las/LasTranslate.cpp)
+    io/las/LasTranslate.cpp
+    plan/Pipeline.cpp
+    stages/Ferry.cpp)
 
 if (PDG_ENABLE_CUDA)
     list(APPEND PDG_CORE_SOURCES
         core/allocator.cu
         io/las/LasKernels.cu
-        io/las/LasTranslateKernels.cu)
+        io/las/LasTranslateKernels.cu
+        stages/FerryKernels.cu)
 else()
-    list(APPEND PDG_CORE_SOURCES core/cuda_stub.cpp)
+    list(APPEND PDG_CORE_SOURCES
+        core/cuda_stub.cpp
+        stages/FerryCudaStub.cpp)
 endif()
 
 add_library(pdg_core STATIC ${PDG_CORE_SOURCES})

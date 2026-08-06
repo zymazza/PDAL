@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import struct
@@ -181,6 +182,7 @@ def main() -> int:
         prefix="pdg-native-matrix-", dir=args.work_dir
     ) as temporary:
         generated = Path(temporary)
+        pipeline_cases = 0
         for case in cases:
             fixture = generated / f"{case.name}.las"
             write_las(fixture, case)
@@ -225,7 +227,88 @@ def main() -> int:
                 print(f"preserved failing generated fixture: {preserved}",
                       file=sys.stderr)
                 return completed.returncode
-    print(f"exact native generated matrix: {len(cases)} cases")
+
+            if case.name == f"format-{case.point_format}":
+                mappings = [
+                    "Intensity=>PointSourceId",
+                    "ReturnNumber=>UserData",
+                ]
+                if case.point_format in (6, 7, 8):
+                    mappings.extend(["ScanAngleRank=>GpsTime", "GpsTime=>Z"])
+                elif case.point_format in (1, 3):
+                    mappings.extend(["Intensity=>GpsTime", "GpsTime=>Z"])
+                else:
+                    mappings.append("Intensity=>Z")
+                if case.point_format in (2, 3, 7, 8):
+                    mappings.append("Red=>Blue")
+                if case.point_format in (6, 7, 8):
+                    mappings.append("ScanChannel=>Classification")
+                pipeline = generated / f"{case.name}-ferry.json"
+                pipeline.write_text(
+                    json.dumps(
+                        {
+                            "pipeline": [
+                                {
+                                    "type": "readers.las",
+                                    "filename": str(fixture.resolve()),
+                                },
+                                {
+                                    "type": "filters.ferry",
+                                    "dimensions": ",".join(mappings),
+                                },
+                                {
+                                    "type": "writers.las",
+                                    "filename": "out.las",
+                                },
+                            ]
+                        },
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                pipeline_command = [
+                    sys.executable,
+                    str(args.differential.resolve()),
+                    "--oracle",
+                    str(args.oracle.resolve()),
+                    "--candidate",
+                    str(args.candidate.resolve()),
+                    "--case",
+                    f"generated-native-ferry-{case.name}",
+                    "--work-dir",
+                    str(args.work_dir.resolve()),
+                    "--frozen-time-library",
+                    str(args.frozen_time_library.resolve()),
+                    "--",
+                    "pipeline",
+                    str(pipeline.resolve()),
+                ]
+                pipeline_completed = subprocess.run(
+                    pipeline_command,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    check=False,
+                )
+                sys.stdout.buffer.write(pipeline_completed.stdout)
+                sys.stderr.buffer.write(pipeline_completed.stderr)
+                if pipeline_completed.returncode:
+                    failures = args.work_dir / "failures"
+                    failures.mkdir(exist_ok=True)
+                    preserved = failures / fixture.name
+                    shutil.copy2(fixture, preserved)
+                    print(
+                        f"preserved failing generated fixture: {preserved}",
+                        file=sys.stderr,
+                    )
+                    return pipeline_completed.returncode
+                pipeline_cases += 1
+    print(
+        f"exact native generated matrix: {len(cases)} translation cases, "
+        f"{pipeline_cases} ferry cases"
+    )
     return 0
 
 

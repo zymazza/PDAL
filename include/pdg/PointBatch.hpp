@@ -73,6 +73,7 @@ public:
 
     [[nodiscard]] const CoordinateEncoding& coordinateEncoding() const noexcept;
     [[nodiscard]] MemoryKind memoryKind() const noexcept;
+    [[nodiscard]] void* nativeStreamHandle() const noexcept;
     [[nodiscard]] bool has(DimensionId id) const noexcept;
     [[nodiscard]] bool has(std::string_view name) const;
 

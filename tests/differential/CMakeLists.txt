@@ -31,6 +31,70 @@ pdg_add_native_las_test(pdg_native_translate_format_3 simple.las)
 pdg_add_native_las_test(pdg_native_translate_color 1.2-with-color.las)
 pdg_add_native_las_test(pdg_native_translate_nonzero_offset sample_c.las)
 
+function(pdg_add_native_ferry_test name pipeline)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -E env PDG_REQUIRE_NATIVE=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case ${name}
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/${pipeline}
+            -- pipeline pipeline.json)
+    set_tests_properties(${name}
+        PROPERTIES LABELS "differential;native;exact;ferry")
+endfunction()
+
+pdg_add_native_ferry_test(pdg_native_ferry_standard ferry-standard.json)
+pdg_add_native_ferry_test(pdg_native_ferry_return_summary
+    ferry-return-summary.json)
+
+add_test(NAME pdg_native_ferry_format_0
+    COMMAND ${CMAKE_COMMAND} -E env PDG_REQUIRE_NATIVE=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_native_ferry_format_0
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/hextest.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/ferry-base.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_native_ferry_format_0
+    PROPERTIES LABELS "differential;native;exact;ferry")
+
+add_test(NAME pdg_fallback_ferry_custom_matches_oracle
+    COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_fallback_ferry_custom_matches_oracle
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/ferry-custom-fallback.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_fallback_ferry_custom_matches_oracle
+    PROPERTIES LABELS "differential;fallback;exact;ferry")
+
+add_test(NAME pdg_fallback_ferry_type_widening_matches_oracle
+    COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_fallback_ferry_type_widening_matches_oracle
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/ferry-widen-fallback.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_fallback_ferry_type_widening_matches_oracle
+    PROPERTIES LABELS "differential;fallback;exact;ferry")
+
 add_test(NAME pdg_native_translate_generated_matrix
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/native_las_matrix.py

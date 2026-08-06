@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark exact default LAS translation against the pinned PDAL oracle.
+"""Benchmark exact LAS translation or a LAS pipeline against pinned PDAL.
 
 The runner treats byte identity as a precondition rather than a post-hoc
 observation.  Every warmup and measured output must have the same SHA-256,
@@ -9,6 +9,7 @@ process status, stdout, and stderr before a timing report is published.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -47,6 +48,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--oracle", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--input", required=True, type=Path)
+    parser.add_argument(
+        "--pipeline",
+        type=Path,
+        help="optional pipeline JSON whose first/last filenames are replaced",
+    )
     parser.add_argument("--input-label", required=True)
     parser.add_argument("--work-dir", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
@@ -296,14 +302,38 @@ def base_environment(oracle: Path, frozen_time_library: Path,
     return result
 
 
+def pipeline_stages(value: Any) -> list[Any]:
+    stages = value.get("pipeline") if isinstance(value, dict) else value
+    if not isinstance(stages, list) or len(stages) < 2:
+        raise BenchmarkError("pipeline must contain at least two stages")
+    if not isinstance(stages[0], dict) or not isinstance(stages[-1], dict):
+        raise BenchmarkError("pipeline reader and writer must be objects")
+    return stages
+
+
 def run_once(label: str, program: Path, input_path: Path, output_path: Path,
-             environment: dict[str, str]) -> dict[str, Any]:
+             environment: dict[str, str],
+             pipeline_template: Any | None) -> dict[str, Any]:
     env = environment.copy()
     if label == "candidate":
         env["PDG_REQUIRE_NATIVE"] = "1"
+    invocation = None
+    if pipeline_template is None:
+        command = [str(program), "translate", str(input_path), str(output_path)]
+    else:
+        pipeline = copy.deepcopy(pipeline_template)
+        stages = pipeline_stages(pipeline)
+        stages[0]["filename"] = str(input_path)
+        stages[-1]["filename"] = str(output_path)
+        invocation = output_path.with_suffix(".pipeline.json")
+        invocation.write_text(
+            json.dumps(pipeline, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        command = [str(program), "pipeline", str(invocation)]
     started = time.perf_counter_ns()
     completed = subprocess.run(
-        [str(program), "translate", str(input_path), str(output_path)],
+        command,
         cwd=output_path.parent,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -312,6 +342,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         check=False,
     )
     ended = time.perf_counter_ns()
+    if invocation is not None:
+        invocation.unlink(missing_ok=True)
     if completed.returncode != 0 or not output_path.is_file():
         raise BenchmarkError(
             f"{label} failed with status {completed.returncode}: "
@@ -353,6 +385,8 @@ def validate_paths(args: argparse.Namespace) -> None:
     ):
         if not path.is_file():
             raise BenchmarkError(f"{label} does not exist: {path}")
+    if args.pipeline is not None and not args.pipeline.is_file():
+        raise BenchmarkError(f"pipeline does not exist: {args.pipeline}")
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
             raise BenchmarkError(f"{label} is not executable: {path}")
@@ -367,6 +401,8 @@ def main() -> int:
         args.oracle = args.oracle.resolve()
         args.candidate = args.candidate.resolve()
         args.input = args.input.resolve()
+        if args.pipeline is not None:
+            args.pipeline = args.pipeline.resolve()
         args.frozen_time_library = args.frozen_time_library.resolve()
         args.work_dir = args.work_dir.resolve()
         args.report = args.report.resolve()
@@ -377,6 +413,15 @@ def main() -> int:
         input_bytes = args.input.stat().st_size
         input_las = las_metadata(args.input)
         input_hash = sha256_file(args.input)
+        pipeline_template = None
+        pipeline_template_bytes = None
+        if args.pipeline is not None:
+            pipeline_template_bytes = args.pipeline.read_bytes()
+            try:
+                pipeline_template = json.loads(pipeline_template_bytes)
+            except json.JSONDecodeError as error:
+                raise BenchmarkError(f"invalid pipeline JSON: {error}") from error
+            pipeline_stages(pipeline_template)
         repository = git_metadata(args.repo_root)
         environment = base_environment(
             args.oracle, args.frozen_time_library, args.freeze_epoch
@@ -402,7 +447,8 @@ def main() -> int:
                     for label, program in order:
                         output = temporary_path / f"{sequence:04d}-{label}.las"
                         result = run_once(
-                            label, program, args.input, output, environment
+                            label, program, args.input, output, environment,
+                            pipeline_template,
                         )
                         result.update(
                             {
@@ -439,15 +485,34 @@ def main() -> int:
         candidate_summary = sample_summary(
             candidate_seconds, input_bytes, int(input_las["point_count"])
         )
-        pipeline = {
-            "command": ["translate", "<input>", "<output>"],
-            "sha256": sha256_bytes(
-                json.dumps(
-                    ["translate", input_hash, "<output>"],
-                    separators=(",", ":"),
-                ).encode("utf-8")
-            ),
-        }
+        if pipeline_template is None:
+            pipeline = {
+                "command": ["translate", "<input>", "<output>"],
+                "sha256": sha256_bytes(
+                    json.dumps(
+                        ["translate", input_hash, "<output>"],
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                ),
+            }
+        else:
+            normalized_pipeline = copy.deepcopy(pipeline_template)
+            normalized_stages = pipeline_stages(normalized_pipeline)
+            normalized_stages[0]["filename"] = f"sha256:{input_hash}"
+            normalized_stages[-1]["filename"] = "<output>"
+            assert args.pipeline is not None
+            assert pipeline_template_bytes is not None
+            pipeline = {
+                "command": ["pipeline", "<materialized-pipeline>"],
+                "template_path": str(args.pipeline),
+                "template_sha256": sha256_bytes(pipeline_template_bytes),
+                "sha256": sha256_bytes(
+                    json.dumps(
+                        normalized_pipeline, sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                ),
+            }
         output_hash = all_runs[0]["output_sha256"]
         candidate_build_dir = args.candidate.parent.parent
         oracle_build_dir = args.oracle.parent.parent

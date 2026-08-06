@@ -1,5 +1,7 @@
 #include <pdg/Memory.hpp>
+#include <pdg/Plan.hpp>
 #include <pdg/Version.hpp>
+#include <pdg/io/LasFerry.hpp>
 #include <pdg/io/LasTranslate.hpp>
 #if PDG_HAS_CUDA
 #include <pdg/io/LasTranslateCuda.hpp>
@@ -16,7 +18,9 @@
 #include <ctime>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -84,6 +88,20 @@ std::size_t nativeWorkerLimit()
         throw std::invalid_argument(
             "PDG_NATIVE_WORKERS must be a positive integer");
     return value;
+}
+
+pdg::las::DefaultTranslationMetadata translationMetadata()
+{
+    std::time_t now;
+    std::time(&now);
+    std::uint16_t year = 1900;
+    std::uint16_t dayOfYear = 1;
+    if (const std::tm* utc = std::gmtime(&now))
+    {
+        year = static_cast<std::uint16_t>(year + utc->tm_year);
+        dayOfYear = static_cast<std::uint16_t>(dayOfYear + utc->tm_yday);
+    }
+    return {dayOfYear, year, pdg::las::oracleSoftwareId()};
 }
 
 class MappedInput
@@ -325,18 +343,8 @@ bool tryNativeTranslate(int argc, char** argv)
         if (!pdg::las::supportsDefaultTranslation(input))
             return false;
 
-        std::time_t now;
-        std::time(&now);
-        std::uint16_t year = 1900;
-        std::uint16_t dayOfYear = 1;
-        if (const std::tm* utc = std::gmtime(&now))
-        {
-            year = static_cast<std::uint16_t>(year + utc->tm_year);
-            dayOfYear = static_cast<std::uint16_t>(dayOfYear + utc->tm_yday);
-        }
-        const std::string softwareId = pdg::las::oracleSoftwareId();
-        const pdg::las::DefaultTranslationMetadata metadata{dayOfYear, year,
-                                                            softwareId};
+        const pdg::las::DefaultTranslationMetadata metadata =
+            translationMetadata();
         std::vector<std::byte> output;
 #if PDG_HAS_CUDA
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_TRANSLATE");
@@ -375,6 +383,97 @@ bool tryNativeTranslate(int argc, char** argv)
         }
         else if (!writeFileExclusive(temporaryPath, output, temporaryOwned))
             return false;
+        if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to publish native LAS output");
+        if (::unlink(temporaryPath.c_str()) == 0)
+            temporaryOwned = false;
+        return true;
+    }
+    catch (...)
+    {
+        if (temporaryOwned)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+        }
+        return false;
+    }
+}
+
+bool tryNativePipeline(int argc, char** argv)
+{
+    if (argc != 3 || std::string_view(argv[1]) != "pipeline" ||
+        std::getenv("PDG_DISABLE_NATIVE"))
+        return false;
+
+    const std::filesystem::path pipelinePath(argv[2]);
+    std::error_code error;
+    constexpr std::uintmax_t MaximumPipelineBytes = 16U * 1024U * 1024U;
+    if (!std::filesystem::is_regular_file(pipelinePath, error) || error ||
+        std::filesystem::file_size(pipelinePath, error) >
+            MaximumPipelineBytes ||
+        error)
+        return false;
+    std::ifstream pipelineInput(pipelinePath, std::ios::binary);
+    if (!pipelineInput)
+        return false;
+    const std::string pipelineText(
+        (std::istreambuf_iterator<char>(pipelineInput)),
+        std::istreambuf_iterator<char>());
+    if (pipelineInput.bad())
+        return false;
+
+    std::filesystem::path temporaryPath;
+    bool temporaryOwned = false;
+    try
+    {
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan = pdg::compilePipeline(pipelineText, dimensions);
+        const auto& stages = plan.stages();
+        if (!plan.summary().allStagesNative || stages.size() != 3 ||
+            stages[0].role != pdg::StageRole::Reader ||
+            stages[0].descriptor.type != "readers.las" ||
+            !stages[0].inputs.empty() ||
+            stages[1].role != pdg::StageRole::Filter ||
+            stages[1].descriptor.type != "filters.ferry" ||
+            stages[1].inputs != std::vector<std::size_t>{0} ||
+            stages[2].role != pdg::StageRole::Writer ||
+            stages[2].descriptor.type != "writers.las" ||
+            stages[2].inputs != std::vector<std::size_t>{1})
+            return false;
+        const auto* reader =
+            std::get_if<pdg::FileStagePlan>(&stages[0].payload);
+        const auto* ferry = std::get_if<pdg::FerryProgram>(&stages[1].payload);
+        const auto* writer =
+            std::get_if<pdg::FileStagePlan>(&stages[2].payload);
+        if (!reader || !ferry || !writer)
+            return false;
+
+        const std::filesystem::path inputPath(reader->filename);
+        const std::filesystem::path outputPath(writer->filename);
+        if (!hasLasExtension(inputPath) || !hasLasExtension(outputPath) ||
+            std::filesystem::exists(outputPath, error) || error)
+            return false;
+
+        const MappedInput mappedInput(inputPath);
+        const pdg::las::FileView input(mappedInput.bytes());
+        if (!pdg::las::supportsDefaultFerry(input, *ferry, dimensions))
+            return false;
+
+        temporaryPath = outputPath;
+        temporaryPath += ".pdg-native-" + std::to_string(::getpid());
+        if (std::filesystem::exists(temporaryPath, error) || error)
+            return false;
+        MappedOutput mappedOutput(temporaryPath,
+                                  pdg::las::defaultTranslationSize(input),
+                                  temporaryOwned);
+        pdg::las::translateDefaultInto(input, translationMetadata(),
+                                       mappedOutput.bytes(),
+                                       nativeWorkerLimit());
+        pdg::las::applyDefaultFerry(mappedOutput.bytes(), input, *ferry,
+                                    dimensions, nativeWorkerLimit());
+        mappedOutput.close();
         if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
             throw std::system_error(errno, std::generic_category(),
                                     "unable to publish native LAS output");
@@ -444,6 +543,8 @@ int main(int argc, char** argv)
         return doctor();
 
     if (tryNativeTranslate(argc, argv))
+        return 0;
+    if (tryNativePipeline(argc, argv))
         return 0;
     if (std::getenv("PDG_REQUIRE_CUDA_TRANSLATE"))
     {

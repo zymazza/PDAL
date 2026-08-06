@@ -30,11 +30,13 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   metadata.
 - Validation: release differential tests are green on a 21,970,934-point,
   790,953,999-byte derived local LAS through both the mapped Release and
-  ASan/UBSan CLIs. Host Debug/Release and sanitizer suites complete 25 checks;
-  CUDA Debug/Release suites complete 31 checks with four environment-dependent
-  cases explicitly skipped because neither a local corpus path nor a CUDA
-  device is available. Deterministic malformed-header regression tests prove
-  impossible VLR/EVLR counts are rejected before allocation.
+  ASan/UBSan CLIs. Host Debug/Release and sanitizer suites register 36 checks:
+  35 pass and only the opt-in local-corpus case skips. CUDA Debug/Release
+  register 45 checks: 38 driver-independent checks pass and the local-corpus
+  case plus six physical-device cases skip explicitly. The pinned process
+  differential suite passes all 17 translation, ferry, and fallback cases.
+  Deterministic malformed-header regression tests prove impossible VLR/EVLR
+  counts are rejected before allocation.
 - Performance: same-machine tuning trials across 2, 4, 5, 6, 8, 12, and 24
   workers selected five for the canonical copy path. Clean benchmark B0002 at
   commit `90e18d976` records a 0.140319 s median, 5.6368 GB/s, and 156.58
@@ -45,6 +47,14 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   production architecture matrix. It remains behind the D0005 experimental
   gate until its all-format/scan-angle/chunk-boundary device matrix and CUDA
   sanitizers run on the reference GPU.
+- P1 planner and ferry slice: pipeline arrays and `{pipeline:[...]}` objects
+  compile into typed reader/filter/writer DAGs with explicit tags/inputs,
+  descriptors, reverse liveness, host/device edge counts, touched-column byte
+  estimates, and strict fallback reporting. `filters.ferry` has ordered exact
+  host execution over all ten physical numeric types plus a fused CUDA
+  grid-stride program. The CLI now natively executes the conservative exact
+  three-stage LAS envelope in D0008; custom dimensions, type widening, and
+  lossy reader/writer boundaries delegate to pinned PDAL.
 - Corpus: the ignored `build/local-corpus.json` currently indexes 4,550 files
   (152,501,521,208 bytes), including 217 LAS/LAZ/COPC candidates across eight
   valid header strata and four deliberately or accidentally truncated files.
@@ -118,6 +128,10 @@ byte-for-byte across the P0 matrix, CI is green, and parse/repack benchmarks are
 recorded. The performance target remains at least 5 GB/s on the reference rig.
 
 ## P1 — Per-point planner, fusion, and exact reductions
+
+Status: in progress. Typed DAG planning, liveness/residency accounting, and the
+first exact `filters.ferry` vertical slice are implemented. The broader fused
+pointwise VM, stage catalog, physical-GPU gates, and P1 exit benchmark remain.
 
 1. Parse PDAL pipeline JSON into a typed DAG and stage descriptors.
 2. Implement dimension liveness, residency transitions, VRAM estimation,
