@@ -183,6 +183,7 @@ def main() -> int:
     ) as temporary:
         generated = Path(temporary)
         pipeline_cases = 0
+        assign_cases = 0
         for case in cases:
             fixture = generated / f"{case.name}.las"
             write_las(fixture, case)
@@ -305,9 +306,94 @@ def main() -> int:
                     )
                     return pipeline_completed.returncode
                 pipeline_cases += 1
+
+                assignments = [
+                    "Scratch = Intensity * 2 - 1",
+                    "Classification = 7 WHERE Scratch >= 0 && ReturnNumber >= 1",
+                    "PointSourceId = Intensity / 2",
+                    "UserData = Classification + NumberOfReturns",
+                ]
+                if case.point_format in (1, 3, 6, 7, 8):
+                    assignments.append(
+                        "GpsTime = GpsTime + 0.5 WHERE !isnan(GpsTime)"
+                    )
+                if case.point_format in (2, 3, 7, 8):
+                    assignments.append("Blue = Red + Green")
+                if case.point_format in (6, 7, 8):
+                    assignments.extend(
+                        [
+                            "Intensity = ScanAngleRank * 10",
+                            "Classification = ScanChannel + 3",
+                        ]
+                    )
+                assignments.append(
+                    "ReturnNumber = Classification WHERE Classification >= 1 && Classification <= 15"
+                )
+                assign_pipeline = generated / f"{case.name}-assign.json"
+                assign_pipeline.write_text(
+                    json.dumps(
+                        {
+                            "pipeline": [
+                                {
+                                    "type": "readers.las",
+                                    "filename": str(fixture.resolve()),
+                                },
+                                {
+                                    "type": "filters.assign",
+                                    "value": assignments,
+                                },
+                                {
+                                    "type": "writers.las",
+                                    "filename": "out.las",
+                                },
+                            ]
+                        },
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                assign_command = [
+                    sys.executable,
+                    str(args.differential.resolve()),
+                    "--oracle",
+                    str(args.oracle.resolve()),
+                    "--candidate",
+                    str(args.candidate.resolve()),
+                    "--case",
+                    f"generated-native-assign-{case.name}",
+                    "--work-dir",
+                    str(args.work_dir.resolve()),
+                    "--frozen-time-library",
+                    str(args.frozen_time_library.resolve()),
+                    "--",
+                    "pipeline",
+                    str(assign_pipeline.resolve()),
+                ]
+                assign_completed = subprocess.run(
+                    assign_command,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    check=False,
+                )
+                sys.stdout.buffer.write(assign_completed.stdout)
+                sys.stderr.buffer.write(assign_completed.stderr)
+                if assign_completed.returncode:
+                    failures = args.work_dir / "failures"
+                    failures.mkdir(exist_ok=True)
+                    preserved = failures / fixture.name
+                    shutil.copy2(fixture, preserved)
+                    print(
+                        f"preserved failing generated fixture: {preserved}",
+                        file=sys.stderr,
+                    )
+                    return assign_completed.returncode
+                assign_cases += 1
     print(
         f"exact native generated matrix: {len(cases)} translation cases, "
-        f"{pipeline_cases} ferry cases"
+        f"{pipeline_cases} ferry cases, {assign_cases} assign cases"
     )
     return 0
 

@@ -121,18 +121,18 @@ jobs:
         run: |
           compute-sanitizer --tool memcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
           compute-sanitizer --tool initcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
       - name: CUDA race and synchronization checks
         run: |
           compute-sanitizer --tool racecheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
           compute-sanitizer --tool synccheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
       - name: Exact CUDA CLI differential
         env:
           PDG_REQUIRE_CUDA_TRANSLATE: "1"

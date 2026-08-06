@@ -3,11 +3,13 @@ set(PDG_CORE_SOURCES
     core/dimension.cpp
     core/memory.cpp
     core/point_batch.cpp
+    expr/Expression.cpp
     io/las/Las.cpp
     io/las/LasFerry.cpp
     io/las/LasPointIo.cpp
     io/las/LasTranslate.cpp
     plan/Pipeline.cpp
+    stages/Assign.cpp
     stages/Ferry.cpp)
 
 if (PDG_ENABLE_CUDA)
@@ -15,9 +17,11 @@ if (PDG_ENABLE_CUDA)
         core/allocator.cu
         io/las/LasKernels.cu
         io/las/LasTranslateKernels.cu
+        stages/AssignKernels.cu
         stages/FerryKernels.cu)
 else()
     list(APPEND PDG_CORE_SOURCES
+        stages/AssignCudaStub.cpp
         core/cuda_stub.cpp
         stages/FerryCudaStub.cpp)
 endif()

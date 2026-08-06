@@ -11,8 +11,10 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   2.10.0); `origin` is the hosted `zymazza/PDAL` fork, whose `master` points to
   the same commit.
 - Build spine: host debug, ASan/UBSan, CUDA debug, CUDA release, and CI presets
-  exist. CUDA 13.3 compilation is green for SM 86/89/90 plus compute-90 PTX;
-  this workstation currently has no runtime-visible CUDA device.
+  exist. CUDA 13.3 compilation is green for SM 86/89/90 plus compute-90 PTX.
+  Host-access runs enumerate the installed GeForce RTX 4090 as SM 8.9 with
+  25,280,839,680 bytes; managed workspace runs require explicit host-device
+  access because the default sandbox masks NVIDIA devices.
 - Core slice: the generated 132-dimension catalog, checked coordinate model,
   lazy SoA batch, host allocator, CUDA stream-ordered pool, LAS 1.0–1.4 header
   view, host/CUDA XYZ transpose/repack paths, and pinned CUDA staging allocator
@@ -30,13 +32,16 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   metadata.
 - Validation: release differential tests are green on a 21,970,934-point,
   790,953,999-byte derived local LAS through both the mapped Release and
-  ASan/UBSan CLIs. Host Debug/Release and sanitizer suites register 36 checks:
-  35 pass and only the opt-in local-corpus case skips. CUDA Debug/Release
-  register 45 checks: 38 driver-independent checks pass and the local-corpus
-  case plus six physical-device cases skip explicitly. The pinned process
-  differential suite passes all 17 translation, ferry, and fallback cases.
-  Deterministic malformed-header regression tests prove impossible VLR/EVLR
-  counts are rejected before allocation.
+  ASan/UBSan CLIs. Host Debug/Release and sanitizer suites register 47 unit
+  checks: 46 pass and only the opt-in local-corpus case skips. CUDA
+  Debug/Release register 60 checks: 59 pass on the RTX 4090 and only the same
+  opt-in corpus case skips. The pinned process differential suite passes 21
+  CTest cases, including native assign, mixed assign/ferry fusion, host-math,
+  and conservative fallback. Its generated case expands formats 0–3 and 6–8
+  into translation, ferry, and assign matrices. Deterministic malformed-header
+  regression tests prove impossible VLR/EVLR counts are rejected before
+  allocation. All CUDA kernel families pass memcheck, initcheck, racecheck,
+  and synccheck on the physical GPU with zero reported errors or hazards.
 - Performance: same-machine tuning trials across 2, 4, 5, 6, 8, 12, and 24
   workers selected five for the canonical copy path. Clean benchmark B0002 at
   commit `90e18d976` records a 0.140319 s median, 5.6368 GB/s, and 156.58
@@ -44,20 +49,22 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   median with the same output hash.
 - CUDA translation: the complete format-7 pack kernel, integer bounds/return
   reductions, bounded pinned staging, and multi-chunk assembly compile for the
-  production architecture matrix. It remains behind the D0005 experimental
-  gate until its all-format/scan-angle/chunk-boundary device matrix and CUDA
-  sanitizers run on the reference GPU.
-- P1 planner and ferry slice: pipeline arrays and `{pipeline:[...]}` objects
+  production architecture matrix. Its all-format, scan-angle, chunk-boundary,
+  host-equivalence, and Compute Sanitizer gates pass on the RTX 4090. It
+  remains behind the D0005 experimental CLI gate pending a same-machine
+  performance win over the mapped host path.
+- P1 planner and point-program slice: pipeline arrays and
+  `{pipeline:[...]}` objects
   compile into typed reader/filter/writer DAGs with explicit tags/inputs,
   descriptors, reverse liveness, host/device edge counts, touched-column byte
-  estimates, and strict fallback reporting. `filters.ferry` has ordered exact
-  host execution over all ten physical numeric types plus a fused CUDA
-  grid-stride program. The CLI now natively executes the conservative exact
-  three-stage LAS envelope in D0008; custom dimensions, type widening, and
-  lossy reader/writer boundaries delegate to pinned PDAL. Clean benchmark
-  B0003 at commit `3f43faa7e` records a 0.343167 s median, 2.3049 GB/s, and
-  64.0241 million points/s for a 21.97-million-point ferry pipeline: 17.088x
-  the pinned oracle median with the same output hash.
+  estimates, and strict fallback reporting. `filters.assign` now has a pinned
+  grammar-compatible postfix compiler and exact ordered host VM; its bounded
+  CUDA VM covers the proven arithmetic/logical subset. Ferry mappings lower to
+  the same program, so arbitrary adjacent assign/ferry chains execute in one
+  logical-value LAS pass. Custom intermediate dimensions are supported when
+  the default writer ignores them; layout widening and lossy reader/writer
+  boundaries delegate to pinned PDAL. B0003 remains the latest committed P1
+  measurement until the fused assign/ferry benchmark is recorded.
 - Corpus: the ignored `build/local-corpus.json` currently indexes 4,550 files
   (152,501,521,208 bytes), including 217 LAS/LAZ/COPC candidates across eight
   valid header strata and four deliberately or accidentally truncated files.
@@ -132,9 +139,12 @@ recorded. The performance target remains at least 5 GB/s on the reference rig.
 
 ## P1 — Per-point planner, fusion, and exact reductions
 
-Status: in progress. Typed DAG planning, liveness/residency accounting, and the
-first exact `filters.ferry` vertical slice are implemented. The broader fused
-pointwise VM, stage catalog, physical-GPU gates, and P1 exit benchmark remain.
+Status: in progress. Typed DAG planning, liveness/residency accounting, the
+exact assign expression VM, ferry lowering, adjacent one-pass fusion, native
+LAS selection, deterministic generated oracle matrices, and RTX 4090
+correctness/sanitizer gates are implemented. The broader stage catalog,
+device-resident LAS integration, roofline profiling, and P1 exit benchmark
+remain.
 
 1. Parse PDAL pipeline JSON into a typed DAG and stage descriptors.
 2. Implement dimension liveness, residency transitions, VRAM estimation,

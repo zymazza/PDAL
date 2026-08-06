@@ -1,4 +1,5 @@
 #include <pdg/io/LasFerry.hpp>
+#include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslate.hpp>
 
 #include <gtest/gtest.h>
@@ -181,4 +182,101 @@ TEST(LasFerry, UsesConservativeExactEnvelope)
                      output, formatThree,
                      {{{true, intensity, scanAngle, false}}}, dimensions),
                  pdg::las::Error);
+}
+
+TEST(LasPointProgram, FusesOrderedAssignAndFerrySemanticsInOnePass)
+{
+    const auto bytes = readFerryFixture("las/simple.las");
+    const pdg::las::FileView input(bytes);
+    const auto baseline = pdg::las::translateDefault(input, ferryMetadata(), 1);
+    auto expected = baseline;
+    auto serial = baseline;
+    auto parallel = baseline;
+
+    pdg::DimensionRegistry dimensions;
+    const std::vector<std::string> specifications = {
+        "Scratch = Intensity * 2",
+        "Classification = Scratch / 2 WHERE Intensity <= 255",
+        "PointSourceId = Classification + 1", "X = X + 0.01",
+        "ReturnNumber = 2 WHERE Classification >= 0"};
+    const pdg::AssignProgram program =
+        pdg::compileAssignments(specifications, dimensions);
+    ASSERT_TRUE(
+        pdg::las::supportsDefaultPointProgram(input, program, dimensions));
+
+    constexpr std::size_t HeaderBytes = 375;
+    constexpr std::size_t PointBytes = 36;
+    std::uint64_t pointCount = 0;
+    const pdg::CoordinateEncoding coordinates =
+        pdg::las::FileView(baseline).header().coordinateEncoding();
+    for (std::size_t index = 0;
+         index < static_cast<std::size_t>(input.header().pointCount); ++index)
+    {
+        const std::size_t record = HeaderBytes + index * PointBytes;
+        const std::uint16_t intensity =
+            readFerryValue<std::uint16_t>(baseline, record + 12);
+        std::uint8_t classification =
+            readFerryValue<std::uint8_t>(baseline, record + 16);
+        if (intensity <= 255)
+            classification = static_cast<std::uint8_t>(intensity);
+        writeFerryValue(expected, record + 16, classification);
+        writeFerryValue(expected, record + 20,
+                        static_cast<std::uint16_t>(classification + 1U));
+
+        const std::int32_t rawX =
+            readFerryValue<std::int32_t>(baseline, record);
+        const std::int32_t assignedX =
+            coordinates.encode(0, coordinates.decode(0, rawX) + 0.01);
+        writeFerryValue(expected, record, assignedX);
+
+        const std::uint8_t packedReturns =
+            readFerryValue<std::uint8_t>(baseline, record + 14);
+        writeFerryValue(
+            expected, record + 14,
+            static_cast<std::uint8_t>((packedReturns & 0xf0U) | 0x02U));
+        ++pointCount;
+    }
+    writeFerryValue(expected, 179,
+                    readFerryValue<double>(baseline, 179) + 0.01);
+    writeFerryValue(expected, 187,
+                    readFerryValue<double>(baseline, 187) + 0.01);
+    for (std::size_t index = 0; index < 15; ++index)
+        writeFerryValue(expected, 255 + index * sizeof(std::uint64_t),
+                        index == 1 ? pointCount : 0U);
+
+    pdg::las::applyDefaultPointProgram(serial, input, program, dimensions, 1);
+    pdg::las::applyDefaultPointProgram(parallel, input, program, dimensions, 4);
+    EXPECT_EQ(serial, expected);
+    EXPECT_EQ(parallel, expected);
+}
+
+TEST(LasPointProgram, RejectsUnrepresentableInputSemanticsConservatively)
+{
+    const auto scaledBytes = readFerryFixture("las/sample_c.las");
+    const pdg::las::FileView scaled(scaledBytes);
+    pdg::DimensionRegistry coordinateDimensions;
+    const std::vector<std::string> coordinateSpecification = {"Z = X + 1"};
+    const pdg::AssignProgram coordinateProgram =
+        pdg::compileAssignments(coordinateSpecification, coordinateDimensions);
+    EXPECT_FALSE(pdg::las::supportsDefaultPointProgram(
+        scaled, coordinateProgram, coordinateDimensions));
+
+    const auto formatZeroBytes = readFerryFixture("las/hextest.las");
+    const pdg::las::FileView formatZero(formatZeroBytes);
+    pdg::DimensionRegistry gpsDimensions;
+    const std::vector<std::string> gpsSpecification = {"Intensity = GpsTime"};
+    const pdg::AssignProgram gpsProgram =
+        pdg::compileAssignments(gpsSpecification, gpsDimensions);
+    EXPECT_FALSE(pdg::las::supportsDefaultPointProgram(formatZero, gpsProgram,
+                                                       gpsDimensions));
+
+    const auto formatThreeBytes = readFerryFixture("las/simple.las");
+    const pdg::las::FileView formatThree(formatThreeBytes);
+    pdg::DimensionRegistry angleDimensions;
+    const std::vector<std::string> angleSpecification = {
+        "ScanAngleRank = Intensity"};
+    const pdg::AssignProgram angleProgram =
+        pdg::compileAssignments(angleSpecification, angleDimensions);
+    EXPECT_FALSE(pdg::las::supportsDefaultPointProgram(
+        formatThree, angleProgram, angleDimensions));
 }

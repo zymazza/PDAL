@@ -114,7 +114,9 @@ time rather than blessing writer-produced fixtures. It covers every currently
 native source format, coordinate rounding, flags, all modern scan-angle input
 values, quiet-NaN payloads, zero points, enough points to cross the host worker
 boundary, unregistered trailing bytes, and a malformed format-6 header that
-must select fallback:
+must select fallback. Each supported format also runs an ordered assign
+program with a custom intermediate, arithmetic, conditions, failed casts,
+format-specific GPS/color/scan-angle fields, and return-summary changes:
 
 ```sh
 cmake --build build/pdg-host-release \
@@ -207,7 +209,7 @@ returns status 124 unless the exact CUDA path actually produced the candidate
 artifact; this prevents an automatic host fallback from creating a false
 positive GPU result.
 
-The first P1 ferry lane checks the pinned PDAL `numericCast` contract across
+The first P1 point-program lane checks the pinned PDAL `numericCast` contract across
 all 100 source/destination physical type pairs, ordered dependencies, empty
 sources, coordinate encoding, conversion-failure preservation, and exact
 serial/parallel bytes. Whole-file process differentials cover LAS formats 0–3
@@ -215,9 +217,15 @@ and 6–8 with chained standard-field mappings, coordinate destinations, modern
 scan angles, flags, colors, bounds, and return histograms. Named fallback cases
 cover custom dimensions and upstream layout-type widening. Legacy scan-angle
 sources and noncanonical original XYZ sources are rejected by native selection
-because filters observe their pre-writer logical values. CUDA builds add all
-destination types and an 18-operation chain crossing kernel launches; those
-device cases skip explicitly until a physical GPU is visible.
+because filters observe their pre-writer logical values. Assign coverage adds
+the pinned expression grammar, all math/logical functions, new-dimension zero
+initialization, ordered conditional writes, malformed expressions, identical
+1-vs-7-worker output, a five-stage assign/ferry/assign process differential,
+and a full host-math process differential. CUDA builds add all destination
+types, ordered chains crossing kernel launches, and exact special-value bytes
+for signed zero, subnormals, extrema, infinities, quiet/signaling NaNs, and NaN
+payloads. On the RTX 4090 all device tests pass in Debug and Release, and all
+four Compute Sanitizer tools report zero errors or hazards.
 
 ### 8. Performance and roofline tests
 

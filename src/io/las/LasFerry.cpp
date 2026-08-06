@@ -2,6 +2,7 @@
 
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
+#include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslate.hpp>
 
 #include <algorithm>
@@ -396,6 +397,86 @@ void rewriteBounds(std::span<std::byte> output, std::size_t pointCount)
 }
 } // unnamed namespace
 
+bool supportsDefaultPointProgram(const FileView& input,
+                                 const AssignProgram& program,
+                                 const DimensionRegistry& dimensions) noexcept
+{
+    try
+    {
+        if (!supportsDefaultTranslation(input))
+            return false;
+        const std::uint8_t format = input.header().pointFormat;
+        std::vector<DimensionId> createdCustomDimensions;
+        for (const PointAssignment& assignment : program.assignments)
+        {
+            const DimensionDefinition* destination =
+                dimensions.find(assignment.destination);
+            if (!destination)
+                return false;
+            if (destination->standard)
+            {
+                if (!isCanonicalField(destination->id) ||
+                    !inputHasField(format, destination->id) ||
+                    destination->id ==
+                        DimensionId(StandardDimension::ScanAngleRank))
+                    return false;
+            }
+            else if (assignment.destinationCreated)
+                appendUnique(createdCustomDimensions, destination->id);
+        }
+
+        const auto validExpression = [&](const CompiledExpression& expression)
+        {
+            for (const ExpressionInstruction& instruction :
+                 expression.instructions)
+            {
+                if (instruction.op != ExpressionOp::LoadDimension)
+                    continue;
+                const DimensionDefinition* source =
+                    dimensions.find(instruction.dimension);
+                if (!source)
+                    return false;
+                if (!source->standard)
+                {
+                    if (std::find(createdCustomDimensions.begin(),
+                                  createdCustomDimensions.end(),
+                                  source->id) == createdCustomDimensions.end())
+                        return false;
+                    continue;
+                }
+                if (!isCanonicalField(source->id) ||
+                    !inputHasField(format, source->id))
+                    return false;
+                if (source->id ==
+                        DimensionId(StandardDimension::ScanAngleRank) &&
+                    format <= 3)
+                    return false;
+                if (isOneOf(source->id,
+                            {StandardDimension::X, StandardDimension::Y,
+                             StandardDimension::Z}))
+                {
+                    const std::size_t axis =
+                        source->id.value() -
+                        DimensionId(StandardDimension::X).value();
+                    if (input.header().scale[axis] != CanonicalScale ||
+                        input.header().offset[axis] != 0.0)
+                        return false;
+                }
+            }
+            return true;
+        };
+        for (const PointAssignment& assignment : program.assignments)
+            if (!validExpression(assignment.value) ||
+                !validExpression(assignment.condition))
+                return false;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 bool supportsDefaultFerry(const FileView& input, const FerryProgram& program,
                           const DimensionRegistry& dimensions) noexcept
 {
@@ -465,13 +546,14 @@ bool supportsDefaultFerry(const FileView& input, const FerryProgram& program,
     return true;
 }
 
-void applyDefaultFerry(std::span<std::byte> output, const FileView& input,
-                       const FerryProgram& program,
-                       DimensionRegistry& dimensions,
-                       std::size_t maximumHostWorkers)
+void applyDefaultPointProgram(std::span<std::byte> output,
+                              const FileView& input,
+                              const AssignProgram& program,
+                              DimensionRegistry& dimensions,
+                              std::size_t maximumHostWorkers)
 {
-    if (!supportsDefaultFerry(input, program, dimensions))
-        throw Error("ferry pipeline is outside the exact native LAS envelope");
+    if (!supportsDefaultPointProgram(input, program, dimensions))
+        throw Error("point program is outside the exact native LAS envelope");
     const FileView canonical(
         std::span<const std::byte>(output.data(), output.size()));
     const Header& header = canonical.header();
@@ -481,30 +563,33 @@ void applyDefaultFerry(std::span<std::byte> output, const FileView& input,
         header.scale != std::array<double, 3>{CanonicalScale, CanonicalScale,
                                               CanonicalScale} ||
         header.offset != std::array<double, 3>{0.0, 0.0, 0.0})
-        throw Error("ferry requires canonical default LAS translation output");
+        throw Error(
+            "point program requires canonical default LAS translation output");
     if (header.pointCount > std::numeric_limits<std::size_t>::max())
         throw Error("canonical LAS point count exceeds size_t");
     const std::size_t pointCount = static_cast<std::size_t>(header.pointCount);
-    if (program.copies.empty() || pointCount == 0)
+    if (program.assignments.empty() || pointCount == 0)
         return;
 
-    std::vector<DimensionId> touched;
+    std::vector<DimensionId> touched = program.reads;
+    for (DimensionId id : program.writes)
+        appendUnique(touched, id);
     std::array<bool, 133> writes{};
     bool writesCoordinates = false;
     bool writesReturnNumber = false;
-    for (const FerryCopy& copy : program.copies)
+    for (DimensionId destination : program.writes)
     {
-        if (copy.hasSource)
-            appendUnique(touched, copy.source);
-        appendUnique(touched, copy.destination);
-        writes.at(copy.destination.value()) = true;
-        writesCoordinates = writesCoordinates ||
-                            isOneOf(copy.destination,
-                                    {StandardDimension::X, StandardDimension::Y,
-                                     StandardDimension::Z});
+        const DimensionDefinition& definition = dimensions.require(destination);
+        if (!definition.standard)
+            continue;
+        writes.at(destination.value()) = true;
+        writesCoordinates =
+            writesCoordinates ||
+            isOneOf(destination, {StandardDimension::X, StandardDimension::Y,
+                                  StandardDimension::Z});
         writesReturnNumber =
             writesReturnNumber ||
-            copy.destination == DimensionId(StandardDimension::ReturnNumber);
+            destination == DimensionId(StandardDimension::ReturnNumber);
     }
 
     const std::size_t capacity = std::min(pointCount, BatchCapacity);
@@ -524,8 +609,9 @@ void applyDefaultFerry(std::span<std::byte> output, const FileView& input,
         const std::span<const std::byte> constRecords(records.data(),
                                                       records.size());
         for (DimensionId id : touched)
-            decodeColumn(constRecords, batch, id);
-        executeFerry(batch, program, maximumHostWorkers);
+            if (dimensions.require(id).standard)
+                decodeColumn(constRecords, batch, id);
+        executeAssign(batch, program, maximumHostWorkers);
         if (writesReturnNumber)
         {
             const std::uint8_t* values = batch.data<std::uint8_t>(
@@ -543,6 +629,19 @@ void applyDefaultFerry(std::span<std::byte> output, const FileView& input,
         for (std::size_t index = 0; index < returns.size(); ++index)
             write(output.data(), 255 + index * sizeof(std::uint64_t),
                   returns[index]);
+}
+
+void applyDefaultFerry(std::span<std::byte> output, const FileView& input,
+                       const FerryProgram& program,
+                       DimensionRegistry& dimensions,
+                       std::size_t maximumHostWorkers)
+{
+    if (!supportsDefaultFerry(input, program, dimensions))
+        throw Error("ferry pipeline is outside the exact native LAS envelope");
+    AssignProgram lowered;
+    appendFerry(lowered, program);
+    applyDefaultPointProgram(output, input, lowered, dimensions,
+                             maximumHostWorkers);
 }
 
 } // namespace pdg::las

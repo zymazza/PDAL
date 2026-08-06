@@ -132,3 +132,7 @@ ctest --preset pdg-cuda-release
 
 Run GPU tests and benchmarks only when `nvidia-smi` confirms a usable device.
 Compilation-only CUDA validation is still required when the driver is absent.
+In a managed workspace, NVIDIA devices may be masked even when the host GPU is
+healthy. A sandbox-local `cudaErrorNoDevice` is not sufficient evidence that
+hardware is absent: confirm `nvidia-smi` with approved host-device access, then
+run the GPU gates with that same access.

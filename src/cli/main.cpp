@@ -2,6 +2,7 @@
 #include <pdg/Plan.hpp>
 #include <pdg/Version.hpp>
 #include <pdg/io/LasFerry.hpp>
+#include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslate.hpp>
 #if PDG_HAS_CUDA
 #include <pdg/io/LasTranslateCuda.hpp>
@@ -431,23 +432,28 @@ bool tryNativePipeline(int argc, char** argv)
         pdg::DimensionRegistry dimensions;
         const pdg::Plan plan = pdg::compilePipeline(pipelineText, dimensions);
         const auto& stages = plan.stages();
-        if (!plan.summary().allStagesNative || stages.size() != 3 ||
+        if (!plan.summary().allStagesNative || stages.size() < 3 ||
             stages[0].role != pdg::StageRole::Reader ||
             stages[0].descriptor.type != "readers.las" ||
             !stages[0].inputs.empty() ||
-            stages[1].role != pdg::StageRole::Filter ||
-            stages[1].descriptor.type != "filters.ferry" ||
-            stages[1].inputs != std::vector<std::size_t>{0} ||
-            stages[2].role != pdg::StageRole::Writer ||
-            stages[2].descriptor.type != "writers.las" ||
-            stages[2].inputs != std::vector<std::size_t>{1})
+            stages.back().role != pdg::StageRole::Writer ||
+            stages.back().descriptor.type != "writers.las")
             return false;
+        for (std::size_t index = 1; index < stages.size(); ++index)
+        {
+            if (stages[index].inputs != std::vector<std::size_t>{index - 1U})
+                return false;
+            if (index + 1U < stages.size() &&
+                (stages[index].role != pdg::StageRole::Filter ||
+                 (stages[index].descriptor.type != "filters.ferry" &&
+                  stages[index].descriptor.type != "filters.assign")))
+                return false;
+        }
         const auto* reader =
             std::get_if<pdg::FileStagePlan>(&stages[0].payload);
-        const auto* ferry = std::get_if<pdg::FerryProgram>(&stages[1].payload);
         const auto* writer =
-            std::get_if<pdg::FileStagePlan>(&stages[2].payload);
-        if (!reader || !ferry || !writer)
+            std::get_if<pdg::FileStagePlan>(&stages.back().payload);
+        if (!reader || !writer)
             return false;
 
         const std::filesystem::path inputPath(reader->filename);
@@ -458,7 +464,24 @@ bool tryNativePipeline(int argc, char** argv)
 
         const MappedInput mappedInput(inputPath);
         const pdg::las::FileView input(mappedInput.bytes());
-        if (!pdg::las::supportsDefaultFerry(input, *ferry, dimensions))
+        pdg::AssignProgram fusedProgram;
+        for (std::size_t index = 1; index + 1U < stages.size(); ++index)
+        {
+            if (const auto* ferry =
+                    std::get_if<pdg::FerryProgram>(&stages[index].payload))
+            {
+                if (!pdg::las::supportsDefaultFerry(input, *ferry, dimensions))
+                    return false;
+                pdg::appendFerry(fusedProgram, *ferry);
+            }
+            else if (const auto* assignment = std::get_if<pdg::AssignProgram>(
+                         &stages[index].payload))
+                pdg::appendAssignments(fusedProgram, *assignment);
+            else
+                return false;
+        }
+        if (!pdg::las::supportsDefaultPointProgram(input, fusedProgram,
+                                                   dimensions))
             return false;
 
         temporaryPath = outputPath;
@@ -471,8 +494,9 @@ bool tryNativePipeline(int argc, char** argv)
         pdg::las::translateDefaultInto(input, translationMetadata(),
                                        mappedOutput.bytes(),
                                        nativeWorkerLimit());
-        pdg::las::applyDefaultFerry(mappedOutput.bytes(), input, *ferry,
-                                    dimensions, nativeWorkerLimit());
+        pdg::las::applyDefaultPointProgram(mappedOutput.bytes(), input,
+                                           fusedProgram, dimensions,
+                                           nativeWorkerLimit());
         mappedOutput.close();
         if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
             throw std::system_error(errno, std::generic_category(),

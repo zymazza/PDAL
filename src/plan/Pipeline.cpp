@@ -170,6 +170,23 @@ std::vector<std::string> ferrySpecifications(const Json& node)
     return specifications;
 }
 
+std::vector<std::string> assignSpecifications(const Json& node)
+{
+    const auto position = node.find("value");
+    if (position == node.end() || position->is_null())
+        return {};
+
+    std::vector<std::string> specifications;
+    const auto append = [&](const Json& value)
+    { specifications.push_back(requireString(value, "value")); };
+    if (position->is_array())
+        for (const Json& value : *position)
+            append(value);
+    else
+        append(*position);
+    return specifications;
+}
+
 FerryProgram compileFerry(const Json& node, DimensionRegistry& dimensions,
                           StageDescriptor& descriptor)
 {
@@ -228,6 +245,33 @@ FerryProgram compileFerry(const Json& node, DimensionRegistry& dimensions,
             appendUnique(descriptor.reads, destination->id);
         appendUnique(descriptor.writes, destination->id);
     }
+    const DimensionId x(StandardDimension::X);
+    const DimensionId y(StandardDimension::Y);
+    const DimensionId z(StandardDimension::Z);
+    descriptor.mutatesCoordinates = contains(descriptor.writes, x) ||
+                                    contains(descriptor.writes, y) ||
+                                    contains(descriptor.writes, z);
+    return program;
+}
+
+AssignProgram compileAssign(const Json& node, DimensionRegistry& dimensions,
+                            StageDescriptor& descriptor)
+{
+    AssignProgram program;
+    try
+    {
+        const std::vector<std::string> specifications =
+            assignSpecifications(node);
+        program = compileAssignments(specifications, dimensions);
+    }
+    catch (const ExpressionError& error)
+    {
+        throw PlanError(std::string("invalid filters.assign expression: ") +
+                        error.what());
+    }
+
+    descriptor.reads = program.reads;
+    descriptor.writes = program.writes;
     const DimensionId x(StandardDimension::X);
     const DimensionId y(StandardDimension::Y);
     const DimensionId z(StandardDimension::Z);
@@ -458,6 +502,28 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             }
             else
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
+        }
+        else if (type == "filters.assign")
+        {
+            stage.descriptor.kind = StageKind::Pointwise;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "value"});
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileAssign(node, dimensions, stage.descriptor);
+                stage.preferredResidency =
+                    assignSupportsExactDevice(
+                        std::get<AssignProgram>(stage.payload))
+                        ? MemoryKind::Device
+                        : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
         }
         else
         {

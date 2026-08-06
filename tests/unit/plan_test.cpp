@@ -127,6 +127,61 @@ TEST(PipelinePlan, SupportsStringShorthandAndConservativeFallback)
     }
 }
 
+TEST(PipelinePlan, CompilesNativeOrderedAssignProgram)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"([
+            "input.las",
+            {"type":"filters.assign", "tag":"calculate",
+             "value":["Scratch = Intensity * 2",
+                      "Classification = 7 WHERE Scratch >= 10"]},
+            {"type":"writers.las", "filename":"output.las",
+             "inputs":"calculate"}
+        ])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    EXPECT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Pointwise);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_FALSE(stage.descriptor.mutatesCoordinates);
+
+    const auto& program = std::get<pdg::AssignProgram>(stage.payload);
+    ASSERT_EQ(program.assignments.size(), 2U);
+    const pdg::DimensionId scratch = dimensions.require("Scratch").id;
+    EXPECT_TRUE(program.assignments[0].destinationCreated);
+    EXPECT_EQ(program.assignments[0].destination, scratch);
+    EXPECT_EQ(program.assignments[1].destination,
+              pdg::DimensionId(pdg::StandardDimension::Classification));
+    EXPECT_TRUE(contains(stage.descriptor.reads,
+                         pdg::DimensionId(pdg::StandardDimension::Intensity)));
+    EXPECT_TRUE(contains(stage.descriptor.reads, scratch));
+    EXPECT_TRUE(contains(stage.descriptor.writes, scratch));
+    EXPECT_TRUE(plan.summary().allStagesNative);
+    EXPECT_TRUE(plan.summary().fallbackReasons.empty());
+
+    pdg::DimensionRegistry coordinateDimensions;
+    const pdg::Plan coordinatePlan = pdg::compilePipeline(
+        R"(["input.las",
+             {"type":"filters.assign", "value":"X = X + 0.01"},
+             "output.las"])",
+        coordinateDimensions);
+    EXPECT_TRUE(coordinatePlan.summary().allStagesNative);
+    EXPECT_EQ(coordinatePlan.stages()[1].preferredResidency,
+              pdg::MemoryKind::Host);
+
+    pdg::DimensionRegistry mathDimensions;
+    const pdg::Plan mathPlan = pdg::compilePipeline(
+        R"json(["input.las",
+                 {"type":"filters.assign", "value":"Z = sqrt(X)"},
+                 "output.las"])json",
+        mathDimensions);
+    EXPECT_TRUE(mathPlan.summary().allStagesNative);
+    EXPECT_EQ(mathPlan.stages()[1].preferredResidency, pdg::MemoryKind::Host);
+}
+
 TEST(PipelinePlan, ResolvesExplicitInputsAndRejectsInvalidPipelines)
 {
     pdg::DimensionRegistry dimensions;
@@ -164,6 +219,10 @@ TEST(PipelinePlan, ResolvesExplicitInputsAndRejectsInvalidPipelines)
         R"(["in.las", {"type":"filters.ferry",
                          "dimensions":"X=>A=>B"}])",
         R"(["in.las", {"type":"filters.ferry", "dimensions":4}])",
+        R"(["in.las", {"type":"filters.assign", "value":4}])",
+        R"(["in.las", {"type":"filters.assign", "value":"X ="}])",
+        R"(["in.las", {"type":"filters.assign",
+                          "value":"X = 1, Y = 2"}])",
     };
 
     for (const std::string& pipeline : invalid)

@@ -164,3 +164,42 @@ their historical text.
   for the production architecture matrix and has device equivalence tests, but
   automatic device selection waits for the physical-GPU sanitizer and
   performance gate.
+
+## D0009 — Ordered point stages share one exact expression program
+
+- Date: 2026-08-06
+- Status: accepted; extends D0008 and records the physical-GPU correctness
+  outcome required by D0005
+- Context: Upstream `filters.assign` evaluates statements in declaration order
+  through double-valued expressions, preserves an existing destination when a
+  numeric cast fails, and exposes parser, NaN, coordinate, and layout details
+  that a conventional optimizing expression compiler could change. Adjacent
+  assign and ferry stages would also decode and pack the same point repeatedly
+  if implemented as independent loops. CUDA transcendental functions and even
+  unconstrained NaN arithmetic are not automatically byte-identical to the
+  host implementation.
+- Decision: Compile assign expressions to a typed postfix program and lower
+  ordered ferry mappings into that same representation. The host VM implements
+  the complete pinned grammar and math-function set. A bounded CUDA VM accepts
+  only the arithmetic, comparison, logical, and classification operations
+  proven bit-identical on the reference GPU; coordinates, transcendental
+  functions, excessive stack/program sizes, and unproven operations select the
+  exact host VM. CUDA double operations use explicit round-to-nearest
+  intrinsics, division-by-zero emits the pinned quiet-NaN bits, and unary
+  negation toggles the IEEE-754 sign bit explicitly. Linear native LAS
+  pipelines lower every adjacent assign/ferry stage into one program and make
+  one logical-value batch pass after canonical translation. Inputs whose
+  original coordinate or scan-angle semantics cannot survive canonicalization
+  still use pinned PDAL.
+- Consequences: Ordered dependencies and custom intermediate dimensions fuse
+  without changing observable output, while unsupported syntax and pipeline
+  shapes retain exact fallback. The native CLI point-program slice currently
+  uses the mapped host batch path; the CUDA VM is available for device-resident
+  batches and planner selection without forcing a transfer that has not yet
+  won a profile gate. On the GeForce RTX 4090 (SM 8.9), Debug and Release CUDA
+  suites match host bytes, including signed zero, subnormals, extrema,
+  infinities, quiet/signaling NaNs and payloads. Compute Sanitizer memcheck,
+  initcheck, racecheck, and synccheck report zero errors or hazards. D0005's
+  device-correctness prerequisite is satisfied, but automatic CUDA LAS
+  translation remains experimental until same-machine performance trials show
+  a win over the mapped host path.

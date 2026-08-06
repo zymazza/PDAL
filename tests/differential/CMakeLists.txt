@@ -52,6 +52,43 @@ pdg_add_native_ferry_test(pdg_native_ferry_standard ferry-standard.json)
 pdg_add_native_ferry_test(pdg_native_ferry_return_summary
     ferry-return-summary.json)
 
+function(pdg_add_native_point_program_test name pipeline)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -E env PDG_REQUIRE_NATIVE=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case ${name}
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/${pipeline}
+            -- pipeline pipeline.json)
+    set_tests_properties(${name}
+        PROPERTIES LABELS "differential;native;exact;point-program")
+endfunction()
+
+pdg_add_native_point_program_test(pdg_native_assign_standard
+    assign-standard.json)
+pdg_add_native_point_program_test(pdg_native_assign_ferry_fused
+    assign-ferry-fused.json)
+pdg_add_native_point_program_test(pdg_native_assign_math assign-math.json)
+
+add_test(NAME pdg_fallback_assign_coordinate_matches_oracle
+    COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_fallback_assign_coordinate_matches_oracle
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/sample_c.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/assign-coordinate-fallback.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_fallback_assign_coordinate_matches_oracle
+    PROPERTIES LABELS "differential;fallback;exact;assign")
+
 add_test(NAME pdg_native_ferry_format_0
     COMMAND ${CMAKE_COMMAND} -E env PDG_REQUIRE_NATIVE=1
         ${Python3_EXECUTABLE}

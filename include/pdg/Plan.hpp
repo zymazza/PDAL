@@ -2,6 +2,7 @@
 
 #include <pdg/Dimension.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/stages/Assign.hpp>
 #include <pdg/stages/Ferry.hpp>
 
 #include <cstddef>
@@ -75,7 +76,7 @@ struct FallbackStagePlan
 };
 
 using StagePayload =
-    std::variant<FileStagePlan, FerryProgram, FallbackStagePlan>;
+    std::variant<FileStagePlan, FerryProgram, AssignProgram, FallbackStagePlan>;
 
 struct PlannedStage
 {
