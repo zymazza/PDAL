@@ -1,0 +1,291 @@
+#include <pdg/Memory.hpp>
+#include <pdg/Version.hpp>
+#include <pdg/io/LasTranslate.hpp>
+#if PDG_HAS_CUDA
+#include <pdg/io/LasTranslateCuda.hpp>
+#endif
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+#include <fcntl.h>
+#include <unistd.h>
+
+namespace
+{
+void version()
+{
+    std::cout << "pdg " << pdg::Version << '\n'
+              << "oracle-pdal " << pdg::OracleCommit << '\n'
+              << "cuda "
+              << (pdg::cudaBackendCompiled() ? "enabled" : "disabled") << '\n';
+}
+
+int doctor()
+{
+    version();
+    if (!pdg::cudaBackendCompiled())
+        return 0;
+    try
+    {
+        const auto devices = pdg::cudaDevices();
+        std::cout << "devices " << devices.size() << '\n';
+        for (const auto& device : devices)
+            std::cout << device.ordinal << ' ' << device.name << " sm_"
+                      << device.computeMajor << device.computeMinor << ' '
+                      << device.totalMemory << '\n';
+        return devices.empty() ? 2 : 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "cuda unavailable: " << error.what() << '\n';
+        return 2;
+    }
+}
+
+bool hasLasExtension(const std::filesystem::path& path)
+{
+    std::string extension = path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char value)
+                   { return static_cast<char>(std::tolower(value)); });
+    return extension == ".las";
+}
+
+bool readFile(const std::filesystem::path& path, std::vector<std::byte>& bytes)
+{
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error) || error)
+        return false;
+    const std::uintmax_t fileBytes = std::filesystem::file_size(path, error);
+    if (error || fileBytes > std::numeric_limits<std::size_t>::max() ||
+        fileBytes > static_cast<std::uintmax_t>(
+                        std::numeric_limits<std::streamsize>::max()))
+        return false;
+    bytes.resize(static_cast<std::size_t>(fileBytes));
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return false;
+    if (!bytes.empty())
+        input.read(reinterpret_cast<char*>(bytes.data()),
+                   static_cast<std::streamsize>(bytes.size()));
+    return static_cast<bool>(input) || bytes.empty();
+}
+
+bool writeFileExclusive(const std::filesystem::path& path,
+                        std::span<const std::byte> bytes, bool& created)
+{
+    created = false;
+    int descriptor =
+        ::open(path.c_str(),
+               O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
+    if (descriptor < 0)
+        return false;
+    created = true;
+    std::size_t written = 0;
+    try
+    {
+        while (written < bytes.size())
+        {
+            const std::size_t remaining = bytes.size() - written;
+            const std::size_t chunk = std::min(
+                remaining,
+                static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
+            const ssize_t result =
+                ::write(descriptor, bytes.data() + written, chunk);
+            if (result < 0 && errno == EINTR)
+                continue;
+            if (result <= 0)
+                throw std::system_error(result < 0 ? errno : EIO,
+                                        std::generic_category(),
+                                        "unable to write native LAS output");
+            written += static_cast<std::size_t>(result);
+        }
+        const int closeResult = ::close(descriptor);
+        descriptor = -1;
+        if (closeResult != 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to close native LAS output");
+    }
+    catch (...)
+    {
+        if (descriptor >= 0)
+            ::close(descriptor);
+        throw;
+    }
+    return true;
+}
+
+bool tryNativeTranslate(int argc, char** argv)
+{
+    if (argc != 4 || std::string_view(argv[1]) != "translate" ||
+        std::getenv("PDG_DISABLE_NATIVE"))
+        return false;
+#if !PDG_HAS_CUDA
+    if (std::getenv("PDG_REQUIRE_CUDA_TRANSLATE"))
+        return false;
+#endif
+
+    const std::filesystem::path inputPath(argv[2]);
+    const std::filesystem::path outputPath(argv[3]);
+    if (!hasLasExtension(inputPath) || !hasLasExtension(outputPath))
+        return false;
+    std::error_code error;
+    if (std::filesystem::exists(outputPath, error) || error)
+        return false;
+
+    std::filesystem::path temporaryPath;
+    bool temporaryOwned = false;
+    try
+    {
+        std::vector<std::byte> inputBytes;
+        if (!readFile(inputPath, inputBytes))
+            return false;
+        const pdg::las::FileView input(inputBytes);
+        if (!pdg::las::supportsDefaultTranslation(input))
+            return false;
+
+        std::time_t now;
+        std::time(&now);
+        std::uint16_t year = 1900;
+        std::uint16_t dayOfYear = 1;
+        if (const std::tm* utc = std::gmtime(&now))
+        {
+            year = static_cast<std::uint16_t>(year + utc->tm_year);
+            dayOfYear = static_cast<std::uint16_t>(dayOfYear + utc->tm_yday);
+        }
+        const std::string softwareId = pdg::las::oracleSoftwareId();
+        const pdg::las::DefaultTranslationMetadata metadata{dayOfYear, year,
+                                                            softwareId};
+        std::vector<std::byte> output;
+#if PDG_HAS_CUDA
+        const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_TRANSLATE");
+        if ((std::getenv("PDG_EXPERIMENTAL_CUDA_TRANSLATE") || requireCuda) &&
+            pdg::las::supportsDefaultCudaTranslation(input))
+        {
+            try
+            {
+                output = pdg::las::translateDefaultCuda(input, metadata);
+            }
+            catch (const pdg::CudaError&)
+            {
+                if (requireCuda)
+                    throw;
+                // Until the GPU performance gate is decided, an unavailable
+                // device or runtime falls through to the exact native host
+                // path.
+            }
+        }
+        if (requireCuda && output.empty())
+            throw pdg::las::Error(
+                "requested input is outside the exact CUDA envelope");
+#endif
+        if (output.empty())
+            output = pdg::las::translateDefault(input, metadata);
+        temporaryPath = outputPath;
+        temporaryPath += ".pdg-native-" + std::to_string(::getpid());
+        if (std::filesystem::exists(temporaryPath, error) || error)
+            return false;
+        if (!writeFileExclusive(temporaryPath, output, temporaryOwned))
+            return false;
+        if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to publish native LAS output");
+        if (::unlink(temporaryPath.c_str()) == 0)
+            temporaryOwned = false;
+        return true;
+    }
+    catch (...)
+    {
+        if (temporaryOwned)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+        }
+        return false;
+    }
+}
+
+std::filesystem::path oraclePath(const char* executable)
+{
+    if (const char* configured = std::getenv("PDG_ORACLE_PDAL");
+        configured && *configured)
+        return configured;
+
+    std::error_code error;
+    std::filesystem::path self =
+        std::filesystem::read_symlink("/proc/self/exe", error);
+    if (error)
+        self = std::filesystem::absolute(executable, error);
+    if (error || self.empty())
+        return "pdal";
+    return self.parent_path() / "pdal";
+}
+
+int runOracle(int argc, char** argv)
+{
+    const std::filesystem::path oracle = oraclePath(argv[0]);
+    const std::string program = oracle.string();
+    std::vector<char*> arguments;
+    arguments.reserve(static_cast<std::size_t>(argc) + 1U);
+    arguments.push_back(const_cast<char*>(program.c_str()));
+    for (int index = 1; index < argc; ++index)
+        arguments.push_back(argv[index]);
+    arguments.push_back(nullptr);
+
+    if (oracle.has_parent_path())
+        ::execv(program.c_str(), arguments.data());
+    else
+        ::execvp(program.c_str(), arguments.data());
+
+    const int error = errno;
+    std::cerr << "pdg: unable to execute pinned PDAL fallback " << program
+              << ": " << std::strerror(error) << '\n';
+    return error == ENOENT ? 127 : 126;
+}
+} // unnamed namespace
+
+int main(int argc, char** argv)
+{
+    const std::string_view command = argc > 1 ? argv[1] : "";
+    if (command == "version")
+    {
+        version();
+        return 0;
+    }
+    if (command == "doctor")
+        return doctor();
+
+    if (tryNativeTranslate(argc, argv))
+        return 0;
+    if (std::getenv("PDG_REQUIRE_CUDA_TRANSLATE"))
+    {
+        std::cerr << "pdg: required exact CUDA translation path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_NATIVE"))
+    {
+        std::cerr << "pdg: requested command is outside the proven native "
+                     "compatibility envelope\n";
+        return 125;
+    }
+
+    return runOracle(argc, argv);
+}

@@ -1,0 +1,17 @@
+PDG native compatibility implementation notices
+=================================================
+
+The native LAS reader/writer compatibility behavior in `src/io/las` is
+behaviorally derived from the upstream PDAL implementation pinned in
+`cmake/pdg-oracle.cmake`, particularly:
+
+- `io/LasReader.cpp`
+- `io/LasWriter.cpp`
+- `io/private/las/Header.cpp`
+- `io/private/las/Summary.cpp`
+- `io/private/las/Utils.cpp`
+
+Those upstream files are Copyright their respective PDAL contributors and are
+distributed under PDAL's BSD 3-Clause license. The complete license text is in
+`LICENSE.txt` at the repository root. This notice does not imply endorsement by
+PDAL or its contributors.

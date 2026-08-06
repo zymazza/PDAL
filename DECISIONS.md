@@ -1,0 +1,112 @@
+# Decisions
+
+This log is append-only. New entries may supersede older ones but must not edit
+their historical text.
+
+## D0001 — Upstream-backed implementation branch
+
+- Date: 2026-08-05
+- Status: accepted
+- Context: The project specification calls for a ground-up CUDA-native engine,
+  while the requested starting point is a fork of PDAL.
+- Decision: Seed `gpu-main` from `PDAL/PDAL` master and keep the official
+  repository as `upstream`. Build `pdg` alongside the pinned upstream code so
+  it remains available as the conformance oracle and CPU fallback. New public
+  APIs live under the `pdg` namespace and spec-defined directories; they do not
+  masquerade as an endorsed upstream PDAL release.
+- Consequences: The initial tree is larger than a clean-room repository, but
+  exact differential testing, fallback coverage, attribution, and upstream
+  synchronization are substantially safer. Public naming remains a release
+  gate.
+
+## D0002 — Byte-for-byte compatibility is the default contract
+
+- Date: 2026-08-05
+- Status: accepted; supersedes conflicting compatibility language in spec v0.1
+- Context: Spec v0.1 permits reordered output, floating atomic
+  nondeterminism, and tiered numeric/statistical agreement. The project owner
+  subsequently required the final product to be bit-for-bit identical to
+  current PDAL outputs.
+- Decision: Pin a specific upstream PDAL commit and execution environment as
+  the oracle. Default mode must reproduce all observable bytes and failures.
+  When an exact CUDA path does not yet exist, use the pinned host fallback.
+  Potentially faster reordering, approximate math, or nondeterministic atomics
+  are allowed only in an explicit `--fast` mode with separately labeled tests
+  and benchmarks.
+- Consequences: Some GPU algorithms will need fixed operation order, integer
+  accumulation, deterministic tie-breaking, or host execution and may miss the
+  original speed targets. Optimization now means maximum throughput under the
+  exactness constraint. The oracle is deliberately pinned because the phrase
+  "current PDAL" is otherwise non-reproducible as upstream changes.
+
+## D0003 — PDG-only CLI commands use an explicit namespace boundary
+
+- Date: 2026-08-05
+- Status: accepted
+- Context: The product needs diagnostics and benchmarking commands that have
+  no upstream PDAL equivalent, while standard PDAL invocations—including no
+  arguments and `--version`—are part of the exact compatibility surface.
+- Decision: Standard PDAL commands and flags retain oracle behavior. Product
+  extensions are explicit command names, currently `pdg version` and
+  `pdg doctor`, with future `pdg bench` and `--fast` behavior documented before
+  activation. They are not presented as byte-compatible PDAL invocations.
+- Consequences: Scripts can use normal PDAL syntax and receive exact fallback
+  behavior during incremental delivery. Product diagnostics remain available
+  without silently shadowing a standard flag.
+
+## D0004 — Native execution is gated by a proven compatibility envelope
+
+- Date: 2026-08-05
+- Status: accepted
+- Context: Upstream LAS behavior includes not only record conversion but also
+  warnings for malformed-yet-readable headers, VLR/EVLR handling, SRS rules,
+  overwrite semantics, and option-dependent defaults. Accelerating a broader
+  input set before reproducing those observables would violate D0002.
+- Decision: The first native path handles only the default three-argument
+  `translate` form, absent output, uncompressed `.las` input, no VLRs or
+  EVLRs, valid format/version combinations, formats 0–3 and 6–8, and the
+  required WKT flag for formats 6–8. Everything else executes the pinned PDAL
+  oracle. Expansion requires a differential test that proves output,
+  diagnostics, and status for the new boundary.
+- Consequences: The accelerated surface starts deliberately narrow but is
+  safe by construction. Generated malformed cases guard fallback selection,
+  while valid generated and real-corpus cases guard the native path. The
+  envelope can grow monotonically without weakening default compatibility.
+
+## D0005 — CUDA LAS translation remains experimental until the GPU gate runs
+
+- Date: 2026-08-05
+- Status: accepted
+- Context: This workstation compiles CUDA 13.3 code but its NVIDIA driver does
+  not expose a device. Enabling an unmeasured GPU path by default could make
+  the already-fast exact host path slower or ship a device-only correctness
+  defect.
+- Decision: Compile a complete CUDA record converter for canonical 0.01-scale,
+  zero-offset inputs in the D0004 formats. It uses bounded pinned staging,
+  stream-ordered device allocations, integer min/max and return-count
+  reductions, and full format-7 record emission. The public CUDA API and
+  device test matrix are available now; CLI selection requires the internal
+  `PDG_EXPERIMENTAL_CUDA_TRANSLATE` environment gate. Automatic selection is
+  prohibited until the RTX 4090 lane passes exact differential tests,
+  memcheck/racecheck/initcheck/synccheck, and same-machine performance trials.
+- Consequences: CUDA development and CI compilation continue without risking
+  default behavior. A missing driver or runtime error under the experimental
+  CLI gate falls back to the exact native host path. The first implementation
+  is deliberately bounded and single-stream; overlap and automatic thresholds
+  follow profile evidence rather than assumption.
+
+## D0006 — Reader robustness uses deterministic generated matrices
+
+- Date: 2026-08-06
+- Status: accepted
+- Context: Reader robustness still needs adversarial boundary coverage, but
+  mutation-based campaigns create avoidable workflow and review friction for
+  this geospatial performance project.
+- Decision: Use declarative structure-aware generators, exhaustive field
+  boundary matrices, sanitizers, read-only corpus replay, and named regression
+  recipes. Each case has bounded input size and work, a fixed seed or explicit
+  byte recipe, and oracle-consistent acceptance/rejection criteria.
+- Consequences: Failures remain exactly reproducible and reviewable without a
+  mutation engine. Weekly stress expands enumerated combinations and fault
+  injection; parser changes cannot land without preserving every prior named
+  regression.

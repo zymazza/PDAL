@@ -1,0 +1,131 @@
+# PDAL-GPU agent guide
+
+This repository is an upstream-backed fork of PDAL for a CUDA-native engine
+whose working CLI and namespace are `pdg`. Read this file first, then read
+`spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`, and
+`docs/testing-strategy.md` before changing code.
+
+## Non-negotiable priorities
+
+1. The default compatibility mode reproduces the pinned upstream PDAL oracle
+   byte-for-byte, including output files, metadata, point order, stdout,
+   stderr, and exit status where applicable.
+2. Speed is optimized subject to that compatibility contract. A stage that
+   cannot yet be exact must use the upstream/host fallback in compatibility
+   mode. Relaxed floating-point or ordering semantics belong behind an
+   explicit `--fast` mode and must never silently change defaults.
+3. No performance claim is accepted without a same-machine PDAL baseline,
+   profile evidence, and an append-only entry in `BENCHMARKS.md`.
+4. GPU stages share the planner-owned spatial index. A stage must never build
+   a private k-d tree, grid, or BVH.
+5. Preserve upstream licensing and attribution. Never introduce LASzip or
+   other incompatible code.
+
+The exact-output requirement supersedes the looser order-insensitive and
+numeric-tolerance language in `spec.md`. See decision D0002.
+
+## Upstream and branch policy
+
+- `upstream` is `https://github.com/PDAL/PDAL.git`.
+- `origin` is the hosted fork at `https://github.com/zymazza/PDAL.git`.
+- The compatibility oracle is pinned in `cmake/pdg-oracle.cmake`; update it
+  only with a decision entry and regenerated golden manifests.
+- GPU work happens on `gpu-main` or a short-lived branch based on it.
+- Keep upstream PDAL buildable. Its library and CLI are the differential
+  oracle until a separately pinned oracle container replaces them.
+- Do not copy an upstream implementation into CUDA without retaining BSD
+  attribution in `NOTICE` and citing the relevant source or paper.
+
+## Required work loop
+
+1. Identify the smallest phase item from `IMPLEMENTATION_PLAN.md`.
+2. Write the differential or numeric test first. For exact stages, capture the
+   upstream bytes and diagnostics before implementing the accelerated path.
+3. Implement the smallest complete vertical slice: descriptor, planner data,
+   implementation, fallback, tests, benchmark entry, and documentation.
+4. Build and run the narrow tests, then the relevant corpus tier.
+5. Run sanitizers appropriate to the change. CUDA code must pass
+   compute-sanitizer memcheck and racecheck on a GPU runner.
+6. Profile before optimizing. Record the limiting resource and roofline gap.
+7. Append results or deviations to `BENCHMARKS.md` or `DECISIONS.md`; never
+   rewrite prior entries.
+
+## Definition of done for a stage
+
+- PDAL-compatible stage name, options, defaults, errors, and descriptor.
+- Correct planner metadata: reads, writes, kind, index request, maximum radius,
+  ordering behavior, and XYZ invalidation.
+- Default mode is byte-identical to the pinned oracle across its fixture
+  matrix, or explicitly selects the host fallback.
+- `--fast` differences, if any, are documented and separately tested.
+- NVTX ranges cover the stage and every CUDA runtime call uses
+  `PDG_CUDA_CHECK`.
+- Unit, differential, property, determinism, and malformed-input tests exist
+  as applicable.
+- An nvbench or google-benchmark case and same-machine upstream baseline exist.
+- The public stage page documents parity, fallback behavior, and performance.
+- Host sanitizers and compute-sanitizer are clean.
+
+## CUDA and C++ rules
+
+- C++20 host code and the nvcc-supported C++20 subset only.
+- CUDA 12.4 or newer. Production architecture set: real code for SM 86, 89,
+  and 90 plus PTX for forward compatibility.
+- No raw `cudaMalloc`/`cudaFree` outside `src/core/allocator*`.
+- No managed/UVM allocation in a hot path.
+- Use RAII for streams, events, allocations, modules, and library handles.
+- Use stream-ordered allocation and async pinned transfers.
+- Use grid-stride loops by default. Explain every `__launch_bounds__` choice.
+- Prefer CUB/CCCL/libcu++; a custom primitive needs a benchmark showing why.
+- Keep fp64 out of neighborhood inner loops. Exact mode may use integer,
+  fixed-order, or host computation when required to match the oracle.
+- Never synchronize the device merely to simplify ownership. Model lifetime
+  with streams/events and test it.
+
+## Data and testing
+
+- Public, redistributable fixtures live in `tests/data` with license and source
+  metadata.
+- Large or private local fixtures stay outside Git. Register only their path,
+  size, hash, format, and provenance status in a generated local manifest.
+- Useful local corpora include `/home/zy/dev/adklr`, `/home/zy/dev/veil`,
+  `/home/zy/dev/snow-road-twin`, related projects under `/home/zy/dev`, and
+  geospatial files under `/home/zy/Downloads`.
+- Never upload, commit, rename, or modify corpus files. Tests write derived
+  artifacts only below the configured build directory or `/tmp`.
+- A differential failure must report the first differing byte and, for LAS,
+  the decoded header/VLR/EVLR/point-record field responsible.
+- Never bless new golden output merely because the implementation changed.
+  Regeneration requires an intentional oracle update.
+
+## Repository hygiene
+
+- Preserve unrelated user changes and upstream behavior.
+- Use `rg`/`rg --files` for discovery.
+- Keep public headers minimal and implementation details under `src/`.
+- Update `DECISIONS.md` for spec deviations, gate outcomes, oracle changes, or
+  compatibility/performance tradeoffs.
+- Update `BENCHMARKS.md` only with reproducible measured results; label machines,
+  builds, datasets, modes, and commit SHAs.
+- Do not claim a phase exit until every stated exit test is green.
+
+## Initial commands
+
+The maintained presets are introduced in P0. The intended workflow is:
+
+```sh
+cmake --preset pdg-host-debug
+cmake --build --preset pdg-host-debug
+ctest --preset pdg-host-debug
+
+cmake --build build/pdg-host-debug \
+  --target pdg_differential_prerequisites
+ctest --test-dir build/pdg-host-debug -L differential --output-on-failure
+
+cmake --preset pdg-cuda-release
+cmake --build --preset pdg-cuda-release
+ctest --preset pdg-cuda-release
+```
+
+Run GPU tests and benchmarks only when `nvidia-smi` confirms a usable device.
+Compilation-only CUDA validation is still required when the driver is absent.

@@ -100,6 +100,15 @@ add_feature_info("SPZ plugin" BUILD_PLUGIN_SPZ
 option(BUILD_TOOLS_LASDUMP "Choose if lasdump tool should be built" TRUE)
 option(BUILD_TOOLS_NITFWRAP "Choose if nitfwrap tool should be built" FALSE)
 
+option(WITH_PDG
+    "Build the experimental CUDA-native PDG engine" FALSE)
+option(PDG_ENABLE_CUDA
+    "Compile CUDA backends for PDG" TRUE)
+option(PDG_BUILD_TESTS
+    "Build PDG unit and differential tests" TRUE)
+option(PDG_WARNINGS_AS_ERRORS
+    "Treat compiler warnings in PDG-owned targets as errors" FALSE)
+
 option(WITH_TESTS
     "Choose if PDAL unit tests should be built" TRUE)
 add_feature_info("Unit tests" WITH_TESTS "PDAL unit tests")

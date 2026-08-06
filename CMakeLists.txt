@@ -161,6 +161,7 @@ if (WITH_TESTS)
     include (${PDAL_CMAKE_DIR}/gtest.cmake)
     add_subdirectory(test)
 endif()
+
 add_subdirectory(dimbuilder)
 add_subdirectory(vendor/arbiter)
 add_subdirectory(vendor/schema-validator)
@@ -407,6 +408,34 @@ install(FILES ${PDAL_CMAKE_DIR}/pluginmacros.cmake
         GROUP_READ WORLD_READ OWNER_READ
         OWNER_WRITE
 )
+
+# PDG is added after upstream targets so its differential tests and host
+# fallback can refer to the pinned `pdal` executable directly.
+if (WITH_PDG)
+    if (CMAKE_VERSION VERSION_LESS 3.28)
+        message(FATAL_ERROR "PDG requires CMake 3.28 or newer")
+    endif()
+
+    include(${PDAL_CMAKE_DIR}/pdg-oracle.cmake)
+
+    if (PDG_ENABLE_CUDA)
+        enable_language(CUDA)
+        find_package(CUDAToolkit 12.4 REQUIRED)
+    endif()
+
+    if (PDG_BUILD_TESTS)
+        enable_testing()
+        if (NOT TARGET GTest::gtest)
+            include(${PDAL_CMAKE_DIR}/gtest.cmake)
+        endif()
+    endif()
+
+    add_subdirectory(src)
+    if (PDG_BUILD_TESTS)
+        add_subdirectory(tests/unit)
+        add_subdirectory(tests/differential)
+    endif()
+endif()
 
 #
 # CPACK

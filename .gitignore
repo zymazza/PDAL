@@ -105,7 +105,9 @@ Makefile
 doc/build
 /bin/
 /lib/
-/include/
+/include/*
+!/include/pdg/
+!/include/pdg/**
 test/unit/CMakeScripts/
 test/unit/TestConfig.hpp
 *.pyc

@@ -1,0 +1,531 @@
+#!/usr/bin/env python3
+"""Benchmark exact default LAS translation against the pinned PDAL oracle.
+
+The runner treats byte identity as a precondition rather than a post-hoc
+observation.  Every warmup and measured output must have the same SHA-256,
+process status, stdout, and stderr before a timing report is published.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import platform
+import statistics
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+
+class BenchmarkError(RuntimeError):
+    """Raised when the comparison is invalid or exactness is lost."""
+
+
+def positive(value: str) -> int:
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("value must be positive")
+    return parsed
+
+
+def nonnegative(value: str) -> int:
+    parsed = int(value)
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("value must be nonnegative")
+    return parsed
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--oracle", required=True, type=Path)
+    parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--input", required=True, type=Path)
+    parser.add_argument("--input-label", required=True)
+    parser.add_argument("--work-dir", required=True, type=Path)
+    parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--runs", type=positive, default=15)
+    parser.add_argument("--warmups", type=nonnegative, default=2)
+    parser.add_argument("--frozen-time-library", required=True, type=Path)
+    parser.add_argument("--freeze-epoch", type=int, default=1_704_067_200)
+    return parser.parse_args()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def command_output(command: list[str], cwd: Path | None = None) -> str | None:
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return None
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.decode("utf-8", errors="replace").strip()
+
+
+def read_optional(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+
+
+def las_metadata(path: Path) -> dict[str, int | str]:
+    with path.open("rb") as stream:
+        header = stream.read(375)
+    if len(header) < 227 or header[:4] != b"LASF":
+        raise BenchmarkError(f"input is not a complete LAS header: {path}")
+    version_major = header[24]
+    version_minor = header[25]
+    point_format = header[104] & 0x3F
+    record_bytes = struct.unpack_from("<H", header, 105)[0]
+    legacy_count = struct.unpack_from("<I", header, 107)[0]
+    if version_major == 1 and version_minor >= 4 and len(header) >= 255:
+        point_count = struct.unpack_from("<Q", header, 247)[0]
+    else:
+        point_count = legacy_count
+    return {
+        "version": f"{version_major}.{version_minor}",
+        "point_format": point_format,
+        "point_record_bytes": record_bytes,
+        "point_count": point_count,
+    }
+
+
+def percentile(samples: list[float], fraction: float) -> float:
+    ordered = sorted(samples)
+    if len(ordered) == 1:
+        return ordered[0]
+    position = fraction * (len(ordered) - 1)
+    low = math.floor(position)
+    high = math.ceil(position)
+    if low == high:
+        return ordered[low]
+    weight = position - low
+    return ordered[low] * (1.0 - weight) + ordered[high] * weight
+
+
+def sample_summary(seconds: list[float], input_bytes: int,
+                   point_count: int) -> dict[str, Any]:
+    median = statistics.median(seconds)
+    return {
+        "seconds": seconds,
+        "median_seconds": median,
+        "p5_seconds": percentile(seconds, 0.05),
+        "p95_seconds": percentile(seconds, 0.95),
+        "minimum_seconds": min(seconds),
+        "maximum_seconds": max(seconds),
+        "median_input_gb_per_second": input_bytes / median / 1_000_000_000,
+        "median_million_points_per_second": point_count / median / 1_000_000,
+    }
+
+
+def parse_cache(build_dir: Path) -> dict[str, str]:
+    wanted = {
+        "CMAKE_BUILD_TYPE",
+        "CMAKE_CXX_COMPILER",
+        "CMAKE_CXX_COMPILER_VERSION",
+        "CMAKE_CXX_FLAGS",
+        "CMAKE_CXX_FLAGS_RELEASE",
+        "CMAKE_CUDA_COMPILER",
+        "CMAKE_CUDA_FLAGS",
+        "CMAKE_CUDA_FLAGS_RELEASE",
+        "CMAKE_CUDA_ARCHITECTURES",
+        "PDG_ENABLE_CUDA",
+        "WITH_PDG",
+    }
+    result: dict[str, str] = {}
+    try:
+        lines = (build_dir / "CMakeCache.txt").read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+    except OSError:
+        return result
+    for line in lines:
+        if not line or line.startswith(("#", "//")) or "=" not in line:
+            continue
+        key_type, value = line.split("=", 1)
+        key = key_type.split(":", 1)[0]
+        if key in wanted:
+            result[key] = value
+    return result
+
+
+def git_metadata(repo_root: Path) -> dict[str, Any]:
+    head = command_output(["git", "rev-parse", "HEAD"], repo_root)
+    upstream = command_output(
+        ["git", "rev-parse", "upstream/master"], repo_root
+    )
+    branch = command_output(
+        ["git", "branch", "--show-current"], repo_root
+    )
+    diff = subprocess.run(
+        ["git", "diff", "--binary", "HEAD"],
+        cwd=repo_root,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if diff.returncode != 0:
+        raise BenchmarkError("unable to capture the working-tree diff")
+    untracked_output = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+        cwd=repo_root,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if untracked_output.returncode != 0:
+        raise BenchmarkError("unable to enumerate untracked source files")
+    digest = hashlib.sha256()
+    digest.update(b"tracked-diff\0")
+    digest.update(diff.stdout)
+    untracked: list[str] = []
+    for encoded in untracked_output.stdout.split(b"\0"):
+        if not encoded:
+            continue
+        relative = encoded.decode("utf-8", errors="surrogateescape")
+        path = repo_root / relative
+        if not path.is_file():
+            continue
+        untracked.append(relative)
+        digest.update(b"untracked\0")
+        digest.update(encoded)
+        digest.update(b"\0")
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                digest.update(block)
+    dirty = bool(diff.stdout or untracked)
+    return {
+        "head": head,
+        "upstream_master": upstream,
+        "branch": branch,
+        "dirty": dirty,
+        "working_tree_sha256": digest.hexdigest() if dirty else None,
+        "untracked_file_count": len(untracked),
+    }
+
+
+def machine_metadata(work_dir: Path) -> dict[str, Any]:
+    cpu_model = None
+    cpuinfo = read_optional(Path("/proc/cpuinfo"))
+    if cpuinfo:
+        for line in cpuinfo.splitlines():
+            if line.startswith("model name") and ":" in line:
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+    mem_total = None
+    meminfo = read_optional(Path("/proc/meminfo"))
+    if meminfo:
+        for line in meminfo.splitlines():
+            if line.startswith("MemTotal:"):
+                mem_total = line.split(":", 1)[1].strip()
+                break
+    gpu = command_output(
+        [
+            "nvidia-smi",
+            "--query-gpu=name,driver_version,memory.total",
+            "--format=csv,noheader",
+        ]
+    )
+    toolkit = command_output(["nvcc", "--version"])
+    storage = command_output(
+        ["findmnt", "-T", str(work_dir), "-n", "-o", "SOURCE,FSTYPE,OPTIONS"]
+    )
+    return {
+        "platform": platform.platform(),
+        "kernel": platform.release(),
+        "cpu_model": cpu_model,
+        "logical_cpu_count": os.cpu_count(),
+        "allowed_cpu_count": len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else None,
+        "memory_total": mem_total,
+        "storage": storage,
+        "gpu": gpu,
+        "cuda_toolkit": toolkit,
+        "scaling_governor": read_optional(
+            Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+        ),
+    }
+
+
+def base_environment(oracle: Path, frozen_time_library: Path,
+                     freeze_epoch: int) -> dict[str, str]:
+    result = os.environ.copy()
+    result.update(
+        {
+            "LC_ALL": "C",
+            "TZ": "UTC",
+            "PDG_ORACLE_PDAL": str(oracle),
+            "PDG_FROZEN_EPOCH": str(freeze_epoch),
+        }
+    )
+    preload = str(frozen_time_library)
+    if result.get("LD_PRELOAD"):
+        preload += ":" + result["LD_PRELOAD"]
+    result["LD_PRELOAD"] = preload
+    result.pop("PDG_DISABLE_NATIVE", None)
+    result.pop("PDG_REQUIRE_NATIVE", None)
+    return result
+
+
+def run_once(label: str, program: Path, input_path: Path, output_path: Path,
+             environment: dict[str, str]) -> dict[str, Any]:
+    env = environment.copy()
+    if label == "candidate":
+        env["PDG_REQUIRE_NATIVE"] = "1"
+    started = time.perf_counter_ns()
+    completed = subprocess.run(
+        [str(program), "translate", str(input_path), str(output_path)],
+        cwd=output_path.parent,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    ended = time.perf_counter_ns()
+    if completed.returncode != 0 or not output_path.is_file():
+        raise BenchmarkError(
+            f"{label} failed with status {completed.returncode}: "
+            + completed.stderr.decode("utf-8", errors="replace")
+        )
+    result = {
+        "label": label,
+        "seconds": (ended - started) / 1_000_000_000,
+        "returncode": completed.returncode,
+        "stdout_sha256": sha256_bytes(completed.stdout),
+        "stderr_sha256": sha256_bytes(completed.stderr),
+        "stdout_bytes": len(completed.stdout),
+        "stderr_bytes": len(completed.stderr),
+        "output_bytes": output_path.stat().st_size,
+        "output_sha256": sha256_file(output_path),
+    }
+    output_path.unlink()
+    return result
+
+
+def exact_signature(result: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        result["returncode"],
+        result["stdout_sha256"],
+        result["stderr_sha256"],
+        result["stdout_bytes"],
+        result["stderr_bytes"],
+        result["output_bytes"],
+        result["output_sha256"],
+    )
+
+
+def validate_paths(args: argparse.Namespace) -> None:
+    for label, path in (
+        ("oracle", args.oracle),
+        ("candidate", args.candidate),
+        ("input", args.input),
+        ("frozen-time library", args.frozen_time_library),
+    ):
+        if not path.is_file():
+            raise BenchmarkError(f"{label} does not exist: {path}")
+    for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
+        if not os.access(path, os.X_OK):
+            raise BenchmarkError(f"{label} is not executable: {path}")
+    if args.report.exists():
+        raise BenchmarkError(f"refusing to overwrite benchmark report: {args.report}")
+
+
+def main() -> int:
+    args = parse_args()
+    try:
+        args.repo_root = args.repo_root.resolve()
+        args.oracle = args.oracle.resolve()
+        args.candidate = args.candidate.resolve()
+        args.input = args.input.resolve()
+        args.frozen_time_library = args.frozen_time_library.resolve()
+        args.work_dir = args.work_dir.resolve()
+        args.report = args.report.resolve()
+        validate_paths(args)
+        args.work_dir.mkdir(parents=True, exist_ok=True)
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+
+        input_bytes = args.input.stat().st_size
+        input_las = las_metadata(args.input)
+        input_hash = sha256_file(args.input)
+        repository = git_metadata(args.repo_root)
+        environment = base_environment(
+            args.oracle, args.frozen_time_library, args.freeze_epoch
+        )
+        load_before = os.getloadavg() if hasattr(os, "getloadavg") else None
+
+        all_runs: list[dict[str, Any]] = []
+        expected: tuple[Any, ...] | None = None
+        with tempfile.TemporaryDirectory(
+            prefix="pdg-benchmark-", dir=args.work_dir
+        ) as temporary:
+            temporary_path = Path(temporary)
+            phases = (("warmup", args.warmups), ("measured", args.runs))
+            sequence = 0
+            for phase, count in phases:
+                for iteration in range(count):
+                    order = (
+                        ("oracle", args.oracle),
+                        ("candidate", args.candidate),
+                    )
+                    if iteration % 2:
+                        order = tuple(reversed(order))
+                    for label, program in order:
+                        output = temporary_path / f"{sequence:04d}-{label}.las"
+                        result = run_once(
+                            label, program, args.input, output, environment
+                        )
+                        result.update(
+                            {
+                                "phase": phase,
+                                "iteration": iteration,
+                                "sequence": sequence,
+                            }
+                        )
+                        signature = exact_signature(result)
+                        if expected is None:
+                            expected = signature
+                        elif signature != expected:
+                            raise BenchmarkError(
+                                f"exactness mismatch during {phase} run "
+                                f"{iteration} for {label}"
+                            )
+                        all_runs.append(result)
+                        sequence += 1
+
+        measured = [run for run in all_runs if run["phase"] == "measured"]
+        oracle_seconds = [
+            float(run["seconds"])
+            for run in measured
+            if run["label"] == "oracle"
+        ]
+        candidate_seconds = [
+            float(run["seconds"])
+            for run in measured
+            if run["label"] == "candidate"
+        ]
+        oracle_summary = sample_summary(
+            oracle_seconds, input_bytes, int(input_las["point_count"])
+        )
+        candidate_summary = sample_summary(
+            candidate_seconds, input_bytes, int(input_las["point_count"])
+        )
+        pipeline = {
+            "command": ["translate", "<input>", "<output>"],
+            "sha256": sha256_bytes(
+                json.dumps(
+                    ["translate", input_hash, "<output>"],
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ),
+        }
+        output_hash = all_runs[0]["output_sha256"]
+        candidate_build_dir = args.candidate.parent.parent
+        oracle_build_dir = args.oracle.parent.parent
+        report = {
+            "schema": 1,
+            "recorded_at_utc": time.strftime(
+                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
+            ),
+            "mode": "exact",
+            "cache_state": (
+                f"warm; {args.warmups} untimed run(s) per executable; "
+                "no explicit page-cache eviction"
+            ),
+            "interleaving": (
+                "oracle/candidate order alternates within each iteration"
+            ),
+            "repository": repository,
+            "input": {
+                "label": args.input_label,
+                "path": str(args.input),
+                "bytes": input_bytes,
+                "sha256": input_hash,
+                **input_las,
+            },
+            "pipeline": pipeline,
+            "oracle": {
+                "path": str(args.oracle),
+                "binary_sha256": sha256_file(args.oracle),
+                "version": command_output([str(args.oracle), "--version"]),
+                "build": parse_cache(oracle_build_dir),
+                "summary": oracle_summary,
+            },
+            "candidate": {
+                "path": str(args.candidate),
+                "binary_sha256": sha256_file(args.candidate),
+                "version": command_output([str(args.candidate), "version"]),
+                "build": parse_cache(candidate_build_dir),
+                "native_path_required": True,
+                "summary": candidate_summary,
+            },
+            "comparison": {
+                "sample_count_per_executable": args.runs,
+                "median_speedup": oracle_summary["median_seconds"]
+                / candidate_summary["median_seconds"],
+                "exact_outputs": True,
+                "output_bytes": all_runs[0]["output_bytes"],
+                "output_sha256": output_hash,
+            },
+            "environment": {
+                "freeze_epoch": args.freeze_epoch,
+                "frozen_time_library": str(args.frozen_time_library),
+                "frozen_time_library_sha256": sha256_file(
+                    args.frozen_time_library
+                ),
+                "load_average_before": load_before,
+                "load_average_after": os.getloadavg()
+                if hasattr(os, "getloadavg")
+                else None,
+                **machine_metadata(args.work_dir),
+            },
+            "runs": all_runs,
+        }
+        temporary_report = args.report.with_suffix(args.report.suffix + ".tmp")
+        temporary_report.write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary_report, args.report)
+        print(
+            f"exact outputs; median speedup "
+            f"{report['comparison']['median_speedup']:.3f}x; "
+            f"report {args.report}"
+        )
+        return 0
+    except (BenchmarkError, OSError, ValueError) as error:
+        print(f"benchmark invalid: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
