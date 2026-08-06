@@ -83,17 +83,16 @@ jobs:
 
   cuda-compile:
     runs-on: ubuntu-24.04
-    container: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    container: nvidia/cuda:12.6.3-devel-ubuntu24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            g++ libcurl4-openssl-dev libgdal-dev libgeotiff-dev liblzma-dev \
-            libproj-dev libsqlite3-dev libxml2-dev libzstd-dev python3-pip \
-            zlib1g-dev
-          python3 -m pip install --no-cache-dir cmake==3.31.10 ninja==1.11.1.4
+            cmake g++ libcurl4-openssl-dev libgdal-dev libgeotiff-dev \
+            liblzma-dev libproj-dev libsqlite3-dev libxml2-dev libzstd-dev \
+            ninja-build python3 zlib1g-dev
       - name: Configure CUDA targets
         run: cmake --preset pdg-cuda-debug
       - name: Compile CUDA targets
