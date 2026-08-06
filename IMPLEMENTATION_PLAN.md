@@ -35,11 +35,11 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   cases explicitly skipped because neither a local corpus path nor a CUDA
   device is available. Deterministic malformed-header regression tests prove
   impossible VLR/EVLR counts are rejected before allocation.
-- Performance: short same-machine tuning trials across 2, 4, 5, 6, 8, 12, and
-  24 workers selected five for the canonical copy path. The best exploratory
-  median was 5.69 GB/s and 158.2 million points/s with exact output; a clean,
-  committed ten-sample benchmark is the remaining checkpoint before this is
-  entered in `BENCHMARKS.md`.
+- Performance: same-machine tuning trials across 2, 4, 5, 6, 8, 12, and 24
+  workers selected five for the canonical copy path. Clean benchmark B0002 at
+  commit `90e18d976` records a 0.140319 s median, 5.6368 GB/s, and 156.58
+  million points/s on the 21.97-million-point case: 39.485x the pinned PDAL
+  median with the same output hash.
 - CUDA translation: the complete format-7 pack kernel, integer bounds/return
   reductions, bounded pinned staging, and multi-chunk assembly compile for the
   production architecture matrix. It remains behind the D0005 experimental
@@ -72,7 +72,7 @@ Status: in progress. The exact mapped host writer, canonical modern-record
 copy path, and conservative CLI selection are complete. A full CUDA writer is
 integrated behind an experimental gate and compiles, but device-runtime
 exactness, CUDA sanitizer, overlap, and performance gates require the reference
-GPU runner. The mapped-host checkpoint still needs a clean recorded benchmark.
+GPU runner. The mapped-host checkpoint is recorded in B0002.
 
 ### P0.1 Build spine
 
