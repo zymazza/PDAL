@@ -97,7 +97,7 @@ public:
                                     "unable to open native LAS input");
         try
         {
-            struct stat status {};
+            struct stat status = {};
             if (::fstat(m_descriptor, &status) != 0)
                 throw std::system_error(errno, std::generic_category(),
                                         "unable to stat native LAS input");
