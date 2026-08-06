@@ -157,3 +157,85 @@ operations into one ordered logical-value batch pass; pinned PDAL executes the
 three filters independently. It is a host-native result and does not claim GPU
 speed. Device-resident VM throughput and transfer break-even remain separate
 profile gates.
+
+## B0005 — Exact automatically selected CUDA assign/ferry point program
+
+- Recorded: 2026-08-06 16:33:39 UTC
+- PDG commit: `11a90bef99f156949c4c1c73c25019cbf7019be1`
+  (clean tree)
+- Oracle commit: `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+  (PDAL 2.10.0)
+- Mode/build: exact, Release, GCC 16.1.1 and CUDA 13.3,
+  `-O3 -DNDEBUG`; real SM 8.9 code
+- Machine: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM, NVMe/ext4,
+  Linux 7.1.3; CPU governor `powersave`; NVIDIA GeForce RTX 4090, 24,564 MiB,
+  driver 610.43.03
+- Input: LAS 1.4 format 7, 21,970,934 points, 790,953,999 bytes, SHA-256
+  `2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`
+- Pipeline: `assign(Scratch, Classification) -> ferry(Classification=>UserData)
+  -> assign(PointSourceId, ReturnNumber)`; normalized SHA-256
+  `1be50fff19e47dffdbc98cb079115ce8f04ff6c0908932881f5f9b007775d998`;
+  template SHA-256
+  `df2e2418b069bae967fbbfef517e8706d3c36c3d20a3ff0fd65cbae33c2dccc9`
+- Selection: option-free candidate invocation with no CUDA force or chunk-size
+  environment variables. The production selector chose the exact fused CUDA
+  path; it used 131,072-point chunks, two independent stream/allocation lanes,
+  and a bounded asynchronous positioned-output queue.
+- Protocol: two warmups per executable, ten measured samples each, alternating
+  oracle/candidate order, warm page cache with no explicit eviction
+
+| Executable | Median | p5 | p95 | GB/s | M points/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 8.665467 s | 8.583328 s | 8.705889 s | 0.0913 | 2.5355 |
+| PDG automatic CUDA | 0.460080 s | 0.411379 s | 0.541959 s | 1.7192 | 47.7546 |
+
+Median speedup: **18.835x**. Every warmup and measured artifact had size
+790,953,999 and SHA-256
+`361ee2ef2e586430eb4ffa0ad4ab2c149e95b1a307c199f75047e4560bab72ef`.
+The runner also required identical status, stdout, and stderr. Candidate binary
+SHA-256 was
+`2d5d652a3acc5b7f5886d8a96cd7e8d9b4c511d0daacfd973b33c843df4c7ba9`;
+oracle binary SHA-256 was
+`7096f614005b26488871a9db2f60b52499e812e6bca2cccfa95c1c7b90d653b9`.
+The raw report is
+`build/benchmarks/gpu-las-22m-assign-ferry-fused-11a90bef9.json`.
+
+The automatic threshold came from same-machine, pre-commit selector trials at
+head `0e31fd1a9` and working-tree snapshot
+`66f27b4edf3555cdf121868085e48734a2dc51694c8d70f025d66c4ff94ab8cc`.
+Those decision-only trials used one warmup and five measured samples per side
+and the synchronous streamed writer that preceded the final asynchronous
+queue:
+
+| Points | PDG host | Forced CUDA | CUDA/host speedup |
+| ---: | ---: | ---: | ---: |
+| 1,000,000 | 0.046080 s | 0.274787 s | 0.168x |
+| 4,000,000 | 0.154322 s | 0.301903 s | 0.511x |
+| 8,000,000 | 0.294565 s | 0.353811 s | 0.833x |
+| 12,000,000 | 0.429354 s | 0.419536 s | 1.023x |
+| 16,000,000 | 0.570192 s | 0.476977 s | 1.195x |
+| 21,970,934 | 0.750135 s | 0.525517 s | 1.427x |
+
+The raw tuning reports are
+`build/benchmarks/gpu-host-streamed-break-even-{1m,4000000,8000000,12000000,16000000}-dirty.json`
+and `build/benchmarks/gpu-host-streamed-full-dirty.json`. A separate full-size
+simple-ferry trial (`gpu-host-break-even-simple-ferry-full-dirty.json`, snapshot
+`fc5e9044776aef46da368eee12f4a4a7d9e5e9c70b259157a0cf985be9718121`)
+was slower on CUDA: 0.594810 s versus 0.323497 s, or 0.544x. The production
+selector therefore uses a conservative 16-million-point threshold and also
+requires the measured assignment/instruction density; simple translation and
+simple ferry remain on the faster exact host path.
+
+Nsight Systems 2026.1.3 profile
+`build/profiles/gpu-point-program-11a90bef9.nsys-rep` (SHA-256
+`04ccd5b92ca8168465ef214f415cd9ba7ce8a55e4c1627b2c239a22ba6488c2b`)
+records a 221.945 ms fused NVTX range. Across 168 chunks, GPU kernels total
+43.220 ms: translation 25.702 ms, exact return recount 11.118 ms, assign VM
+3.707 ms, pack 2.183 ms, and decode 0.510 ms. Transfers total 30.729 ms H2D
+and 36.049 ms D2H; positioned writes total 220.374 ms, identifying output I/O
+and first-use pinned allocation rather than the VM kernel as the remaining
+end-to-end limit. The profiled, real-time CUDA output and a same-day pinned
+PDAL run were byte-identical at SHA-256
+`f1b2ccbb699dc9eeb794adba755600774a05354c62d31668693f2cb389381fa1`.
+Hardware performance counters were unavailable to Nsight Compute under the
+driver's profiling policy, so this entry makes no roofline-percentage claim.

@@ -203,3 +203,50 @@ their historical text.
   device-correctness prerequisite is satisfied, but automatic CUDA LAS
   translation remains experimental until same-machine performance trials show
   a win over the mapped host path.
+
+## D0010 — Fuse exact point programs on device and select CUDA conservatively
+
+- Date: 2026-08-06
+- Status: accepted; extends D0005 and D0009
+- Context: Standalone record translation and a one-instruction ferry do too
+  little work to repay CUDA startup, pinned-memory, PCIe, and output costs on
+  the reference machine. The five-stage assign/ferry program crosses over near
+  12 million points, while the existing host path still wins small inputs and
+  simple programs. Returning canonical records to host between translation,
+  expression evaluation, and packing would also erase most device benefit.
+- Decision: Fuse default LAS translation, canonical AoS-to-touched-SoA
+  transpose, the exact ordered assign/ferry VM, logical ReturnNumber recount,
+  and canonical repack into one chunk pipeline. Custom intermediates remain in
+  device SoA storage. Multi-chunk point programs alternate two independent
+  pinned/device allocation pools and streams; a single-chunk job allocates one
+  lane. Use 131,072-point chunks and emit completed regions through a
+  synchronous sink contract. The CLI copies those regions into a bounded
+  four-buffer queue whose worker performs positioned writes while subsequent
+  GPU work proceeds; the exact header is emitted last and publication remains
+  atomic/no-overwrite.
+- Decision: Automatic CUDA selection is limited to exact-supported inputs with
+  at least 16,000,000 points, five assignments, 28 VM instructions, no more
+  than five written dimensions, and no more than six unique touched
+  dimensions. The 16-million threshold preserves margin above the measured
+  crossover. Internal force/require/disable environment switches remain for
+  differential and tuning gates, but option-free users get host execution for
+  simple translation, simple ferry, smaller inputs, unsupported operations,
+  or any unproven layout semantics.
+- Evidence: B0005 records 0.460080 s and 47.7546 million points/s for the
+  automatically selected exact CUDA pipeline, 18.835x pinned PDAL, with all
+  warmup and measured output hashes identical. The selector matrix records a
+  1.023x CUDA/host result at 12 million points and 1.195x at 16 million; a
+  full-size simple ferry reaches only 0.544x. Nsight Systems attributes 43.220
+  ms to all kernels and roughly 220 ms to positioned writes in the profiled
+  fused range, supporting overlap and the bounded writer rather than further
+  VM specialization as the immediate optimization. Nsight Compute hardware
+  counters returned `ERR_NVGPUCTRPERM`; system profiling security was not
+  weakened, and no DRAM-roofline percentage is claimed.
+- Consequences: The default gains a measured GPU speedup only where both
+  exactness and performance are established; every other case retains the
+  pinned-or-native host fallback. Expanding the selector requires a clean
+  same-machine break-even matrix and new exact process differentials. The
+  large all-format program test remains in normal, memcheck, initcheck, and
+  synccheck lanes. Racecheck uses a compact four-launch regression that forces
+  both lanes to drain and be reused, because instrumenting the exhaustive
+  matrix took more than nine minutes without increasing concurrency coverage.
