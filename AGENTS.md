@@ -125,10 +125,18 @@ cmake --build build/pdg-host-debug \
   --target pdg_differential_prerequisites
 ctest --test-dir build/pdg-host-debug -L differential --output-on-failure
 
+cmake --preset pdal-upstream-tests
+cmake --build --preset pdal-upstream-tests
+ctest --preset pdal-upstream-tests
+
 cmake --preset pdg-cuda-release
 cmake --build --preset pdg-cuda-release
 ctest --preset pdg-cuda-release
 ```
+
+Run the published upstream PDAL preset sequentially. Some upstream suites share
+`test/temp`, and remote STAC/EPT/COPC cases need their official network
+fixtures.
 
 Run GPU tests and benchmarks only when `nvidia-smi` confirms a usable device.
 Compilation-only CUDA validation is still required when the driver is absent.

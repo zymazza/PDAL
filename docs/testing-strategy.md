@@ -131,6 +131,27 @@ inside the proven native envelope.
 
 ## Test families
 
+### 0. Published upstream PDAL suite
+
+PDAL's published testing procedure builds its configuration-dependent unit,
+application, and plugin tests and runs `ctest` from the build directory. Keep
+that suite distinct from PDG unit and differential tests: it proves the fork
+has not regressed upstream behavior, while the stricter PDG harness proves
+candidate/oracle byte identity. The maintained equivalent is:
+
+```sh
+cmake --preset pdal-upstream-tests
+cmake --build --preset pdal-upstream-tests
+ctest --preset pdal-upstream-tests
+```
+
+The test preset is intentionally sequential. Several upstream tests share
+files below `test/temp` and are not safe under an unrestricted `ctest -j` run.
+Remote STAC, EPT, and COPC cases also require access to their published HTTP
+and S3 fixtures. On 2026-08-06 the dependency set in this preset registered
+142 tests, all of which passed in one sequential run. See the
+[upstream testing guide](https://pdal.io/en/2.9.0/project/testing.html).
+
 ### 1. Exact unit and serialization tests
 
 Test registry mappings, option defaults, parser errors, numeric conversions,
@@ -277,8 +298,8 @@ kernel ran.
 
 ## CI cadence
 
-- Every change: formatting, static checks, host unit tests, tiny differential
-  smoke, and CUDA compilation.
+- Every change: formatting, static checks, the published upstream PDAL suite,
+  host unit tests, tiny differential smoke, and CUDA compilation.
 - GPU pull request lane: exact stage replay, deterministic repeats, narrow
   performance smoke, memcheck, and racecheck for changed kernels.
 - Nightly: stratified local corpus, all reference pipelines, full performance

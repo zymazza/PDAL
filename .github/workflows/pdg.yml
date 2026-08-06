@@ -59,6 +59,24 @@ jobs:
       - name: Exact fallback differential tests
         run: ctest --test-dir build/pdg-host-debug -L differential --output-on-failure
 
+  upstream-pdal-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake g++ libcurl4-openssl-dev libgdal-dev libgeotiff-dev \
+            liblzma-dev libproj-dev libsqlite3-dev libxml2-dev \
+            libzstd-dev ninja-build python3 zlib1g-dev
+      - name: Configure published PDAL tests
+        run: cmake --preset pdal-upstream-tests
+      - name: Build published PDAL tests
+        run: cmake --build --preset pdal-upstream-tests
+      - name: Run published PDAL tests sequentially
+        run: ctest --preset pdal-upstream-tests
+
   host-sanitizers:
     runs-on: ubuntu-24.04
     steps:

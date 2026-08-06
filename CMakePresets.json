@@ -70,6 +70,18 @@
       }
     },
     {
+      "name": "pdal-upstream-tests",
+      "displayName": "Published upstream PDAL test suite",
+      "inherits": "pdg-base",
+      "binaryDir": "${sourceDir}/build/pdal-upstream-tests",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PDG_ENABLE_CUDA": "OFF",
+        "PDG_BUILD_TESTS": "OFF",
+        "WITH_TESTS": "ON"
+      }
+    },
+    {
       "name": "pdg-cuda-release",
       "displayName": "PDG CUDA release",
       "inherits": "pdg-base",
@@ -106,6 +118,10 @@
       "targets": ["pdg_cli", "pdg_unit_tests", "pdg_check_dimensions"]
     },
     {
+      "name": "pdal-upstream-tests",
+      "configurePreset": "pdal-upstream-tests"
+    },
+    {
       "name": "pdg-cuda-release",
       "configurePreset": "pdg-cuda-release",
       "targets": ["pdg_cli", "pdg_unit_tests", "pdg_check_dimensions"]
@@ -138,6 +154,12 @@
       "configurePreset": "pdg-host-release",
       "output": {"outputOnFailure": true},
       "filter": {"include": {"label": "pdg"}}
+    },
+    {
+      "name": "pdal-upstream-tests",
+      "configurePreset": "pdal-upstream-tests",
+      "output": {"outputOnFailure": true},
+      "execution": {"jobs": 1}
     },
     {
       "name": "pdg-cuda-release",
