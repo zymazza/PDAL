@@ -1,9 +1,12 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/PointBatch.hpp>
 #include <pdg/io/Las.hpp>
 #include <pdg/io/LasCuda.hpp>
+#include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslate.hpp>
 #include <pdg/io/LasTranslateCuda.hpp>
+#include <pdg/stages/Assign.hpp>
 
 #include <gtest/gtest.h>
 
@@ -171,6 +174,17 @@ std::vector<std::byte> syntheticCudaLas(std::uint8_t pointFormat,
     }
     return bytes;
 }
+
+pdg::AssignProgram exactCudaPointProgram(pdg::DimensionRegistry& dimensions)
+{
+    const std::vector<std::string> specifications = {
+        "Scratch = Classification + Intensity * 2",
+        "Classification = Scratch / 257 WHERE ReturnNumber > 0",
+        "UserData = Classification + NumberOfReturns",
+        "PointSourceId = UserData * 11 + Intensity",
+        "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"};
+    return pdg::compileAssignments(specifications, dimensions);
+}
 } // unnamed namespace
 
 TEST(CudaLasPointIo, RejectsInvalidLaunchArgumentsWithoutADriver)
@@ -209,6 +223,13 @@ TEST(CudaLasTranslation, EmptyOutputMatchesHostWithoutADriver)
     const auto expected = pdg::las::translateDefault(file, metadata, 1);
     const auto actual = pdg::las::translateDefaultCuda(file, metadata, 257);
     EXPECT_EQ(actual, expected);
+    std::vector<std::byte> callerOwned(expected.size(), std::byte{0xff});
+    pdg::las::translateDefaultCudaInto(file, metadata, callerOwned, 257);
+    EXPECT_EQ(callerOwned, expected);
+    callerOwned.pop_back();
+    EXPECT_THROW(
+        pdg::las::translateDefaultCudaInto(file, metadata, callerOwned, 257),
+        pdg::las::Error);
     EXPECT_THROW(
         static_cast<void>(pdg::las::translateDefaultCuda(file, metadata, 0)),
         std::invalid_argument);
@@ -315,4 +336,202 @@ TEST(CudaLasTranslation, SupportedFormatMatrixMatchesHostAcrossChunks)
             pdg::las::translateDefaultCuda(file, metadata, 4093);
         EXPECT_EQ(actual, expected);
     }
+}
+
+TEST(CudaLasPointIo, CanonicalColumnsRoundTripEverySupportedField)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    constexpr std::size_t Count = 8193;
+    const auto source = syntheticCudaLas(7, Count);
+    const pdg::las::FileView sourceFile(source);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    const auto expected = pdg::las::translateDefault(sourceFile, metadata, 1);
+    const pdg::las::FileView canonical(expected);
+    const std::vector<pdg::DimensionId> fields = {
+        pdg::DimensionId(pdg::StandardDimension::X),
+        pdg::DimensionId(pdg::StandardDimension::Y),
+        pdg::DimensionId(pdg::StandardDimension::Z),
+        pdg::DimensionId(pdg::StandardDimension::Intensity),
+        pdg::DimensionId(pdg::StandardDimension::ReturnNumber),
+        pdg::DimensionId(pdg::StandardDimension::NumberOfReturns),
+        pdg::DimensionId(pdg::StandardDimension::ScanDirectionFlag),
+        pdg::DimensionId(pdg::StandardDimension::EdgeOfFlightLine),
+        pdg::DimensionId(pdg::StandardDimension::Classification),
+        pdg::DimensionId(pdg::StandardDimension::ScanAngleRank),
+        pdg::DimensionId(pdg::StandardDimension::UserData),
+        pdg::DimensionId(pdg::StandardDimension::PointSourceId),
+        pdg::DimensionId(pdg::StandardDimension::Red),
+        pdg::DimensionId(pdg::StandardDimension::Green),
+        pdg::DimensionId(pdg::StandardDimension::Blue),
+        pdg::DimensionId(pdg::StandardDimension::GpsTime),
+        pdg::DimensionId(pdg::StandardDimension::ScanChannel),
+        pdg::DimensionId(pdg::StandardDimension::Synthetic),
+        pdg::DimensionId(pdg::StandardDimension::KeyPoint),
+        pdg::DimensionId(pdg::StandardDimension::Withheld),
+        pdg::DimensionId(pdg::StandardDimension::Overlap)};
+    std::vector<pdg::DimensionId> writableFields = fields;
+    std::erase(writableFields,
+               pdg::DimensionId(pdg::StandardDimension::ScanAngleRank));
+
+    const std::size_t recordsBytes = Count * 36U;
+    auto memory = pdg::makeCudaMemoryResource(64U * 1024U * 1024U);
+    auto records = memory->allocate(recordsBytes, alignof(std::max_align_t));
+    pdg::DimensionRegistry dimensions;
+    pdg::PointBatch batch(Count, canonical.header().coordinateEncoding(),
+                          dimensions, *memory);
+    for (const pdg::DimensionId field : fields)
+        batch.materialize(field);
+    batch.setSize(Count);
+    const auto stream = static_cast<cudaStream_t>(memory->nativeStreamHandle());
+    const std::byte* expectedRecords = expected.data() + 375;
+    std::vector<std::byte> actual(recordsBytes);
+
+    PDG_CUDA_CHECK(cudaMemcpyAsync(records->data(), expectedRecords,
+                                   recordsBytes, cudaMemcpyHostToDevice,
+                                   stream));
+    pdg::las::decodeCanonicalColumnsAsync(records->data(), Count, batch, fields,
+                                          stream);
+    pdg::las::packCanonicalColumnsAsync(batch, writableFields, Count,
+                                        records->data(), stream);
+    PDG_CUDA_CHECK(cudaMemcpyAsync(actual.data(), records->data(), recordsBytes,
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+
+    EXPECT_TRUE(std::equal(actual.begin(), actual.end(), expectedRecords));
+}
+
+TEST(CudaLasPointProgram, FusedProgramMatchesHostAcrossFormatsAndChunks)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::AssignProgram program = exactCudaPointProgram(dimensions);
+    ASSERT_TRUE(pdg::assignSupportsExactDevice(program));
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    constexpr std::array<std::uint8_t, 7> Formats{0, 1, 2, 3, 6, 7, 8};
+
+    for (const std::uint8_t pointFormat : Formats)
+    {
+        SCOPED_TRACE(static_cast<int>(pointFormat));
+        const auto bytes = syntheticCudaLas(pointFormat, 65537);
+        const pdg::las::FileView file(bytes);
+        ASSERT_TRUE(pdg::las::supportsDefaultCudaPointProgram(file, program,
+                                                              dimensions));
+        auto expected = pdg::las::translateDefault(file, metadata, 1);
+        pdg::las::applyDefaultPointProgram(expected, file, program, dimensions,
+                                           3);
+        std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+        pdg::las::translateDefaultPointProgramCudaInto(
+            file, metadata, program, dimensions, actual, 4093);
+        EXPECT_EQ(actual, expected);
+    }
+}
+
+TEST(CudaLasPointProgram, FusedTwoLaneSanitizerSmoke)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::AssignProgram program = exactCudaPointProgram(dimensions);
+    ASSERT_TRUE(pdg::assignSupportsExactDevice(program));
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    const auto bytes = syntheticCudaLas(7, 1025);
+    const pdg::las::FileView file(bytes);
+    auto expected = pdg::las::translateDefault(file, metadata, 1);
+    pdg::las::applyDefaultPointProgram(expected, file, program, dimensions, 3);
+    std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+    std::vector<std::uint8_t> coverage(expected.size());
+
+    // Four launches force both streams to drain and be reused.
+    pdg::las::translateDefaultPointProgramCudaToSink(
+        file, metadata, program, dimensions,
+        [&](std::size_t offset, std::span<const std::byte> chunk)
+        {
+            if (offset > actual.size() || chunk.size() > actual.size() - offset)
+                throw std::out_of_range("CUDA test sink extent");
+            for (std::size_t index = 0; index < chunk.size(); ++index)
+            {
+                if (coverage[offset + index]++)
+                    throw std::runtime_error("overlapping CUDA test chunks");
+            }
+            std::memcpy(actual.data() + offset, chunk.data(), chunk.size());
+        },
+        257);
+    EXPECT_EQ(actual, expected);
+    EXPECT_TRUE(std::ranges::all_of(coverage, [](std::uint8_t value)
+                                    { return value == 1; }));
+}
+
+TEST(CudaLasPointProgram, RejectsUnprovenAndAcceptsExactSummaryRecount)
+{
+    const auto bytes = syntheticCudaLas(7, 1);
+    const pdg::las::FileView file(bytes);
+    pdg::DimensionRegistry dimensions;
+    const std::vector<std::string> mathSpecification = {
+        "Classification = sqrt(Intensity)"};
+    const pdg::AssignProgram mathProgram =
+        pdg::compileAssignments(mathSpecification, dimensions);
+    EXPECT_FALSE(pdg::las::supportsDefaultCudaPointProgram(file, mathProgram,
+                                                           dimensions));
+
+    const std::vector<std::string> returnSpecification = {
+        "ReturnNumber = NumberOfReturns"};
+    const pdg::AssignProgram returnProgram =
+        pdg::compileAssignments(returnSpecification, dimensions);
+    ASSERT_TRUE(pdg::assignSupportsExactDevice(returnProgram));
+    EXPECT_TRUE(pdg::las::supportsDefaultCudaPointProgram(file, returnProgram,
+                                                          dimensions));
+}
+
+TEST(CudaLasPointProgram, AutomaticSelectorStaysInsideMeasuredEnvelope)
+{
+    pdg::DimensionRegistry dimensions;
+    const std::vector<std::string> measuredSpecifications = {
+        "Scratch = Intensity * 2 - 1",
+        "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1",
+        "UserData = Classification",
+        "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+        "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"};
+    const pdg::AssignProgram program =
+        pdg::compileAssignments(measuredSpecifications, dimensions);
+    EXPECT_FALSE(pdg::las::preferDefaultCudaPointProgram(15'999'999, program));
+    EXPECT_TRUE(pdg::las::preferDefaultCudaPointProgram(16'000'000, program));
+
+    pdg::AssignProgram wider = program;
+    wider.writes.push_back(pdg::DimensionId(pdg::StandardDimension::GpsTime));
+    EXPECT_FALSE(pdg::las::preferDefaultCudaPointProgram(16'000'000, wider));
+
+    const std::vector<std::string> simpleSpecification = {
+        "Classification = Intensity"};
+    const pdg::AssignProgram simple =
+        pdg::compileAssignments(simpleSpecification, dimensions);
+    EXPECT_FALSE(pdg::las::preferDefaultCudaPointProgram(100'000'000, simple));
 }

@@ -121,18 +121,18 @@ jobs:
         run: |
           compute-sanitizer --tool memcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*'
           compute-sanitizer --tool initcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*'
       - name: CUDA race and synchronization checks
         run: |
           compute-sanitizer --tool racecheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*-CudaLasPointProgram.FusedProgramMatchesHostAcrossFormatsAndChunks'
           compute-sanitizer --tool synccheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaFerry.*:CudaAssign.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*'
       - name: Exact CUDA CLI differential
         env:
           PDG_REQUIRE_CUDA_TRANSLATE: "1"
@@ -145,3 +145,17 @@ jobs:
           --frozen-time-library
           build/pdg-cuda-release/lib/libpdg_frozen_time.so
           -- translate ${{ github.workspace }}/test/data/las/simple.las out.las
+      - name: Exact CUDA fused point-program differential
+        env:
+          PDG_REQUIRE_CUDA_POINT_PROGRAM: "1"
+        run: >-
+          python3 scripts/pdg/differential.py
+          --oracle build/pdg-cuda-release/bin/pdal
+          --candidate build/pdg-cuda-release/bin/pdg
+          --case gpu-native-assign-ferry-fused
+          --work-dir build/pdg-cuda-release/tests/differential
+          --frozen-time-library
+          build/pdg-cuda-release/lib/libpdg_frozen_time.so
+          --seed-file input.las=${{ github.workspace }}/test/data/las/simple.las
+          --seed-file pipeline.json=${{ github.workspace }}/test/data/pdg/assign-ferry-fused.json
+          -- pipeline pipeline.json

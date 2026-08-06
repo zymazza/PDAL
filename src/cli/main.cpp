@@ -12,22 +12,27 @@
 #include <cctype>
 #include <cerrno>
 #include <charconv>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <mutex>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <fcntl.h>
@@ -88,6 +93,21 @@ std::size_t nativeWorkerLimit()
     if (error != std::errc{} || end != text.data() + text.size() || !value)
         throw std::invalid_argument(
             "PDG_NATIVE_WORKERS must be a positive integer");
+    return value;
+}
+
+std::size_t cudaChunkPoints(std::size_t defaultValue)
+{
+    const char* configured = std::getenv("PDG_CUDA_CHUNK_POINTS");
+    if (!configured || !*configured)
+        return defaultValue;
+    const std::string_view text(configured);
+    std::size_t value = 0;
+    const auto [end, error] =
+        std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() || !value)
+        throw std::invalid_argument(
+            "PDG_CUDA_CHUNK_POINTS must be a positive integer");
     return value;
 }
 
@@ -273,6 +293,218 @@ private:
     std::size_t m_size;
 };
 
+class PositionedOutput
+{
+public:
+    PositionedOutput(const std::filesystem::path& path, std::size_t size,
+                     bool& created)
+        : m_size(size), m_freeBuffers(QueueDepth)
+    {
+        created = false;
+        if (size > static_cast<std::size_t>(std::numeric_limits<off_t>::max()))
+            throw std::overflow_error(
+                "native LAS output exceeds the file offset domain");
+        m_descriptor =
+            ::open(path.c_str(),
+                   O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
+        if (m_descriptor < 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to create native LAS output");
+        created = true;
+        try
+        {
+            if (::ftruncate(m_descriptor, static_cast<off_t>(size)) != 0)
+                throw std::system_error(errno, std::generic_category(),
+                                        "unable to size native LAS output");
+            m_worker = std::thread([this] { run(); });
+        }
+        catch (...)
+        {
+            reset();
+            throw;
+        }
+    }
+
+    PositionedOutput(const PositionedOutput&) = delete;
+    PositionedOutput& operator=(const PositionedOutput&) = delete;
+
+    ~PositionedOutput()
+    {
+        reset();
+    }
+
+    void writeAt(std::size_t offset, std::span<const std::byte> bytes)
+    {
+        if (offset > m_size || bytes.size() > m_size - offset)
+            throw std::out_of_range(
+                "native LAS positioned write exceeds output size");
+
+        std::vector<std::byte> buffer;
+        {
+            std::unique_lock lock(m_mutex);
+            m_bufferAvailable.wait(
+                lock, [this]
+                { return m_failure || m_stopping || !m_freeBuffers.empty(); });
+            rethrowFailure();
+            if (m_stopping)
+                throw std::logic_error("native LAS output is closed");
+            buffer = std::move(m_freeBuffers.back());
+            m_freeBuffers.pop_back();
+        }
+        try
+        {
+            buffer.resize(bytes.size());
+            std::memcpy(buffer.data(), bytes.data(), bytes.size());
+        }
+        catch (...)
+        {
+            recycle(std::move(buffer));
+            throw;
+        }
+
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_failure)
+            {
+                m_freeBuffers.push_back(std::move(buffer));
+                rethrowFailure();
+            }
+            m_pending.push_back({offset, std::move(buffer)});
+        }
+        m_writeReady.notify_one();
+    }
+
+    void close()
+    {
+        stopWorker();
+        std::exception_ptr failure;
+        {
+            std::lock_guard lock(m_mutex);
+            failure = m_failure;
+        }
+        int closeFailure = 0;
+        if (m_descriptor >= 0 && ::close(m_descriptor) != 0)
+            closeFailure = errno;
+        m_descriptor = -1;
+        if (failure)
+            std::rethrow_exception(failure);
+        if (closeFailure)
+        {
+            throw std::system_error(closeFailure, std::generic_category(),
+                                    "unable to close native LAS output");
+        }
+    }
+
+private:
+    static constexpr std::size_t QueueDepth = 4;
+
+    struct Request
+    {
+        std::size_t offset = 0;
+        std::vector<std::byte> bytes;
+    };
+
+    void writeDirect(const Request& request)
+    {
+        std::size_t written = 0;
+        while (written < request.bytes.size())
+        {
+            const std::size_t remaining = request.bytes.size() - written;
+            const std::size_t chunk = std::min(
+                remaining,
+                static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
+            const ssize_t result =
+                ::pwrite(m_descriptor, request.bytes.data() + written, chunk,
+                         static_cast<off_t>(request.offset + written));
+            if (result < 0 && errno == EINTR)
+                continue;
+            if (result <= 0)
+                throw std::system_error(result < 0 ? errno : EIO,
+                                        std::generic_category(),
+                                        "unable to write native LAS output");
+            written += static_cast<std::size_t>(result);
+        }
+    }
+
+    void run() noexcept
+    {
+        for (;;)
+        {
+            Request request;
+            {
+                std::unique_lock lock(m_mutex);
+                m_writeReady.wait(lock, [this]
+                                  { return m_stopping || !m_pending.empty(); });
+                if (m_pending.empty())
+                    return;
+                request = std::move(m_pending.front());
+                m_pending.pop_front();
+            }
+            try
+            {
+                writeDirect(request);
+            }
+            catch (...)
+            {
+                std::lock_guard lock(m_mutex);
+                m_failure = std::current_exception();
+                m_stopping = true;
+                m_bufferAvailable.notify_all();
+                return;
+            }
+            recycle(std::move(request.bytes));
+        }
+    }
+
+    void recycle(std::vector<std::byte> buffer) noexcept
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_freeBuffers.push_back(std::move(buffer));
+        }
+        m_bufferAvailable.notify_one();
+    }
+
+    void rethrowFailure() const
+    {
+        if (m_failure)
+            std::rethrow_exception(m_failure);
+    }
+
+    void stopWorker() noexcept
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_stopping = true;
+        }
+        m_writeReady.notify_one();
+        m_bufferAvailable.notify_all();
+        if (m_worker.joinable())
+            m_worker.join();
+    }
+
+    void reset() noexcept
+    {
+        stopWorker();
+        if (m_descriptor >= 0)
+        {
+            ::close(m_descriptor);
+            m_descriptor = -1;
+        }
+    }
+
+    int m_descriptor = -1;
+    std::size_t m_size;
+    std::mutex m_mutex;
+    std::condition_variable m_writeReady;
+    std::condition_variable m_bufferAvailable;
+    std::deque<Request> m_pending;
+    std::vector<std::vector<std::byte>> m_freeBuffers;
+    std::thread m_worker;
+    std::exception_ptr m_failure;
+    bool m_stopping = false;
+};
+
 bool writeFileExclusive(const std::filesystem::path& path,
                         std::span<const std::byte> bytes, bool& created)
 {
@@ -354,7 +586,8 @@ bool tryNativeTranslate(int argc, char** argv)
         {
             try
             {
-                output = pdg::las::translateDefaultCuda(input, metadata);
+                output = pdg::las::translateDefaultCuda(
+                    input, metadata, cudaChunkPoints(1U << 20U));
             }
             catch (const pdg::CudaError&)
             {
@@ -407,6 +640,10 @@ bool tryNativePipeline(int argc, char** argv)
     if (argc != 3 || std::string_view(argv[1]) != "pipeline" ||
         std::getenv("PDG_DISABLE_NATIVE"))
         return false;
+#if !PDG_HAS_CUDA
+    if (std::getenv("PDG_REQUIRE_CUDA_POINT_PROGRAM"))
+        return false;
+#endif
 
     const std::filesystem::path pipelinePath(argv[2]);
     std::error_code error;
@@ -488,16 +725,65 @@ bool tryNativePipeline(int argc, char** argv)
         temporaryPath += ".pdg-native-" + std::to_string(::getpid());
         if (std::filesystem::exists(temporaryPath, error) || error)
             return false;
-        MappedOutput mappedOutput(temporaryPath,
-                                  pdg::las::defaultTranslationSize(input),
-                                  temporaryOwned);
-        pdg::las::translateDefaultInto(input, translationMetadata(),
-                                       mappedOutput.bytes(),
-                                       nativeWorkerLimit());
-        pdg::las::applyDefaultPointProgram(mappedOutput.bytes(), input,
-                                           fusedProgram, dimensions,
-                                           nativeWorkerLimit());
-        mappedOutput.close();
+        const pdg::las::DefaultTranslationMetadata metadata =
+            translationMetadata();
+        bool cudaTranslated = false;
+#if PDG_HAS_CUDA
+        const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_POINT_PROGRAM");
+        const bool forceCuda =
+            std::getenv("PDG_EXPERIMENTAL_CUDA_POINT_PROGRAM") || requireCuda;
+        const bool automaticCuda =
+            !std::getenv("PDG_DISABLE_CUDA_POINT_PROGRAM") &&
+            pdg::las::preferDefaultCudaPointProgram(input.header().pointCount,
+                                                    fusedProgram);
+        if ((forceCuda || automaticCuda) &&
+            pdg::las::supportsDefaultCudaPointProgram(input, fusedProgram,
+                                                      dimensions))
+        {
+            try
+            {
+                const std::size_t outputBytes =
+                    pdg::las::defaultTranslationSize(input);
+                PositionedOutput cudaOutput(temporaryPath, outputBytes,
+                                            temporaryOwned);
+                pdg::las::translateDefaultPointProgramCudaToSink(
+                    input, metadata, fusedProgram, dimensions,
+                    [&](std::size_t offset, std::span<const std::byte> bytes)
+                    { cudaOutput.writeAt(offset, bytes); },
+                    cudaChunkPoints(1U << 17U));
+                cudaOutput.close();
+                cudaTranslated = true;
+            }
+            catch (const pdg::CudaError&)
+            {
+                if (temporaryOwned)
+                {
+                    std::error_code cleanupError;
+                    if (!std::filesystem::remove(temporaryPath, cleanupError) ||
+                        cleanupError)
+                        throw;
+                    temporaryOwned = false;
+                }
+                if (requireCuda)
+                    throw;
+            }
+        }
+        if (requireCuda && !cudaTranslated)
+            throw pdg::las::Error(
+                "requested point program is outside the exact CUDA envelope");
+#endif
+        if (!cudaTranslated)
+        {
+            MappedOutput mappedOutput(temporaryPath,
+                                      pdg::las::defaultTranslationSize(input),
+                                      temporaryOwned);
+            pdg::las::translateDefaultInto(
+                input, metadata, mappedOutput.bytes(), nativeWorkerLimit());
+            pdg::las::applyDefaultPointProgram(mappedOutput.bytes(), input,
+                                               fusedProgram, dimensions,
+                                               nativeWorkerLimit());
+            mappedOutput.close();
+        }
         if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
             throw std::system_error(errno, std::generic_category(),
                                     "unable to publish native LAS output");
@@ -573,6 +859,12 @@ int main(int argc, char** argv)
     if (std::getenv("PDG_REQUIRE_CUDA_TRANSLATE"))
     {
         std::cerr << "pdg: required exact CUDA translation path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_CUDA_POINT_PROGRAM"))
+    {
+        std::cerr << "pdg: required exact CUDA point-program path was not "
+                     "used\n";
         return 124;
     }
     if (std::getenv("PDG_REQUIRE_NATIVE"))
