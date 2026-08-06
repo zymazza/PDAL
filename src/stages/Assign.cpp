@@ -140,6 +140,11 @@ double symmetricRound(double value)
     return value > 0.0 ? std::floor(value + 0.5) : std::ceil(value - 0.5);
 }
 
+double isMaximumValue(double value)
+{
+    return static_cast<double>(value == std::numeric_limits<double>::max());
+}
+
 template <typename T>
 void storeIntegral(void* data, std::size_t index, double value)
 {
@@ -469,12 +474,7 @@ double evaluate(const BoundExpression& expression, std::size_t point,
                   { return static_cast<double>(std::isnan(value)); });
             break;
         case ExpressionOp::IsMaximum:
-            unary(
-                [](double value)
-                {
-                    return static_cast<double>(
-                        value == std::numeric_limits<double>::max());
-                });
+            unary(isMaximumValue);
             break;
         case ExpressionOp::IsMinimum:
             unary(
