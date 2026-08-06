@@ -54,7 +54,10 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   host execution over all ten physical numeric types plus a fused CUDA
   grid-stride program. The CLI now natively executes the conservative exact
   three-stage LAS envelope in D0008; custom dimensions, type widening, and
-  lossy reader/writer boundaries delegate to pinned PDAL.
+  lossy reader/writer boundaries delegate to pinned PDAL. Clean benchmark
+  B0003 at commit `3f43faa7e` records a 0.343167 s median, 2.3049 GB/s, and
+  64.0241 million points/s for a 21.97-million-point ferry pipeline: 17.088x
+  the pinned oracle median with the same output hash.
 - Corpus: the ignored `build/local-corpus.json` currently indexes 4,550 files
   (152,501,521,208 bytes), including 217 LAS/LAZ/COPC candidates across eight
   valid header strata and four deliberately or accidentally truncated files.

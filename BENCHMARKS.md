@@ -74,3 +74,42 @@ This checkpoint maps input and output, specializes already-canonical modern
 records, and uses the measured five-worker default. It supersedes B0001 as the
 current host implementation measurement while preserving B0001 as history. It
 makes no GPU performance claim.
+
+## B0003 — Exact host LAS `filters.ferry` pipeline
+
+- Recorded: 2026-08-06 14:34:22 UTC
+- PDG commit: `3f43faa7e89c0b701ce7a2fc05339d5866c55e13` (clean tree)
+- Oracle commit: `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+  (PDAL 2.10.0)
+- Mode/build: exact, Release, GCC 16.1.1, `-O3 -DNDEBUG`, CUDA disabled
+- Machine: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM, NVMe/ext4,
+  Linux 7.1.3; CPU governor `powersave`; no runtime-visible GPU
+- Input: LAS 1.4 format 7, 21,970,934 points, 790,953,999 bytes, SHA-256
+  `2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`
+- Pipeline: `Intensity=>PointSourceId`; normalized SHA-256
+  `b1cec081e13b7cbcacdb32ae2ccdd220a27f1e013b5b2708389e41c732a6b967`;
+  template SHA-256
+  `650a92031276f2ab00d0844798c2e726c19b437ad33a2fa74ba53e27e4ad8019`
+- Protocol: two warmups per executable, ten measured samples each, alternating
+  oracle/candidate order, warm page cache with no explicit eviction
+
+| Executable | Median | p5 | p95 | GB/s | M points/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 5.864014 s | 5.837422 s | 6.024217 s | 0.1349 | 3.7467 |
+| PDG mapped host ferry | 0.343167 s | 0.328228 s | 0.361539 s | 2.3049 | 64.0241 |
+
+Median speedup: **17.088x**. Every warmup and measured artifact had size
+790,953,999 and SHA-256
+`f8a7c0cd2aeba64a117ab2577779b38e0785748bd48a732274167d3eed66cedc`.
+The runner also required identical status, stdout, and stderr. Candidate binary
+SHA-256 was
+`91acf7b7245deab3094dd864b76182dcb805cba442fc40198cade9db1015f53d`;
+oracle binary SHA-256 was
+`11daa7678c67f77c7aa43903ccabcec2d08442832af8ee6693de082458ca60d8`.
+The raw report is
+`build/benchmarks/host-las-22m-ferry-3f43faa7e.json`.
+
+This measures the complete default reader/ferry/writer process, including
+pipeline parsing, canonical translation, the ordered dimension copy, header
+summary handling, and publication. It is a host result and makes no GPU
+performance claim.
