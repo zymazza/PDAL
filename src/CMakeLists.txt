@@ -35,7 +35,8 @@ target_include_directories(pdg_core
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/core)
+        ${CMAKE_CURRENT_SOURCE_DIR}/core
+        ${NLOHMANN_INCLUDE_DIR})
 target_compile_definitions(pdg_core
     PUBLIC
         PDG_HAS_CUDA=$<BOOL:${PDG_ENABLE_CUDA}>
