@@ -1,8 +1,10 @@
 add_executable(pdg_unit_tests
+    compaction_test.cpp
     coordinate_test.cpp
     dimension_test.cpp
     expression_test.cpp
     ferry_test.cpp
+    hybrid_test.cpp
     las_ferry_test.cpp
     las_test.cpp
     memory_test.cpp
@@ -16,9 +18,11 @@ target_compile_definitions(pdg_unit_tests PRIVATE
 
 if(PDG_ENABLE_CUDA)
     target_sources(pdg_unit_tests PRIVATE
+        compaction_cuda_test.cu
         expression_cuda_test.cu
         ferry_cuda_test.cu
-        las_cuda_test.cu)
+        las_cuda_test.cu
+        packed_point_batch_cuda_test.cu)
     set_target_properties(pdg_unit_tests PROPERTIES
         CUDA_STANDARD 20
         CUDA_STANDARD_REQUIRED ON

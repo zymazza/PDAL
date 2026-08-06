@@ -1,5 +1,6 @@
 #include <pdg/PointBatch.hpp>
 #include <pdg/stages/Assign.hpp>
+#include <pdg/stages/Expression.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,8 @@ namespace pdg
 {
 
 void executeAssignDevice(PointBatch& batch, const AssignProgram& program);
+void evaluatePredicateDevice(PointBatch& batch, const PredicateProgram& program,
+                             std::uint8_t* keep);
 
 namespace
 {
@@ -87,7 +90,8 @@ bool exactDeviceOperation(ExpressionOp op) noexcept
     return false;
 }
 
-bool exactDeviceExpression(const CompiledExpression& expression) noexcept
+bool exactDeviceExpression(const CompiledExpression& expression,
+                           bool allowCoordinateLoads) noexcept
 {
     if (expression.instructions.size() >
             MaximumDeviceInstructionsPerAssignment ||
@@ -97,7 +101,8 @@ bool exactDeviceExpression(const CompiledExpression& expression) noexcept
     {
         if (!exactDeviceOperation(instruction.op) ||
             (instruction.op == ExpressionOp::LoadDimension &&
-             coordinateAxis(instruction.dimension) >= 0))
+             coordinateAxis(instruction.dimension) >= 0 &&
+             !allowCoordinateLoads))
             return false;
     }
     return true;
@@ -510,19 +515,191 @@ void executeRange(const std::vector<BoundAssignment>& assignments,
             storeLogical(assignment.destination, point, value, coordinates);
         }
 }
+
+void evaluatePredicateRange(const BoundExpression& expression,
+                            const CoordinateEncoding& coordinates,
+                            std::size_t begin, std::size_t end,
+                            std::uint8_t* keep)
+{
+    std::vector<double> stack(
+        std::max<std::size_t>(1, expression.maximumStackDepth));
+    for (std::size_t point = begin; point < end; ++point)
+        keep[point] = static_cast<std::uint8_t>(
+            evaluate(expression, point, coordinates, stack) != 0.0);
+}
 } // unnamed namespace
 
 bool assignSupportsExactDevice(const AssignProgram& program) noexcept
 {
     for (const PointAssignment& assignment : program.assignments)
         if (coordinateAxis(assignment.destination) >= 0 ||
-            !exactDeviceExpression(assignment.value) ||
-            !exactDeviceExpression(assignment.condition) ||
+            !exactDeviceExpression(assignment.value, false) ||
+            !exactDeviceExpression(assignment.condition, false) ||
             assignment.value.instructions.size() +
                     assignment.condition.instructions.size() >
                 MaximumDeviceInstructionsPerAssignment)
             return false;
     return true;
+}
+
+bool assignSupportsExactDevice(const PointBatch& batch,
+                               const AssignProgram& program) noexcept
+{
+    const auto coordinateDestinationIsDouble = [&](DimensionId id)
+    {
+        return coordinateAxis(id) < 0 ||
+               (batch.has(id) &&
+                batch.columnInfo(id).physicalType == DimensionType::Double);
+    };
+    const auto coordinateSourceIsExact = [&](DimensionId id)
+    {
+        const int axis = coordinateAxis(id);
+        if (axis < 0)
+            return true;
+        if (!batch.has(id))
+            return false;
+        const DimensionType type = batch.columnInfo(id).physicalType;
+        return type == DimensionType::Double ||
+               (type == DimensionType::Signed32 &&
+                batch.coordinateEncoding()
+                        .offset()[static_cast<std::size_t>(axis)] == 0.0);
+    };
+    const auto expressionCoordinatesAreDouble =
+        [&](const CompiledExpression& expression)
+    {
+        for (const ExpressionInstruction& instruction : expression.instructions)
+            if (instruction.op == ExpressionOp::LoadDimension &&
+                !coordinateSourceIsExact(instruction.dimension))
+                return false;
+        return true;
+    };
+
+    for (const PointAssignment& assignment : program.assignments)
+        if (!coordinateDestinationIsDouble(assignment.destination) ||
+            !exactDeviceExpression(assignment.value, true) ||
+            !exactDeviceExpression(assignment.condition, true) ||
+            !expressionCoordinatesAreDouble(assignment.value) ||
+            !expressionCoordinatesAreDouble(assignment.condition) ||
+            assignment.value.instructions.size() +
+                    assignment.condition.instructions.size() >
+                MaximumDeviceInstructionsPerAssignment)
+            return false;
+    return true;
+}
+
+PredicateProgram compilePredicate(std::string_view specification,
+                                  DimensionRegistry& dimensions)
+{
+    PredicateProgram program;
+    program.expression =
+        compileConditionalExpression(specification, dimensions);
+    program.reads = program.expression.reads;
+    return program;
+}
+
+bool predicateSupportsExactDevice(const PredicateProgram& program) noexcept
+{
+    return exactDeviceExpression(program.expression, false);
+}
+
+bool predicateSupportsExactDevice(const PointBatch& batch,
+                                  const PredicateProgram& program) noexcept
+{
+    if (!exactDeviceExpression(program.expression, true))
+        return false;
+    for (const ExpressionInstruction& instruction :
+         program.expression.instructions)
+        if (instruction.op == ExpressionOp::LoadDimension)
+        {
+            const int axis = coordinateAxis(instruction.dimension);
+            if (axis < 0)
+                continue;
+            if (!batch.has(instruction.dimension))
+                return false;
+            const DimensionType type =
+                batch.columnInfo(instruction.dimension).physicalType;
+            if (type != DimensionType::Double &&
+                (type != DimensionType::Signed32 ||
+                 batch.coordinateEncoding()
+                         .offset()[static_cast<std::size_t>(axis)] != 0.0))
+                return false;
+        }
+    return true;
+}
+
+void evaluatePredicate(PointBatch& batch, const PredicateProgram& program,
+                       std::uint8_t* keep, std::size_t maximumHostWorkers)
+{
+    if (!keep && batch.size())
+        throw std::invalid_argument("predicate output is null");
+    if (batch.memoryKind() == MemoryKind::Device)
+    {
+        evaluatePredicateDevice(batch, program, keep);
+        return;
+    }
+    if (batch.memoryKind() != MemoryKind::Host &&
+        batch.memoryKind() != MemoryKind::PinnedHost)
+        throw std::invalid_argument("unsupported predicate batch memory kind");
+    for (DimensionId id : program.reads)
+        if (!batch.has(id))
+            throw std::invalid_argument(
+                "predicate source column is not materialized");
+    if (batch.size() == 0)
+        return;
+
+    BindingMap columns;
+    for (DimensionId id : program.reads)
+        columns.emplace(id.value(), binding(batch, id));
+    const BoundExpression expression =
+        bindExpression(program.expression, columns);
+    constexpr std::size_t MinimumPointsPerWorker = 65536;
+    const std::size_t usefulWorkers =
+        batch.size() / MinimumPointsPerWorker +
+        static_cast<std::size_t>(batch.size() % MinimumPointsPerWorker != 0);
+    const std::size_t availableWorkers =
+        maximumHostWorkers
+            ? maximumHostWorkers
+            : std::max<std::size_t>(1, std::thread::hardware_concurrency());
+    const std::size_t workerCount =
+        std::max<std::size_t>(1, std::min(usefulWorkers, availableWorkers));
+    if (workerCount == 1)
+    {
+        evaluatePredicateRange(expression, batch.coordinateEncoding(), 0,
+                               batch.size(), keep);
+        return;
+    }
+
+    std::vector<std::thread> workers;
+    std::vector<std::exception_ptr> errors(workerCount);
+    workers.reserve(workerCount);
+    const std::size_t pointsPerWorker = batch.size() / workerCount;
+    const std::size_t remainder = batch.size() % workerCount;
+    for (std::size_t worker = 0; worker < workerCount; ++worker)
+    {
+        const std::size_t begin =
+            worker * pointsPerWorker + std::min(worker, remainder);
+        const std::size_t end = begin + pointsPerWorker +
+                                static_cast<std::size_t>(worker < remainder);
+        workers.emplace_back(
+            [&, worker, begin, end]
+            {
+                try
+                {
+                    evaluatePredicateRange(expression,
+                                           batch.coordinateEncoding(), begin,
+                                           end, keep);
+                }
+                catch (...)
+                {
+                    errors[worker] = std::current_exception();
+                }
+            });
+    }
+    for (std::thread& worker : workers)
+        worker.join();
+    for (const std::exception_ptr& error : errors)
+        if (error)
+            std::rethrow_exception(error);
 }
 
 void executeAssign(PointBatch& batch, const AssignProgram& program,

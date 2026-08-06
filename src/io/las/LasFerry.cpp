@@ -477,6 +477,72 @@ bool supportsDefaultPointProgram(const FileView& input,
     }
 }
 
+bool supportsDefaultPointProgram(const FileView& input,
+                                 const OrderedPointProgram& program,
+                                 const DimensionRegistry& dimensions) noexcept
+{
+    try
+    {
+        AssignProgram assignments;
+        for (const PointOperation& operation : program.operations)
+            if (const auto* assignment = std::get_if<AssignProgram>(&operation))
+                appendAssignments(assignments, *assignment);
+        if (!supportsDefaultPointProgram(input, assignments, dimensions))
+            return false;
+
+        const std::uint8_t format = input.header().pointFormat;
+        std::vector<DimensionId> createdCustomDimensions;
+        for (const PointOperation& operation : program.operations)
+        {
+            if (const auto* assignment = std::get_if<AssignProgram>(&operation))
+            {
+                for (const PointAssignment& statement : assignment->assignments)
+                {
+                    const DimensionDefinition& destination =
+                        dimensions.require(statement.destination);
+                    if (!destination.standard && statement.destinationCreated)
+                        appendUnique(createdCustomDimensions, destination.id);
+                }
+                continue;
+            }
+
+            const PredicateProgram& predicate =
+                std::get<PredicateProgram>(operation);
+            for (DimensionId id : predicate.reads)
+            {
+                const DimensionDefinition& source = dimensions.require(id);
+                if (!source.standard)
+                {
+                    if (std::find(createdCustomDimensions.begin(),
+                                  createdCustomDimensions.end(),
+                                  id) == createdCustomDimensions.end())
+                        return false;
+                    continue;
+                }
+                if (!isCanonicalField(id) || !inputHasField(format, id))
+                    return false;
+                if (id == DimensionId(StandardDimension::ScanAngleRank) &&
+                    format <= 3)
+                    return false;
+                if (isOneOf(id, {StandardDimension::X, StandardDimension::Y,
+                                 StandardDimension::Z}))
+                {
+                    const std::size_t axis =
+                        id.value() - DimensionId(StandardDimension::X).value();
+                    if (input.header().scale[axis] != CanonicalScale ||
+                        input.header().offset[axis] != 0.0)
+                        return false;
+                }
+            }
+        }
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 bool supportsDefaultFerry(const FileView& input, const FerryProgram& program,
                           const DimensionRegistry& dimensions) noexcept
 {

@@ -50,6 +50,17 @@ void writeCudaValue(std::vector<std::byte>& bytes, std::size_t offset, T value)
     std::memcpy(bytes.data() + offset, &value, sizeof(T));
 }
 
+template <typename T>
+T readCudaValue(std::span<const std::byte> bytes, std::size_t offset)
+{
+    static_assert(std::is_trivially_copyable_v<T>);
+    if (offset > bytes.size() || bytes.size() - offset < sizeof(T))
+        throw std::out_of_range("synthetic CUDA LAS read exceeds buffer");
+    T value;
+    std::memcpy(&value, bytes.data() + offset, sizeof(T));
+    return value;
+}
+
 std::vector<std::byte> syntheticCudaLas(std::uint8_t pointFormat,
                                         std::size_t pointCount)
 {
@@ -488,6 +499,89 @@ TEST(CudaLasPointProgram, FusedTwoLaneSanitizerSmoke)
     EXPECT_EQ(actual, expected);
     EXPECT_TRUE(std::ranges::all_of(coverage, [](std::uint8_t value)
                                     { return value == 1; }));
+}
+
+TEST(CudaLasPointProgram, OrderedPredicateTwoLaneSanitizerSmoke)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    constexpr std::size_t PointCount = 1025;
+    constexpr std::size_t HeaderBytes = 375;
+    constexpr std::size_t PointBytes = 36;
+    pdg::DimensionRegistry dimensions;
+    const pdg::AssignProgram assignment = pdg::compileAssignments(
+        std::vector<std::string>{"UserData = Classification / 2"}, dimensions);
+    const pdg::PredicateProgram predicate =
+        pdg::compilePredicate("Classification >= 128", dimensions);
+    pdg::las::OrderedPointProgram program;
+    program.operations.emplace_back(assignment);
+    program.operations.emplace_back(predicate);
+    program.reads = {pdg::DimensionId(pdg::StandardDimension::Classification)};
+    program.writes = {pdg::DimensionId(pdg::StandardDimension::UserData)};
+    program.filtersPoints = true;
+
+    const auto bytes = syntheticCudaLas(7, PointCount);
+    const pdg::las::FileView file(bytes);
+    ASSERT_TRUE(
+        pdg::las::supportsDefaultCudaPointProgram(file, program, dimensions));
+    // The operation list is authoritative. Stale or omitted planner summaries
+    // must not suppress a written field during canonical repack.
+    program.reads.clear();
+    program.writes.clear();
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    std::vector<std::byte> actual(HeaderBytes + PointCount * PointBytes,
+                                  std::byte{0xff});
+    std::vector<std::uint8_t> coverage(actual.size());
+
+    const std::uint64_t survivorCount =
+        pdg::las::translateDefaultOrderedPointProgramCudaToSink(
+            file, metadata, program, dimensions,
+            [&](std::size_t offset, std::span<const std::byte> chunk)
+            {
+                if (offset > actual.size() ||
+                    chunk.size() > actual.size() - offset)
+                    throw std::out_of_range("CUDA test sink extent");
+                for (std::size_t index = 0; index < chunk.size(); ++index)
+                {
+                    if (coverage[offset + index]++)
+                        throw std::runtime_error(
+                            "overlapping ordered CUDA test chunks");
+                }
+                std::memcpy(actual.data() + offset, chunk.data(), chunk.size());
+            },
+            257);
+
+    std::vector<std::size_t> survivors;
+    for (std::size_t index = 0; index < PointCount; ++index)
+        if (static_cast<std::uint8_t>(index * 67U) >= 128U)
+            survivors.push_back(index);
+    ASSERT_EQ(survivorCount, survivors.size());
+    actual.resize(HeaderBytes + survivors.size() * PointBytes);
+    coverage.resize(actual.size());
+    EXPECT_TRUE(std::ranges::all_of(coverage, [](std::uint8_t value)
+                                    { return value == 1; }));
+    EXPECT_EQ(pdg::las::FileView(actual).header().pointCount, survivorCount);
+
+    const std::span<const std::byte> output(actual);
+    for (std::size_t point = 0; point < survivors.size(); ++point)
+    {
+        const std::uint8_t classification =
+            static_cast<std::uint8_t>(survivors[point] * 67U);
+        const std::size_t record = HeaderBytes + point * PointBytes;
+        EXPECT_EQ(readCudaValue<std::uint8_t>(output, record + 16),
+                  classification);
+        EXPECT_EQ(readCudaValue<std::uint8_t>(output, record + 17),
+                  static_cast<std::uint8_t>((classification + 1U) / 2U));
+    }
 }
 
 TEST(CudaLasPointProgram, RejectsUnprovenAndAcceptsExactSummaryRecount)

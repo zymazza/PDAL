@@ -1,6 +1,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/PointBatch.hpp>
 #include <pdg/stages/Assign.hpp>
+#include <pdg/stages/Expression.hpp>
 
 #include <nvtx3/nvToolsExt.h>
 
@@ -41,8 +42,11 @@ struct DeviceInstruction
 {
     const void* source = nullptr;
     double immediate = 0.0;
+    double coordinateScale = 1.0;
+    double coordinateOffset = 0.0;
     DimensionType sourceType = DimensionType::None;
     ExpressionOp op = ExpressionOp::PushConstant;
+    int coordinateAxis = -1;
 };
 
 struct DeviceAssignment
@@ -179,9 +183,15 @@ __device__ double evaluate(const DeviceProgram& program, std::uint16_t begin,
             stack[size++] = 1.0;
             break;
         case ExpressionOp::LoadDimension:
-            stack[size++] =
+        {
+            double value =
                 loadPhysical(instruction.source, instruction.sourceType, point);
+            if (instruction.coordinateAxis >= 0)
+                value = __dadd_rn(__dmul_rn(value, instruction.coordinateScale),
+                                  instruction.coordinateOffset);
+            stack[size++] = value;
             break;
+        }
         case ExpressionOp::Add:
             stack[size - 2U] = __dadd_rn(stack[size - 2U], stack[size - 1U]);
             --size;
@@ -317,12 +327,40 @@ __global__ void assignKernel(std::size_t pointCount, DeviceProgram program)
     }
 }
 
+__global__ void predicateKernel(std::size_t pointCount, DeviceProgram program,
+                                std::uint16_t begin, std::uint16_t count,
+                                std::uint8_t* keep)
+{
+    const std::size_t thread = static_cast<std::size_t>(blockIdx.x) *
+                                   static_cast<std::size_t>(blockDim.x) +
+                               static_cast<std::size_t>(threadIdx.x);
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) *
+                             static_cast<std::size_t>(gridDim.x);
+    for (std::size_t point = thread; point < pointCount; point += grid)
+    {
+        double stack[MaximumStackDepth];
+        keep[point] = static_cast<std::uint8_t>(
+            evaluate(program, begin, count, point, stack) != 0.0);
+    }
+}
+
 int gridSize(std::size_t count)
 {
     const std::size_t blocks =
         count / BlockSize + static_cast<std::size_t>(count % BlockSize != 0);
     return static_cast<int>(
         std::min<std::size_t>(blocks, std::numeric_limits<int>::max()));
+}
+
+int coordinateAxis(DimensionId id) noexcept
+{
+    if (id == DimensionId(StandardDimension::X))
+        return 0;
+    if (id == DimensionId(StandardDimension::Y))
+        return 1;
+    if (id == DimensionId(StandardDimension::Z))
+        return 2;
+    return -1;
 }
 
 void appendExpression(DeviceProgram& result,
@@ -343,6 +381,17 @@ void appendExpression(DeviceProgram& result,
             target.source = batch.rawData(instruction.dimension);
             target.sourceType =
                 batch.columnInfo(instruction.dimension).physicalType;
+            const int axis = coordinateAxis(instruction.dimension);
+            if (axis >= 0 && target.sourceType == DimensionType::Signed32)
+            {
+                target.coordinateAxis = axis;
+                target.coordinateScale =
+                    batch.coordinateEncoding()
+                        .scale()[static_cast<std::size_t>(axis)];
+                target.coordinateOffset =
+                    batch.coordinateEncoding()
+                        .offset()[static_cast<std::size_t>(axis)];
+            }
         }
     }
 }
@@ -353,7 +402,7 @@ void executeAssignDevice(PointBatch& batch, const AssignProgram& program)
     if (batch.memoryKind() != MemoryKind::Device)
         throw std::invalid_argument("CUDA assignment requires a device "
                                     "PointBatch");
-    if (!assignSupportsExactDevice(program))
+    if (!assignSupportsExactDevice(batch, program))
         throw std::invalid_argument(
             "assignment program is outside the exact CUDA expression "
             "envelope");
@@ -417,6 +466,36 @@ void executeAssignDevice(PointBatch& batch, const AssignProgram& program)
             batch.size(), deviceProgram);
         PDG_CUDA_CHECK(cudaGetLastError());
     }
+}
+
+void evaluatePredicateDevice(PointBatch& batch, const PredicateProgram& program,
+                             std::uint8_t* keep)
+{
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA predicate evaluation requires a device PointBatch");
+    if (!predicateSupportsExactDevice(batch, program))
+        throw std::invalid_argument(
+            "predicate is outside the exact CUDA expression envelope");
+    for (DimensionId source : program.reads)
+        if (!batch.has(source))
+            throw std::invalid_argument(
+                "predicate source column is not materialized");
+    if (!keep && batch.size())
+        throw std::invalid_argument("predicate output is null");
+    if (batch.size() == 0)
+        return;
+
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    DeviceProgram deviceProgram;
+    std::uint16_t begin = 0;
+    std::uint16_t count = 0;
+    appendExpression(deviceProgram, program.expression, batch, begin, count);
+    NvtxRange range("pdg::filters.expression::predicate");
+    predicateKernel<<<gridSize(batch.size()), BlockSize, 0, stream>>>(
+        batch.size(), deviceProgram, begin, count, keep);
+    PDG_CUDA_CHECK(cudaGetLastError());
 }
 
 } // namespace pdg

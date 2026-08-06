@@ -1,8 +1,8 @@
 #pragma once
 
 #include <pdg/Cuda.hpp>
+#include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslate.hpp>
-#include <pdg/stages/Assign.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +30,10 @@ supportsDefaultCudaPointProgram(const FileView& input,
                                 const AssignProgram& program,
                                 const DimensionRegistry& dimensions) noexcept;
 [[nodiscard]] bool
+supportsDefaultCudaPointProgram(const FileView& input,
+                                const OrderedPointProgram& program,
+                                const DimensionRegistry& dimensions) noexcept;
+[[nodiscard]] bool
 preferDefaultCudaPointProgram(std::uint64_t pointCount,
                               const AssignProgram& program) noexcept;
 [[nodiscard]] std::vector<std::byte> translateDefaultPointProgramCuda(
@@ -50,6 +54,14 @@ using CudaTranslationSink =
 void translateDefaultPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
+    const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U);
+
+// Executes an ordered assign/ferry/predicate program, returning the exact
+// number of stable survivors written to the sink. The caller may allocate the
+// input-sized upper bound and truncate after the 375-byte header is emitted.
+[[nodiscard]] std::uint64_t translateDefaultOrderedPointProgramCudaToSink(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    const OrderedPointProgram& program, DimensionRegistry& dimensions,
     const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U);
 
 } // namespace pdg::las

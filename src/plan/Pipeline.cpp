@@ -1,4 +1,5 @@
 #include <pdg/Plan.hpp>
+#include <pdg/stages/Range.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -187,6 +188,23 @@ std::vector<std::string> assignSpecifications(const Json& node)
     return specifications;
 }
 
+std::vector<std::string> rangeSpecifications(const Json& node)
+{
+    const auto position = node.find("limits");
+    if (position == node.end() || position->is_null())
+        return {};
+
+    std::vector<std::string> specifications;
+    const auto append = [&](const Json& value)
+    { specifications.push_back(requireString(value, "limits")); };
+    if (position->is_array())
+        for (const Json& value : *position)
+            append(value);
+    else
+        append(*position);
+    return specifications;
+}
+
 FerryProgram compileFerry(const Json& node, DimensionRegistry& dimensions,
                           StageDescriptor& descriptor)
 {
@@ -278,6 +296,47 @@ AssignProgram compileAssign(const Json& node, DimensionRegistry& dimensions,
     descriptor.mutatesCoordinates = contains(descriptor.writes, x) ||
                                     contains(descriptor.writes, y) ||
                                     contains(descriptor.writes, z);
+    return program;
+}
+
+PredicateProgram compileExpression(const Json& node,
+                                   DimensionRegistry& dimensions,
+                                   StageDescriptor& descriptor)
+{
+    const auto position = node.find("expression");
+    if (position == node.end() || !position->is_string())
+        throw PlanError(
+            "filters.expression native execution requires one expression");
+    PredicateProgram program;
+    try
+    {
+        program = compilePredicate(position->get<std::string>(), dimensions);
+    }
+    catch (const ExpressionError& error)
+    {
+        throw PlanError(std::string("invalid filters.expression predicate: ") +
+                        error.what());
+    }
+    descriptor.reads = program.reads;
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+PredicateProgram compileRange(const Json& node, DimensionRegistry& dimensions,
+                              StageDescriptor& descriptor)
+{
+    PredicateProgram program;
+    try
+    {
+        program = compileRangePredicate(rangeSpecifications(node), dimensions);
+    }
+    catch (const ExpressionError& error)
+    {
+        throw PlanError(std::string("invalid filters.range limits: ") +
+                        error.what());
+    }
+    descriptor.reads = program.reads;
+    descriptor.preservesOrder = true;
     return program;
 }
 
@@ -515,6 +574,58 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.preferredResidency =
                     assignSupportsExactDevice(
                         std::get<AssignProgram>(stage.payload))
+                        ? MemoryKind::Device
+                        : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.expression")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "expression"}) &&
+                node.contains("expression") &&
+                node.at("expression").is_string();
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileExpression(node, dimensions, stage.descriptor);
+                stage.preferredResidency =
+                    predicateSupportsExactDevice(
+                        std::get<PredicateProgram>(stage.payload))
+                        ? MemoryKind::Device
+                        : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.range")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "limits"}) &&
+                node.contains("limits") &&
+                (node.at("limits").is_string() ||
+                 (node.at("limits").is_array() &&
+                  std::all_of(node.at("limits").begin(),
+                              node.at("limits").end(), [](const Json& value)
+                              { return value.is_string(); })));
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileRange(node, dimensions, stage.descriptor);
+                stage.preferredResidency =
+                    predicateSupportsExactDevice(
+                        std::get<PredicateProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;
                 stage.native = true;

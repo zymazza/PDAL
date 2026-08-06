@@ -182,6 +182,43 @@ TEST(PipelinePlan, CompilesNativeOrderedAssignProgram)
     EXPECT_EQ(mathPlan.stages()[1].preferredResidency, pdg::MemoryKind::Host);
 }
 
+TEST(PipelinePlan, CompilesStableExpressionPredicate)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.expression",
+             "expression":"Intensity >= 10 && X < 20"}, "out.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& filter = plan.stages()[1];
+    EXPECT_TRUE(filter.native);
+    EXPECT_EQ(filter.descriptor.kind, pdg::StageKind::Split);
+    EXPECT_TRUE(filter.descriptor.preservesOrder);
+    const auto& predicate = std::get<pdg::PredicateProgram>(filter.payload);
+    EXPECT_EQ(predicate.reads.size(), 2U);
+    EXPECT_TRUE(predicate.expression.boolean);
+}
+
+TEST(PipelinePlan, CompilesRangeIntoTheStablePredicatePrimitive)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.range",
+             "limits":["X[0:10], X![20:30]", "Classification[1:4]"]},
+             "out.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& filter = plan.stages()[1];
+    EXPECT_TRUE(filter.native);
+    EXPECT_EQ(filter.descriptor.kind, pdg::StageKind::Split);
+    EXPECT_TRUE(filter.descriptor.preservesOrder);
+    const auto& predicate = std::get<pdg::PredicateProgram>(filter.payload);
+    EXPECT_EQ(predicate.reads.size(), 2U);
+    EXPECT_TRUE(predicate.expression.boolean);
+}
+
 TEST(PipelinePlan, ResolvesExplicitInputsAndRejectsInvalidPipelines)
 {
     pdg::DimensionRegistry dimensions;

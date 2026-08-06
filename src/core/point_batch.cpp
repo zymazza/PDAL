@@ -64,6 +64,11 @@ void* PointBatch::nativeStreamHandle() const noexcept
     return m_memory->nativeStreamHandle();
 }
 
+MemoryResource& PointBatch::memoryResource() const noexcept
+{
+    return *m_memory;
+}
+
 bool PointBatch::has(DimensionId id) const noexcept
 {
     return m_columns.contains(id.value());

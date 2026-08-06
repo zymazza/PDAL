@@ -3,7 +3,8 @@
 This repository is an upstream-backed fork of PDAL for a CUDA-native engine
 whose working CLI and namespace are `pdg`. Read this file first, then read
 `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`, and
-`docs/testing-strategy.md` before changing code.
+`docs/testing-strategy.md`. Read `docs/stage-coverage.md` before changing stage
+selection, fallback, or public coverage claims.
 
 ## Non-negotiable priorities
 
@@ -20,6 +21,9 @@ whose working CLI and namespace are `pdg`. Read this file first, then read
    a private k-d tree, grid, or BVH.
 5. Preserve upstream licensing and attribution. Never introduce LASzip or
    other incompatible code.
+6. The PDAL fork is the product. Preserve every configured PDAL command and
+   stage while native CUDA coverage grows inside it. Report functional and
+   GPU-native coverage separately; never call a host fallback GPU-native.
 
 The exact-output requirement supersedes the looser order-insensitive and
 numeric-tolerance language in `spec.md`. See decision D0002.
@@ -64,6 +68,9 @@ numeric-tolerance language in `spec.md`. See decision D0002.
   as applicable.
 - An nvbench or google-benchmark case and same-machine upstream baseline exist.
 - The public stage page documents parity, fallback behavior, and performance.
+- Mixed pipelines retain unchanged PDAL stages in-process when execution mode
+  and ordering are proven; otherwise delegate the original pipeline before
+  data or output side effects.
 - Host sanitizers and compute-sanitizer are clean.
 
 ## CUDA and C++ rules

@@ -41,6 +41,13 @@ void appendFerry(AssignProgram& destination, const FerryProgram& source);
 [[nodiscard]] bool
 assignSupportsExactDevice(const AssignProgram& program) noexcept;
 
+// Generic PDAL PointViews store XYZ as physical doubles instead of LAS
+// scaled integers. This overload accepts coordinate expressions only when
+// every referenced/written coordinate column has that exact representation.
+[[nodiscard]] bool
+assignSupportsExactDevice(const PointBatch& batch,
+                          const AssignProgram& program) noexcept;
+
 // Host and pinned-host batches complete before returning. Device batches are
 // enqueued on the allocator stream. Statements and expressions retain PDAL's
 // declaration/evaluation order.

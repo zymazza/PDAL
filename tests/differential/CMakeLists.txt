@@ -75,6 +75,127 @@ pdg_add_native_point_program_test(pdg_native_assign_ferry_fused
     assign-ferry-fused.json)
 pdg_add_native_point_program_test(pdg_native_assign_math assign-math.json)
 
+add_test(NAME pdg_hybrid_assign_ferry_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_assign_ferry_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-assign-ferry.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_assign_ferry_host_exact
+    PROPERTIES LABELS "differential;hybrid;host;exact;point-program")
+
+add_test(NAME pdg_hybrid_coordinate_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_coordinate_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/sample_c.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-coordinate.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_coordinate_host_exact
+    PROPERTIES LABELS "differential;hybrid;host;exact;coordinates")
+
+add_test(NAME pdg_hybrid_expression_fused_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_expression_fused_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-expression-fused.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_expression_fused_host_exact
+    PROPERTIES LABELS "differential;hybrid;host;exact;expression;compaction")
+
+add_test(NAME pdg_hybrid_range_fused_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_range_fused_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-range-fused.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_range_fused_host_exact
+    PROPERTIES LABELS "differential;hybrid;host;exact;range;compaction")
+
+add_test(NAME pdg_hybrid_two_regions_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_two_regions_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-two-regions.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_two_regions_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;mixed-pipeline;compaction")
+
+add_test(NAME pdg_hybrid_reader_matrix_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/hybrid_reader_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --case-prefix pdg-hybrid-reader-host)
+set_tests_properties(pdg_hybrid_reader_matrix_host_exact
+    PROPERTIES LABELS "differential;hybrid;host;exact;reader-matrix")
+
+add_test(NAME pdg_hybrid_stream_mode_reader_matrix_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_REQUIRE_HYBRID=1
+        PDG_REQUIRE_STREAMING_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/hybrid_reader_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --case-prefix pdg-hybrid-stream-reader-host
+        --original-streamable)
+set_tests_properties(pdg_hybrid_stream_mode_reader_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;reader-matrix;stream-mode")
+
 if(PDG_ENABLE_CUDA)
     add_test(NAME pdg_cuda_assign_ferry_fused
         COMMAND ${CMAKE_COMMAND} -E env
@@ -91,6 +212,152 @@ if(PDG_ENABLE_CUDA)
             -- pipeline pipeline.json)
     set_tests_properties(pdg_cuda_assign_ferry_fused
         PROPERTIES LABELS "differential;cuda;exact;point-program")
+
+    foreach(kind IN ITEMS range expression)
+        if(kind STREQUAL "range")
+            set(pipeline hybrid-range-fused.json)
+        else()
+            set(pipeline ordered-expression-fused.json)
+        endif()
+        add_test(NAME pdg_cuda_ordered_${kind}_fused_exact
+            COMMAND ${CMAKE_COMMAND} -E env
+                PDG_REQUIRE_CUDA_POINT_PROGRAM=1
+                PDG_CUDA_CHUNK_POINTS=2
+                ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+                --oracle $<TARGET_FILE:pdal>
+                --candidate $<TARGET_FILE:pdg_cli>
+                --case pdg_cuda_ordered_${kind}_fused_exact
+                --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+                --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+                --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+                --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/${pipeline}
+                -- pipeline pipeline.json)
+        set_tests_properties(pdg_cuda_ordered_${kind}_fused_exact
+            PROPERTIES LABELS
+                "differential;cuda;exact;point-program;compaction;${kind}")
+    endforeach()
+
+    add_test(NAME pdg_hybrid_assign_ferry_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_assign_ferry_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-assign-ferry.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_assign_ferry_cuda_exact
+        PROPERTIES LABELS "differential;hybrid;cuda;exact;point-program")
+
+    add_test(NAME pdg_hybrid_coordinate_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_coordinate_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/sample_c.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-coordinate.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_coordinate_cuda_exact
+        PROPERTIES LABELS "differential;hybrid;cuda;exact;coordinates")
+
+    add_test(NAME pdg_hybrid_expression_fused_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_expression_fused_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-expression-fused.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_expression_fused_cuda_exact
+        PROPERTIES LABELS "differential;hybrid;cuda;exact;expression;compaction")
+
+    add_test(NAME pdg_hybrid_range_fused_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_range_fused_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-range-fused.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_range_fused_cuda_exact
+        PROPERTIES LABELS "differential;hybrid;cuda;exact;range;compaction")
+
+    add_test(NAME pdg_hybrid_two_regions_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_two_regions_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-two-regions.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_two_regions_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;mixed-pipeline;compaction")
+
+    add_test(NAME pdg_hybrid_reader_matrix_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/hybrid_reader_matrix.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --case-prefix pdg-hybrid-reader-cuda)
+    set_tests_properties(pdg_hybrid_reader_matrix_cuda_exact
+        PROPERTIES LABELS "differential;hybrid;cuda;exact;reader-matrix")
+
+    add_test(NAME pdg_hybrid_stream_mode_reader_matrix_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_STREAMING_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/hybrid_reader_matrix.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --case-prefix pdg-hybrid-stream-reader-cuda
+            --original-streamable)
+    set_tests_properties(pdg_hybrid_stream_mode_reader_matrix_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;reader-matrix;stream-mode")
 endif()
 
 add_test(NAME pdg_fallback_assign_coordinate_matches_oracle
@@ -209,6 +476,18 @@ add_test(NAME pdg_fallback_metadata_matches_oracle
         -- info --metadata ${PROJECT_SOURCE_DIR}/test/data/las/simple.las)
 set_tests_properties(pdg_fallback_metadata_matches_oracle
     PROPERTIES LABELS "differential;fallback")
+
+add_test(NAME pdg_fallback_drivers_matches_oracle
+    COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case fallback-drivers
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        -- --drivers)
+set_tests_properties(pdg_fallback_drivers_matches_oracle
+    PROPERTIES LABELS "differential;fallback;catalog")
 
 add_test(NAME pdg_fallback_no_arguments_matches_oracle
     COMMAND ${Python3_EXECUTABLE}

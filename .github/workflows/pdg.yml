@@ -139,18 +139,18 @@ jobs:
         run: |
           compute-sanitizer --tool memcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*'
           compute-sanitizer --tool initcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*'
       - name: CUDA race and synchronization checks
         run: |
           compute-sanitizer --tool racecheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*-CudaLasPointProgram.FusedProgramMatchesHostAcrossFormatsAndChunks'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*-CudaLasPointProgram.FusedProgramMatchesHostAcrossFormatsAndChunks:CudaLasTranslation.SupportedFormatMatrixMatchesHostAcrossChunks'
           compute-sanitizer --tool synccheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*'
       - name: Exact CUDA CLI differential
         env:
           PDG_REQUIRE_CUDA_TRANSLATE: "1"

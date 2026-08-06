@@ -290,6 +290,14 @@ public:
         }
     }
 
+    // Batch-streamable extensions can use the concrete fixed table as one
+    // packed row block, avoiding a virtual field lookup for every dimension
+    // of every point. The buffer remains owned by the table.
+    char *data()
+        { return m_buf.data(); }
+    const char *data() const
+        { return m_buf.data(); }
+
 protected:
     void reset() override
         { std::fill(m_buf.begin(), m_buf.end(), 0); }
@@ -303,4 +311,3 @@ private:
 };
 
 } //namespace
-

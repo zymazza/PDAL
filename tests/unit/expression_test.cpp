@@ -1,5 +1,7 @@
 #include <pdg/PointBatch.hpp>
 #include <pdg/stages/Assign.hpp>
+#include <pdg/stages/Expression.hpp>
+#include <pdg/stages/Range.hpp>
 
 #include <pdal/util/Utils.hpp>
 
@@ -17,6 +19,88 @@
 
 namespace
 {
+
+TEST(ExpressionPredicate, HostMaskUsesCompiledConditionalSemantics)
+{
+    constexpr std::size_t Count = 257;
+    pdg::DimensionRegistry dimensions;
+    const pdg::DimensionId x(pdg::StandardDimension::X);
+    const pdg::DimensionId intensity(pdg::StandardDimension::Intensity);
+    const pdg::PredicateProgram predicate = pdg::compilePredicate(
+        "(Intensity >= 100 && Intensity < 200) || X == 17", dimensions);
+    EXPECT_TRUE(predicate.expression.boolean);
+
+    pdg::HostMemoryResource memory;
+    pdg::PointBatch batch(
+        Count, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
+        dimensions, memory);
+    batch.materialize(x, pdg::DimensionType::Double);
+    batch.materialize(intensity);
+    batch.setSize(Count);
+    for (std::size_t index = 0; index < Count; ++index)
+    {
+        batch.data<double>(x)[index] = static_cast<double>(index);
+        batch.data<std::uint16_t>(intensity)[index] =
+            static_cast<std::uint16_t>(index);
+    }
+    std::vector<std::uint8_t> keep(Count, 0xffU);
+    pdg::evaluatePredicate(batch, predicate, keep.data(), 3);
+    for (std::size_t index = 0; index < Count; ++index)
+        EXPECT_EQ(keep[index],
+                  static_cast<std::uint8_t>((index >= 100U && index < 200U) ||
+                                            index == 17U))
+            << index;
+}
+
+TEST(RangePredicate, MatchesPdalGroupedBoundsNegationAndNanSemantics)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::DimensionId source =
+        dimensions.registerCustom("Source", pdg::DimensionType::Double).id;
+    const pdg::DimensionId other =
+        dimensions.registerCustom("Other", pdg::DimensionType::Unsigned16).id;
+    const std::vector<std::string> limits = {"Source(0:2], Source![4:5]",
+                                             "Other[10:20)"};
+    const pdg::PredicateProgram predicate =
+        pdg::compileRangePredicate(limits, dimensions);
+    EXPECT_TRUE(predicate.expression.boolean);
+    EXPECT_EQ(predicate.reads.size(), 2U);
+
+    const std::array<double, 9> values = {
+        std::numeric_limits<double>::quiet_NaN(),
+        -1.0,
+        0.0,
+        0.5,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0};
+    pdg::HostMemoryResource memory;
+    pdg::PointBatch batch(
+        values.size(),
+        pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}), dimensions,
+        memory);
+    batch.materialize(source);
+    batch.materialize(other);
+    batch.setSize(values.size());
+    std::copy(values.begin(), values.end(), batch.data<double>(source));
+    std::fill_n(batch.data<std::uint16_t>(other), values.size(), 10U);
+
+    std::vector<std::uint8_t> keep(values.size());
+    pdg::evaluatePredicate(batch, predicate, keep.data(), 1);
+    for (std::size_t index = 0; index < values.size(); ++index)
+    {
+        const double value = values[index];
+        const bool sourcePass = (value > 0.0 && value <= 2.0) ||
+                                std::isnan(value) || value < 4.0 || value > 5.0;
+        EXPECT_EQ(keep[index], static_cast<std::uint8_t>(sourcePass)) << index;
+    }
+
+    EXPECT_THROW(static_cast<void>(pdg::compileRangePredicate(
+                     std::array<std::string, 1>{"Missing[0:1]"}, dimensions)),
+                 pdg::ExpressionError);
+}
 pdg::CoordinateEncoding expressionCoordinates()
 {
     return {{0.01, 0.01, 0.01}, {0.0, 0.0, 0.0}};

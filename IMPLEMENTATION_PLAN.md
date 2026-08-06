@@ -20,33 +20,38 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   lazy SoA batch, host allocator, CUDA stream-ordered pool, LAS 1.0–1.4 header
   view, host/CUDA XYZ transpose/repack paths, and pinned CUDA staging allocator
   are implemented.
-- Exactness: the default, option-free LAS `translate` path is native for the
-  conservative envelope in D0004. Its deterministic host conversion maps
-  formats 0–3 and 6–8 to the exact PDAL 2.10 default format-7 bytes; every
-  other CLI behavior delegates to the sibling pinned PDAL binary. Input and
-  output are now mapped, so the host path writes into the final-sized backing
-  store without whole-file vector copies. Canonical format-7/8 records use an
-  exact 36-byte copy-and-summary path. Differential coverage includes every
-  native source format, NaN payloads, color, nonzero offsets/scales, empty
-  input, unknown trailing record bytes, a forced multithreaded case,
-  malformed-header fallback, success/failure diagnostics, and dynamic
-  metadata.
-- Validation: release differential tests are green on a 21,970,934-point,
-  790,953,999-byte derived local LAS through both the mapped Release and
-  ASan/UBSan CLIs. Host Debug/Release and sanitizer suites register 47 unit
-  checks: 46 pass and only the opt-in local-corpus case skips; all 21 process
-  differential cases pass. CUDA Debug/Release register 65 unit checks: 64 pass
-  on the RTX 4090 and only the same corpus case skips; all 22 process
-  differential cases pass, for 86 passes and one intentional skip across the
-  complete 87-test CUDA build. The generated cases expand formats 0–3 and 6–8
-  into translation, ferry, assign, and fused CUDA matrices. Deterministic
-  malformed-header regressions reject impossible VLR/EVLR counts before
-  allocation. Memcheck, initcheck, and synccheck cover all 17 CUDA kernel
-  tests; racecheck covers 16 plus a compact four-launch/two-lane concurrency
-  regression. All tools report zero errors or hazards. The separate
-  `pdal-upstream-tests` preset builds the fork with `WITH_TESTS=ON`; all 142
-  configuration-dependent tests from PDAL's published procedure pass
-  sequentially, including remote STAC/EPT/COPC fixtures.
+- Full-PDAL execution shell: `pdg` exposes every command and all 122 drivers in
+  the configured fork (84 filters, 24 readers, and 14 writers). Specialized
+  whole-pipeline paths run first; otherwise compatible point-local regions are
+  replaced inside the original PDAL `PipelineManager`; every other command or
+  graph uses the sibling pinned PDAL implementation with its original argv.
+  Functional availability therefore no longer depends on native CUDA stage
+  count. `docs/stage-coverage.md` reports functional and accelerator coverage
+  separately, as required by D0011.
+- Exactness: the default LAS path maps input/output and converts formats 0–3
+  and 6–8 to exact PDAL 2.10 default format-7 bytes. Canonical format-7/8
+  records use an exact 36-byte copy-and-summary path. The hybrid executor fuses
+  contiguous assign/ferry/expression/range regions while retaining every
+  surrounding PDAL stage in-process. Its packed streaming boundary transfers
+  each AoS batch once, transposes only touched fields, preserves custom device
+  intermediates, and repacks only writes. The direct CUDA LAS path also fuses
+  ordered predicates, stable compaction, exact bounds/return recount, and
+  final-size truncation. Unproven options, layout widening, reader order, or
+  conversion failures delegate before output is emitted.
+- Validation: Host Debug registers 89 tests (88 pass and the opt-in local LAS
+  corpus case skips); CUDA Debug registers 124 (123 pass on the RTX 4090 and
+  the same opt-in case skips). This includes 36 exact CUDA/host/fallback
+  process differentials, reader matrices across LAS/LAZ, BPF, PLY, PCD, text,
+  and sorted COPC, ordered range/expression process cases, and generated
+  formats 0–3 and 6–8. ASan/UBSan passes all 60 configured host unit checks
+  (59 pass and the same opt-in corpus case skips).
+  Memcheck, initcheck, and synccheck cover all 24 CUDA kernel tests; racecheck
+  covers 22, including separate compact four-launch regressions for lane reuse
+  with and without stable filtering. All tools report zero errors or hazards.
+  The separate `pdal-upstream-tests` preset builds the modified fork with
+  `WITH_TESTS=ON`; all 142 configuration-dependent tests from PDAL's published
+  procedure pass in one sequential run, including remote STAC/EPT/COPC
+  fixtures.
 - Performance: same-machine tuning trials across 2, 4, 5, 6, 8, 12, and 24
   workers selected five for the canonical copy path. Clean benchmark B0002 at
   commit `90e18d976` records a 0.140319 s median, 5.6368 GB/s, and 156.58
@@ -54,14 +59,22 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   median with the same output hash. Clean benchmark B0005 at commit
   `11a90bef9` records the option-free exact fused CUDA pipeline at 0.460080 s,
   1.7192 GB/s, and 47.7546 million points/s: 18.835x pinned PDAL, again with
-  identical status, streams, size, and output SHA-256.
+  identical status, streams, size, and output SHA-256. The current ordered
+  filtering checkpoint measures 17.347x for an all-pass range and 11.495x for
+  a selective range retaining 3,045,832 points, with exact output hashes. The
+  generic packed hybrid path measures 1.439x on the same five-assignment/range
+  workload; the next clean benchmark record will promote these exploratory
+  reports into `BENCHMARKS.md`.
 - CUDA translation: the complete format-7 pack kernel, integer bounds/return
   reductions, bounded pinned staging, and multi-chunk assembly compile for the
   production architecture matrix. Its all-format, scan-angle, chunk-boundary,
   host-equivalence, and Compute Sanitizer gates pass on the RTX 4090. Pure
   translation remains behind the D0005 experimental CLI gate because the
-  mapped host copy path is faster. D0010 automatically selects CUDA only for a
-  measured, sufficiently large and compute-heavy fused point-program envelope.
+  mapped host copy path is faster. The same two-lane pipeline now executes
+  ordered expression/range predicates, CUB-stable compaction, post-filter
+  bounds and return histograms, and exact final-size output. D0010/D0011
+  automatically select CUDA only for a measured, sufficiently large and
+  compute-heavy fused point-program envelope.
 - P1 planner and point-program slice: pipeline arrays and
   `{pipeline:[...]}` objects
   compile into typed reader/filter/writer DAGs with explicit tags/inputs,
@@ -78,7 +91,9 @@ upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
   writer ignores them; layout widening and lossy reader/writer boundaries
   delegate to pinned PDAL. B0004 records the host checkpoint and B0005 records
   the faster automatically selected CUDA checkpoint with the same oracle
-  output hash.
+  output hash. D0011 extends that slice into the in-process hybrid executor and
+  ordered filter/compaction path rather than treating a standalone LAS chain
+  as the product architecture.
 - Corpus: the ignored `build/local-corpus.json` currently indexes 4,550 files
   (152,501,521,208 bytes), including 217 LAS/LAZ/COPC candidates across eight
   valid header strata and four deliberately or accidentally truncated files.
@@ -105,10 +120,12 @@ and a fresh session has enough written guidance to continue safely.
 
 Status: in progress. The exact mapped host writer, canonical modern-record
 copy path, conservative CLI selection, device-runtime exactness, CUDA
-sanitizers, and overlap profiling are complete on the reference RTX 4090. Pure
-translation remains host-selected because it wins its same-machine gate; the
-fused point-program path has a separate automatic CUDA envelope in D0010. The
-mapped-host checkpoint is B0002 and the fused CUDA checkpoint is B0005.
+sanitizers, overlap profiling, and full-PDAL fallback shell are complete on the
+reference RTX 4090. Pure translation remains host-selected because it wins its
+same-machine gate; compute-heavy assign/ferry/expression/range regions have a
+separate automatic CUDA envelope. The mapped-host checkpoint is B0002, the
+first fused CUDA checkpoint is B0005, and D0011 defines the broader execution
+architecture.
 
 ### P0.1 Build spine
 
@@ -156,13 +173,14 @@ recorded. The performance target remains at least 5 GB/s on the reference rig.
 ## P1 — Per-point planner, fusion, and exact reductions
 
 Status: in progress. Typed DAG planning, liveness/residency accounting, the
-exact assign expression VM, ferry lowering, adjacent one-pass fusion, native
-LAS selection, deterministic generated oracle matrices, and RTX 4090
-correctness/sanitizer gates are implemented. Device-resident LAS integration,
-two-lane overlap, exact streamed output, profile-guided chunking, and a
-conservative automatic selector are also complete for the measured fused
-program. The broader stage catalog and the P1 70%-of-roofline exit gate remain;
-hardware-counter access was unavailable, so no roofline percentage is claimed.
+exact expression VM, assign/ferry lowering, expression/range predicates,
+stable host/CUDA compaction, adjacent one-pass fusion, native LAS selection,
+and deterministic generated oracle matrices are implemented. Compatible
+regions now execute inside otherwise unchanged PDAL pipelines through a
+bounded batch-stream interface, while the direct LAS route uses two-lane
+overlap, exact filtered output, and profile-guided selection. The remaining P1
+stage families and 70%-of-roofline exit gate are not complete; hardware-counter
+access was unavailable, so no roofline percentage is claimed.
 
 1. Parse PDAL pipeline JSON into a typed DAG and stage descriptors.
 2. Implement dimension liveness, residency transitions, VRAM estimation,

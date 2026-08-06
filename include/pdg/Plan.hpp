@@ -3,6 +3,7 @@
 #include <pdg/Dimension.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/stages/Assign.hpp>
+#include <pdg/stages/Expression.hpp>
 #include <pdg/stages/Ferry.hpp>
 
 #include <cstddef>
@@ -75,8 +76,8 @@ struct FallbackStagePlan
     std::string optionsJson;
 };
 
-using StagePayload =
-    std::variant<FileStagePlan, FerryProgram, AssignProgram, FallbackStagePlan>;
+using StagePayload = std::variant<FileStagePlan, FerryProgram, AssignProgram,
+                                  PredicateProgram, FallbackStagePlan>;
 
 struct PlannedStage
 {

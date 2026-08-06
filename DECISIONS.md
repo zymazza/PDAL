@@ -250,3 +250,82 @@ their historical text.
   synccheck lanes. Racecheck uses a compact four-launch regression that forces
   both lanes to drain and be reused, because instrumenting the exhaustive
   matrix took more than nine minutes without increasing concurrency coverage.
+
+## D0011 — Make the PDAL fork the product and accelerate regions within it
+
+- Date: 2026-08-06
+- Status: accepted; extends D0010 and supersedes any interpretation of its
+  narrow selector as the product boundary
+- Context: A fast whole-pipeline LAS special case is valuable, but it is not a
+  satisfactory architecture for a GPU-accelerated PDAL tool. Users must be
+  able to run the complete configured PDAL catalog now, combine accelerated
+  and unaccelerated stages in one graph, and gain GPU coverage monotonically
+  without waiting for every long-tail stage to be ported. Sending canonical
+  records back to host between every accelerated filter would preserve
+  functionality but lose most device benefit. Functional availability and
+  GPU-native implementation coverage therefore need separate, explicit
+  accounting.
+- Decision: The forked PDAL library, pipeline manager, applications, drivers,
+  and plugins are the execution shell. The `pdg` entry point exposes every
+  configured command: it tries a proven specialized path, then an in-process
+  hybrid rewrite, then executes the sibling pinned `pdal` binary with the
+  original argv. The hybrid rewriter replaces only compatible contiguous
+  point-local regions and leaves every surrounding PDAL stage, option, edge,
+  and failure boundary intact. A small `BatchStreamable` extension lets such a
+  region consume a bounded `FixedPointTable` batch without forcing standard
+  mode. Packed AoS records cross the CUDA boundary once; only touched fields
+  are transposed, custom intermediates stay in device SoA storage, and only
+  written fields are repacked.
+- Decision: The first hybrid-native region contains ordered
+  `filters.assign`, `filters.ferry`, `filters.expression`, and `filters.range`.
+  The direct LAS implementation uses the same operation order plus stable CUB
+  compaction, original-index gathering, post-filter bounds and logical-return
+  summaries, two independent stream/allocation lanes, and exact final-file
+  truncation. Type-widening ferry, unstable input order, unsupported options,
+  or any preparation/layout mismatch delegate before data execution. Stage
+  coverage documentation must always report both configured functionality and
+  GPU-native coverage; a host fallback is never labeled CUDA-native.
+- Evidence: The configured executable exposes the same 122 drivers as PDAL
+  (84 filters, 24 readers, and 14 writers). The modified fork passes all
+  142 published upstream tests, including remote STAC/EPT/COPC integration.
+  Host and CUDA reader matrices match exact LAS output through LAS/LAZ, BPF,
+  PLY, PCD, text, and sorted COPC inputs. The packed generic hybrid path reaches
+  1.439x pinned PDAL on the large five-assignment/range workload. The direct
+  ordered path reaches 17.347x for an all-pass range and 11.495x while stably
+  retaining 3,045,832 points; output SHA-256 values match the oracle. All CUDA
+  primitive families and a compact selective four-launch/two-lane integration
+  case pass memcheck, initcheck, synccheck, and racecheck with zero findings.
+- Consequences: PDAL functionality is usable before it is CUDA-native, while
+  accelerated regions remain resident and can grow across the catalog. The
+  specialized LAS path remains an important fast route, not the definition of
+  the product. Subsequent work proceeds in reusable waves: remaining simple
+  maps/culls/reductions, ordering, the shared spatial engine, spatial stage
+  families, and broader native I/O. Claims such as “fully GPU-native PDAL” are
+  prohibited until the coverage matrix actually shows that state.
+
+## D0012 — Keep hybrid substitution out of shared-view DAGs
+
+- Date: 2026-08-06
+- Status: accepted; narrows D0011's first in-process compatibility envelope
+- Context: PDAL standard-mode graph branches may share an input `PointView`.
+  A replacement stage that groups several point mutations or selections can
+  therefore change when a sibling branch observes those mutations, even if
+  every operation is point-local and byte-exact in a linear pipeline. The
+  initial rewriter classified tagged and explicit-input stages as non-linear
+  but did not reject the whole rewrite when the original graph was already
+  non-streamable.
+- Decision: In-process point-program substitution requires a genuinely linear
+  graph with exactly one reader and no more than one writer. Any tag, explicit
+  `inputs`, implicit multi-reader graph, or multi-writer graph delegates the
+  original pipeline before execution. Unknown or unstable reader ordering
+  remains a separate conservative rejection. Branch acceleration may be
+  reopened only after view ownership, execution order, and failure behavior
+  have dedicated process differentials.
+- Evidence: The linearity classifier now has tagged-stage and implicit
+  multi-reader regressions. All 89 Host Release and 124 CUDA Release tests pass
+  after the guard (one opt-in local-corpus test skips in each), and the 60-test
+  ASan/UBSan unit lane is clean with that same skip.
+- Consequences: The current hybrid path accelerates ordinary linear PDAL
+  pipelines without claiming unproved DAG semantics. Non-linear pipelines
+  retain complete functionality through unchanged PDAL, but are not yet
+  counted as in-process GPU-native coverage.

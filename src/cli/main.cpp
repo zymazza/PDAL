@@ -1,3 +1,4 @@
+#include "HybridPipeline.hpp"
 #include <pdg/Memory.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/Version.hpp>
@@ -26,6 +27,7 @@
 #include <iterator>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -376,6 +378,15 @@ public:
 
     void close()
     {
+        close(m_size);
+    }
+
+    void close(std::size_t finalSize)
+    {
+        if (finalSize > m_size ||
+            finalSize >
+                static_cast<std::size_t>(std::numeric_limits<off_t>::max()))
+            throw std::out_of_range("native LAS final output size is invalid");
         stopWorker();
         std::exception_ptr failure;
         {
@@ -383,8 +394,12 @@ public:
             failure = m_failure;
         }
         int closeFailure = 0;
-        if (m_descriptor >= 0 && ::close(m_descriptor) != 0)
+        if (!failure && m_descriptor >= 0 &&
+            ::ftruncate(m_descriptor, static_cast<off_t>(finalSize)) != 0)
             closeFailure = errno;
+        if (m_descriptor >= 0 && ::close(m_descriptor) != 0)
+            if (!closeFailure)
+                closeFailure = errno;
         m_descriptor = -1;
         if (failure)
             std::rethrow_exception(failure);
@@ -683,7 +698,9 @@ bool tryNativePipeline(int argc, char** argv)
             if (index + 1U < stages.size() &&
                 (stages[index].role != pdg::StageRole::Filter ||
                  (stages[index].descriptor.type != "filters.ferry" &&
-                  stages[index].descriptor.type != "filters.assign")))
+                  stages[index].descriptor.type != "filters.assign" &&
+                  stages[index].descriptor.type != "filters.expression" &&
+                  stages[index].descriptor.type != "filters.range")))
                 return false;
         }
         const auto* reader =
@@ -702,6 +719,17 @@ bool tryNativePipeline(int argc, char** argv)
         const MappedInput mappedInput(inputPath);
         const pdg::las::FileView input(mappedInput.bytes());
         pdg::AssignProgram fusedProgram;
+        pdg::AssignProgram pendingAssignments;
+        pdg::las::OrderedPointProgram orderedProgram;
+        const auto flushAssignments = [&]
+        {
+            if (!pendingAssignments.assignments.empty())
+            {
+                orderedProgram.operations.emplace_back(
+                    std::move(pendingAssignments));
+                pendingAssignments = {};
+            }
+        };
         for (std::size_t index = 1; index + 1U < stages.size(); ++index)
         {
             if (const auto* ferry =
@@ -709,15 +737,49 @@ bool tryNativePipeline(int argc, char** argv)
             {
                 if (!pdg::las::supportsDefaultFerry(input, *ferry, dimensions))
                     return false;
+                pdg::appendFerry(pendingAssignments, *ferry);
                 pdg::appendFerry(fusedProgram, *ferry);
             }
             else if (const auto* assignment = std::get_if<pdg::AssignProgram>(
                          &stages[index].payload))
+            {
+                pdg::appendAssignments(pendingAssignments, *assignment);
                 pdg::appendAssignments(fusedProgram, *assignment);
+            }
+            else if (const auto* predicate = std::get_if<pdg::PredicateProgram>(
+                         &stages[index].payload))
+            {
+                flushAssignments();
+                orderedProgram.operations.emplace_back(*predicate);
+                orderedProgram.filtersPoints = true;
+            }
             else
                 return false;
         }
-        if (!pdg::las::supportsDefaultPointProgram(input, fusedProgram,
+        flushAssignments();
+        const auto appendUniqueDimension =
+            [](std::vector<pdg::DimensionId>& ids, pdg::DimensionId id)
+        {
+            if (std::find(ids.begin(), ids.end(), id) == ids.end())
+                ids.push_back(id);
+        };
+        for (const pdg::las::PointOperation& operation :
+             orderedProgram.operations)
+        {
+            if (const auto* assignments =
+                    std::get_if<pdg::AssignProgram>(&operation))
+            {
+                for (pdg::DimensionId id : assignments->reads)
+                    appendUniqueDimension(orderedProgram.reads, id);
+                for (pdg::DimensionId id : assignments->writes)
+                    appendUniqueDimension(orderedProgram.writes, id);
+            }
+            else
+                for (pdg::DimensionId id :
+                     std::get<pdg::PredicateProgram>(operation).reads)
+                    appendUniqueDimension(orderedProgram.reads, id);
+        }
+        if (!pdg::las::supportsDefaultPointProgram(input, orderedProgram,
                                                    dimensions))
             return false;
 
@@ -737,7 +799,7 @@ bool tryNativePipeline(int argc, char** argv)
             pdg::las::preferDefaultCudaPointProgram(input.header().pointCount,
                                                     fusedProgram);
         if ((forceCuda || automaticCuda) &&
-            pdg::las::supportsDefaultCudaPointProgram(input, fusedProgram,
+            pdg::las::supportsDefaultCudaPointProgram(input, orderedProgram,
                                                       dimensions))
         {
             try
@@ -746,12 +808,32 @@ bool tryNativePipeline(int argc, char** argv)
                     pdg::las::defaultTranslationSize(input);
                 PositionedOutput cudaOutput(temporaryPath, outputBytes,
                                             temporaryOwned);
-                pdg::las::translateDefaultPointProgramCudaToSink(
-                    input, metadata, fusedProgram, dimensions,
-                    [&](std::size_t offset, std::span<const std::byte> bytes)
-                    { cudaOutput.writeAt(offset, bytes); },
-                    cudaChunkPoints(1U << 17U));
-                cudaOutput.close();
+                if (orderedProgram.filtersPoints)
+                {
+                    const std::uint64_t survivors =
+                        pdg::las::translateDefaultOrderedPointProgramCudaToSink(
+                            input, metadata, orderedProgram, dimensions,
+                            [&](std::size_t offset,
+                                std::span<const std::byte> bytes)
+                            { cudaOutput.writeAt(offset, bytes); },
+                            cudaChunkPoints(1U << 17U));
+                    if (survivors >
+                        (std::numeric_limits<std::size_t>::max() - 375U) / 36U)
+                        throw pdg::las::Error(
+                            "filtered LAS output size overflows size_t");
+                    cudaOutput.close(375U +
+                                     static_cast<std::size_t>(survivors) * 36U);
+                }
+                else
+                {
+                    pdg::las::translateDefaultPointProgramCudaToSink(
+                        input, metadata, fusedProgram, dimensions,
+                        [&](std::size_t offset,
+                            std::span<const std::byte> bytes)
+                        { cudaOutput.writeAt(offset, bytes); },
+                        cudaChunkPoints(1U << 17U));
+                    cudaOutput.close();
+                }
                 cudaTranslated = true;
             }
             catch (const pdg::CudaError&)
@@ -774,6 +856,8 @@ bool tryNativePipeline(int argc, char** argv)
 #endif
         if (!cudaTranslated)
         {
+            if (orderedProgram.filtersPoints)
+                return false;
             MappedOutput mappedOutput(temporaryPath,
                                       pdg::las::defaultTranslationSize(input),
                                       temporaryOwned);
@@ -856,6 +940,9 @@ int main(int argc, char** argv)
         return 0;
     if (tryNativePipeline(argc, argv))
         return 0;
+    if (const std::optional<int> hybrid =
+            pdg::cli::tryHybridPipeline(argc, argv))
+        return *hybrid;
     if (std::getenv("PDG_REQUIRE_CUDA_TRANSLATE"))
     {
         std::cerr << "pdg: required exact CUDA translation path was not used\n";
@@ -865,6 +952,13 @@ int main(int argc, char** argv)
     {
         std::cerr << "pdg: required exact CUDA point-program path was not "
                      "used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_HYBRID") ||
+        std::getenv("PDG_REQUIRE_STREAMING_HYBRID") ||
+        std::getenv("PDG_REQUIRE_CUDA_HYBRID"))
+    {
+        std::cerr << "pdg: required hybrid pipeline path was not used\n";
         return 124;
     }
     if (std::getenv("PDG_REQUIRE_NATIVE"))

@@ -1,3 +1,4 @@
+#include <pdg/Compaction.hpp>
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
@@ -320,6 +321,64 @@ __global__ void summarizeReturnNumbersKernel(const std::uint8_t* values,
     }
 }
 
+__global__ void initializeIndexesKernel(std::uint64_t* indexes,
+                                        std::size_t pointCount)
+{
+    const std::size_t thread = static_cast<std::size_t>(blockIdx.x) *
+                                   static_cast<std::size_t>(blockDim.x) +
+                               static_cast<std::size_t>(threadIdx.x);
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) *
+                             static_cast<std::size_t>(gridDim.x);
+    for (std::size_t index = thread; index < pointCount; index += grid)
+        indexes[index] = index;
+}
+
+__global__ void gatherCanonicalRecordsKernel(const std::uint8_t* input,
+                                             const std::uint64_t* indexes,
+                                             std::size_t pointCount,
+                                             std::uint8_t* output)
+{
+    const std::size_t thread = static_cast<std::size_t>(blockIdx.x) *
+                                   static_cast<std::size_t>(blockDim.x) +
+                               static_cast<std::size_t>(threadIdx.x);
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) *
+                             static_cast<std::size_t>(gridDim.x);
+    for (std::size_t point = thread; point < pointCount; point += grid)
+    {
+        const std::uint8_t* source =
+            input + static_cast<std::size_t>(indexes[point]) * OutputPointBytes;
+        std::uint8_t* destination = output + point * OutputPointBytes;
+        copyBytes<OutputPointBytes>(destination, source);
+    }
+}
+
+__global__ void summarizeCanonicalRecordsKernel(const std::uint8_t* records,
+                                                std::size_t pointCount,
+                                                RawSummary* summary)
+{
+    const std::size_t thread = static_cast<std::size_t>(blockIdx.x) *
+                                   static_cast<std::size_t>(blockDim.x) +
+                               static_cast<std::size_t>(threadIdx.x);
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) *
+                             static_cast<std::size_t>(gridDim.x);
+    for (std::size_t point = thread; point < pointCount; point += grid)
+    {
+        const std::uint8_t* record = records + point * OutputPointBytes;
+        const std::int32_t x = loadLe32(record);
+        const std::int32_t y = loadLe32(record + 4);
+        const std::int32_t z = loadLe32(record + 8);
+        atomicMin(summary->minimum, x);
+        atomicMin(summary->minimum + 1, y);
+        atomicMin(summary->minimum + 2, z);
+        atomicMax(summary->maximum, x);
+        atomicMax(summary->maximum + 1, y);
+        atomicMax(summary->maximum + 2, z);
+        const std::uint8_t returnNumber = record[14] & 0x0fU;
+        if (returnNumber >= 1U && returnNumber <= 15U)
+            atomicAdd(summary->returns + returnNumber - 1U, 1ULL);
+    }
+}
+
 int gridSize(std::size_t count)
 {
     const std::size_t blocks =
@@ -371,11 +430,75 @@ bool supportsDefaultCudaPointProgram(
     const FileView& input, const AssignProgram& program,
     const DimensionRegistry& dimensions) noexcept
 {
-    if (!supportsDefaultCudaTranslation(input) ||
-        !supportsDefaultPointProgram(input, program, dimensions) ||
-        !assignSupportsExactDevice(program))
+    OrderedPointProgram ordered;
+    ordered.operations.emplace_back(program);
+    ordered.reads = program.reads;
+    ordered.writes = program.writes;
+    return supportsDefaultCudaPointProgram(input, ordered, dimensions);
+}
+
+bool supportsDefaultCudaPointProgram(
+    const FileView& input, const OrderedPointProgram& program,
+    const DimensionRegistry& dimensions) noexcept
+{
+    try
+    {
+        if (!supportsDefaultCudaTranslation(input) ||
+            !supportsDefaultPointProgram(input, program, dimensions))
+            return false;
+
+        DimensionRegistry& mutableDimensions =
+            const_cast<DimensionRegistry&>(dimensions);
+        HostMemoryResource memory;
+        PointBatch layout(
+            0,
+            CoordinateEncoding{{OutputScale, OutputScale, OutputScale},
+                               {0.0, 0.0, 0.0}},
+            mutableDimensions, memory);
+        std::vector<DimensionId> touched = program.reads;
+        const auto appendTouched = [&](DimensionId id)
+        {
+            if (std::find(touched.begin(), touched.end(), id) == touched.end())
+                touched.push_back(id);
+        };
+        for (DimensionId id : program.writes)
+            appendTouched(id);
+        for (const PointOperation& operation : program.operations)
+        {
+            if (const auto* assignments =
+                    std::get_if<AssignProgram>(&operation))
+            {
+                for (DimensionId id : assignments->reads)
+                    appendTouched(id);
+                for (DimensionId id : assignments->writes)
+                    appendTouched(id);
+            }
+            else
+                for (DimensionId id :
+                     std::get<PredicateProgram>(operation).reads)
+                    appendTouched(id);
+        }
+        for (DimensionId id : touched)
+            layout.materialize(id);
+
+        for (const PointOperation& operation : program.operations)
+        {
+            if (const auto* assignments =
+                    std::get_if<AssignProgram>(&operation))
+            {
+                if (!assignSupportsExactDevice(layout, *assignments))
+                    return false;
+            }
+            else if (!predicateSupportsExactDevice(
+                         layout, std::get<PredicateProgram>(operation)))
+                return false;
+        }
+        return true;
+    }
+    catch (...)
+    {
         return false;
-    return true;
+    }
 }
 
 bool preferDefaultCudaPointProgram(std::uint64_t pointCount,
@@ -673,6 +796,320 @@ void translateDefaultCudaIntoImpl(const FileView& input,
     if (sink)
         (*sink)(0, header);
 }
+
+struct OrderedCudaLane
+{
+    std::unique_ptr<MemoryResource> pinnedMemory;
+    std::unique_ptr<Allocation> pinnedInput;
+    std::unique_ptr<Allocation> pinnedOutput;
+    std::unique_ptr<Allocation> pinnedSummary;
+    std::unique_ptr<MemoryResource> deviceMemory;
+    std::unique_ptr<Allocation> deviceInput;
+    std::unique_ptr<Allocation> deviceCanonical;
+    std::unique_ptr<Allocation> deviceFiltered;
+    std::unique_ptr<Allocation> deviceSummary;
+    std::unique_ptr<Allocation> deviceKeep;
+    std::unique_ptr<PointBatch> firstBatch;
+    std::unique_ptr<PointBatch> secondBatch;
+    cudaStream_t stream = nullptr;
+    std::size_t sequence = 0;
+    std::size_t count = 0;
+    bool pending = false;
+};
+
+std::uint64_t translateDefaultOrderedCudaToSinkImpl(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    const OrderedPointProgram& program, DimensionRegistry& dimensions,
+    const CudaTranslationSink& sink, std::size_t chunkPoints)
+{
+    if (!supportsDefaultCudaPointProgram(input, program, dimensions))
+        throw Error("ordered LAS point program is outside the exact CUDA "
+                    "envelope");
+    if (!sink)
+        throw std::invalid_argument("CUDA LAS translation sink is empty");
+    if (!chunkPoints)
+        throw std::invalid_argument("CUDA LAS translation chunk size is zero");
+
+    const std::uint64_t inputCount = input.header().pointCount;
+    std::array<std::byte, OutputHeaderBytes> header{};
+    if (!inputCount)
+    {
+        writeHeader(header, 0, {}, metadata);
+        sink(0, header);
+        return 0;
+    }
+    if (inputCount > std::numeric_limits<std::size_t>::max())
+        throw Error("CUDA LAS point count exceeds size_t");
+
+    const std::size_t pointCount = static_cast<std::size_t>(inputCount);
+    chunkPoints = std::min(chunkPoints, pointCount);
+    const std::size_t inputStride = input.header().pointRecordLength;
+    const std::size_t inputCapacity =
+        checkedProduct(chunkPoints, inputStride,
+                       "ordered CUDA LAS input staging size overflows size_t");
+    const std::size_t outputCapacity =
+        checkedProduct(chunkPoints, OutputPointBytes,
+                       "ordered CUDA LAS output staging size overflows size_t");
+
+    std::vector<DimensionId> touched = program.reads;
+    std::vector<DimensionId> written = program.writes;
+    for (DimensionId id : written)
+        appendUnique(touched, id);
+    bool hasPredicate = false;
+    for (const PointOperation& operation : program.operations)
+    {
+        if (const auto* assignments = std::get_if<AssignProgram>(&operation))
+        {
+            for (DimensionId id : assignments->reads)
+                appendUnique(touched, id);
+            for (DimensionId id : assignments->writes)
+            {
+                appendUnique(touched, id);
+                appendUnique(written, id);
+            }
+        }
+        else
+        {
+            hasPredicate = true;
+            for (DimensionId id : std::get<PredicateProgram>(operation).reads)
+                appendUnique(touched, id);
+        }
+    }
+
+    std::vector<DimensionId> decoded;
+    std::vector<DimensionId> packed;
+    for (DimensionId id : touched)
+        if (dimensions.require(id).standard)
+            decoded.push_back(id);
+    for (DimensionId id : written)
+        if (dimensions.require(id).standard)
+            appendUnique(packed, id);
+
+    std::string indexName = "PdgInternalOriginalIndex";
+    std::size_t indexSuffix = 0;
+    while (dimensions.find(indexName))
+        indexName = "PdgInternalOriginalIndex" + std::to_string(++indexSuffix);
+    const DimensionId indexId =
+        dimensions.registerCustom(indexName, DimensionType::Unsigned64).id;
+    std::vector<DimensionId> compacted = touched;
+    appendUnique(compacted, indexId);
+
+    std::size_t columnCapacity = 0;
+    for (DimensionId id : compacted)
+    {
+        const DimensionDefinition& definition = dimensions.require(id);
+        const DimensionType physicalType =
+            id == DimensionId(StandardDimension::X) ||
+                    id == DimensionId(StandardDimension::Y) ||
+                    id == DimensionId(StandardDimension::Z)
+                ? DimensionType::Signed32
+                : definition.type;
+        columnCapacity = checkedAdd(
+            columnCapacity,
+            checkedProduct(chunkPoints, dimensionTypeSize(physicalType),
+                           "ordered CUDA point-program column size overflows "
+                           "size_t"),
+            "ordered CUDA point-program columns overflow size_t");
+    }
+    if (hasPredicate)
+        columnCapacity = checkedProduct(
+            columnCapacity, 2,
+            "ordered CUDA point-program double-buffer size overflows size_t");
+
+    std::size_t deviceCapacity = checkedAdd(
+        checkedAdd(inputCapacity, outputCapacity,
+                   "ordered CUDA LAS device size overflows size_t"),
+        outputCapacity, "ordered CUDA LAS device size overflows size_t");
+    deviceCapacity =
+        checkedAdd(deviceCapacity, sizeof(RawSummary),
+                   "ordered CUDA LAS device size overflows size_t");
+    deviceCapacity =
+        checkedAdd(deviceCapacity, columnCapacity,
+                   "ordered CUDA point-program device size overflows size_t");
+    if (hasPredicate)
+        deviceCapacity =
+            checkedAdd(deviceCapacity, chunkPoints,
+                       "ordered CUDA predicate storage overflows size_t");
+
+    const auto makeLane = [&]()
+    {
+        auto lane = std::make_unique<OrderedCudaLane>();
+        lane->pinnedMemory = makeCudaPinnedMemoryResource();
+        lane->pinnedInput = lane->pinnedMemory->allocate(
+            inputCapacity, alignof(std::max_align_t));
+        lane->pinnedOutput = lane->pinnedMemory->allocate(
+            outputCapacity, alignof(std::max_align_t));
+        lane->pinnedSummary = lane->pinnedMemory->allocate(sizeof(RawSummary),
+                                                           alignof(RawSummary));
+        lane->deviceMemory = makeCudaMemoryResource(deviceCapacity);
+        lane->deviceInput = lane->deviceMemory->allocate(
+            inputCapacity, alignof(std::max_align_t));
+        lane->deviceCanonical = lane->deviceMemory->allocate(
+            outputCapacity, alignof(std::max_align_t));
+        lane->deviceFiltered = lane->deviceMemory->allocate(
+            outputCapacity, alignof(std::max_align_t));
+        lane->deviceSummary = lane->deviceMemory->allocate(sizeof(RawSummary),
+                                                           alignof(RawSummary));
+        if (hasPredicate)
+            lane->deviceKeep = lane->deviceMemory->allocate(
+                chunkPoints, alignof(std::uint8_t));
+        lane->stream =
+            static_cast<cudaStream_t>(lane->deviceMemory->nativeStreamHandle());
+        lane->firstBatch = std::make_unique<PointBatch>(
+            chunkPoints,
+            CoordinateEncoding{{OutputScale, OutputScale, OutputScale},
+                               {0.0, 0.0, 0.0}},
+            dimensions, *lane->deviceMemory);
+        for (DimensionId id : compacted)
+            lane->firstBatch->materialize(id);
+        if (hasPredicate)
+        {
+            lane->secondBatch = std::make_unique<PointBatch>(
+                chunkPoints,
+                CoordinateEncoding{{OutputScale, OutputScale, OutputScale},
+                                   {0.0, 0.0, 0.0}},
+                dimensions, *lane->deviceMemory);
+            for (DimensionId id : compacted)
+                lane->secondBatch->materialize(id);
+        }
+        return lane;
+    };
+
+    const std::size_t laneCount = pointCount > chunkPoints ? 2U : 1U;
+    std::vector<std::unique_ptr<OrderedCudaLane>> lanes;
+    lanes.reserve(laneCount);
+    for (std::size_t lane = 0; lane < laneCount; ++lane)
+        lanes.push_back(makeLane());
+
+    HostSummary summary;
+    std::uint64_t emittedPointCount = 0;
+    const auto finish = [&](OrderedCudaLane& lane)
+    {
+        if (!lane.pending)
+            return;
+        PDG_CUDA_CHECK(cudaStreamSynchronize(lane.stream));
+        const std::size_t emitted = static_cast<std::size_t>(emittedPointCount);
+        const std::size_t offset =
+            OutputHeaderBytes + emitted * OutputPointBytes;
+        const std::span<const std::byte> chunk(
+            static_cast<const std::byte*>(lane.pinnedOutput->data()),
+            lane.count * OutputPointBytes);
+        sink(offset, chunk);
+        summary.merge(
+            *static_cast<const RawSummary*>(lane.pinnedSummary->data()),
+            lane.count != 0);
+        emittedPointCount += lane.count;
+        lane.pending = false;
+    };
+
+    NvtxRange range("pdg::las::translateDefaultOrderedPointProgramCuda");
+    std::size_t sequence = 0;
+    for (std::size_t first = 0; first < pointCount; first += chunkPoints)
+    {
+        OrderedCudaLane& lane = *lanes[sequence % laneCount];
+        finish(lane);
+        const std::size_t chunkCount =
+            std::min(chunkPoints, pointCount - first);
+        const std::size_t inputBytes = chunkCount * inputStride;
+        const std::byte* source = input.bytes().data() +
+                                  input.header().pointDataOffset +
+                                  first * inputStride;
+        std::memcpy(lane.pinnedInput->data(), source, inputBytes);
+        *static_cast<RawSummary*>(lane.pinnedSummary->data()) =
+            initialSummary();
+
+        PDG_CUDA_CHECK(cudaMemcpyAsync(lane.deviceInput->data(),
+                                       lane.pinnedInput->data(), inputBytes,
+                                       cudaMemcpyHostToDevice, lane.stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            lane.deviceSummary->data(), lane.pinnedSummary->data(),
+            sizeof(RawSummary), cudaMemcpyHostToDevice, lane.stream));
+        translateKernel<<<gridSize(chunkCount), BlockSize, 0, lane.stream>>>(
+            static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+            inputStride, input.header().pointFormat, chunkCount,
+            static_cast<std::uint8_t*>(lane.deviceCanonical->data()),
+            static_cast<RawSummary*>(lane.deviceSummary->data()));
+        PDG_CUDA_CHECK(cudaGetLastError());
+
+        PointBatch* active = lane.firstBatch.get();
+        PointBatch* spare = lane.secondBatch.get();
+        active->setSize(chunkCount);
+        decodeCanonicalColumnsAsync(lane.deviceCanonical->data(), chunkCount,
+                                    *active, decoded, lane.stream);
+        initializeIndexesKernel<<<gridSize(chunkCount), BlockSize, 0,
+                                  lane.stream>>>(
+            active->data<std::uint64_t>(indexId), chunkCount);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        for (const PointOperation& operation : program.operations)
+        {
+            if (const auto* assignments =
+                    std::get_if<AssignProgram>(&operation))
+                executeAssign(*active, *assignments);
+            else
+            {
+                auto* keep =
+                    static_cast<std::uint8_t*>(lane.deviceKeep->data());
+                evaluatePredicate(*active,
+                                  std::get<PredicateProgram>(operation), keep);
+                static_cast<void>(
+                    compactPointBatch(*active, *spare, compacted, keep));
+                std::swap(active, spare);
+            }
+        }
+
+        if (active->size())
+        {
+            gatherCanonicalRecordsKernel<<<gridSize(active->size()), BlockSize,
+                                           0, lane.stream>>>(
+                static_cast<const std::uint8_t*>(lane.deviceCanonical->data()),
+                active->data<std::uint64_t>(indexId), active->size(),
+                static_cast<std::uint8_t*>(lane.deviceFiltered->data()));
+            PDG_CUDA_CHECK(cudaGetLastError());
+            packCanonicalColumnsAsync(*active, packed, active->size(),
+                                      lane.deviceFiltered->data(), lane.stream);
+        }
+
+        *static_cast<RawSummary*>(lane.pinnedSummary->data()) =
+            initialSummary();
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            lane.deviceSummary->data(), lane.pinnedSummary->data(),
+            sizeof(RawSummary), cudaMemcpyHostToDevice, lane.stream));
+        if (active->size())
+        {
+            summarizeCanonicalRecordsKernel<<<gridSize(active->size()),
+                                              BlockSize, 0, lane.stream>>>(
+                static_cast<const std::uint8_t*>(lane.deviceFiltered->data()),
+                active->size(),
+                static_cast<RawSummary*>(lane.deviceSummary->data()));
+            PDG_CUDA_CHECK(cudaGetLastError());
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                lane.pinnedOutput->data(), lane.deviceFiltered->data(),
+                active->size() * OutputPointBytes, cudaMemcpyDeviceToHost,
+                lane.stream));
+        }
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            lane.pinnedSummary->data(), lane.deviceSummary->data(),
+            sizeof(RawSummary), cudaMemcpyDeviceToHost, lane.stream));
+        lane.sequence = sequence;
+        lane.count = active->size();
+        lane.pending = true;
+        ++sequence;
+    }
+
+    std::vector<OrderedCudaLane*> pending;
+    for (const auto& lane : lanes)
+        if (lane->pending)
+            pending.push_back(lane.get());
+    std::sort(pending.begin(), pending.end(),
+              [](const OrderedCudaLane* left, const OrderedCudaLane* right)
+              { return left->sequence < right->sequence; });
+    for (OrderedCudaLane* lane : pending)
+        finish(*lane);
+
+    writeHeader(header, emittedPointCount, summary, metadata);
+    sink(0, header);
+    return emittedPointCount;
+}
 } // unnamed namespace
 
 std::vector<std::byte>
@@ -722,6 +1159,15 @@ void translateDefaultPointProgramCudaToSink(
 {
     translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions, {},
                                  &sink, chunkPoints);
+}
+
+std::uint64_t translateDefaultOrderedPointProgramCudaToSink(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    const OrderedPointProgram& program, DimensionRegistry& dimensions,
+    const CudaTranslationSink& sink, std::size_t chunkPoints)
+{
+    return translateDefaultOrderedCudaToSinkImpl(input, metadata, program,
+                                                 dimensions, sink, chunkPoints);
 }
 
 } // namespace pdg::las

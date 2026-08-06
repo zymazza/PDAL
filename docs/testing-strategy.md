@@ -152,6 +152,39 @@ and S3 fixtures. On 2026-08-06 the dependency set in this preset registered
 142 tests, all of which passed in one sequential run. See the
 [upstream testing guide](https://pdal.io/en/2.9.0/project/testing.html).
 
+### 0.1 Full-tool and execution-boundary conformance
+
+Treat the tool as more than its current native-stage count. Every release gate
+must validate all three execution outcomes independently:
+
+1. an exact whole-pipeline specialized path;
+2. an exact in-process graph containing both unchanged PDAL stages and one or
+   more accelerated regions;
+3. an exact untouched-PDAL command fallback.
+
+Snapshot `pdg --drivers` and compare its configured filter/reader/writer names
+to the sibling `pdal --drivers` output. For each application verb, retain a
+success case, an option/usage failure, and an I/O failure. Hybrid tests place a
+point program before, between, and after non-native stages, and require the
+same output bytes, streams, exit status, and failure boundary as the original
+graph. A region is not considered covered merely because a fully specialized
+LAS pipeline passed.
+
+Only genuinely linear, single-reader graphs are currently eligible for an
+in-process rewrite. Tagged stages, explicit `inputs`, multiple readers, and
+multiple writers retain the original graph wholesale. This is an exactness
+boundary, not merely a parser limitation: standard-mode branches may share a
+`PointView`, so grouping mutations into a replacement stage could change what
+a sibling branch observes. Unit coverage must keep the linearity classifier
+closed until branch ownership and aliasing receive explicit differentials.
+
+The current reader matrix runs the same ordered
+assign/expression/range/ferry region through LAS/LAZ, BPF, PLY, PCD, and text
+streaming readers. Standard mode adds sorted COPC. Generated pipeline files use
+mode-specific directories so sorted and streaming matrices remain race-free
+under parallel CTest. Unsupported input ordering or writer execution-mode
+changes must select untouched PDAL rather than silently changing point order.
+
 ### 1. Exact unit and serialization tests
 
 Test registry mappings, option defaults, parser errors, numeric conversions,
@@ -164,6 +197,13 @@ Generate valid option combinations for every stage, including defaults,
 explicit defaults, boundary values, `where`, `where_merge`, custom dimensions,
 empty views, multi-view pipelines, and error paths. Compare the full command
 artifacts. Bisect multi-stage pipelines to identify the first divergence.
+
+Include valid failures in the matrix. Preparation success alone is
+insufficient: some PDAL conversions fail only when a particular point value is
+written. The type-widening `ScanAngleRank=>Intensity` ferry regression, for
+example, requires the hybrid candidate to preserve PDAL's runtime conversion
+failure and empty output artifact. Test both sides of every eligibility edge so
+conservative fallback cannot become accidental semantic expansion.
 
 ### 3. Metamorphic tests
 
@@ -230,23 +270,30 @@ returns status 124 unless the exact CUDA path actually produced the candidate
 artifact; this prevents an automatic host fallback from creating a false
 positive GPU result.
 
-The first P1 point-program lane checks the pinned PDAL `numericCast` contract across
-all 100 source/destination physical type pairs, ordered dependencies, empty
-sources, coordinate encoding, conversion-failure preservation, and exact
+The first P1 point-program lane checks the pinned PDAL `numericCast` contract
+across all 100 source/destination physical type pairs, ordered dependencies,
+empty sources, coordinate encoding, conversion-failure preservation, and exact
 serial/parallel bytes. Whole-file process differentials cover LAS formats 0–3
 and 6–8 with chained standard-field mappings, coordinate destinations, modern
 scan angles, flags, colors, bounds, and return histograms. Named fallback cases
 cover custom dimensions and upstream layout-type widening. Legacy scan-angle
 sources and noncanonical original XYZ sources are rejected by native selection
-because filters observe their pre-writer logical values. Assign coverage adds
-the pinned expression grammar, all math/logical functions, new-dimension zero
-initialization, ordered conditional writes, malformed expressions, identical
-1-vs-7-worker output, a five-stage assign/ferry/assign process differential,
-and a full host-math process differential. CUDA builds add all destination
-types, ordered chains crossing kernel launches, and exact special-value bytes
-for signed zero, subnormals, extrema, infinities, quiet/signaling NaNs, and NaN
-payloads. On the RTX 4090 all device tests pass in Debug and Release, and all
-four Compute Sanitizer tools report zero errors or hazards.
+because filters observe their pre-writer logical values.
+
+Assign coverage adds the pinned expression grammar, all math/logical
+functions, new-dimension zero initialization, ordered conditional writes,
+malformed expressions, identical 1-vs-7-worker output, a five-stage
+assign/ferry/assign process differential, and a full host-math process
+differential. Expression/range coverage adds inclusive/exclusive bounds,
+negated groups, NaNs, stable survivor order, all-pass, reject-all, selective,
+empty-output, and post-filter header/bounds/return summaries. CUDA tests cover
+all destination types, ordered chains crossing kernel launches, exact special
+values, raw unaligned packed fields, stable compaction across every physical
+type, and generic/encoded coordinates. A compact 1,025-point selective case
+forces four launches so both stream/allocation lanes drain and are reused; it
+checks survivor order and packed field values. On the RTX 4090 all device tests
+pass in Debug and Release, and memcheck, initcheck, racecheck, and synccheck
+report zero errors or hazards.
 
 ### 8. Performance and roofline tests
 

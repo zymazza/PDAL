@@ -1,4 +1,5 @@
 set(PDG_CORE_SOURCES
+    core/compaction.cpp
     core/coordinate.cpp
     core/dimension.cpp
     core/memory.cpp
@@ -8,19 +9,24 @@ set(PDG_CORE_SOURCES
     io/las/LasFerry.cpp
     io/las/LasPointIo.cpp
     io/las/LasTranslate.cpp
+    plan/Hybrid.cpp
     plan/Pipeline.cpp
     stages/Assign.cpp
-    stages/Ferry.cpp)
+    stages/Ferry.cpp
+    stages/Range.cpp)
 
 if (PDG_ENABLE_CUDA)
     list(APPEND PDG_CORE_SOURCES
         core/allocator.cu
+        core/compaction.cu
+        core/packed_point_batch.cu
         io/las/LasKernels.cu
         io/las/LasTranslateKernels.cu
         stages/AssignKernels.cu
         stages/FerryKernels.cu)
 else()
     list(APPEND PDG_CORE_SOURCES
+        core/compaction_stub.cpp
         stages/AssignCudaStub.cpp
         core/cuda_stub.cpp
         stages/FerryCudaStub.cpp)
@@ -73,10 +79,17 @@ if (PDG_ENABLE_CUDA)
     target_link_libraries(pdg_core PUBLIC CUDA::cudart CUDA::nvtx3)
 endif()
 
-add_executable(pdg_cli cli/main.cpp)
+add_executable(pdg_cli
+    cli/HybridPipeline.cpp
+    cli/main.cpp
+    pdal/PdgPointProgramFilter.cpp)
 set_target_properties(pdg_cli PROPERTIES OUTPUT_NAME pdg)
 target_compile_features(pdg_cli PRIVATE cxx_std_20)
-target_link_libraries(pdg_cli PRIVATE PDG::core)
+target_link_libraries(pdg_cli PRIVATE PDG::core PDAL::PDAL)
+target_include_directories(pdg_cli PRIVATE ${NLOHMANN_INCLUDE_DIR})
+target_include_directories(pdg_cli PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_BINARY_DIR}/include)
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)

@@ -34,6 +34,7 @@
 
 #include <iterator>
 
+#include <pdal/BatchStreamable.hpp>
 #include <pdal/Streamable.hpp>
 #include <pdal/Filter.hpp>
 #include <pdal/Reader.hpp>
@@ -257,15 +258,25 @@ void Streamable::execute(StreamPointTable& table,
             s->startLogging();
 
             const expr::ConditionalExpression* where = s->whereExpr();
-            for (PointId idx = 0; idx < pointLimit; idx++)
+            if (BatchStreamable *batch = dynamic_cast<BatchStreamable *>(s))
             {
-                point.setPointId(idx);
-                if (table.skip(idx))
-                    continue;
-                if (where && !where->eval(point))
-                    continue;
-                if (!s->processOne(point))
-                    table.setSkip(idx);
+                if (where)
+                    s->throwError("Batch-streamable stages don't support the "
+                        "'where' option.");
+                batch->processBatch(table, pointLimit);
+            }
+            else
+            {
+                for (PointId idx = 0; idx < pointLimit; idx++)
+                {
+                    point.setPointId(idx);
+                    if (table.skip(idx))
+                        continue;
+                    if (where && !where->eval(point))
+                        continue;
+                    if (!s->processOne(point))
+                        table.setSkip(idx);
+                }
             }
             const SpatialReference& tempSrs = s->getSpatialReference();
             if (!tempSrs.empty())
@@ -281,4 +292,3 @@ void Streamable::execute(StreamPointTable& table,
 }
 
 } // namespace pdal
-
