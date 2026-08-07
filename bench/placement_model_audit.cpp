@@ -154,6 +154,33 @@ parseCoefficients(const Json& document)
     return result;
 }
 
+[[nodiscard]] bool
+sameCoefficients(const pdg::PlacementModelCoefficients& left,
+                 const pdg::PlacementModelCoefficients& right) noexcept
+{
+    return left.cudaStartupNanoseconds == right.cudaStartupNanoseconds &&
+           left.hostToDeviceNanosecondsPerByte ==
+               right.hostToDeviceNanosecondsPerByte &&
+           left.deviceToHostNanosecondsPerByte ==
+               right.deviceToHostNanosecondsPerByte &&
+           left.packingNanosecondsPerByte == right.packingNanosecondsPerByte &&
+           left.indexBuildNanosecondsPerByte ==
+               right.indexBuildNanosecondsPerByte &&
+           left.synchronizationNanoseconds == right.synchronizationNanoseconds;
+}
+
+[[nodiscard]] bool sameStageCost(const pdg::StagePlacementCost& left,
+                                 const pdg::StagePlacementCost& right) noexcept
+{
+    return left.hostFixedNanoseconds == right.hostFixedNanoseconds &&
+           left.deviceFixedNanoseconds == right.deviceFixedNanoseconds &&
+           left.hostNanosecondsPerPoint == right.hostNanosecondsPerPoint &&
+           left.deviceNanosecondsPerPoint == right.deviceNanosecondsPerPoint &&
+           left.minimumDevicePointCount == right.minimumDevicePointCount &&
+           left.maximumDevicePointCount == right.maximumDevicePointCount &&
+           left.calibrated == right.calibrated;
+}
+
 [[nodiscard]] CalibrationCase parseCase(const Json& document,
                                         const Json& value)
 {
@@ -198,8 +225,7 @@ parseCoefficients(const Json& document)
 }
 
 [[nodiscard]] pdg::PlacementRequest
-makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase,
-            const pdg::StagePlacementCost& calibratedCost)
+makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase)
 {
     pdg::PlacementRequest request;
     const std::size_t count = plan.stages().size();
@@ -211,7 +237,6 @@ makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase,
 
     std::size_t currentPoints = calibrationCase.inputPoints;
     bool outputCardinalityApplied = false;
-    bool costApplied = false;
     for (std::size_t index = 0; index < count; ++index)
     {
         const pdg::PlannedStage& stage = plan.stages()[index];
@@ -229,16 +254,9 @@ makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase,
         request.stageOutputPointCounts[index] = currentPoints;
         request.stagePointCapacities[index] = calibrationCase.pointCapacity;
         if (deviceStage(stage))
-        {
             request.stageCosts[index].calibrated = true;
-            if (!costApplied)
-            {
-                request.stageCosts[index] = calibratedCost;
-                costApplied = true;
-            }
-        }
     }
-    if (!costApplied)
+    if (std::none_of(plan.stages().begin(), plan.stages().end(), deviceStage))
         throw std::invalid_argument("calibration case has no device stage: " +
                                     calibrationCase.id);
 
@@ -263,8 +281,41 @@ int run(const Options& options)
     const Json document = readJson(options.calibrationPath);
     if (document.at("schema") != "pdg-placement-calibration-v1")
         throw std::invalid_argument("unsupported placement calibration schema");
-    const pdg::PlacementModelCoefficients coefficients =
+    const Json& device = document.at("device");
+    const pdg::PlacementDeviceKey deviceKey{
+        .name = device.at("name").get_ref<const std::string&>(),
+        .computeCapability =
+            device.at("compute_capability").get_ref<const std::string&>(),
+        .driverVersion = device.at("driver").get_ref<const std::string&>(),
+        .cudaToolkitVersion = device.at("cuda").get_ref<const std::string&>()};
+    const pdg::PlacementCalibrationProfile* profile =
+        pdg::placementCalibrationFor(deviceKey);
+    if (!profile)
+        throw std::invalid_argument(
+            "calibration device has no embedded placement profile");
+    if (profile->id != document.at("calibration_id").get<std::string>())
+        throw std::invalid_argument(
+            "embedded placement profile id differs from calibration record");
+    const pdg::PlacementModelCoefficients parsedCoefficients =
         parseCoefficients(document);
+    if (!sameCoefficients(profile->coefficients, parsedCoefficients))
+        throw std::invalid_argument(
+            "embedded placement coefficients differ from calibration record");
+    if (profile->stageModels.size() != document.at("stage_models").size())
+        throw std::invalid_argument("embedded placement stage-model count "
+                                    "differs from calibration record");
+    for (const auto& [name, unused] : document.at("stage_models").items())
+    {
+        static_cast<void>(unused);
+        const pdg::StagePlacementCost* embedded =
+            pdg::placementStageCalibration(*profile, name);
+        if (!embedded ||
+            !sameStageCost(*embedded, parseStageCost(document, name)))
+            throw std::invalid_argument("embedded placement stage model "
+                                        "differs from calibration record: " +
+                                        name);
+    }
+    const pdg::PlacementModelCoefficients& coefficients = profile->coefficients;
     const double minimumAccuracy =
         nonnegativeNumber(document, "minimum_accuracy");
 
@@ -280,12 +331,28 @@ int run(const Options& options)
             pdg::compilePipeline(calibrationCase.pipeline, dimensions);
         const bool withoutStageModel =
             options.featuresOnly || options.suggestModels;
-        const pdg::StagePlacementCost stageCost =
-            withoutStageModel
-                ? pdg::StagePlacementCost{.calibrated = true}
-                : parseStageCost(document, calibrationCase.model);
-        const pdg::PlacementEstimate estimate = pdg::evaluatePlacement(
-            plan, makeRequest(plan, calibrationCase, stageCost), coefficients);
+        const pdg::PlacementRequest planRequest =
+            makeRequest(plan, calibrationCase);
+        pdg::PlacementRequest calibratedRequest = planRequest;
+        if (!withoutStageModel)
+        {
+            if (plan.summary().residentRegions != 1U)
+                throw std::invalid_argument("single-model calibration case has "
+                                            "multiple resident regions: " +
+                                            calibrationCase.id);
+            const pdg::PlacementRegionCalibration calibration{
+                .residentRegion = 0U, .model = calibrationCase.model};
+            if (!pdg::applyPlacementRegionCalibrations(
+                    plan, *profile, std::span(&calibration, 1U),
+                    calibratedRequest))
+                throw std::invalid_argument("calibration case references an "
+                                            "unknown embedded stage model: " +
+                                            calibrationCase.model);
+        }
+        const pdg::PlacementEstimate estimate =
+            pdg::evaluatePlacement(plan, calibratedRequest, coefficients);
+        const pdg::PlanPlacementEstimate planEstimate =
+            pdg::evaluatePlanPlacement(plan, calibratedRequest, coefficients);
         const pdg::PlacementChoice measured =
             calibrationCase.deviceSeconds < calibrationCase.hostSeconds
                 ? pdg::PlacementChoice::Device
@@ -304,23 +371,42 @@ int run(const Options& options)
         if (!options.featuresOnly)
         {
             ++total;
-            if (estimate.choice == measured)
+            if (planEstimate.choice == measured)
                 ++correct;
         }
-        std::cout << calibrationCase.id << '\t'
-                  << calibrationCase.model << '\t'
-                  << calibrationCase.inputPoints << '\t'
-                  << estimate.hostToDeviceBytes << '\t'
-                  << estimate.deviceToHostBytes << '\t'
-                  << estimate.packingBytes << '\t'
-                  << estimate.indexBuildBytes << '\t'
-                  << estimate.synchronizationCount << '\t'
-                  << estimate.host.totalNanoseconds / 1'000'000'000.0 << '\t'
-                  << estimate.device.totalNanoseconds / 1'000'000'000.0;
+        const std::size_t hostToDeviceBytes =
+            options.featuresOnly ? estimate.hostToDeviceBytes
+                                 : planEstimate.hostToDeviceBytes;
+        const std::size_t deviceToHostBytes =
+            options.featuresOnly ? estimate.deviceToHostBytes
+                                 : planEstimate.deviceToHostBytes;
+        const std::size_t packingBytes = options.featuresOnly
+                                             ? estimate.packingBytes
+                                             : planEstimate.packingBytes;
+        const std::size_t indexBuildBytes = options.featuresOnly
+                                                ? estimate.indexBuildBytes
+                                                : planEstimate.indexBuildBytes;
+        const std::size_t synchronizationCount =
+            options.featuresOnly ? estimate.synchronizationCount
+                                 : planEstimate.synchronizationCount;
+        const double hostNanoseconds =
+            options.featuresOnly
+                ? estimate.host.totalNanoseconds
+                : planEstimate.allHostPlacement.totalNanoseconds;
+        const double selectedNanoseconds =
+            options.featuresOnly
+                ? estimate.device.totalNanoseconds
+                : planEstimate.selectedPlacement.totalNanoseconds;
+        std::cout << calibrationCase.id << '\t' << calibrationCase.model << '\t'
+                  << calibrationCase.inputPoints << '\t' << hostToDeviceBytes
+                  << '\t' << deviceToHostBytes << '\t' << packingBytes << '\t'
+                  << indexBuildBytes << '\t' << synchronizationCount << '\t'
+                  << hostNanoseconds / 1'000'000'000.0 << '\t'
+                  << selectedNanoseconds / 1'000'000'000.0;
         if (!options.featuresOnly)
             std::cout << '\t' << choiceName(measured) << '\t'
-                      << choiceName(estimate.choice) << '\t'
-                      << (estimate.choice == measured ? "match" : "MISS");
+                      << choiceName(planEstimate.choice) << '\t'
+                      << (planEstimate.choice == measured ? "match" : "MISS");
         std::cout << '\n';
     }
     if (options.suggestModels)

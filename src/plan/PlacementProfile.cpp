@@ -1,0 +1,179 @@
+#include <pdg/Placement.hpp>
+
+#include <pdg/Plan.hpp>
+
+#include <array>
+#include <string_view>
+#include <vector>
+
+namespace pdg
+{
+namespace
+{
+constexpr std::array<PlacementStageCalibration, 19> Sm89StageModels{{
+    {"fused-point-program",
+     {.hostFixedNanoseconds = 3860.000000477,
+      .hostNanosecondsPerPoint = 21.972376347771,
+      .calibrated = true}},
+    {"simple-ferry",
+     {.deviceNanosecondsPerPoint = 1.015529713932, .calibrated = true}},
+    {"colorinterp-explicit",
+     {.deviceFixedNanoseconds = 3095544.799632192,
+      .deviceNanosecondsPerPoint = 58.056861445934,
+      .calibrated = true}},
+    {"colorinterp-auto",
+     {.deviceFixedNanoseconds = 34520948.77750188,
+      .deviceNanosecondsPerPoint = 23.583364917390,
+      .calibrated = true}},
+    {"transformation",
+     {.deviceFixedNanoseconds = 9690019.501705825,
+      .hostNanosecondsPerPoint = 15.615418991432,
+      .calibrated = true}},
+    {"iqr",
+     {.deviceFixedNanoseconds = 14814790.828565225,
+      .deviceNanosecondsPerPoint = 0.273015050315,
+      .calibrated = true}},
+    {"mad",
+     {.deviceFixedNanoseconds = 18709769.73106096,
+      .hostNanosecondsPerPoint = 0.503965236615,
+      .calibrated = true}},
+    {"sort",
+     {.hostFixedNanoseconds = 72811793.5560519,
+      .hostNanosecondsPerPoint = 11.446822573828,
+      .calibrated = true}},
+    {"morton",
+     {.hostFixedNanoseconds = 5486827.052324653,
+      .hostNanosecondsPerPoint = 233.723750703360,
+      .calibrated = true}},
+    {"groupby",
+     {.deviceFixedNanoseconds = 70215040.87074247,
+      .deviceNanosecondsPerPoint = 7.687851327383,
+      .calibrated = true}},
+    {"returns-merge",
+     {.deviceFixedNanoseconds = 13003910.340386555,
+      .hostNanosecondsPerPoint = 7.612194578857,
+      .calibrated = true}},
+    {"divider",
+     {.deviceFixedNanoseconds = 31050475.306348428,
+      .deviceNanosecondsPerPoint = 1.686108156052,
+      .calibrated = true}},
+    {"splitter",
+     {.deviceFixedNanoseconds = 39175859.04089631,
+      .deviceNanosecondsPerPoint = 3.220492080382,
+      .calibrated = true}},
+    {"stats",
+     {.deviceFixedNanoseconds = 112386157.84642076,
+      .deviceNanosecondsPerPoint = 279.967931785780,
+      .calibrated = true}},
+    {"info",
+     {.deviceFixedNanoseconds = 4438911.466160834,
+      .deviceNanosecondsPerPoint = 27.882203133235,
+      .calibrated = true}},
+    {"expressionstats-1",
+     {.hostFixedNanoseconds = 51773318.62461388,
+      .hostNanosecondsPerPoint = 83.171651907949,
+      .calibrated = true}},
+    {"expressionstats-2",
+     {.hostFixedNanoseconds = 34643877.12461382,
+      .hostNanosecondsPerPoint = 190.728398657949,
+      .calibrated = true}},
+    {"expressionstats-3",
+     {.hostFixedNanoseconds = 33971180.62461439,
+      .hostNanosecondsPerPoint = 278.358706657949,
+      .calibrated = true}},
+    {"approximatecoplanar",
+     {.hostFixedNanoseconds = 582767797.4880363,
+      .hostNanosecondsPerPoint = 1895.102172417224,
+      .minimumDevicePointCount = 131072U,
+      .calibrated = true}},
+}};
+
+constexpr PlacementCalibrationProfile Sm89Profile{
+    .id = "sm89-2026-08-07-pre-p1.5-matrix",
+    .device = {.name = "NVIDIA GeForce RTX 4090",
+               .computeCapability = "8.9",
+               .driverVersion = "610.43.03",
+               .cudaToolkitVersion = "13.3"},
+    .coefficients = {.cudaStartupNanoseconds = 239214115.124614,
+                     .hostToDeviceNanosecondsPerByte = 0.038850571092396,
+                     .deviceToHostNanosecondsPerByte = 0.045576629155188,
+                     .packingNanosecondsPerByte = 0.002759959539676,
+                     .indexBuildNanosecondsPerByte = 0.008297172727,
+                     .synchronizationNanoseconds = 1930.0},
+    .stageModels = Sm89StageModels};
+} // unnamed namespace
+
+const PlacementCalibrationProfile*
+placementCalibrationFor(const PlacementDeviceKey& device) noexcept
+{
+    const PlacementDeviceKey& expected = Sm89Profile.device;
+    if (device.name != expected.name ||
+        device.computeCapability != expected.computeCapability ||
+        device.driverVersion != expected.driverVersion ||
+        device.cudaToolkitVersion != expected.cudaToolkitVersion)
+        return nullptr;
+    return &Sm89Profile;
+}
+
+const StagePlacementCost*
+placementStageCalibration(const PlacementCalibrationProfile& profile,
+                          std::string_view name) noexcept
+{
+    for (const PlacementStageCalibration& model : profile.stageModels)
+        if (model.name == name)
+            return &model.cost;
+    return nullptr;
+}
+
+bool applyPlacementRegionCalibrations(
+    const Plan& plan, const PlacementCalibrationProfile& profile,
+    std::span<const PlacementRegionCalibration> calibrations,
+    PlacementRequest& request)
+{
+    std::vector<StagePlacementCost> stageCosts(plan.stages().size());
+    if (calibrations.size() != plan.summary().residentRegions)
+    {
+        request.stageCosts = std::move(stageCosts);
+        return false;
+    }
+
+    std::vector<bool> seen(plan.summary().residentRegions, false);
+    for (const PlacementRegionCalibration& calibration : calibrations)
+    {
+        if (calibration.residentRegion >= seen.size() ||
+            seen[calibration.residentRegion])
+        {
+            request.stageCosts.assign(plan.stages().size(), {});
+            return false;
+        }
+        const StagePlacementCost* model =
+            placementStageCalibration(profile, calibration.model);
+        if (!model)
+        {
+            request.stageCosts.assign(plan.stages().size(), {});
+            return false;
+        }
+
+        bool first = true;
+        for (const PlannedStage& stage : plan.stages())
+        {
+            if (!stage.native ||
+                stage.preferredResidency != MemoryKind::Device ||
+                stage.residentRegion != calibration.residentRegion)
+                continue;
+            stageCosts[stage.id] =
+                first ? *model : StagePlacementCost{.calibrated = true};
+            first = false;
+        }
+        if (first)
+        {
+            request.stageCosts.assign(plan.stages().size(), {});
+            return false;
+        }
+        seen[calibration.residentRegion] = true;
+    }
+    request.stageCosts = std::move(stageCosts);
+    return true;
+}
+
+} // namespace pdg

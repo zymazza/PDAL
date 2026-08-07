@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -50,15 +51,59 @@ void addCost(double& destination, double value)
         throw std::overflow_error("placement cost estimate overflows");
 }
 
-bool isDeviceStage(const PlannedStage& stage) noexcept
+bool isDeviceStage(const PlannedStage& stage,
+                   std::optional<std::size_t> residentRegion) noexcept
 {
-    return stage.native && stage.preferredResidency == MemoryKind::Device;
+    return stage.native && stage.preferredResidency == MemoryKind::Device &&
+           (!residentRegion || stage.residentRegion == *residentRegion);
+}
+
+bool hasLinearExecutionTopology(const Plan& plan)
+{
+    const std::vector<PlannedStage>& stages = plan.stages();
+    std::vector<std::size_t> consumers(stages.size(), 0U);
+    std::size_t readers = 0U;
+    std::size_t writers = 0U;
+    for (const PlannedStage& stage : stages)
+    {
+        readers += stage.role == StageRole::Reader ? 1U : 0U;
+        writers += stage.role == StageRole::Writer ? 1U : 0U;
+        if (stage.role == StageRole::Reader)
+        {
+            if (!stage.inputs.empty())
+                return false;
+            continue;
+        }
+        if (stage.inputs.size() != 1U || stage.inputs.front() >= stages.size())
+            return false;
+        const std::size_t input = stage.inputs.front();
+        consumers[input] = checkedAdd(
+            consumers[input], 1U, "placement plan consumer count overflows");
+        if (consumers[input] > 1U)
+            return false;
+    }
+    return readers == 1U && writers <= 1U;
+}
+
+void addBreakdown(PlacementCostBreakdown& destination,
+                  const PlacementCostBreakdown& source)
+{
+    addCost(destination.stageNanoseconds, source.stageNanoseconds);
+    addCost(destination.startupNanoseconds, source.startupNanoseconds);
+    addCost(destination.transferNanoseconds, source.transferNanoseconds);
+    addCost(destination.packingNanoseconds, source.packingNanoseconds);
+    addCost(destination.indexBuildNanoseconds, source.indexBuildNanoseconds);
+    addCost(destination.synchronizationNanoseconds,
+            source.synchronizationNanoseconds);
+    addCost(destination.totalNanoseconds, source.totalNanoseconds);
 }
 } // unnamed namespace
 
-PlacementEstimate
-evaluatePlacement(const Plan& plan, const PlacementRequest& request,
-                  const PlacementModelCoefficients& coefficients)
+static PlacementEstimate
+evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
+                      const PlacementModelCoefficients& coefficients,
+                      std::optional<std::size_t> residentRegion,
+                      bool includeStartup, bool includePlanWideSynchronization)
 {
     const std::size_t stageCount = plan.stages().size();
     if (request.stageInputPointCounts.size() != stageCount ||
@@ -67,7 +112,9 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
         (!request.stagePointCapacities.empty() &&
          request.stagePointCapacities.size() != stageCount) ||
         (!request.stageScratchBytes.empty() &&
-         request.stageScratchBytes.size() != stageCount))
+         request.stageScratchBytes.size() != stageCount) ||
+        (!request.stageAdditionalSynchronizations.empty() &&
+         request.stageAdditionalSynchronizations.size() != stageCount))
         throw std::invalid_argument(
             "placement request vectors must match the plan stage count");
 
@@ -99,7 +146,7 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
                  cost.deviceNanosecondsPerPoint,
              })
             validateCoefficient(value);
-        if (!isDeviceStage(stage))
+        if (!isDeviceStage(stage, residentRegion))
             continue;
 
         hasDeviceStage = true;
@@ -133,6 +180,17 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
 
     for (const ResidencyBoundary& boundary : plan.summary().residencyBoundaries)
     {
+        const bool selectedBoundary =
+            boundary.kind == ResidencyBoundaryKind::Upload
+                ? isDeviceStage(plan.stages()[boundary.consumer],
+                                residentRegion)
+                : isDeviceStage(plan.stages()[boundary.producer],
+                                residentRegion);
+        if (!selectedBoundary)
+            continue;
+        estimate.synchronizationCount =
+            checkedAdd(estimate.synchronizationCount, 1U,
+                       "placement synchronization count overflows");
         const std::size_t points =
             request.stageOutputPointCounts.at(boundary.producer);
         std::size_t transferBytes =
@@ -222,15 +280,16 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
         }
     }
 
-    estimate.synchronizationCount = checkedAdd(
-        plan.summary().hostDeviceTransfers, request.additionalSynchronizations,
-        "placement synchronization count overflows");
-
     for (std::size_t index = 0; index < stageCount; ++index)
     {
         const PlannedStage& stage = plan.stages()[index];
-        if (!isDeviceStage(stage))
+        if (!isDeviceStage(stage, residentRegion))
             continue;
+        if (!request.stageAdditionalSynchronizations.empty())
+            estimate.synchronizationCount =
+                checkedAdd(estimate.synchronizationCount,
+                           request.stageAdditionalSynchronizations[index],
+                           "placement synchronization count overflows");
         const std::size_t capacity =
             request.stagePointCapacities.empty()
                 ? (std::max)(request.stageInputPointCounts[index],
@@ -264,7 +323,12 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
         hasDeviceStage &&
         estimate.peakDeviceBytes <= request.deviceMemoryBudgetBytes;
 
-    if (hasDeviceStage && !request.cudaContextWarm)
+    if (includePlanWideSynchronization)
+        estimate.synchronizationCount = checkedAdd(
+            estimate.synchronizationCount, request.additionalSynchronizations,
+            "placement synchronization count overflows");
+
+    if (hasDeviceStage && includeStartup && !request.cudaContextWarm)
         estimate.device.startupNanoseconds =
             coefficients.cudaStartupNanoseconds;
     estimate.device.transferNanoseconds =
@@ -316,6 +380,143 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
     else
         estimate.reason = PlacementReason::HostFasterOrEqual;
     return estimate;
+}
+
+PlacementEstimate
+evaluatePlacement(const Plan& plan, const PlacementRequest& request,
+                  const PlacementModelCoefficients& coefficients)
+{
+    return evaluatePlacementImpl(plan, request, coefficients, std::nullopt,
+                                 true, true);
+}
+
+PlanPlacementEstimate
+evaluatePlanPlacement(const Plan& plan, const PlacementRequest& request,
+                      const PlacementModelCoefficients& coefficients)
+{
+    // Validate the shared request and coefficients even when the plan has no
+    // candidate resident region.
+    static_cast<void>(evaluatePlacementImpl(plan, request, coefficients,
+                                            std::nullopt, false, false));
+    PlanPlacementEstimate result;
+    std::vector<double> benefits(plan.summary().residentRegions, 0.0);
+    double combinedBenefit = 0.0;
+
+    for (std::size_t region = 0; region < plan.summary().residentRegions;
+         ++region)
+    {
+        PlacementRegionEstimate regionEstimate;
+        regionEstimate.residentRegion = region;
+        for (const PlannedStage& stage : plan.stages())
+            if (isDeviceStage(stage, region))
+                regionEstimate.stageIds.push_back(stage.id);
+        regionEstimate.estimate = evaluatePlacementImpl(
+            plan, request, coefficients, region, false, false);
+        addBreakdown(result.allHostPlacement, regionEstimate.estimate.host);
+        if (regionEstimate.estimate.choice == PlacementChoice::Device)
+        {
+            const double benefit =
+                regionEstimate.estimate.host.totalNanoseconds -
+                regionEstimate.estimate.device.totalNanoseconds;
+            benefits[region] = benefit;
+            addCost(combinedBenefit, benefit);
+        }
+        result.regions.push_back(std::move(regionEstimate));
+    }
+
+    result.selectedPlacement = result.allHostPlacement;
+    if (result.regions.empty())
+        return result;
+
+    if (!hasLinearExecutionTopology(plan))
+    {
+        result.reason = PlacementReason::UnsupportedPlanTopology;
+        for (PlacementRegionEstimate& region : result.regions)
+        {
+            region.estimate.choice = PlacementChoice::Host;
+            region.estimate.reason = PlacementReason::UnsupportedPlanTopology;
+        }
+        return result;
+    }
+
+    double sharedStartupNanoseconds = 0.0;
+    double sharedSynchronizationNanoseconds = 0.0;
+    if (combinedBenefit > 0.0)
+    {
+        if (!request.cudaContextWarm)
+            sharedStartupNanoseconds = coefficients.cudaStartupNanoseconds;
+        sharedSynchronizationNanoseconds =
+            checkedCost(static_cast<double>(request.additionalSynchronizations),
+                        coefficients.synchronizationNanoseconds);
+    }
+    const double sharedDeviceToll =
+        sharedStartupNanoseconds + sharedSynchronizationNanoseconds;
+    if (combinedBenefit > sharedDeviceToll)
+    {
+        result.selectedPlacement = {};
+        result.choice = PlacementChoice::Device;
+        result.reason = PlacementReason::DeviceFaster;
+        for (std::size_t region = 0; region < result.regions.size(); ++region)
+        {
+            PlacementRegionEstimate& selectedRegion = result.regions[region];
+            if (benefits[region] <= 0.0)
+            {
+                addBreakdown(result.selectedPlacement,
+                             selectedRegion.estimate.host);
+                continue;
+            }
+            selectedRegion.selected = true;
+            ++result.selectedRegionCount;
+            addBreakdown(result.selectedPlacement,
+                         selectedRegion.estimate.device);
+            result.hostToDeviceBytes =
+                checkedAdd(result.hostToDeviceBytes,
+                           selectedRegion.estimate.hostToDeviceBytes,
+                           "plan placement host-to-device bytes overflow");
+            result.deviceToHostBytes =
+                checkedAdd(result.deviceToHostBytes,
+                           selectedRegion.estimate.deviceToHostBytes,
+                           "plan placement device-to-host bytes overflow");
+            result.packingBytes = checkedAdd(
+                result.packingBytes, selectedRegion.estimate.packingBytes,
+                "plan placement packing bytes overflow");
+            result.indexBuildBytes = checkedAdd(
+                result.indexBuildBytes, selectedRegion.estimate.indexBuildBytes,
+                "plan placement index-build bytes overflow");
+            result.stageResultBytes =
+                checkedAdd(result.stageResultBytes,
+                           selectedRegion.estimate.stageResultBytes,
+                           "plan placement stage-result bytes overflow");
+            result.synchronizationCount =
+                checkedAdd(result.synchronizationCount,
+                           selectedRegion.estimate.synchronizationCount,
+                           "plan placement synchronization count overflows");
+            result.peakDeviceBytes =
+                (std::max)(result.peakDeviceBytes,
+                           selectedRegion.estimate.peakDeviceBytes);
+        }
+        result.synchronizationCount = checkedAdd(
+            result.synchronizationCount, request.additionalSynchronizations,
+            "plan placement synchronization count overflows");
+        result.selectedPlacement.startupNanoseconds = sharedStartupNanoseconds;
+        addCost(result.selectedPlacement.synchronizationNanoseconds,
+                sharedSynchronizationNanoseconds);
+        addCost(result.selectedPlacement.totalNanoseconds, sharedDeviceToll);
+    }
+    else
+    {
+        result.reason = combinedBenefit > 0.0
+                            ? PlacementReason::SharedDeviceTollNotAmortized
+                            : result.regions.front().estimate.reason;
+        for (PlacementRegionEstimate& region : result.regions)
+            if (region.estimate.choice == PlacementChoice::Device)
+            {
+                region.estimate.choice = PlacementChoice::Host;
+                region.estimate.reason =
+                    PlacementReason::SharedDeviceTollNotAmortized;
+            }
+    }
+    return result;
 }
 
 } // namespace pdg

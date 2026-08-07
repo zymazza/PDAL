@@ -19,6 +19,7 @@ set(PDG_CORE_SOURCES
     io/las/LasTranslate.cpp
     plan/Hybrid.cpp
     plan/Placement.cpp
+    plan/PlacementProfile.cpp
     plan/Pipeline.cpp
     stages/Assign.cpp
     stages/ColorMap.cpp

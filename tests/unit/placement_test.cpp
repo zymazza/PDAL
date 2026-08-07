@@ -250,3 +250,344 @@ TEST(PlacementModel, FailsClosedForMissingCalibrationLayoutAndBadInputs)
     EXPECT_THROW(static_cast<void>(pdg::evaluatePlacement(plan, request, {})),
                  std::overflow_error);
 }
+
+TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
+{
+    const pdg::PlacementDeviceKey sm89{.name = "NVIDIA GeForce RTX 4090",
+                                       .computeCapability = "8.9",
+                                       .driverVersion = "610.43.03",
+                                       .cudaToolkitVersion = "13.3"};
+    const pdg::PlacementCalibrationProfile* profile =
+        pdg::placementCalibrationFor(sm89);
+    ASSERT_NE(profile, nullptr);
+    EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
+    EXPECT_EQ(profile->stageModels.size(), 19U);
+    const pdg::StagePlacementCost* approximate =
+        pdg::placementStageCalibration(*profile, "approximatecoplanar");
+    ASSERT_NE(approximate, nullptr);
+    EXPECT_TRUE(approximate->calibrated);
+    EXPECT_EQ(approximate->minimumDevicePointCount, 131072U);
+    EXPECT_EQ(pdg::placementStageCalibration(*profile, "unknown"), nullptr);
+
+    for (const pdg::PlacementDeviceKey mismatch : {
+             pdg::PlacementDeviceKey{.name = "NVIDIA GeForce RTX 4080",
+                                     .computeCapability = "8.9",
+                                     .driverVersion = "610.43.03",
+                                     .cudaToolkitVersion = "13.3"},
+             pdg::PlacementDeviceKey{.name = "NVIDIA GeForce RTX 4090",
+                                     .computeCapability = "9.0",
+                                     .driverVersion = "610.43.03",
+                                     .cudaToolkitVersion = "13.3"},
+             pdg::PlacementDeviceKey{.name = "NVIDIA GeForce RTX 4090",
+                                     .computeCapability = "8.9",
+                                     .driverVersion = "future",
+                                     .cudaToolkitVersion = "13.3"},
+             pdg::PlacementDeviceKey{.name = "NVIDIA GeForce RTX 4090",
+                                     .computeCapability = "8.9",
+                                     .driverVersion = "610.43.03",
+                                     .cudaToolkitVersion = "13.4"},
+         })
+        EXPECT_EQ(pdg::placementCalibrationFor(mismatch), nullptr);
+}
+
+TEST(PlacementProfile, AppliesOneMeasuredResidualPerResidentRegion)
+{
+    const pdg::PlacementCalibrationProfile* profile =
+        pdg::placementCalibrationFor({.name = "NVIDIA GeForce RTX 4090",
+                                      .computeCapability = "8.9",
+                                      .driverVersion = "610.43.03",
+                                      .cudaToolkitVersion = "13.3"});
+    ASSERT_NE(profile, nullptr);
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.ferry",
+              "dimensions":"Intensity=>PointSourceId"},
+             {"type":"filters.unimplemented"},
+             {"type":"filters.transformation",
+              "matrix":"1 0 0 4 0 1 0 5 0 0 1 6 0 0 0 1"},
+             "out.las"])",
+        dimensions);
+    pdg::PlacementRequest request = uniformRequest(plan, 1000U);
+    const std::vector<pdg::PlacementRegionCalibration> calibrations{
+        {.residentRegion = 0U, .model = "simple-ferry"},
+        {.residentRegion = 1U, .model = "transformation"}};
+    ASSERT_TRUE(pdg::applyPlacementRegionCalibrations(plan, *profile,
+                                                      calibrations, request));
+    EXPECT_TRUE(request.stageCosts[1].calibrated);
+    EXPECT_DOUBLE_EQ(request.stageCosts[1].deviceNanosecondsPerPoint,
+                     1.015529713932);
+    EXPECT_TRUE(request.stageCosts[3].calibrated);
+    EXPECT_DOUBLE_EQ(request.stageCosts[3].deviceFixedNanoseconds,
+                     9690019.501705825);
+
+    const std::vector<pdg::PlacementRegionCalibration> unknown{
+        {.residentRegion = 0U, .model = "simple-ferry"},
+        {.residentRegion = 1U, .model = "not-calibrated"}};
+    EXPECT_FALSE(pdg::applyPlacementRegionCalibrations(plan, *profile, unknown,
+                                                       request));
+    for (const pdg::PlannedStage& stage : plan.stages())
+        if (stage.residentRegion != pdg::NoResidentRegion)
+            EXPECT_FALSE(request.stageCosts[stage.id].calibrated);
+}
+
+TEST(PlanPlacementModel, AmortizesOneStartupAcrossProfitableResidentRegions)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.ferry",
+              "dimensions":"Intensity=>PointSourceId"},
+             {"type":"filters.randomize","seed":1},
+             {"type":"filters.transformation",
+              "matrix":"1 0 0 4 0 1 0 5 0 0 1 6 0 0 0 1"},
+             "out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
+
+    pdg::PlacementRequest request = uniformRequest(plan, 1000U);
+    request.inputRecordBytes = 36U;
+    request.outputRecordBytes = 36U;
+    request.fallbackRecordBytes = 36U;
+    for (std::size_t stage : {1U, 3U})
+        request.stageCosts[stage] = {.hostNanosecondsPerPoint = 100.0,
+                                     .calibrated = true};
+
+    pdg::PlacementModelCoefficients coefficients;
+    coefficients.cudaStartupNanoseconds = 150'000.0;
+    const pdg::PlanPlacementEstimate combined =
+        pdg::evaluatePlanPlacement(plan, request, coefficients);
+    ASSERT_EQ(combined.regions.size(), 2U);
+    EXPECT_EQ(combined.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(combined.selectedRegionCount, 2U);
+    EXPECT_TRUE(combined.regions[0].selected);
+    EXPECT_TRUE(combined.regions[1].selected);
+    EXPECT_EQ(combined.reason, pdg::PlacementReason::DeviceFaster);
+    EXPECT_DOUBLE_EQ(combined.allHostPlacement.totalNanoseconds, 200'000.0);
+    EXPECT_DOUBLE_EQ(combined.selectedPlacement.startupNanoseconds, 150'000.0);
+    EXPECT_DOUBLE_EQ(combined.selectedPlacement.totalNanoseconds, 150'000.0);
+
+    coefficients.cudaStartupNanoseconds = 250'000.0;
+    const pdg::PlanPlacementEstimate coldHost =
+        pdg::evaluatePlanPlacement(plan, request, coefficients);
+    EXPECT_EQ(coldHost.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(coldHost.selectedRegionCount, 0U);
+    EXPECT_EQ(coldHost.reason,
+              pdg::PlacementReason::SharedDeviceTollNotAmortized);
+    EXPECT_DOUBLE_EQ(coldHost.selectedPlacement.totalNanoseconds,
+                     coldHost.allHostPlacement.totalNanoseconds);
+    for (const pdg::PlacementRegionEstimate& region : coldHost.regions)
+        EXPECT_EQ(region.estimate.reason,
+                  pdg::PlacementReason::SharedDeviceTollNotAmortized);
+}
+
+TEST(PlanPlacementModel, SelectsOnlyWarmProfitableRegionsAcrossHostBoundary)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.ferry",
+              "dimensions":"Intensity=>PointSourceId"},
+             {"type":"filters.randomize","seed":1},
+             {"type":"filters.transformation",
+              "matrix":"1 0 0 4 0 1 0 5 0 0 1 6 0 0 0 1"},
+             "out.las"])",
+        dimensions);
+    pdg::PlacementRequest request = uniformRequest(plan, 1000U);
+    request.inputRecordBytes = 36U;
+    request.outputRecordBytes = 36U;
+    request.fallbackRecordBytes = 36U;
+    request.stageCosts[1] = {.hostNanosecondsPerPoint = 100.0,
+                             .calibrated = true};
+    request.stageCosts[3] = {.hostNanosecondsPerPoint = 100.0,
+                             .deviceNanosecondsPerPoint = 200.0,
+                             .calibrated = true};
+
+    const pdg::PlanPlacementEstimate placement = pdg::evaluatePlanPlacement(
+        plan, request, {.cudaStartupNanoseconds = 50'000.0});
+    ASSERT_EQ(placement.regions.size(), 2U);
+    EXPECT_EQ(placement.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(placement.selectedRegionCount, 1U);
+    EXPECT_TRUE(placement.regions[0].selected);
+    EXPECT_FALSE(placement.regions[1].selected);
+    EXPECT_EQ(placement.regions[1].estimate.reason,
+              pdg::PlacementReason::HostFasterOrEqual);
+    EXPECT_DOUBLE_EQ(placement.allHostPlacement.totalNanoseconds, 200'000.0);
+    EXPECT_DOUBLE_EQ(placement.selectedPlacement.totalNanoseconds, 150'000.0);
+}
+
+TEST(PlanPlacementModel, ValidatesAndReturnsHostWhenNoDeviceRegionExists)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.randomize","seed":1},
+             "out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 0U);
+    const pdg::PlacementRequest request = uniformRequest(plan, 100U);
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, request, {});
+    EXPECT_EQ(placement.choice, pdg::PlacementChoice::Host);
+    EXPECT_TRUE(placement.regions.empty());
+    EXPECT_EQ(placement.selectedRegionCount, 0U);
+
+    EXPECT_THROW(static_cast<void>(pdg::evaluatePlanPlacement(
+                     plan, request, {.cudaStartupNanoseconds = -1.0})),
+                 std::invalid_argument);
+}
+
+TEST(PlanPlacementModel, ReportsSharedSynchronizationTollOnWarmContext)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.ferry",
+             "dimensions":"Intensity=>PointSourceId"},"out.las"])",
+        dimensions);
+    pdg::PlacementRequest request = uniformRequest(plan, 1000U);
+    request.inputRecordBytes = 36U;
+    request.outputRecordBytes = 36U;
+    request.cudaContextWarm = true;
+    request.additionalSynchronizations = 60U;
+    request.stageCosts[1] = {.hostNanosecondsPerPoint = 500.0,
+                             .deviceNanosecondsPerPoint = 1.0,
+                             .calibrated = true};
+
+    const pdg::PlanPlacementEstimate placement = pdg::evaluatePlanPlacement(
+        plan, request, {.synchronizationNanoseconds = 10'000.0});
+    ASSERT_EQ(placement.regions.size(), 1U);
+    EXPECT_EQ(placement.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(placement.reason,
+              pdg::PlacementReason::SharedDeviceTollNotAmortized);
+    EXPECT_EQ(placement.regions[0].estimate.reason,
+              pdg::PlacementReason::SharedDeviceTollNotAmortized);
+    EXPECT_DOUBLE_EQ(placement.selectedPlacement.totalNanoseconds,
+                     placement.allHostPlacement.totalNanoseconds);
+    EXPECT_DOUBLE_EQ(placement.selectedPlacement.startupNanoseconds, 0.0);
+    EXPECT_EQ(placement.synchronizationCount, 0U);
+}
+
+TEST(PlanPlacementModel, AggregatesOnlySelectedRegionBoundaryCosts)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.ferry",
+              "dimensions":"Intensity=>PointSourceId"},
+             {"type":"filters.unimplemented"},
+             {"type":"filters.transformation",
+              "matrix":"1 0 0 4 0 1 0 5 0 0 1 6 0 0 0 1"},
+             "out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
+    ASSERT_EQ(plan.summary().fallbackBoundaries, 2U);
+    pdg::PlacementRequest request = uniformRequest(plan, 1000U);
+    request.inputRecordBytes = 30U;
+    request.outputRecordBytes = 36U;
+    request.fallbackRecordBytes = 34U;
+    request.cudaContextWarm = true;
+    request.additionalSynchronizations = 2U;
+    for (std::size_t stage : {1U, 3U})
+        request.stageCosts[stage] = {.hostNanosecondsPerPoint = 1000.0,
+                                     .deviceNanosecondsPerPoint = 1.0,
+                                     .calibrated = true};
+    const pdg::PlacementModelCoefficients coefficients{
+        .hostToDeviceNanosecondsPerByte = 1.0,
+        .deviceToHostNanosecondsPerByte = 2.0,
+        .packingNanosecondsPerByte = 1.0,
+        .synchronizationNanoseconds = 3.0};
+
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, request, coefficients);
+    ASSERT_EQ(placement.selectedRegionCount, 2U);
+    std::size_t hostToDeviceBytes = 0U;
+    std::size_t deviceToHostBytes = 0U;
+    std::size_t packingBytes = 0U;
+    std::size_t regionSynchronizations = 0U;
+    std::size_t peakDeviceBytes = 0U;
+    double selectedNanoseconds = 0.0;
+    for (const pdg::PlacementRegionEstimate& region : placement.regions)
+    {
+        ASSERT_TRUE(region.selected);
+        hostToDeviceBytes += region.estimate.hostToDeviceBytes;
+        deviceToHostBytes += region.estimate.deviceToHostBytes;
+        packingBytes += region.estimate.packingBytes;
+        regionSynchronizations += region.estimate.synchronizationCount;
+        peakDeviceBytes =
+            (std::max)(peakDeviceBytes, region.estimate.peakDeviceBytes);
+        selectedNanoseconds += region.estimate.device.totalNanoseconds;
+    }
+    selectedNanoseconds += 2U * coefficients.synchronizationNanoseconds;
+    EXPECT_EQ(placement.hostToDeviceBytes, hostToDeviceBytes);
+    EXPECT_EQ(placement.deviceToHostBytes, deviceToHostBytes);
+    EXPECT_EQ(placement.packingBytes, packingBytes);
+    EXPECT_GT(placement.packingBytes, (30U + 36U) * 1000U);
+    EXPECT_EQ(placement.synchronizationCount,
+              regionSynchronizations + request.additionalSynchronizations);
+    EXPECT_EQ(placement.peakDeviceBytes, peakDeviceBytes);
+    EXPECT_DOUBLE_EQ(placement.selectedPlacement.totalNanoseconds,
+                     selectedNanoseconds);
+}
+
+TEST(PlanPlacementModel, KeepsMemoryInfeasibleRegionOnHost)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.ferry",
+              "dimensions":"Intensity=>PointSourceId"},
+             {"type":"filters.unimplemented"},
+             {"type":"filters.transformation",
+              "matrix":"1 0 0 4 0 1 0 5 0 0 1 6 0 0 0 1"},
+             "out.las"])",
+        dimensions);
+    pdg::PlacementRequest request = uniformRequest(plan, 1000U);
+    request.inputRecordBytes = 30U;
+    request.outputRecordBytes = 36U;
+    request.fallbackRecordBytes = 34U;
+    request.deviceMemoryBudgetBytes = 100'000U;
+    request.stageScratchBytes[3] = 200'000U;
+    for (std::size_t stage : {1U, 3U})
+        request.stageCosts[stage] = {.hostNanosecondsPerPoint = 1000.0,
+                                     .calibrated = true};
+
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, request, {});
+    ASSERT_EQ(placement.regions.size(), 2U);
+    EXPECT_EQ(placement.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(placement.selectedRegionCount, 1U);
+    EXPECT_TRUE(placement.regions[0].selected);
+    EXPECT_FALSE(placement.regions[1].selected);
+    EXPECT_EQ(placement.regions[1].estimate.reason,
+              pdg::PlacementReason::DeviceMemoryBudgetExceeded);
+    EXPECT_LE(placement.peakDeviceBytes, request.deviceMemoryBudgetBytes);
+}
+
+TEST(PlanPlacementModel, FailsClosedForBranchedExecutionTopology)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"([
+          {"type":"readers.las","filename":"in.las","tag":"source"},
+          {"type":"filters.outlier","method":"radius","radius":2,
+           "inputs":"source","tag":"left"},
+          {"type":"filters.outlier","method":"radius","radius":3,
+           "inputs":"source","tag":"right"},
+          {"type":"writers.las","filename":"out.las","inputs":"right"}
+        ])",
+        dimensions);
+    pdg::PlacementRequest request = uniformRequest(plan, 1000U);
+    request.inputRecordBytes = 30U;
+    request.outputRecordBytes = 36U;
+    for (std::size_t stage : {1U, 2U})
+        request.stageCosts[stage] = {.hostNanosecondsPerPoint = 1000.0,
+                                     .calibrated = true};
+
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, request, {});
+    EXPECT_EQ(placement.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(placement.reason, pdg::PlacementReason::UnsupportedPlanTopology);
+    EXPECT_EQ(placement.selectedRegionCount, 0U);
+    for (const pdg::PlacementRegionEstimate& region : placement.regions)
+        EXPECT_EQ(region.estimate.reason,
+                  pdg::PlacementReason::UnsupportedPlanTopology);
+}

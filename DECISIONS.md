@@ -2209,3 +2209,56 @@ their historical text.
   V4 and the process-level V7 negative control remain mandatory. New measured
   rows append to the manifest/evidence record; coefficients change only after
   a consequential wrong call is reproduced and recorded.
+
+## D0055 — Amortize one device toll across calibrated resident regions
+
+- Date: 2026-08-07
+- Status: accepted D4 model-core checkpoint; D4 and P1.5 remain open until the
+  resident executor consumes the decision, reports predicted/actual crossings,
+  and completes V4 and V7
+- Context: D0054 evaluated one all-device plan and kept the SM-89 calibration
+  only in the audit manifest. A mixed pipeline needs to decide independently
+  which maximal resident regions remain on device while charging CUDA startup
+  once for the process plan. Returning the old all-device transfer totals while
+  judging a partially selected plan would make diagnostics misleading. Applying
+  the SM-89 fit to a different GPU, driver, or toolkit without a physical
+  calibration would also violate the fail-closed placement contract.
+- Decision: Evaluate each maximal resident region without cold-start or
+  plan-wide synchronization cost. Retain every region whose calibrated device
+  cost is strictly below its exact host alternative only when their combined
+  warm benefit repays one shared CUDA-startup term and the declared plan-wide
+  synchronization toll. Unprofitable or memory-infeasible regions remain host;
+  selected transfer, packing, index-build, topology-result, synchronization,
+  and peak-VRAM terms aggregate only those regions. Report these as
+  placement-variable costs because unchanged readers, writers, and host stages
+  are common to both choices and cancel from this bounded decision. This is one
+  fixed linear rule, with no search, optimizer, timing probe, or autotuner.
+- Decision: The current executable rewrite supports only a linear graph with
+  exactly one reader, at most one writer, one input per non-reader, and no
+  shared producer. Plan placement therefore fails closed for branches even
+  though D1 safely models their storage lifetimes. Embed the frozen D0054
+  profile in the core and require an exact device name, compute capability,
+  driver, and CUDA-toolkit key. Apply one measured residual model exactly once
+  at the first device stage of each resident region; subsequent stages in that
+  region receive zero incremental residual while planner-owned physical terms
+  remain explicit. A missing/duplicate region, unknown model, profile mismatch,
+  or manifest/core drift selects host.
+- Evidence: Fourteen focused placement/profile tests pass in Host Debug and
+  the prescribed leak-disabled ASan/UBSan lane, including two
+  profitable regions separated by an unsupported host stage, one selected and
+  one rejected region, warm-context synchronization rejection, selected-only
+  full-record boundary accounting, an independently memory-infeasible region,
+  exact profile matching, unknown-model rejection, and branch rejection. The
+  broader planner/placement lane passes 45/45. The audit now consumes the core
+  profile and refuses any coefficient or 19-model mismatch with
+  `placement-calibration-sm89.json`; it retains 52/52 measured-winner accuracy.
+  The independent provenance gate still verifies all 58 unique raw reports.
+- Consequences: Calibration is no longer an audit-only duplicate, and D4 has a
+  deterministic mixed-region decision object suitable for executor and
+  `--stats` integration. Production selection remains unchanged: no stage or
+  region is promoted by this decision. The next D4 slice must build the request
+  from actual runtime cardinalities/layout/VRAM, make the executor honor the
+  selected regions, report predicted terms and observed host/device crossings,
+  and run the complete-process V4 and V7 gates. Additional NVIDIA devices gain
+  placement profiles only after their physical exactness and calibration lanes
+  pass; compiler architecture coverage alone does not qualify a profile.

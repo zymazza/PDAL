@@ -236,13 +236,18 @@ the future device-resident form will upload the host mapping once and retain
 device indirection instead of pretending that a standalone round trip is GPU
 acceleration (D0025).
 
-The P1.5 placement model is diagnostic at checkpoint `88adde94f`. Its frozen
-SM-89 calibration audit predicts 52/52 measured winners in the pre-P1.5
+The P1.5 placement model remains production-default-off under D0054/D0055. Its
+frozen SM-89 calibration audit predicts 52/52 measured winners in the pre-P1.5
 complete-process matrix and explicitly accounts for non-column result spills
-such as masks and permutations. It does not change production selection and
-does not add to the automatic or native stage counts. Executable region
-placement, V4 boundary reporting, and the process-level V7 negative control
-remain open under D0054.
+such as masks and permutations. The calibrated profile now lives in the core,
+is keyed exactly by device/SM/driver/toolkit, and is checked against the
+manifest before the audit runs. A bounded region rule can select profitable
+linear resident regions across an unsupported host boundary while charging one
+shared startup/synchronization toll and aggregating only selected-region
+physical terms. Unknown profiles, models, memory envelopes, or branch
+topologies fail closed. This does not add to the automatic or native stage
+counts: runtime request construction, executor consumption, `--stats` boundary
+reporting, V4, and the process-level V7 negative control remain open.
 
 Unsupported expression functions, type-widening ferry mappings, unproven
 coordinate/layout semantics, multi-bounds or geometry/SRS crop variants,

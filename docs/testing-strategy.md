@@ -1072,6 +1072,26 @@ and report an actual unsupported-stage boundary, and V7 must prove an
 option-free small host decision in a complete process. Calibration rows remain
 B3 and never qualify a stage.
 
+D0055 moves that same calibration into the core and applies one measured
+residual exactly once per maximal resident region. The manifest audit now
+fails on any embedded profile id, infrastructure coefficient, model count, or
+stage-residual mismatch before checking its 52 decisions. Profile matching is
+exact across device name, compute capability, driver, and CUDA toolkit; every
+other environment is uncalibrated and must select host until its physical lane
+is appended.
+
+Region tests separate two device candidates with an unsupported host stage and
+verify selected-only upload/spill, full-record packing, topology-result,
+synchronization, and peak-VRAM totals. They cover combined cold-start
+amortization, a warm context rejected solely by the shared synchronization
+toll, one memory-infeasible region beside one selected region, unknown/missing
+calibration, and branch rejection. The current executor owns only linear
+single-reader graphs, so a shared producer must fail closed even though the D1
+lifetime model remains branch-safe. These are model-core tests, not V4 or V7:
+closure still requires runtime request construction, execution that honors the
+decision, `--stats` predictions and observed crossings, and complete-process
+artifacts.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by
