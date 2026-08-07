@@ -248,35 +248,40 @@ private:
         const std::size_t count = static_cast<std::size_t>(view->size());
         PointIdList permutation(count);
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        const bool cudaDisabled = std::getenv("PDG_DISABLE_CUDA_HYBRID");
+        const bool automaticCuda =
+            !cudaDisabled && pdg::preferDefaultCudaMorton(count, morton);
         const bool requestCuda =
-            requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+            !cudaDisabled &&
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+             automaticCuda);
         bool usedCuda = false;
 #if PDG_HAS_CUDA
         if (requestCuda)
         {
-            const pdg::CoordinateEncoding coordinates({1.0, 1.0, 1.0},
-                                                      {0.0, 0.0, 0.0});
-            pdg::HostMemoryResource hostMemory;
-            pdg::PointBatch host(count, coordinates, *m_dimensions,
-                                 hostMemory);
-            const pdg::DimensionId x(pdg::StandardDimension::X);
-            const pdg::DimensionId y(pdg::StandardDimension::Y);
-            host.materialize(x, pdg::DimensionType::Double);
-            host.materialize(y, pdg::DimensionType::Double);
-            gather(*view, host);
-
-            if (pdg::mortonMaySupportExactDevice(host, morton))
+            try
             {
-                try
+                if (!pdg::cudaDevices().empty())
                 {
-                    if (!pdg::cudaDevices().empty())
+                    const pdg::CoordinateEncoding coordinates(
+                        {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
+                    pdg::HostMemoryResource hostMemory;
+                    pdg::PointBatch host(count, coordinates, *m_dimensions,
+                                         hostMemory);
+                    const pdg::DimensionId x(pdg::StandardDimension::X);
+                    const pdg::DimensionId y(pdg::StandardDimension::Y);
+                    host.materialize(x, pdg::DimensionType::Double);
+                    host.materialize(y, pdg::DimensionType::Double);
+                    gather(*view, host);
+
+                    if (pdg::mortonMaySupportExactDevice(host, morton))
                         usedCuda = executeCuda(host, morton, permutation);
                 }
-                catch (const pdg::CudaError&)
-                {
-                    if (requireCuda)
-                        throw;
-                }
+            }
+            catch (const pdg::CudaError&)
+            {
+                if (requireCuda)
+                    throw;
             }
         }
 #else

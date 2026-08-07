@@ -108,6 +108,13 @@ void generateMortonKeysHost(PointBatch& batch, const MortonProgram& program,
 void generateMortonKeysDevice(PointBatch& batch, const MortonProgram& program,
                               std::uint64_t* keys);
 
+bool preferDefaultCudaMorton(std::size_t points,
+                             const MortonProgram& program) noexcept
+{
+    constexpr std::size_t MinimumPoints = 2'000'000;
+    return points >= MinimumPoints && finiteBounds(program.bounds);
+}
+
 bool mortonMaySupportExactDevice(const PointBatch& hostBatch,
                                  const MortonProgram& program) noexcept
 {

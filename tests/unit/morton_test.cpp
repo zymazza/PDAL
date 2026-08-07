@@ -53,6 +53,22 @@ bool pdalZOrderLess(std::pair<double, double> left,
     return (a[selected] - b[selected]) < 0;
 }
 
+TEST(Morton, DefaultCudaSelectionKeepsMarginAboveMeasuredCrossover)
+{
+    pdg::MortonProgram program;
+    program.bounds = {0.0, 0.0, 1.0, 1.0};
+    EXPECT_FALSE(pdg::preferDefaultCudaMorton(0, program));
+    EXPECT_FALSE(pdg::preferDefaultCudaMorton(1'999'999, program));
+    EXPECT_TRUE(pdg::preferDefaultCudaMorton(2'000'000, program));
+    EXPECT_TRUE(pdg::preferDefaultCudaMorton(22'000'000, program));
+
+    program.bounds.maxX = program.bounds.minX;
+    EXPECT_FALSE(pdg::preferDefaultCudaMorton(22'000'000, program));
+    program.bounds.maxX = 1.0;
+    program.bounds.maxY = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(pdg::preferDefaultCudaMorton(22'000'000, program));
+}
+
 TEST(Morton, ForwardKeysReproducePdalComparatorPriority)
 {
     MortonFixture fixture;
