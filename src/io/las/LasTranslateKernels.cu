@@ -1252,12 +1252,15 @@ struct CudaLane
     bool pending = false;
 };
 
-void translateDefaultCudaIntoImpl(
+TiledSchedule translateDefaultCudaIntoImpl(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram* program, DimensionRegistry* dimensions,
     std::span<std::byte> output, const CudaTranslationSink* sink,
-    std::size_t chunkPoints, std::size_t schedulerLanes)
+    std::size_t chunkPoints, std::size_t schedulerLanes,
+    std::size_t memoryBudgetBytes, CudaTranslationMetrics* metrics)
 {
+    if (metrics)
+        *metrics = {};
     if (program)
     {
         if (!dimensions ||
@@ -1291,7 +1294,13 @@ void translateDefaultCudaIntoImpl(
         writeHeader(header, count, {}, metadata);
         if (sink)
             (*sink)(0, header);
-        return;
+        return makeTiledSchedule(
+            {.pipelineClass = program ? PipelineClass::FusedPointProgram
+                                      : PipelineClass::LasTranslation,
+             .itemCount = 0U,
+             .tileItems = chunkPoints,
+             .memoryBudgetBytes = memoryBudgetBytes,
+             .requestedLanes = schedulerLanes});
     }
 
     const std::size_t pointCount = static_cast<std::size_t>(count);
@@ -1390,6 +1399,7 @@ void translateDefaultCudaIntoImpl(
          .itemCount = pointCount,
          .tileItems = chunkPoints,
          .bytesPerLane = deviceCapacity,
+         .memoryBudgetBytes = memoryBudgetBytes,
          .requestedLanes = schedulerLanes});
     const std::size_t laneCount = schedule.activeLaneCount;
     std::vector<std::unique_ptr<CudaLane>> lanes;
@@ -1506,6 +1516,21 @@ void translateDefaultCudaIntoImpl(
     writeHeader(header, count, summary, metadata);
     if (sink)
         (*sink)(0, header);
+    if (metrics)
+    {
+        const std::size_t summaryBytes =
+            checkedProduct(schedule.tileCount, sizeof(RawSummary),
+                           "CUDA LAS summary transfer size overflows size_t");
+        metrics->hostToDeviceBytes = checkedAdd(
+            checkedProduct(pointCount, inputStride,
+                           "CUDA LAS input transfer size overflows size_t"),
+            summaryBytes, "CUDA LAS input transfers overflow size_t");
+        metrics->deviceToHostBytes = checkedAdd(
+            checkedProduct(pointCount, OutputPointBytes,
+                           "CUDA LAS output transfer size overflows size_t"),
+            summaryBytes, "CUDA LAS output transfers overflow size_t");
+    }
+    return schedule;
 }
 
 struct OrderedCudaLane
@@ -1884,7 +1909,8 @@ translateDefaultCuda(const FileView& input,
 {
     std::vector<std::byte> output(defaultTranslationSize(input));
     translateDefaultCudaIntoImpl(input, metadata, nullptr, nullptr, output,
-                                 nullptr, chunkPoints, schedulerLanes);
+                                 nullptr, chunkPoints, schedulerLanes, 0U,
+                                 nullptr);
     return output;
 }
 
@@ -1895,7 +1921,8 @@ void translateDefaultCudaInto(const FileView& input,
                               std::size_t schedulerLanes)
 {
     translateDefaultCudaIntoImpl(input, metadata, nullptr, nullptr, output,
-                                 nullptr, chunkPoints, schedulerLanes);
+                                 nullptr, chunkPoints, schedulerLanes, 0U,
+                                 nullptr);
 }
 
 std::vector<std::byte> translateDefaultPointProgramCuda(
@@ -1905,7 +1932,8 @@ std::vector<std::byte> translateDefaultPointProgramCuda(
 {
     std::vector<std::byte> output(defaultTranslationSize(input));
     translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions, output,
-                                 nullptr, chunkPoints, schedulerLanes);
+                                 nullptr, chunkPoints, schedulerLanes, 0U,
+                                 nullptr);
     return output;
 }
 
@@ -1916,17 +1944,20 @@ void translateDefaultPointProgramCudaInto(
     std::size_t schedulerLanes)
 {
     translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions, output,
-                                 nullptr, chunkPoints, schedulerLanes);
+                                 nullptr, chunkPoints, schedulerLanes, 0U,
+                                 nullptr);
 }
 
-void translateDefaultPointProgramCudaToSink(
+TiledSchedule translateDefaultPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
     const CudaTranslationSink& sink, std::size_t chunkPoints,
-    std::size_t schedulerLanes)
+    std::size_t schedulerLanes, std::size_t memoryBudgetBytes,
+    CudaTranslationMetrics* metrics)
 {
-    translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions, {},
-                                 &sink, chunkPoints, schedulerLanes);
+    return translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions,
+                                        {}, &sink, chunkPoints, schedulerLanes,
+                                        memoryBudgetBytes, metrics);
 }
 
 std::uint64_t translateDefaultOrderedPointProgramCudaToSink(

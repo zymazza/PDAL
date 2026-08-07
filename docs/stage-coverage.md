@@ -252,9 +252,14 @@ physical small V7 process selects host and is exact. Its two-region mixed probe
 is also exact, but executes one-stream PDAL point-program wrappers rather than
 the B0005-calibrated direct fused-LAS two-lane executor; it therefore does not
 complete V4/E2, validate executable D4 placement, or establish B1/B2. Runtime
-stats expose that mismatch, and normal `pdg pipeline` behavior remains
-unchanged. The next production-relevant slice connects planner selection to
-the calibrated direct executor and its D1/D3 contracts.
+stats expose that mismatch. D0057 separately connects one terminal assign/ferry
+region to the calibrated B0005 executor, feeds it the planner's D1 VRAM budget,
+reports its D3 two-lane schedule and exact transfers, and passes the hash-pinned
+complete-process differential. This adds no stage or automatic/native coverage
+count, does not qualify the mixed wrapper, and does not complete D4 or V4/E2.
+Normal `pdg pipeline` behavior remains unchanged. The next
+production-relevant slice is a resumable planner-owned device batch with a real
+materialized unsupported-stage spill/upload boundary.
 
 Unsupported expression functions, type-widening ferry mappings, unproven
 coordinate/layout semantics, multi-bounds or geometry/SRS crop variants,

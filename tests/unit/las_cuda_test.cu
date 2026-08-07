@@ -550,6 +550,86 @@ TEST(CudaLasPointProgram, BoundedLaneSweepIsExact)
     }
 }
 
+TEST(CudaLasPointProgram, ReportsPlannerBudgetedDirectSchedule)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::AssignProgram program = exactCudaPointProgram(dimensions);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    const auto bytes = syntheticCudaLas(7, 1543);
+    const pdg::las::FileView file(bytes);
+    auto expected = pdg::las::translateDefault(file, metadata, 1);
+    pdg::las::applyDefaultPointProgram(expected, file, program, dimensions, 3);
+
+    const auto execute = [&](std::size_t memoryBudgetBytes)
+    {
+        std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+        pdg::las::CudaTranslationMetrics metrics;
+        const pdg::TiledSchedule schedule =
+            pdg::las::translateDefaultPointProgramCudaToSink(
+                file, metadata, program, dimensions,
+                [&](std::size_t offset, std::span<const std::byte> chunk)
+                {
+                    ASSERT_LE(offset + chunk.size(), actual.size());
+                    std::memcpy(actual.data() + offset, chunk.data(),
+                                chunk.size());
+                },
+                257, 0, memoryBudgetBytes, &metrics);
+        EXPECT_EQ(actual, expected);
+        const std::size_t inputPointBytes =
+            static_cast<std::size_t>(file.header().pointCount) *
+            file.header().pointRecordLength;
+        const std::size_t outputPointBytes =
+            static_cast<std::size_t>(file.header().pointCount) * 36U;
+        if (metrics.hostToDeviceBytes <= inputPointBytes ||
+            metrics.deviceToHostBytes <= outputPointBytes ||
+            !schedule.tileCount)
+        {
+            ADD_FAILURE() << "successful CUDA execution omitted transfer facts";
+            return schedule;
+        }
+        const std::size_t inputSummaryBytes =
+            metrics.hostToDeviceBytes - inputPointBytes;
+        const std::size_t outputSummaryBytes =
+            metrics.deviceToHostBytes - outputPointBytes;
+        EXPECT_EQ(inputSummaryBytes, outputSummaryBytes);
+        EXPECT_EQ(inputSummaryBytes % schedule.tileCount, 0U);
+        return schedule;
+    };
+
+    const pdg::TiledSchedule defaultSchedule = execute(0);
+    ASSERT_EQ(defaultSchedule.configuredLaneCount, 2U);
+    ASSERT_EQ(defaultSchedule.activeLaneCount, 2U);
+    ASSERT_EQ(defaultSchedule.peakLaneBytes % 2U, 0U);
+    const std::size_t bytesPerLane = defaultSchedule.peakLaneBytes / 2U;
+    ASSERT_NE(bytesPerLane, 0U);
+
+    const pdg::TiledSchedule limitedSchedule = execute(bytesPerLane);
+    EXPECT_EQ(limitedSchedule.configuredLaneCount, 2U);
+    EXPECT_EQ(limitedSchedule.activeLaneCount, 1U);
+    EXPECT_EQ(limitedSchedule.peakLaneBytes, bytesPerLane);
+    EXPECT_TRUE(limitedSchedule.memoryLimited);
+
+    std::size_t sinkCalls = 0;
+    EXPECT_THROW(
+        static_cast<void>(pdg::las::translateDefaultPointProgramCudaToSink(
+            file, metadata, program, dimensions,
+            [&](std::size_t, std::span<const std::byte>) { ++sinkCalls; }, 257,
+            0, bytesPerLane - 1U)),
+        std::runtime_error);
+    EXPECT_EQ(sinkCalls, 0U);
+}
+
 TEST(CudaLasPointProgram, OrderedPredicateTwoLaneSanitizerSmoke)
 {
     try

@@ -1115,9 +1115,20 @@ bounded V4-shaped test is hash-pinned, capped at a 1 GiB source, preflights
 RAM/disk/VRAM, limits swap growth, and proves exact forced-wrapper execution
 around `filters.randomize`. It does not satisfy V4/E2 or extend E5 because it
 does not retain planner-owned storage across that host boundary and has no B2
-winner measurement. The next process differential must select the actual
-B0005 direct executor, consume the D1 budget and D3 two-lane schedule, and
-report that schedule before calibrated execution can be claimed.
+winner measurement.
+
+D0057 adds the separate `direct` physical gate for one terminal fused
+assign/ferry chain. It must select the actual B0005 raw-LAS executor, consume
+the runtime D1 VRAM budget, use the fixed D3 two-lane default, and report tile,
+lane, peak-memory, reuse, and exact transfer totals. The candidate and pinned
+PDAL must match output bytes, stdout, stderr, and exit status. The test also
+seeds a distinct final path and requires the explicit resident command to fail
+without replacing it. Caller lane/chunk overrides are removed for this gate;
+the source is hash-pinned, at least 16 million points, and at most 1 GiB, with
+the same RAM/disk/VRAM/swap guards as V4. This validates only the terminal
+calibrated bridge. The next process differential must materialize and resume a
+planner-owned device batch across the V4 unsupported-stage boundary; inferred
+wrapper transfers remain insufficient for E2.
 
 ## NVIDIA architecture qualification
 

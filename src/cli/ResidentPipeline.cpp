@@ -1,5 +1,7 @@
 #include "ResidentPipeline.hpp"
 
+#include "DirectResidentLas.hpp"
+
 #include <pdg/ExecutionStats.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/Plan.hpp>
@@ -254,7 +256,8 @@ std::size_t selectedIndexBuildCount(const Plan& plan,
 Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const PlacementCalibrationProfile* profile,
                const ResidentPipelineRewrite& rewrite,
-               const ExecutionStatsSnapshot& actual)
+               const ExecutionStatsSnapshot& actual,
+               const DirectResidentLasResult* direct)
 {
     Json placement{{"available", runtime.available()},
                    {"unavailable_reason",
@@ -356,21 +359,51 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                                        {"bytes", actual.totals[index].bytes}};
     }
 
+    Json execution;
+    if (direct)
+    {
+        const TiledSchedule& schedule = direct->schedule;
+        execution = {
+            {"executor", "direct_fused_las"},
+            {"selected_device_calibration_matches_executor", true},
+            {"rewrite_executable", true},
+            {"rewrite_reason", "direct executor; no pipeline rewrite"},
+            {"selected_regions", {direct->residentRegion}},
+            {"selected_stage_ids", direct->stageIds},
+            {"schedule",
+             {{"pipeline_class", "fused_point_program"},
+              {"tile_count", schedule.tileCount},
+              {"configured_lane_count", schedule.configuredLaneCount},
+              {"active_lane_count", schedule.activeLaneCount},
+              {"lane_reuse_count", schedule.laneReuseCount},
+              {"peak_lane_bytes", schedule.peakLaneBytes},
+              {"memory_budget_bytes", runtime.request.deviceMemoryBudgetBytes},
+              {"memory_limited", schedule.memoryLimited},
+              {"serial_dependency", schedule.serialDependency}}},
+            {"observed_crossings", Json::array()},
+            {"events", std::move(events)},
+            {"totals", std::move(totals)}};
+    }
+    else
+    {
+        execution = {
+            {"executor", rewrite.selectedRegions.empty()
+                             ? "pdal_standard_host"
+                             : "pdal_point_program_wrapper"},
+            {"selected_device_calibration_matches_executor",
+             rewrite.selectedRegions.empty() ? Json(nullptr) : Json(false)},
+            {"rewrite_executable", rewrite.executable},
+            {"rewrite_reason", rewrite.reason},
+            {"selected_regions", rewrite.selectedRegions},
+            {"selected_stage_ids", rewrite.selectedStageIds},
+            {"observed_crossings", std::move(observedCrossings)},
+            {"events", std::move(events)},
+            {"totals", std::move(totals)}};
+    }
+
     return {{"schema", "pdg-resident-stats-v1"},
             {"placement", std::move(placement)},
-            {"execution",
-             {{"executor", rewrite.selectedRegions.empty()
-                               ? "pdal_standard_host"
-                               : "pdal_point_program_wrapper"},
-              {"selected_device_calibration_matches_executor",
-               rewrite.selectedRegions.empty() ? Json(nullptr) : Json(false)},
-              {"rewrite_executable", rewrite.executable},
-              {"rewrite_reason", rewrite.reason},
-              {"selected_regions", rewrite.selectedRegions},
-              {"selected_stage_ids", rewrite.selectedStageIds},
-              {"observed_crossings", std::move(observedCrossings)},
-              {"events", std::move(events)},
-              {"totals", std::move(totals)}}}};
+            {"execution", std::move(execution)}};
 }
 
 bool writeStats(std::string_view destination, const Json& document)
@@ -556,39 +589,58 @@ int runResidentPipeline(int argc, char** argv)
             }
         }
 
-        ResidentPipelineRewrite rewrite;
+        ExecutionObservationScope observation;
+        std::optional<DirectResidentLasResult> direct;
         if (runtime.available())
-            rewrite =
-                rewriteResidentPlacement(*pipelineText, plan, runtime.estimate);
+            direct =
+                tryDirectResidentLas(plan, dimensions, runtime.estimate,
+                                     runtime.request.deviceMemoryBudgetBytes);
+
+        ResidentPipelineRewrite rewrite;
+        ExecutionStatsSnapshot actual;
+        if (direct)
+        {
+            rewrite.executable = true;
+            rewrite.reason = "direct executor; no pipeline rewrite";
+            actual = observation.snapshot();
+        }
         else
         {
-            rewrite.json = *pipelineText;
-            rewrite.executable = true;
-            rewrite.reason = "placement unavailable; original host pipeline";
-        }
-        if (!rewrite.executable)
-        {
-            rewrite.json = *pipelineText;
-            rewrite.selectedRegions.clear();
-            rewrite.selectedStageIds.clear();
-        }
+            if (runtime.available())
+                rewrite = rewriteResidentPlacement(*pipelineText, plan,
+                                                   runtime.estimate);
+            else
+            {
+                rewrite.json = *pipelineText;
+                rewrite.executable = true;
+                rewrite.reason =
+                    "placement unavailable; original host pipeline";
+            }
+            if (!rewrite.executable)
+            {
+                rewrite.json = *pipelineText;
+                rewrite.selectedRegions.clear();
+                rewrite.selectedStageIds.clear();
+            }
 
-        ExecutionObservationScope observation;
-        pdal::PipelineManager manager(ResidentTilePoints);
-        manager.setLog(pdal::Log::makeLog("pdg resident", "stderr"));
-        std::istringstream executionPipeline(rewrite.json);
-        manager.readPipeline(executionPipeline);
-        if (!manager.hasReader())
-            throw pdal::pdal_error("Pipeline does not start with a reader.");
-        const pdal::PipelineManager::ExecResult execution =
-            manager.execute(pdal::ExecMode::Standard);
-        if (execution.m_mode == pdal::ExecMode::None)
-            throw pdal::pdal_error("Couldn't run resident pipeline.");
-        const ExecutionStatsSnapshot actual = observation.snapshot();
+            pdal::PipelineManager manager(ResidentTilePoints);
+            manager.setLog(pdal::Log::makeLog("pdg resident", "stderr"));
+            std::istringstream executionPipeline(rewrite.json);
+            manager.readPipeline(executionPipeline);
+            if (!manager.hasReader())
+                throw pdal::pdal_error(
+                    "Pipeline does not start with a reader.");
+            const pdal::PipelineManager::ExecResult execution =
+                manager.execute(pdal::ExecMode::Standard);
+            if (execution.m_mode == pdal::ExecMode::None)
+                throw pdal::pdal_error("Couldn't run resident pipeline.");
+            actual = observation.snapshot();
+        }
 
         if (!statsDestination.empty() &&
             !writeStats(statsDestination,
-                        statsJson(plan, runtime, profile, rewrite, actual)))
+                        statsJson(plan, runtime, profile, rewrite, actual,
+                                  direct ? &*direct : nullptr)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;
     }

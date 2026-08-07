@@ -1,6 +1,9 @@
+#include "DirectResidentLas.hpp"
 #include "HybridPipeline.hpp"
 #include "ResidentPipeline.hpp"
+#include <pdg/ExecutionStats.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/Placement.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/Scheduler.hpp>
 #include <pdg/Version.hpp>
@@ -593,6 +596,30 @@ bool writeFileExclusive(const std::filesystem::path& path,
     return true;
 }
 
+bool declaresWholeProgramFusion(const pdg::Plan& plan)
+{
+    const std::vector<pdg::PlannedStage>& stages = plan.stages();
+    if (stages.size() < 3U)
+        return false;
+    std::vector<std::size_t> middleStages;
+    middleStages.reserve(stages.size() - 2U);
+    for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
+        middleStages.push_back(index);
+    return std::any_of(
+        plan.summary().fusionCandidates.begin(),
+        plan.summary().fusionCandidates.end(),
+        [&](const pdg::FusionCandidate& candidate)
+        {
+            const bool surroundingAnchor =
+                (candidate.anchorStage == 0U &&
+                 candidate.placement ==
+                     pdg::FusionPlacement::ProducerEpilogue) ||
+                (candidate.anchorStage + 1U == stages.size() &&
+                 candidate.placement == pdg::FusionPlacement::ConsumerPrologue);
+            return surroundingAnchor && candidate.pointStages == middleStages;
+        });
+}
+
 bool tryNativeTranslate(int argc, char** argv)
 {
     if (argc != 4 || std::string_view(argv[1]) != "translate" ||
@@ -745,25 +772,8 @@ bool tryNativePipeline(int argc, char** argv)
         if (!reader || !writer)
             return false;
 
-        std::vector<std::size_t> middleStages;
-        middleStages.reserve(stages.size() - 2U);
-        for (std::size_t index = 1; index + 1U < stages.size(); ++index)
-            middleStages.push_back(index);
         const bool declaredWholeProgramFusion =
-            std::any_of(plan.summary().fusionCandidates.begin(),
-                        plan.summary().fusionCandidates.end(),
-                        [&](const pdg::FusionCandidate& candidate)
-                        {
-                            const bool surroundingAnchor =
-                                (candidate.anchorStage == 0U &&
-                                 candidate.placement ==
-                                     pdg::FusionPlacement::ProducerEpilogue) ||
-                                (candidate.anchorStage + 1U == stages.size() &&
-                                 candidate.placement ==
-                                     pdg::FusionPlacement::ConsumerPrologue);
-                            return surroundingAnchor &&
-                                   candidate.pointStages == middleStages;
-                        });
+            declaresWholeProgramFusion(plan);
 
         const std::filesystem::path inputPath(reader->filename);
         const std::filesystem::path outputPath(writer->filename);
@@ -993,6 +1003,167 @@ bool tryNativePipeline(int argc, char** argv)
     }
 }
 
+std::optional<pdg::cli::DirectResidentLasResult>
+tryDirectResidentLasImpl(const pdg::Plan& plan,
+                         pdg::DimensionRegistry& dimensions,
+                         const pdg::PlanPlacementEstimate& placement,
+                         std::size_t deviceMemoryBudgetBytes)
+{
+#if !PDG_HAS_CUDA
+    static_cast<void>(plan);
+    static_cast<void>(dimensions);
+    static_cast<void>(placement);
+    static_cast<void>(deviceMemoryBudgetBytes);
+    return std::nullopt;
+#else
+    const std::vector<pdg::PlannedStage>& stages = plan.stages();
+    if (placement.choice != pdg::PlacementChoice::Device ||
+        placement.selectedRegionCount != 1U ||
+        !plan.summary().allStagesNative || stages.size() < 3U ||
+        stages.front().role != pdg::StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().inputs.empty() ||
+        stages.back().role != pdg::StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" ||
+        !declaresWholeProgramFusion(plan) || !deviceMemoryBudgetBytes)
+        return std::nullopt;
+
+    const pdg::PlacementRegionEstimate* selected = nullptr;
+    for (const pdg::PlacementRegionEstimate& region : placement.regions)
+    {
+        if (!region.selected)
+            continue;
+        if (selected)
+            return std::nullopt;
+        selected = &region;
+    }
+    if (!selected)
+        return std::nullopt;
+
+    std::vector<std::size_t> middleStages;
+    middleStages.reserve(stages.size() - 2U);
+    for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
+    {
+        if (stages[index].role != pdg::StageRole::Filter ||
+            stages[index].inputs != std::vector<std::size_t>{index - 1U} ||
+            stages[index].residentRegion != selected->residentRegion)
+            return std::nullopt;
+        middleStages.push_back(index);
+    }
+    if (stages.back().inputs != std::vector<std::size_t>{stages.size() - 2U} ||
+        selected->stageIds != middleStages)
+        return std::nullopt;
+
+    const auto* reader =
+        std::get_if<pdg::FileStagePlan>(&stages.front().payload);
+    const auto* writer =
+        std::get_if<pdg::FileStagePlan>(&stages.back().payload);
+    if (!reader || !writer)
+        return std::nullopt;
+    const std::filesystem::path inputPath(reader->filename);
+    const std::filesystem::path outputPath(writer->filename);
+    if (!hasLasExtension(inputPath) || !hasLasExtension(outputPath))
+        return std::nullopt;
+
+    pdg::cli::DirectResidentLasResult result;
+    result.residentRegion = selected->residentRegion;
+    result.stageIds = selected->stageIds;
+    std::filesystem::path temporaryPath;
+    bool temporaryOwned = false;
+    bool directEligible = false;
+    try
+    {
+        const MappedInput mappedInput(inputPath);
+        const pdg::las::FileView input(mappedInput.bytes());
+        pdg::AssignProgram program;
+        for (std::size_t index : middleStages)
+        {
+            if (const auto* ferry =
+                    std::get_if<pdg::FerryProgram>(&stages[index].payload))
+            {
+                if (!pdg::las::supportsDefaultFerry(input, *ferry, dimensions))
+                    return std::nullopt;
+                pdg::appendFerry(program, *ferry);
+            }
+            else if (const auto* assignments = std::get_if<pdg::AssignProgram>(
+                         &stages[index].payload))
+                pdg::appendAssignments(program, *assignments);
+            else
+                return std::nullopt;
+        }
+        if (program.assignments.empty() ||
+            !pdg::las::supportsDefaultPointProgram(input, program,
+                                                   dimensions) ||
+            !pdg::las::supportsDefaultFusedCudaPointProgram(input, program,
+                                                            dimensions))
+            return std::nullopt;
+        directEligible = true;
+
+        const std::size_t chunkPoints = cudaChunkPoints(1U << 17U);
+        const std::size_t schedulerLanes = cudaSchedulerLanes();
+        std::error_code error;
+        if (std::filesystem::exists(outputPath, error))
+            throw std::system_error(
+                std::make_error_code(std::errc::file_exists),
+                "resident LAS output already exists");
+        if (error)
+            throw std::system_error(error,
+                                    "unable to inspect resident LAS output");
+        temporaryPath = outputPath;
+        temporaryPath += ".pdg-native-" + std::to_string(::getpid());
+        if (std::filesystem::exists(temporaryPath, error))
+            throw std::system_error(
+                std::make_error_code(std::errc::file_exists),
+                "resident LAS temporary output already exists");
+        if (error)
+            throw std::system_error(
+                error, "unable to inspect resident LAS temporary output");
+
+        const std::size_t outputBytes = pdg::las::defaultTranslationSize(input);
+        PositionedOutput output(temporaryPath, outputBytes, temporaryOwned);
+        pdg::las::CudaTranslationMetrics metrics;
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::DeviceRegionBegin,
+            selected->residentRegion);
+        result.schedule = pdg::las::translateDefaultPointProgramCudaToSink(
+            input, translationMetadata(), program, dimensions,
+            [&](std::size_t offset, std::span<const std::byte> bytes)
+            { output.writeAt(offset, bytes); }, chunkPoints, schedulerLanes,
+            deviceMemoryBudgetBytes, &metrics);
+        result.hostToDeviceBytes = metrics.hostToDeviceBytes;
+        result.deviceToHostBytes = metrics.deviceToHostBytes;
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::HostToDevice, selected->residentRegion,
+            result.hostToDeviceBytes);
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::DeviceToHost, selected->residentRegion,
+            result.deviceToHostBytes);
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::DeviceRegionEnd, selected->residentRegion);
+        output.close();
+
+        if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to publish resident LAS output");
+        if (::unlink(temporaryPath.c_str()) == 0)
+            temporaryOwned = false;
+        return result;
+    }
+    catch (...)
+    {
+        if (!temporaryOwned && !directEligible)
+            return std::nullopt;
+        const std::exception_ptr failure = std::current_exception();
+        if (temporaryOwned)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+        }
+        std::rethrow_exception(failure);
+    }
+#endif
+}
+
 std::filesystem::path oraclePath(const char* executable)
 {
     if (const char* configured = std::getenv("PDG_ORACLE_PDAL");
@@ -1031,6 +1202,20 @@ int runOracle(int argc, char** argv)
     return error == ENOENT ? 127 : 126;
 }
 } // unnamed namespace
+
+namespace pdg::cli
+{
+
+std::optional<DirectResidentLasResult>
+tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
+                     const PlanPlacementEstimate& placement,
+                     std::size_t deviceMemoryBudgetBytes)
+{
+    return tryDirectResidentLasImpl(plan, dimensions, placement,
+                                    deviceMemoryBudgetBytes);
+}
+
+} // namespace pdg::cli
 
 int main(int argc, char** argv)
 {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <pdg/Cuda.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslate.hpp>
 
@@ -59,11 +60,21 @@ void translateDefaultPointProgramCudaInto(
 // consume each span before returning.
 using CudaTranslationSink =
     std::function<void(std::size_t, std::span<const std::byte>)>;
-void translateDefaultPointProgramCudaToSink(
+
+struct CudaTranslationMetrics
+{
+    // Successful aggregate cudaMemcpy payloads, including one summary transfer
+    // in each direction per scheduled tile. Host sink writes are not included.
+    std::size_t hostToDeviceBytes = 0;
+    std::size_t deviceToHostBytes = 0;
+};
+
+TiledSchedule translateDefaultPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
     const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U,
-    std::size_t schedulerLanes = 0);
+    std::size_t schedulerLanes = 0, std::size_t memoryBudgetBytes = 0,
+    CudaTranslationMetrics* metrics = nullptr);
 
 // Executes an ordered assign/ferry/predicate program, returning the exact
 // number of stable survivors written to the sink. The caller may allocate the

@@ -567,7 +567,15 @@ allocation schedule or D3 two-lane executor and is not the direct fused-LAS
 executor calibrated by B0005. Therefore D4, V4/E2, and executable calibrated
 placement remain open; the ordinary `pipeline` command is unchanged.
 
-Immediate next slice, test first:
+D0057 connects one planner-selected terminal assign/ferry region to the actual
+B0005 direct fused-LAS executor. The runtime D1 budget now bounds the shared D3
+schedule, stats report its two-lane/peak/reuse state and exact transfer totals,
+and the hash-pinned physical process is byte-identical to PDAL. This is the
+first executable placement whose selected calibration matches its executor;
+it remains production-default-off and does not make the diagnostic wrapper or
+a mixed host boundary calibrated.
+
+Completed terminal bridge:
 
 1. Route one selected terminal `readers.las` → assign/ferry region →
    `writers.las` through the existing B0005 direct fused executor without
@@ -580,10 +588,20 @@ Immediate next slice, test first:
 4. Prove exact stdout, stderr, exit status, and output bytes against pinned
    PDAL on a hash-registered local LAS above the calibrated threshold.
 
-After that bridge, implement resumable planner-owned device batches and real
-host-boundary spill/upload, then complete V1's cardinality-changing expression
-case, V2, V3, V4, V5, V6, E1–E4, E6, E7, and B1/B2. No catalog-wide stage port
-may bypass this interface.
+Immediate next slice, test first:
+
+1. Define a resumable planner-owned tiled device batch that can pause at an
+   unsupported stage without returning compatible adjacent stages to host.
+2. Materialize the D1 full-record spill and upload at that boundary, release
+   columns only after their transfer events complete, and report actual bytes.
+3. Route the existing V4 `filters.randomize` boundary through that contract and
+   require predicted and observed crossings to agree before calling E2 closed.
+4. Retain the current direct terminal bridge as the no-boundary control, then
+   proceed to natural over-budget V5 tiling.
+
+After that, complete V1's cardinality-changing expression case, V2, V3, V5,
+V6, E1–E4, E6, E7, and B1/B2. No catalog-wide stage port may bypass this
+interface.
 
 ## P2 — Shared spatial engine and feature family
 

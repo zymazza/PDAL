@@ -1,0 +1,37 @@
+#pragma once
+
+#include <pdg/Scheduler.hpp>
+
+#include <cstddef>
+#include <optional>
+#include <vector>
+
+namespace pdg
+{
+class DimensionRegistry;
+class Plan;
+struct PlanPlacementEstimate;
+} // namespace pdg
+
+namespace pdg::cli
+{
+
+struct DirectResidentLasResult
+{
+    std::size_t residentRegion = 0;
+    std::vector<std::size_t> stageIds;
+    TiledSchedule schedule;
+    std::size_t hostToDeviceBytes = 0;
+    std::size_t deviceToHostBytes = 0;
+};
+
+// Executes only one terminal, whole-program-fused LAS region through the
+// calibrated direct CUDA path. Ineligibility has no output side effects and
+// returns nullopt. Once a temporary output is owned, execution/publication
+// failures are propagated after removing that temporary file.
+[[nodiscard]] std::optional<DirectResidentLasResult>
+tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
+                     const PlanPlacementEstimate& placement,
+                     std::size_t deviceMemoryBudgetBytes);
+
+} // namespace pdg::cli

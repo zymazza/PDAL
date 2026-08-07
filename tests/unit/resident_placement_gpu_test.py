@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Physical SM-89 V4/V7 process gates for explicit resident placement."""
+"""Physical SM-89 resident-placement process gates."""
 
 import argparse
 import filecmp
@@ -55,9 +55,9 @@ def write_pipeline(path, source, destination, mixed=False):
     return path
 
 
-def run(command):
+def run(command, environment=None):
     return subprocess.run(command, text=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE)
+                          stderr=subprocess.PIPE, env=environment)
 
 
 def sha256(path):
@@ -80,7 +80,7 @@ def assert_exact(candidate, oracle, candidate_output, oracle_output):
     )
 
 
-def run_case(pdg, oracle, source, root, mixed):
+def run_case(pdg, oracle, source, root, mixed, candidate_environment=None):
     candidate_output = root / "candidate.las"
     oracle_output = root / "oracle.las"
     stats_path = root / "stats.json"
@@ -89,7 +89,7 @@ def run_case(pdg, oracle, source, root, mixed):
     oracle_pipeline = write_pipeline(
         root / "oracle.json", source, oracle_output, mixed)
     candidate = run([str(pdg), "resident", str(candidate_pipeline),
-                     "--stats", str(stats_path)])
+                     "--stats", str(stats_path)], candidate_environment)
     assert candidate.returncode == 0, candidate.stderr
     stats = json.loads(stats_path.read_text(encoding="utf-8"))
     return (candidate, stats, candidate_output, oracle_output,
@@ -128,6 +128,13 @@ def las_point_count(path):
     return struct.unpack_from("<I", header, 107)[0]
 
 
+def las_record_length(path):
+    with path.open("rb") as stream:
+        header = stream.read(107)
+    assert len(header) == 107 and header[:4] == b"LASF", path
+    return struct.unpack_from("<H", header, 105)[0]
+
+
 def linux_memory_bytes():
     values = {}
     for line in pathlib.Path("/proc/meminfo").read_text(
@@ -161,9 +168,17 @@ def preflight_large_case(source, destination_root):
     return memory["SwapTotal"] - memory["SwapFree"]
 
 
+def fixed_direct_scheduler_environment():
+    """Keep the D0053 two-lane default independent of caller test knobs."""
+    environment = os.environ.copy()
+    environment.pop("PDG_CUDA_SCHEDULER_LANES", None)
+    environment.pop("PDG_CUDA_CHUNK_POINTS", None)
+    return environment
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("v4", "v7"))
+    parser.add_argument("mode", choices=("direct", "v4", "v7"))
     parser.add_argument("pdg", type=pathlib.Path)
     parser.add_argument("oracle", type=pathlib.Path)
     parser.add_argument("small_input", type=pathlib.Path)
@@ -181,7 +196,7 @@ def main():
 
         configured = os.environ.get("PDG_LOCAL_LAS_FILE")
         if not configured:
-            print("set PDG_LOCAL_LAS_FILE for the V4 physical gate",
+            print("set PDG_LOCAL_LAS_FILE for the physical resident gate",
                   file=sys.stderr)
             return SKIP
         large_input = pathlib.Path(configured).resolve()
@@ -189,7 +204,7 @@ def main():
             raise AssertionError("PDG_LOCAL_LAS_FILE must name an uncompressed LAS")
         if large_input.stat().st_size > MAX_V4_SOURCE_BYTES:
             print(
-                f"V4 skipped: source_bytes={large_input.stat().st_size}, "
+                f"{args.mode} skipped: source_bytes={large_input.stat().st_size}, "
                 f"maximum={MAX_V4_SOURCE_BYTES}",
                 file=sys.stderr,
             )
@@ -197,13 +212,87 @@ def main():
         assert las_point_count(large_input) >= 16_000_000, large_input
         expected_hash = os.environ.get("PDG_LOCAL_LAS_SHA256")
         if not expected_hash:
-            print("set PDG_LOCAL_LAS_SHA256 for reproducible V4 evidence",
+            print("set PDG_LOCAL_LAS_SHA256 for reproducible resident evidence",
                   file=sys.stderr)
             return SKIP
         actual_hash = sha256(large_input)
         assert actual_hash == expected_hash.lower(), (
             large_input, actual_hash, expected_hash)
         swap_used_before = preflight_large_case(large_input, root)
+
+        if args.mode == "direct":
+            direct = root / "direct"
+            direct.mkdir()
+            candidate, stats, candidate_output, oracle_output, oracle_pipeline = (
+                run_case(args.pdg, args.oracle, large_input, direct, False,
+                         fixed_direct_scheduler_environment()))
+            placement = stats["placement"]
+            assert placement["available"] is True, placement
+            assert placement["choice"] == "device", placement
+            assert placement["selected_region_count"] == 1, placement
+            assert [region["selected"] for region in placement["regions"]] == [
+                True]
+
+            execution = stats["execution"]
+            assert execution["executor"] == "direct_fused_las", execution
+            assert (
+                execution["selected_device_calibration_matches_executor"] is True
+            ), execution
+            assert execution["selected_regions"] == [0], execution
+            schedule = execution["schedule"]
+            assert schedule["pipeline_class"] == "fused_point_program", schedule
+            assert schedule["configured_lane_count"] == 2, schedule
+            assert schedule["active_lane_count"] == 2, schedule
+            assert schedule["tile_count"] > 2, schedule
+            assert schedule["peak_lane_bytes"] > 0, schedule
+            assert schedule["lane_reuse_count"] > 0, schedule
+            assert schedule["memory_budget_bytes"] >= schedule[
+                "peak_lane_bytes"], schedule
+            assert [event["kind"] for event in execution["events"]] == [
+                "device_region_begin",
+                "host_to_device",
+                "device_to_host",
+                "device_region_end",
+            ], execution
+            totals = execution["totals"]
+            assert totals["device_region_begin"]["count"] == 1, totals
+            assert totals["device_region_end"]["count"] == 1, totals
+            assert totals["host_to_device"]["bytes"] > 0, totals
+            assert totals["device_to_host"]["bytes"] > 0, totals
+            assert totals["fallback_boundary"]["count"] == 0, totals
+            input_point_bytes = (
+                las_point_count(large_input) * las_record_length(large_input))
+            output_point_bytes = las_point_count(large_input) * 36
+            input_summary_bytes = (
+                totals["host_to_device"]["bytes"] - input_point_bytes)
+            output_summary_bytes = (
+                totals["device_to_host"]["bytes"] - output_point_bytes)
+            assert input_summary_bytes == output_summary_bytes > 0, totals
+            assert input_summary_bytes % schedule["tile_count"] == 0, totals
+
+            reference = run([str(args.oracle), "pipeline", str(oracle_pipeline)])
+            assert_exact(candidate, reference, candidate_output, oracle_output)
+
+            # The direct writer must not replace a pre-existing artifact. This
+            # uses a distinct output so the exact successful differential above
+            # remains independent of the no-overwrite assertion.
+            protected = direct / "protected.las"
+            protected.write_bytes(b"pdg resident no-overwrite sentinel\n")
+            protected_digest = sha256(protected)
+            protected_pipeline = write_pipeline(
+                direct / "protected.json", large_input, protected, False)
+            no_overwrite = run(
+                [str(args.pdg), "resident", str(protected_pipeline)],
+                fixed_direct_scheduler_environment())
+            assert no_overwrite.returncode != 0, no_overwrite
+            assert sha256(protected) == protected_digest
+
+            memory_after = linux_memory_bytes()
+            swap_used_after = (
+                memory_after["SwapTotal"] - memory_after["SwapFree"])
+            assert swap_used_after <= swap_used_before + 256 * 1024 * 1024, (
+                swap_used_before, swap_used_after)
+            return 0
 
         mixed = root / "mixed"
         mixed.mkdir()

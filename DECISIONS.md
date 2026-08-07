@@ -2331,3 +2331,62 @@ their historical text.
   and D3 fixed two-lane schedule, expose that schedule in stats, and prove an
   exact complete-process differential. Resumable device batches and real
   materialized host-boundary spill/upload remain subsequent D1/D4 work.
+
+## D0057 — Route one calibrated terminal region through the direct resident executor
+
+- Date: 2026-08-07
+- Status: accepted terminal-region integration checkpoint; production defaults
+  are unchanged; D1, D4, V4/E2, and P1.5 remain open
+- Context: D0056 could execute selected point-program regions only through the
+  generic one-stream PDAL wrapper, although the D4 residual used for that
+  selection was measured on B0005's raw-LAS, fused translation/program/repack,
+  two-lane positioned-writer executor. That mismatch prevented an executable
+  placement decision from claiming the calibrated implementation. The next
+  bounded slice needed to connect those two paths without adding a stage or
+  changing ordinary `pdg pipeline` selection.
+- Decision: When `pdg resident` has an exact SM/profile match and the planner
+  selects exactly one terminal, linear, whole-program-fusable
+  `readers.las -> assign/ferry region -> writers.las` plan, execute it through
+  the existing B0005 direct fused CUDA sink. Pass the runtime request's D1 VRAM
+  budget into the shared D3 scheduler. Return and report tile count,
+  configured/active lanes, lane reuse, peak lane bytes, memory clamping, and
+  serial-dependency state. The fixed class default remains two lanes; a budget
+  that holds one but not two lanes clamps to one, and a smaller budget fails
+  before invoking the sink.
+- Decision: Count successful direct CUDA copy bytes at their transfer sites,
+  report one observed begin/H2D/D2H/end event sequence for the selected region,
+  and identify the execution as `executor=direct_fused_las` with
+  `selected_device_calibration_matches_executor=true`. Eligibility declines
+  before the exact direct envelope is established retain D0056's explicit
+  diagnostic wrapper/host behavior and its honest mismatch flag. After the
+  envelope is established, invalid scheduler configuration, CUDA failure,
+  insufficient VRAM, output collision, writer failure, or publication failure
+  is an error rather than a silent wrapper/host substitution.
+- Decision: Preserve the direct writer's exclusive temporary creation,
+  positioned writes, close-before-publication, atomic hard-link publication,
+  and cleanup on failure. A pre-existing final path is not replaced by the
+  explicit `resident` command. This no-overwrite diagnostic contract is scoped
+  to `pdg resident`; the ordinary compatibility dispatcher remains unchanged.
+- Evidence: The focused planner/runtime/resident/placement lane passes 65/65 in
+  Host Debug, 65/65 in CUDA Release, and 65/65 in the prescribed leak-disabled
+  ASan/UBSan build. All eight CUDA LAS point-program tests pass on the physical
+  RTX 4090, including exact two-lane execution, a one-lane planner-budget clamp,
+  pre-sink rejection below one lane, and exact transfer-metric accounting. The
+  compact new test is clean under Compute Sanitizer memcheck, initcheck,
+  racecheck, and synccheck. The complete-process direct gate uses the
+  21,970,934-point, 790,953,999-byte LAS source with SHA-256
+  `2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`;
+  it selects one calibrated region, reports two active lanes and nonzero exact
+  transfer totals, preserves a seeded output artifact, and matches pinned PDAL
+  output bytes, stdout, stderr, and exit status. Its 10.48-second CTest duration
+  is validation timing, not B1/B2 evidence. The parent D0056 checkpoint already
+  passed the published PDAL suite 142/142, and this slice changes no upstream
+  PDAL stage or command.
+- Consequences: One cardinality-preserving V1 terminal chain now exercises the
+  actual calibrated resident executor and consumes the planner-owned D1/D3
+  contracts. This closes the executor-mismatch gap only for that terminal
+  envelope. It does not provide a resumable device batch, materialize a real
+  host-boundary spill/upload, complete V4/E2, validate natural over-budget V5
+  tiling, add B1/B2 measurements, or close D1, D4, or P1.5. The next slice is
+  the resumable planner-owned device batch and explicit unsupported-stage
+  boundary; no catalog stage port may bypass it.
