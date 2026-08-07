@@ -1,4 +1,5 @@
 #include <pdg/Plan.hpp>
+#include <pdg/PointBatch.hpp>
 
 #include <gtest/gtest.h>
 
@@ -67,20 +68,144 @@ TEST(PipelinePlan, CompilesNativeFerryDagAndResourceSummary)
     EXPECT_TRUE(contains(stages[1].liveBefore, intensity));
     EXPECT_TRUE(contains(stages[1].liveBefore, pointSource));
     EXPECT_FALSE(contains(stages[1].liveBefore, scratch.id));
-    EXPECT_TRUE(contains(stages[1].liveAfter, scratch.id));
+    EXPECT_FALSE(contains(stages[1].liveAfter, intensity));
+    EXPECT_TRUE(contains(stages[1].liveAfter, pointSource));
+    EXPECT_FALSE(contains(stages[1].liveAfter, scratch.id));
+    EXPECT_EQ(stages[1].residentRegion, 0U);
+    EXPECT_TRUE(contains(stages[1].deviceRelease, intensity));
+    EXPECT_TRUE(contains(stages[1].deviceRelease, scratch.id));
+    EXPECT_FALSE(contains(stages[1].deviceRelease, pointSource));
 
     const pdg::PlanSummary& summary = plan.summary();
     EXPECT_TRUE(summary.allStagesNative);
     EXPECT_TRUE(summary.fallbackReasons.empty());
     EXPECT_EQ(summary.touchedDimensions.size(), 3U);
     EXPECT_EQ(summary.bytesPerPoint, 12U);
+    EXPECT_EQ(summary.peakDeviceColumnBytesPerPoint, 12U);
+    EXPECT_EQ(summary.peakDeviceBytesPerPoint, 12U);
+    EXPECT_EQ(summary.hostDeviceTransferBytesPerPoint, 6U);
     EXPECT_EQ(summary.hostDeviceTransfers, 2U);
+    EXPECT_EQ(summary.spillBoundaries, 1U);
+    EXPECT_EQ(summary.residentRegions, 1U);
+    ASSERT_EQ(summary.residencyBoundaries.size(), 2U);
+    const auto spill = std::find_if(
+        summary.residencyBoundaries.begin(), summary.residencyBoundaries.end(),
+        [](const auto& boundary)
+        { return boundary.kind == pdg::ResidencyBoundaryKind::Spill; });
+    ASSERT_NE(spill, summary.residencyBoundaries.end());
+    EXPECT_EQ(spill->dimensions, std::vector<pdg::DimensionId>({pointSource}));
+    EXPECT_EQ(spill->releaseDimensions,
+              std::vector<pdg::DimensionId>({pointSource}));
     EXPECT_EQ(plan.estimatedDeviceBytes(100), 1200U);
     const std::size_t overflowingCapacity =
-        std::numeric_limits<std::size_t>::max() / summary.bytesPerPoint + 1U;
+        std::numeric_limits<std::size_t>::max() /
+            summary.peakDeviceBytesPerPoint +
+        1U;
     EXPECT_THROW(
         static_cast<void>(plan.estimatedDeviceBytes(overflowingCapacity)),
         std::overflow_error);
+}
+
+TEST(PipelinePlan, ResidentLivenessReusesTemporaryColumnStorage)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["input.las",
+             {"type":"filters.assign","value":"TmpA = Intensity * 2"},
+             {"type":"filters.assign","value":"TmpB = TmpA + 1"},
+             {"type":"filters.assign","value":"Classification = TmpB"},
+             "output.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 5U);
+    const auto intensity = pdg::DimensionId(pdg::StandardDimension::Intensity);
+    const auto classification =
+        pdg::DimensionId(pdg::StandardDimension::Classification);
+    const pdg::DimensionId tmpA = dimensions.require("TmpA").id;
+    const pdg::DimensionId tmpB = dimensions.require("TmpB").id;
+    const pdg::PlannedStage& first = plan.stages()[1];
+    const pdg::PlannedStage& second = plan.stages()[2];
+    const pdg::PlannedStage& third = plan.stages()[3];
+
+    EXPECT_EQ(first.residentRegion, 0U);
+    EXPECT_EQ(second.residentRegion, 0U);
+    EXPECT_EQ(third.residentRegion, 0U);
+    EXPECT_TRUE(contains(first.deviceMaterialize, intensity));
+    EXPECT_TRUE(contains(first.deviceMaterialize, tmpA));
+    EXPECT_TRUE(contains(first.deviceRelease, intensity));
+    EXPECT_TRUE(contains(second.deviceMaterialize, tmpB));
+    EXPECT_TRUE(contains(second.deviceRelease, tmpA));
+    EXPECT_TRUE(contains(third.deviceMaterialize, classification));
+    EXPECT_TRUE(contains(third.deviceRelease, tmpB));
+    EXPECT_FALSE(contains(third.deviceRelease, classification));
+    EXPECT_EQ(first.deviceColumnBytesPerPoint, 10U);
+    EXPECT_EQ(second.deviceColumnBytesPerPoint, 16U);
+    EXPECT_EQ(third.deviceColumnBytesPerPoint, 9U);
+    EXPECT_EQ(plan.summary().bytesPerPoint, 19U);
+    EXPECT_EQ(plan.summary().peakDeviceColumnBytesPerPoint, 16U);
+    EXPECT_EQ(plan.summary().peakDeviceBytesPerPoint, 16U);
+    EXPECT_EQ(plan.estimatedDeviceBytes(100U), 1600U);
+
+    const auto spill = std::find_if(
+        plan.summary().residencyBoundaries.begin(),
+        plan.summary().residencyBoundaries.end(), [](const auto& boundary)
+        { return boundary.kind == pdg::ResidencyBoundaryKind::Spill; });
+    ASSERT_NE(spill, plan.summary().residencyBoundaries.end());
+    EXPECT_EQ(spill->releaseDimensions,
+              std::vector<pdg::DimensionId>({classification}));
+
+    pdg::HostMemoryResource memory;
+    pdg::PointBatch batch(10U, {{0.01, 0.01, 0.01}, {0.0, 0.0, 0.0}},
+                          dimensions, memory);
+    pdg::preparePlannedDeviceColumns(batch, first);
+    EXPECT_EQ(batch.allocatedBytes(), 100U);
+    pdg::releasePlannedDeviceColumns(batch, first);
+    EXPECT_EQ(batch.allocatedBytes(), 80U);
+    pdg::preparePlannedDeviceColumns(batch, second);
+    EXPECT_EQ(batch.allocatedBytes(), 160U);
+    pdg::releasePlannedDeviceColumns(batch, second);
+    EXPECT_EQ(batch.allocatedBytes(), 80U);
+    pdg::preparePlannedDeviceColumns(batch, third);
+    EXPECT_EQ(batch.allocatedBytes(), 90U);
+    pdg::releasePlannedDeviceColumns(batch, third);
+    EXPECT_EQ(batch.allocatedBytes(), 10U);
+    pdg::releaseSpilledDeviceColumns(batch, *spill);
+    EXPECT_EQ(batch.allocatedBytes(), 0U);
+    EXPECT_THROW(pdg::releaseSpilledDeviceColumns(
+                     batch, plan.summary().residencyBoundaries.front()),
+                 std::invalid_argument);
+}
+
+TEST(PipelinePlan, ReportsExplicitFallbackSpillAndUploadBoundaries)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["input.las",
+             {"type":"filters.assign","value":"Scratch = Intensity"},
+             {"type":"filters.unimplemented"},
+             {"type":"filters.assign","value":"Classification = Intensity"},
+             "output.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 5U);
+    EXPECT_FALSE(plan.stages()[2].native);
+    EXPECT_EQ(plan.stages()[1].residentRegion, 0U);
+    EXPECT_EQ(plan.stages()[3].residentRegion, 1U);
+    const pdg::PlanSummary& summary = plan.summary();
+    EXPECT_EQ(summary.residentRegions, 2U);
+    EXPECT_EQ(summary.hostDeviceTransfers, 4U);
+    EXPECT_EQ(summary.spillBoundaries, 2U);
+    EXPECT_EQ(summary.fallbackBoundaries, 2U);
+    ASSERT_EQ(summary.residencyBoundaries.size(), 4U);
+    EXPECT_EQ(std::count_if(summary.residencyBoundaries.begin(),
+                            summary.residencyBoundaries.end(),
+                            [](const auto& boundary)
+                            { return boundary.requiresFullPointRecord; }),
+              2);
+    EXPECT_TRUE(std::all_of(
+        summary.residencyBoundaries.begin(), summary.residencyBoundaries.end(),
+        [](const auto& boundary)
+        { return boundary.fallback == boundary.requiresFullPointRecord; }));
 }
 
 TEST(PipelinePlan, SupportsStringShorthandAndConservativeFallback)
@@ -917,7 +1042,23 @@ TEST(PipelinePlan, CompilesOutlierRequestsAndSharedIndexLifecycle)
     EXPECT_EQ(plan.summary().indexBuilds, 2U);
     EXPECT_DOUBLE_EQ(plan.summary().maximumRadius, 3.0);
     EXPECT_EQ(plan.summary().indexBytesPerPoint, 28U);
-    EXPECT_EQ(plan.estimatedDeviceBytes(100), 4100U);
+    EXPECT_EQ(plan.stages()[1].deviceIndexBuildBytesPerPoint, 28U);
+    EXPECT_EQ(plan.stages()[1].deviceIndexBytesPerPoint, 28U);
+    EXPECT_EQ(plan.stages()[1].deviceIndexReleaseBytesPerPoint, 0U);
+    EXPECT_EQ(plan.stages()[2].deviceIndexBytesPerPoint, 28U);
+    EXPECT_EQ(plan.stages()[2].deviceIndexReleaseBytesPerPoint, 28U);
+    EXPECT_EQ(plan.stages()[3].deviceIndexBytesPerPoint, 0U);
+    EXPECT_EQ(plan.stages()[4].deviceIndexBuildBytesPerPoint, 28U);
+    EXPECT_EQ(plan.stages()[4].deviceIndexReleaseBytesPerPoint, 28U);
+    EXPECT_EQ(plan.estimatedDeviceBytes(100), 5300U);
+    pdg::HostMemoryResource residentMemory;
+    pdg::PointBatch residentBatch(1U, {{0.01, 0.01, 0.01}, {0.0, 0.0, 0.0}},
+                                  dimensions, residentMemory);
+    pdg::preparePlannedDeviceColumns(residentBatch, plan.stages()[1]);
+    EXPECT_EQ(
+        residentBatch.columnInfo(pdg::DimensionId(pdg::StandardDimension::X))
+            .physicalType,
+        pdg::DimensionType::Double);
 
     pdg::DimensionRegistry branchDimensions;
     const pdg::Plan branches = pdg::compilePipeline(
@@ -931,6 +1072,18 @@ TEST(PipelinePlan, CompilesOutlierRequestsAndSharedIndexLifecycle)
         ])",
         branchDimensions);
     EXPECT_EQ(branches.summary().indexBuilds, 1U);
+    const pdg::DimensionId branchX(pdg::StandardDimension::X);
+    EXPECT_EQ(branches.stages()[1].residentRegion,
+              branches.stages()[2].residentRegion);
+    EXPECT_FALSE(contains(branches.stages()[1].deviceRelease, branchX));
+    EXPECT_TRUE(contains(branches.stages()[2].deviceRelease, branchX));
+    EXPECT_EQ(branches.summary().hostDeviceTransfers, 2U);
+    const auto branchUpload = std::find_if(
+        branches.summary().residencyBoundaries.begin(),
+        branches.summary().residencyBoundaries.end(), [](const auto& boundary)
+        { return boundary.kind == pdg::ResidencyBoundaryKind::Upload; });
+    ASSERT_NE(branchUpload, branches.summary().residencyBoundaries.end());
+    EXPECT_EQ(branchUpload->consumers, std::vector<std::size_t>({1U, 2U}));
 
     for (std::string_view invalidator : {
              R"({"type":"filters.expression","expression":"Z > 0"})",

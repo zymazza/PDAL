@@ -1,4 +1,5 @@
 #include <pdg/Plan.hpp>
+#include <pdg/PointBatch.hpp>
 #include <pdg/stages/ColorMap.hpp>
 #include <pdg/stages/Crop.hpp>
 #include <pdg/stages/Expression.hpp>
@@ -1169,12 +1170,32 @@ std::string stageTag(const Json& node)
 
 std::size_t physicalBytes(const DimensionDefinition& definition)
 {
-    const DimensionId x(StandardDimension::X);
-    const DimensionId y(StandardDimension::Y);
-    const DimensionId z(StandardDimension::Z);
-    if (definition.id == x || definition.id == y || definition.id == z)
-        return sizeof(std::int32_t);
+    // Resident stage kernels consume the logical PDAL coordinate values as
+    // doubles. Packed LAS integers are a reader/writer boundary resource and
+    // are costed separately by placement, not as resident XYZ columns.
     return dimensionTypeSize(definition.type);
+}
+
+std::size_t columnBytesPerPoint(const std::vector<DimensionId>& columns,
+                                const DimensionRegistry& dimensions)
+{
+    std::size_t bytes = 0U;
+    for (DimensionId id : columns)
+    {
+        const std::size_t addition = physicalBytes(dimensions.require(id));
+        if (bytes > (std::numeric_limits<std::size_t>::max)() - addition)
+            throw std::overflow_error(
+                "resident column byte estimate overflows");
+        bytes += addition;
+    }
+    return bytes;
+}
+
+std::size_t checkedAdd(std::size_t left, std::size_t right, const char* message)
+{
+    if (left > (std::numeric_limits<std::size_t>::max)() - right)
+        throw std::overflow_error(message);
+    return left + right;
 }
 
 void finishPlan(std::vector<PlannedStage>& stages,
@@ -1186,10 +1207,13 @@ void finishPlan(std::vector<PlannedStage>& stages,
     // each stores an outward-rounded min/max float bound for three axes.
     constexpr std::size_t MortonBvhBoundsBytesPerPoint =
         2U * 6U * sizeof(float);
+    std::vector<DimensionId> filterWrites;
     for (const PlannedStage& stage : stages)
     {
         appendUnique(summary.touchedDimensions, stage.descriptor.reads);
         appendUnique(summary.touchedDimensions, stage.descriptor.writes);
+        if (stage.role == StageRole::Filter)
+            appendUnique(filterWrites, stage.descriptor.writes);
         summary.maximumRadius =
             std::max(summary.maximumRadius, stage.descriptor.maximumRadius);
         if (stage.descriptor.index.kind != IndexKind::None &&
@@ -1205,40 +1229,36 @@ void finishPlan(std::vector<PlannedStage>& stages,
         }
     }
 
-    // Track the shared index as a property of each stage's output point set.
-    // A first neighborhood consumer builds on its input and makes that cache
-    // available to sibling consumers. Coordinate mutation, point selection,
-    // view splitting/merging, or reordering invalidates the inherited table.
-    std::vector<bool> indexAvailable(stages.size(), false);
-    for (const PlannedStage& stage : stages)
-    {
-        bool available = stage.inputs.size() == 1U &&
-                         indexAvailable.at(stage.inputs.front());
-        if (stage.descriptor.index.kind != IndexKind::None && !available)
-        {
-            ++summary.indexBuilds;
-            available = true;
-            if (stage.inputs.size() == 1U)
-                indexAvailable.at(stage.inputs.front()) = true;
-        }
-        const std::string_view type(stage.descriptor.type);
-        const bool changesPointSet =
-            stage.descriptor.kind == StageKind::Split ||
-            type == "filters.merge" || type == "filters.iqr" ||
-            type == "filters.mad";
-        const bool invalidates = stage.role == StageRole::Reader ||
-                                 stage.descriptor.mutatesCoordinates ||
-                                 changesPointSet ||
-                                 !stage.descriptor.preservesOrder;
-        indexAvailable.at(stage.id) = available && !invalidates;
-    }
-
     for (PlannedStage& stage : stages)
     {
         if (stage.role == StageRole::Reader)
             stage.descriptor.writes = summary.touchedDimensions;
         else if (stage.role == StageRole::Writer)
+        {
+            // The native LAS writer preserves untouched source-record fields
+            // without materializing them as SoA columns. Standard dimensions
+            // written by filters remain observable; temporary custom columns
+            // are not writer inputs unless an option-rich writer delegates to
+            // PDAL, in which case conservatively retain every touched column.
+            stage.descriptor.reads.clear();
+            const std::vector<DimensionId>& observable =
+                stage.native ? filterWrites : summary.touchedDimensions;
+            for (DimensionId id : observable)
+            {
+                const DimensionDefinition& definition = dimensions.require(id);
+                if (!stage.native || definition.standard)
+                    appendUnique(stage.descriptor.reads, id);
+            }
+        }
+        else if (!stage.native)
+        {
+            // Pipeline JSON cannot describe the dimensions observed or
+            // changed by an unknown PDAL stage. Preserve correctness for the
+            // known resident set and mark the boundary as a full-record pack
+            // below; the runtime layout supplies any additional fields.
             stage.descriptor.reads = summary.touchedDimensions;
+            stage.descriptor.writes = summary.touchedDimensions;
+        }
     }
 
     std::vector<std::vector<std::size_t>> consumers(stages.size());
@@ -1256,13 +1276,322 @@ void finishPlan(std::vector<PlannedStage>& stages,
         appendUnique(stage.liveBefore, stage.descriptor.reads);
     }
 
+    // Build maximal device regions. Device siblings of one host product share
+    // the same uploaded resident batch, which is required for shared-index
+    // reuse. A host stage between device stages always separates regions.
+    std::vector<std::size_t> parent(stages.size());
+    for (std::size_t id = 0; id < parent.size(); ++id)
+        parent[id] = id;
+    const auto findRoot = [&](std::size_t value)
+    {
+        std::size_t root = value;
+        while (parent[root] != root)
+            root = parent[root];
+        while (parent[value] != value)
+        {
+            const std::size_t next = parent[value];
+            parent[value] = root;
+            value = next;
+        }
+        return root;
+    };
+    const auto unite = [&](std::size_t left, std::size_t right)
+    {
+        const std::size_t leftRoot = findRoot(left);
+        const std::size_t rightRoot = findRoot(right);
+        if (leftRoot != rightRoot)
+            parent[rightRoot] = leftRoot;
+    };
+    for (const PlannedStage& stage : stages)
+        if (stage.preferredResidency == MemoryKind::Device)
+            for (std::size_t input : stage.inputs)
+                if (stages[input].preferredResidency == MemoryKind::Device)
+                    unite(stage.id, input);
+    for (const PlannedStage& producer : stages)
+    {
+        if (producer.preferredResidency == MemoryKind::Device)
+            continue;
+        std::size_t firstDeviceConsumer = NoResidentRegion;
+        for (std::size_t consumer : consumers[producer.id])
+        {
+            if (stages[consumer].preferredResidency != MemoryKind::Device)
+                continue;
+            if (firstDeviceConsumer == NoResidentRegion)
+                firstDeviceConsumer = consumer;
+            else
+                unite(firstDeviceConsumer, consumer);
+        }
+    }
+    std::unordered_map<std::size_t, std::size_t> regions;
+    for (PlannedStage& stage : stages)
+    {
+        if (stage.preferredResidency != MemoryKind::Device)
+            continue;
+        const std::size_t root = findRoot(stage.id);
+        const auto [position, inserted] = regions.emplace(root, regions.size());
+        (void)inserted;
+        stage.residentRegion = position->second;
+    }
+    summary.residentRegions = regions.size();
+
+    // Track each shared index allocation to its final actual neighborhood
+    // consumer. Coordinate/order/cardinality changes and host boundaries end
+    // propagation. Intermediate compatible stages retain the allocation only
+    // when a later request reuses it.
+    struct IndexLifetime
+    {
+        std::size_t region = NoResidentRegion;
+        std::size_t firstStage = 0;
+        std::size_t lastStage = 0;
+        std::size_t bytesPerPoint = 0;
+    };
+    std::vector<IndexLifetime> indexLifetimes;
+    std::vector<std::size_t> outputIndex(stages.size(), NoResidentRegion);
+    for (PlannedStage& stage : stages)
+    {
+        std::size_t available = NoResidentRegion;
+        if (stage.preferredResidency == MemoryKind::Device &&
+            stage.inputs.size() == 1U)
+        {
+            const std::size_t candidate = outputIndex.at(stage.inputs.front());
+            if (candidate != NoResidentRegion &&
+                indexLifetimes[candidate].region == stage.residentRegion)
+                available = candidate;
+        }
+        const std::size_t requested =
+            stage.preferredResidency != MemoryKind::Device ? 0U
+            : stage.descriptor.index.kind == IndexKind::Knn
+                ? UniformGridPersistentBytesPerPoint +
+                      MortonBvhBoundsBytesPerPoint
+            : stage.descriptor.index.kind == IndexKind::Radius
+                ? UniformGridPersistentBytesPerPoint
+                : 0U;
+        if (requested && (available == NoResidentRegion ||
+                          indexLifetimes[available].bytesPerPoint < requested))
+        {
+            ++summary.indexBuilds;
+            available = indexLifetimes.size();
+            indexLifetimes.push_back(
+                {stage.residentRegion, stage.id, stage.id, requested});
+            stage.deviceIndexBuildBytesPerPoint = requested;
+            if (stage.inputs.size() == 1U)
+                outputIndex.at(stage.inputs.front()) = available;
+        }
+        if (requested && available != NoResidentRegion)
+            indexLifetimes[available].lastStage = stage.id;
+
+        const std::string_view type(stage.descriptor.type);
+        const bool changesPointSet =
+            stage.descriptor.kind == StageKind::Split ||
+            type == "filters.merge" || type == "filters.iqr" ||
+            type == "filters.mad";
+        const bool invalidates =
+            stage.role == StageRole::Reader ||
+            stage.preferredResidency != MemoryKind::Device ||
+            stage.descriptor.mutatesCoordinates || changesPointSet ||
+            !stage.descriptor.preservesOrder;
+        outputIndex.at(stage.id) = invalidates ? NoResidentRegion : available;
+    }
+
+    // Derive region-wide column lifetimes. This is deliberately based on the
+    // complete region rather than only an edge: it prevents an in-place branch
+    // from retiring a source column before a later sibling consumes it.
+    struct ColumnLifetime
+    {
+        std::size_t region = NoResidentRegion;
+        DimensionId dimension;
+        std::size_t firstStage = 0;
+        std::size_t lastStage = 0;
+        std::size_t bytesPerPoint = 0;
+    };
+    std::vector<ColumnLifetime> columnLifetimes;
+    std::map<std::pair<std::size_t, std::uint32_t>, std::size_t>
+        columnLifetimeByKey;
+    for (PlannedStage& stage : stages)
+    {
+        if (stage.preferredResidency != MemoryKind::Device)
+            continue;
+
+        stage.deviceLiveBefore = stage.liveBefore;
+        stage.deviceLiveAfter = stage.liveAfter;
+        std::vector<DimensionId> working = stage.deviceLiveBefore;
+        appendUnique(working, stage.descriptor.writes);
+        appendUnique(working, stage.deviceLiveAfter);
+        for (DimensionId id : working)
+        {
+            const auto key = std::pair(stage.residentRegion, id.value());
+            const auto position = columnLifetimeByKey.find(key);
+            if (position == columnLifetimeByKey.end())
+            {
+                const std::size_t lifetime = columnLifetimes.size();
+                columnLifetimeByKey.emplace(key, lifetime);
+                columnLifetimes.push_back(
+                    {stage.residentRegion, id, stage.id, stage.id,
+                     physicalBytes(dimensions.require(id))});
+            }
+            else
+                columnLifetimes[position->second].lastStage = stage.id;
+        }
+    }
+
+    for (const ColumnLifetime& lifetime : columnLifetimes)
+    {
+        appendUnique(stages[lifetime.firstStage].deviceMaterialize,
+                     lifetime.dimension);
+        appendUnique(stages[lifetime.lastStage].deviceRelease,
+                     lifetime.dimension);
+        for (std::size_t id = lifetime.firstStage; id <= lifetime.lastStage;
+             ++id)
+        {
+            PlannedStage& stage = stages[id];
+            if (stage.residentRegion != lifetime.region)
+                continue;
+            stage.deviceColumnBytesPerPoint = checkedAdd(
+                stage.deviceColumnBytesPerPoint, lifetime.bytesPerPoint,
+                "resident column byte estimate overflows");
+        }
+    }
+
+    for (const IndexLifetime& lifetime : indexLifetimes)
+    {
+        stages[lifetime.lastStage].deviceIndexReleaseBytesPerPoint = checkedAdd(
+            stages[lifetime.lastStage].deviceIndexReleaseBytesPerPoint,
+            lifetime.bytesPerPoint, "resident index byte estimate overflows");
+        for (std::size_t id = lifetime.firstStage; id <= lifetime.lastStage;
+             ++id)
+        {
+            PlannedStage& stage = stages[id];
+            if (stage.residentRegion != lifetime.region)
+                continue;
+            stage.deviceIndexBytesPerPoint = checkedAdd(
+                stage.deviceIndexBytesPerPoint, lifetime.bytesPerPoint,
+                "resident index byte estimate overflows");
+        }
+    }
+
+    for (const PlannedStage& stage : stages)
+    {
+        summary.peakDeviceColumnBytesPerPoint =
+            (std::max)(summary.peakDeviceColumnBytesPerPoint,
+                       stage.deviceColumnBytesPerPoint);
+        const std::size_t stageBytes = checkedAdd(
+            stage.deviceColumnBytesPerPoint, stage.deviceIndexBytesPerPoint,
+            "pipeline device-memory estimate overflows");
+        summary.peakDeviceBytesPerPoint =
+            (std::max)(summary.peakDeviceBytesPerPoint, stageBytes);
+    }
+
+    std::map<std::pair<std::size_t, std::size_t>, std::size_t>
+        uploadByProductAndRegion;
+    std::unordered_map<std::size_t, std::size_t> spillByProduct;
     for (const PlannedStage& stage : stages)
         for (std::size_t input : stage.inputs)
-            if (stages[input].preferredResidency != stage.preferredResidency)
-                ++summary.hostDeviceTransfers;
+        {
+            const PlannedStage& producer = stages[input];
+            if (producer.preferredResidency == stage.preferredResidency)
+                continue;
+            const ResidencyBoundaryKind kind =
+                producer.preferredResidency == MemoryKind::Device
+                    ? ResidencyBoundaryKind::Spill
+                    : ResidencyBoundaryKind::Upload;
+            std::size_t boundaryIndex = NoResidentRegion;
+            if (kind == ResidencyBoundaryKind::Upload)
+            {
+                const auto key = std::pair(input, stage.residentRegion);
+                const auto position = uploadByProductAndRegion.find(key);
+                if (position != uploadByProductAndRegion.end())
+                    boundaryIndex = position->second;
+                else
+                {
+                    boundaryIndex = summary.residencyBoundaries.size();
+                    uploadByProductAndRegion.emplace(key, boundaryIndex);
+                }
+            }
+            else
+            {
+                const auto position = spillByProduct.find(input);
+                if (position != spillByProduct.end())
+                    boundaryIndex = position->second;
+                else
+                {
+                    boundaryIndex = summary.residencyBoundaries.size();
+                    spillByProduct.emplace(input, boundaryIndex);
+                }
+            }
+
+            if (boundaryIndex == summary.residencyBoundaries.size())
+            {
+                ResidencyBoundary boundary;
+                boundary.producer = input;
+                boundary.consumer = stage.id;
+                boundary.consumers.push_back(stage.id);
+                boundary.kind = kind;
+                boundary.dimensions = kind == ResidencyBoundaryKind::Spill
+                                          ? producer.liveAfter
+                                          : stage.liveBefore;
+                boundary.fallback = !producer.native || !stage.native;
+                boundary.requiresFullPointRecord = boundary.fallback;
+                summary.residencyBoundaries.push_back(std::move(boundary));
+            }
+            else
+            {
+                ResidencyBoundary& boundary =
+                    summary.residencyBoundaries.at(boundaryIndex);
+                appendUnique(boundary.dimensions,
+                             kind == ResidencyBoundaryKind::Spill
+                                 ? producer.liveAfter
+                                 : stage.liveBefore);
+                boundary.consumers.push_back(stage.id);
+                boundary.fallback =
+                    boundary.fallback || !producer.native || !stage.native;
+                boundary.requiresFullPointRecord = boundary.fallback;
+            }
+        }
+
+    for (ResidencyBoundary& boundary : summary.residencyBoundaries)
+    {
+        boundary.bytesPerPoint =
+            columnBytesPerPoint(boundary.dimensions, dimensions);
+        summary.hostDeviceTransferBytesPerPoint = checkedAdd(
+            summary.hostDeviceTransferBytesPerPoint, boundary.bytesPerPoint,
+            "pipeline transfer byte estimate overflows");
+        ++summary.hostDeviceTransfers;
+        if (boundary.kind == ResidencyBoundaryKind::Spill)
+            ++summary.spillBoundaries;
+        if (boundary.fallback)
+            ++summary.fallbackBoundaries;
+    }
+
+    // A final output column cannot be returned to the allocator until its D2H
+    // spill event is complete. Move those retirements from the producer-stage
+    // hook to the last matching spill boundary.
+    for (PlannedStage& stage : stages)
+    {
+        std::vector<DimensionId> afterStage;
+        for (DimensionId dimension : stage.deviceRelease)
+        {
+            ResidencyBoundary* retirement = nullptr;
+            for (ResidencyBoundary& boundary : summary.residencyBoundaries)
+            {
+                if (boundary.kind != ResidencyBoundaryKind::Spill ||
+                    boundary.producer != stage.id ||
+                    !contains(boundary.dimensions, dimension))
+                    continue;
+                if (!retirement || retirement->consumer < boundary.consumer)
+                    retirement = &boundary;
+            }
+            if (retirement)
+                appendUnique(retirement->releaseDimensions, dimension);
+            else
+                appendUnique(afterStage, dimension);
+        }
+        stage.deviceRelease = std::move(afterStage);
+    }
 
     for (DimensionId id : summary.touchedDimensions)
-        summary.bytesPerPoint += physicalBytes(dimensions.require(id));
+        summary.bytesPerPoint = checkedAdd(
+            summary.bytesPerPoint, physicalBytes(dimensions.require(id)),
+            "pipeline touched-column byte estimate overflows");
 }
 } // unnamed namespace
 
@@ -1283,15 +1612,50 @@ const PlanSummary& Plan::summary() const noexcept
 
 std::size_t Plan::estimatedDeviceBytes(std::size_t pointCapacity) const
 {
-    if (m_summary.bytesPerPoint >
-        std::numeric_limits<std::size_t>::max() - m_summary.indexBytesPerPoint)
-        throw std::overflow_error("pipeline device-memory estimate overflows");
-    const std::size_t bytesPerPoint =
-        m_summary.bytesPerPoint + m_summary.indexBytesPerPoint;
+    const std::size_t bytesPerPoint = m_summary.peakDeviceBytesPerPoint;
     if (bytesPerPoint &&
         pointCapacity > std::numeric_limits<std::size_t>::max() / bytesPerPoint)
         throw std::overflow_error("pipeline device-memory estimate overflows");
     return pointCapacity * bytesPerPoint;
+}
+
+void preparePlannedDeviceColumns(PointBatch& batch, const PlannedStage& stage)
+{
+    if (stage.residentRegion == NoResidentRegion)
+        throw std::invalid_argument(
+            "cannot prepare device columns for a host-resident stage");
+    const DimensionId x(StandardDimension::X);
+    const DimensionId y(StandardDimension::Y);
+    const DimensionId z(StandardDimension::Z);
+    for (DimensionId dimension : stage.deviceMaterialize)
+        if (!batch.has(dimension))
+        {
+            if (dimension == x || dimension == y || dimension == z)
+                batch.materialize(dimension, DimensionType::Double);
+            else
+                batch.materialize(dimension);
+        }
+}
+
+void releasePlannedDeviceColumns(PointBatch& batch, const PlannedStage& stage)
+{
+    if (stage.residentRegion == NoResidentRegion)
+        throw std::invalid_argument(
+            "cannot release device columns for a host-resident stage");
+    for (DimensionId dimension : stage.deviceRelease)
+        if (batch.has(dimension))
+            batch.erase(dimension);
+}
+
+void releaseSpilledDeviceColumns(PointBatch& batch,
+                                 const ResidencyBoundary& boundary)
+{
+    if (boundary.kind != ResidencyBoundaryKind::Spill)
+        throw std::invalid_argument(
+            "device columns can be retired only after a spill boundary");
+    for (DimensionId dimension : boundary.releaseDimensions)
+        if (batch.has(dimension))
+            batch.erase(dimension);
 }
 
 Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,

@@ -194,6 +194,36 @@ boundary, not merely a parser limitation: standard-mode branches may share a
 a sibling branch observes. Unit coverage must keep the linearity classifier
 closed until branch ownership and aliasing receive explicit differentials.
 
+### 0.2 P1.5 resident-plan qualification
+
+The D1 planner gate treats a device region as an allocation lifetime, not just
+as a sequence of CUDA-selected stages. Focused tests must assert all of the
+following before a resident executor consumes a plan:
+
+- reverse dimension liveness and region-wide first/last use, including a
+  branched graph whose later sibling prevents premature retirement;
+- exact materialize and release lists, with output columns released only after
+  the planned asynchronous spill completes;
+- peak live column-plus-index bytes rather than the union of every dimension
+  ever touched by the pipeline;
+- logical double storage for resident XYZ; packed LAS coordinate integers are
+  a reader/writer placement cost, not resident spatial-kernel columns;
+- shared-index build, reuse, invalidation, and last-consumer release across a
+  coordinate-preserving bridge; and
+- explicit upload/spill records on both sides of an unsupported host stage.
+  Such a boundary lists known live columns and carries a full-record flag so a
+  runtime layout cannot be truncated merely because pipeline JSON omitted a
+  dimension.
+
+The allocator-level regression executes the plan's materialize/release hooks
+against a bounded `PointBatch` and checks allocated bytes after every stage and
+spill. Its CUDA twin uses the stream-ordered allocator on physical hardware and
+runs under all four Compute Sanitizer tools. V4 later adds a process
+differential and reported boundary counts; V5 adds a working set above the
+selected VRAM budget; V6 checks predicted versus reported index rebuilds; and
+V7 is the placement model's mandatory small-host negative control. Planner
+metadata alone does not satisfy those process gates.
+
 The current reader matrix runs the same ordered
 assign/expression/range/crop/ferry region through LAS/LAZ, BPF, PLY, PCD, and
 text streaming readers. Standard mode adds sorted COPC. Generated pipeline

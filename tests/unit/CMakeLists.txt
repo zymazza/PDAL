@@ -53,6 +53,7 @@ if(PDG_ENABLE_CUDA)
         ordering_cuda_test.cu
         ordinal_cuda_test.cu
         partition_cuda_test.cu
+        plan_cuda_test.cu
         packed_point_batch_cuda_test.cu
         robust_cuda_test.cu
         spatial_index_cuda_test.cu

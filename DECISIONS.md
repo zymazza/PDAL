@@ -1997,3 +1997,54 @@ their historical text.
   closure, the full stage matrix is rerun under B1/B2/B3 and catalog ports
   resume strictly through the resident interface, watching register-pressure
   occupancy cliffs and dimension-footprint DRAM growth.
+
+## D0051 — Make last use and completed spills own resident allocation lifetime
+
+- Date: 2026-08-07
+- Status: accepted; implements the planner/allocator contract of D1 and extends
+  D0050; P1.5 remains open pending D2–D4 and V1–V7/E1–E7
+- Context: The P1 planner's edge-local liveness and union-of-touched-dimensions
+  estimate were not sufficient for resident execution. An in-place branch
+  could free a source column after its first consumer while a later sibling
+  still needed it, output storage could be returned before an asynchronous D2H
+  copy completed, and retaining every touched column overstated the reusable
+  working set. The prior four-byte XYZ estimate described packed LAS integers,
+  while the shared spatial index, transformation, and neighborhood kernels
+  consume logical double XYZ.
+- Decision: Partition device stages into maximal resident regions separated by
+  host stages. Device siblings consuming one host product share a region so an
+  uploaded batch and its planner-owned spatial index may be reused. Compute
+  column allocation lifetimes from region-wide first and last use; materialize
+  at the first use, return dead temporary storage after the last device stage,
+  and defer final output retirement to the completion of its last planned
+  spill. Unknown host stages conservatively read and write every known live
+  column, and both adjacent boundaries require a full-record pack for runtime
+  layout fields that pipeline JSON cannot reveal. Track each spatial-index
+  allocation through its last actual neighborhood request, ending reuse on a
+  host boundary, XYZ mutation, cardinality change, split/merge, or reorder.
+  The VRAM estimator uses the peak simultaneous resident columns plus persistent
+  index bytes, with resident XYZ charged as doubles; packed records and index
+  construction scratch remain explicit D4 placement terms. Runtime hooks apply
+  the planner's column materialization, stage retirement, and post-spill
+  retirement lists to `PointBatch` allocations.
+- Evidence: Host Debug builds with warnings as errors. The focused planner and
+  `PointBatch` lane passes 30/30 tests in Host Debug and in the prescribed
+  leak-disabled ASan/UBSan configuration. A three-assignment chain touches 19
+  bytes/point but has a measured planned peak of 16 bytes/point; its bounded
+  allocator regression falls from 160 to 80 bytes after the middle stage and
+  reaches zero only after the final spill retirement. The mixed fallback case
+  reports four transitions, two spills, two fallback boundaries, and two
+  resident regions. Shared-radius-index coverage predicts two builds around an
+  XYZ mutation, releases the first allocation at its final pre-mutation
+  consumer, and charges 53 bytes/point at the peak (24 bytes of XYZ, one output
+  byte, and 28 index bytes). The same ten-point lifetime sequence passes with
+  physical stream-ordered allocations on the RTX 4090 and is clean under
+  Compute Sanitizer memcheck, initcheck, racecheck, and synccheck. No
+  performance result is claimed.
+- Consequences: D2–D4 may consume one planner-owned allocation contract instead
+  of reconstructing residency in stage wrappers. Full-record fallback bytes,
+  packed record buffers, cardinality-dependent capacity, index build scratch,
+  and synchronization cost must be added by D4 rather than hidden in the D1
+  column estimate. Branch execution remains conservatively disabled by the
+  hybrid rewrite until aliasing and ownership differentials prove it; the
+  planner nevertheless retains sibling-live storage safely.

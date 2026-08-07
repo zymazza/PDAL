@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -28,6 +29,8 @@
 
 namespace pdg
 {
+
+class PointBatch;
 
 class PlanError : public std::runtime_error
 {
@@ -78,6 +81,35 @@ struct StageDescriptor
     bool preservesOrder = true;
 };
 
+enum class ResidencyBoundaryKind
+{
+    Upload,
+    Spill
+};
+
+struct ResidencyBoundary
+{
+    std::size_t producer = 0;
+    std::size_t consumer = 0;
+    // All graph consumers served by this one materialized boundary. consumer
+    // is the first transition point and remains for compact diagnostics.
+    std::vector<std::size_t> consumers;
+    ResidencyBoundaryKind kind = ResidencyBoundaryKind::Upload;
+    std::vector<DimensionId> dimensions;
+    // Columns whose final resident use is this spill. They remain allocated
+    // until the asynchronous transfer associated with this boundary is done.
+    std::vector<DimensionId> releaseDimensions;
+    std::size_t bytesPerPoint = 0;
+    bool fallback = false;
+    // A non-native stage may inspect layout fields that cannot be discovered
+    // from pipeline JSON. Its executor must pack the complete input record in
+    // addition to the known live columns listed above.
+    bool requiresFullPointRecord = false;
+};
+
+inline constexpr std::size_t NoResidentRegion =
+    (std::numeric_limits<std::size_t>::max)();
+
 struct FileStagePlan
 {
     std::string filename;
@@ -110,6 +142,19 @@ struct PlannedStage
     MemoryKind preferredResidency = MemoryKind::Host;
     std::vector<DimensionId> liveBefore;
     std::vector<DimensionId> liveAfter;
+    // D1 resident execution contract. The planner owns which SoA columns are
+    // present on device at each stage, which allocations must be created, and
+    // which become reusable after the stage's outputs have been consumed or
+    // spilled at an explicit boundary.
+    std::vector<DimensionId> deviceLiveBefore;
+    std::vector<DimensionId> deviceLiveAfter;
+    std::vector<DimensionId> deviceMaterialize;
+    std::vector<DimensionId> deviceRelease;
+    std::size_t residentRegion = NoResidentRegion;
+    std::size_t deviceColumnBytesPerPoint = 0;
+    std::size_t deviceIndexBytesPerPoint = 0;
+    std::size_t deviceIndexBuildBytesPerPoint = 0;
+    std::size_t deviceIndexReleaseBytesPerPoint = 0;
     bool native = false;
 };
 
@@ -118,10 +163,17 @@ struct PlanSummary
     std::vector<DimensionId> touchedDimensions;
     std::size_t bytesPerPoint = 0;
     std::size_t indexBytesPerPoint = 0;
+    std::size_t peakDeviceColumnBytesPerPoint = 0;
+    std::size_t peakDeviceBytesPerPoint = 0;
+    std::size_t hostDeviceTransferBytesPerPoint = 0;
     std::size_t hostDeviceTransfers = 0;
+    std::size_t spillBoundaries = 0;
+    std::size_t fallbackBoundaries = 0;
+    std::size_t residentRegions = 0;
     std::size_t indexBuilds = 0;
     double maximumRadius = 0.0;
     bool allStagesNative = false;
+    std::vector<ResidencyBoundary> residencyBoundaries;
     std::vector<std::string> fallbackReasons;
 };
 
@@ -148,5 +200,15 @@ struct PlannerOptions
 [[nodiscard]] Plan compilePipeline(std::string_view json,
                                    DimensionRegistry& dimensions,
                                    PlannerOptions options = {});
+
+// Runtime hooks for a resident executor. Preparation materializes only the
+// planner-declared columns missing from the current batch. Retirement returns
+// dead column allocations to the owning stream-ordered pool, where a later
+// materialization can reuse them. Boundary retirement is called only after a
+// planned spill has completed.
+void preparePlannedDeviceColumns(PointBatch& batch, const PlannedStage& stage);
+void releasePlannedDeviceColumns(PointBatch& batch, const PlannedStage& stage);
+void releaseSpilledDeviceColumns(PointBatch& batch,
+                                 const ResidencyBoundary& boundary);
 
 } // namespace pdg
