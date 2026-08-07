@@ -29,6 +29,13 @@ void translateDefaultCudaInto(const FileView& input,
 supportsDefaultCudaPointProgram(const FileView& input,
                                 const AssignProgram& program,
                                 const DimensionRegistry& dimensions) noexcept;
+// Stronger than supportsDefaultCudaPointProgram: the complete default LAS
+// translation, ordered assign/ferry VM, canonical repack, and summary execute
+// in one kernel. Programs outside this bounded fusion envelope retain the
+// resident multi-kernel CUDA path.
+[[nodiscard]] bool supportsDefaultFusedCudaPointProgram(
+    const FileView& input, const AssignProgram& program,
+    const DimensionRegistry& dimensions) noexcept;
 [[nodiscard]] bool
 supportsDefaultCudaPointProgram(const FileView& input,
                                 const OrderedPointProgram& program,

@@ -35,6 +35,16 @@ constexpr std::size_t OutputHeaderBytes = 375;
 constexpr std::size_t OutputPointBytes = 36;
 constexpr double OutputScale = 0.01;
 constexpr int BlockSize = 256;
+constexpr std::size_t MaximumFusedDimensions = 8;
+constexpr std::size_t MaximumFusedAssignments = 8;
+constexpr std::size_t MaximumFusedInstructions = 96;
+constexpr std::size_t MaximumFusedStackDepth = 32;
+
+__host__ __device__ constexpr std::uint32_t
+standardId(StandardDimension dimension) noexcept
+{
+    return static_cast<std::uint16_t>(dimension);
+}
 
 class NvtxRange
 {
@@ -55,6 +65,41 @@ struct RawSummary
     std::int32_t minimum[3];
     std::int32_t maximum[3];
     unsigned long long returns[15];
+};
+
+struct FusedDimension
+{
+    std::uint32_t id = 0;
+    DimensionType type = DimensionType::None;
+    bool decode = false;
+    bool pack = false;
+    bool initializeZero = false;
+};
+
+struct FusedInstruction
+{
+    double immediate = 0.0;
+    ExpressionOp op = ExpressionOp::PushConstant;
+    std::uint16_t dimension = 0;
+};
+
+struct FusedAssignment
+{
+    std::uint16_t destination = 0;
+    std::uint16_t valueBegin = 0;
+    std::uint16_t valueCount = 0;
+    std::uint16_t conditionBegin = 0;
+    std::uint16_t conditionCount = 0;
+};
+
+struct FusedPointProgram
+{
+    FusedDimension dimensions[MaximumFusedDimensions]{};
+    FusedInstruction instructions[MaximumFusedInstructions]{};
+    FusedAssignment assignments[MaximumFusedAssignments]{};
+    std::uint16_t dimensionCount = 0;
+    std::uint16_t instructionCount = 0;
+    std::uint16_t assignmentCount = 0;
 };
 
 struct HostSummary
@@ -169,6 +214,15 @@ __device__ std::int32_t loadLe32(const std::uint8_t* bytes)
     return -1 - static_cast<std::int32_t>(0xffffffffU - value);
 }
 
+__device__ double loadLeDouble(const std::uint8_t* bytes)
+{
+    unsigned long long bits = 0;
+#pragma unroll
+    for (unsigned shift = 0; shift < 64U; shift += 8U)
+        bits |= static_cast<unsigned long long>(bytes[shift / 8U]) << shift;
+    return __longlong_as_double(static_cast<long long>(bits));
+}
+
 __device__ void storeLe16(std::uint8_t* bytes, std::uint16_t value)
 {
     bytes[0] = static_cast<std::uint8_t>(value);
@@ -187,6 +241,339 @@ __device__ void storeLe32(std::uint8_t* bytes, std::int32_t signedValue)
     bytes[1] = static_cast<std::uint8_t>(value >> 8U);
     bytes[2] = static_cast<std::uint8_t>(value >> 16U);
     bytes[3] = static_cast<std::uint8_t>(value >> 24U);
+}
+
+__device__ void storeLeDouble(std::uint8_t* bytes, double value)
+{
+    const unsigned long long bits =
+        static_cast<unsigned long long>(__double_as_longlong(value));
+#pragma unroll
+    for (unsigned shift = 0; shift < 64U; shift += 8U)
+        bytes[shift / 8U] = static_cast<std::uint8_t>(bits >> shift);
+}
+
+__device__ double decodeCanonicalValue(const std::uint8_t* record,
+                                       std::uint32_t dimension)
+{
+    if (dimension >= standardId(StandardDimension::X) &&
+        dimension <= standardId(StandardDimension::Z))
+    {
+        const std::size_t axis = dimension - standardId(StandardDimension::X);
+        return __dmul_rn(
+            static_cast<double>(loadLe32(record + axis * sizeof(std::int32_t))),
+            OutputScale);
+    }
+    if (dimension == standardId(StandardDimension::Intensity) ||
+        dimension == standardId(StandardDimension::PointSourceId) ||
+        dimension == standardId(StandardDimension::Red) ||
+        dimension == standardId(StandardDimension::Green) ||
+        dimension == standardId(StandardDimension::Blue))
+    {
+        std::size_t offset = 12;
+        if (dimension == standardId(StandardDimension::PointSourceId))
+            offset = 20;
+        else if (dimension == standardId(StandardDimension::Red))
+            offset = 30;
+        else if (dimension == standardId(StandardDimension::Green))
+            offset = 32;
+        else if (dimension == standardId(StandardDimension::Blue))
+            offset = 34;
+        return static_cast<double>(loadLe16(record + offset));
+    }
+    if (dimension == standardId(StandardDimension::GpsTime))
+        return loadLeDouble(record + 22);
+    if (dimension == standardId(StandardDimension::ScanAngleRank))
+    {
+        const double scaled =
+            __dmul_rn(static_cast<double>(loadLeSigned16(record + 18)), 0.006);
+        return static_cast<double>(__double2float_rn(scaled));
+    }
+
+    const std::uint8_t returns = record[14];
+    const std::uint8_t flags = record[15];
+    if (dimension == standardId(StandardDimension::ReturnNumber))
+        return static_cast<double>(returns & 0x0fU);
+    if (dimension == standardId(StandardDimension::NumberOfReturns))
+        return static_cast<double>((returns >> 4U) & 0x0fU);
+    if (dimension == standardId(StandardDimension::Synthetic))
+        return static_cast<double>(flags & 0x01U);
+    if (dimension == standardId(StandardDimension::KeyPoint))
+        return static_cast<double>((flags >> 1U) & 0x01U);
+    if (dimension == standardId(StandardDimension::Withheld))
+        return static_cast<double>((flags >> 2U) & 0x01U);
+    if (dimension == standardId(StandardDimension::Overlap))
+        return static_cast<double>((flags >> 3U) & 0x01U);
+    if (dimension == standardId(StandardDimension::ScanChannel))
+        return static_cast<double>((flags >> 4U) & 0x03U);
+    if (dimension == standardId(StandardDimension::ScanDirectionFlag))
+        return static_cast<double>((flags >> 6U) & 0x01U);
+    if (dimension == standardId(StandardDimension::EdgeOfFlightLine))
+        return static_cast<double>((flags >> 7U) & 0x01U);
+    if (dimension == standardId(StandardDimension::Classification))
+        return static_cast<double>(record[16]);
+    if (dimension == standardId(StandardDimension::UserData))
+        return static_cast<double>(record[17]);
+    return 0.0;
+}
+
+__device__ void packCanonicalValue(std::uint8_t* record,
+                                   std::uint32_t dimension, double value)
+{
+    if (dimension == standardId(StandardDimension::Intensity) ||
+        dimension == standardId(StandardDimension::PointSourceId) ||
+        dimension == standardId(StandardDimension::Red) ||
+        dimension == standardId(StandardDimension::Green) ||
+        dimension == standardId(StandardDimension::Blue))
+    {
+        std::size_t offset = 12;
+        if (dimension == standardId(StandardDimension::PointSourceId))
+            offset = 20;
+        else if (dimension == standardId(StandardDimension::Red))
+            offset = 30;
+        else if (dimension == standardId(StandardDimension::Green))
+            offset = 32;
+        else if (dimension == standardId(StandardDimension::Blue))
+            offset = 34;
+        storeLe16(record + offset, static_cast<std::uint16_t>(value));
+        return;
+    }
+    if (dimension == standardId(StandardDimension::GpsTime))
+    {
+        storeLeDouble(record + 22, value);
+        return;
+    }
+
+    const std::uint8_t byte = static_cast<std::uint8_t>(value);
+    if (dimension == standardId(StandardDimension::ReturnNumber))
+        record[14] =
+            static_cast<std::uint8_t>((record[14] & 0xf0U) | (byte & 0x0fU));
+    else if (dimension == standardId(StandardDimension::NumberOfReturns))
+        record[14] = static_cast<std::uint8_t>((record[14] & 0x0fU) |
+                                               ((byte & 0x0fU) << 4U));
+    else if (dimension == standardId(StandardDimension::Classification))
+        record[16] = byte;
+    else if (dimension == standardId(StandardDimension::UserData))
+        record[17] = byte;
+    else
+    {
+        unsigned shift = 0;
+        std::uint8_t mask = 0x01U;
+        if (dimension == standardId(StandardDimension::KeyPoint))
+            shift = 1;
+        else if (dimension == standardId(StandardDimension::Withheld))
+            shift = 2;
+        else if (dimension == standardId(StandardDimension::Overlap))
+            shift = 3;
+        else if (dimension == standardId(StandardDimension::ScanChannel))
+        {
+            shift = 4;
+            mask = 0x03U;
+        }
+        else if (dimension == standardId(StandardDimension::ScanDirectionFlag))
+            shift = 6;
+        else if (dimension == standardId(StandardDimension::EdgeOfFlightLine))
+            shift = 7;
+        const std::uint8_t shiftedMask =
+            static_cast<std::uint8_t>(mask << shift);
+        record[15] = static_cast<std::uint8_t>(
+            (record[15] & static_cast<std::uint8_t>(~shiftedMask)) |
+            static_cast<std::uint8_t>((byte & mask) << shift));
+    }
+}
+
+__device__ double symmetricRound(double value)
+{
+    return value > 0.0 ? floor(value + 0.5) : ceil(value - 0.5);
+}
+
+template <typename T>
+__device__ void storeFusedIntegral(double& destination, double value,
+                                   double lowest, double maximum)
+{
+    const double rounded = symmetricRound(value);
+    if (rounded >= lowest && rounded <= maximum)
+        destination = static_cast<double>(static_cast<T>(rounded));
+}
+
+__device__ void storeFusedValue(double& destination, DimensionType type,
+                                double value)
+{
+    switch (type)
+    {
+    case DimensionType::Signed8:
+        storeFusedIntegral<std::int8_t>(destination, value, -128.0, 127.0);
+        return;
+    case DimensionType::Signed16:
+        storeFusedIntegral<std::int16_t>(destination, value, -32768.0, 32767.0);
+        return;
+    case DimensionType::Signed32:
+        storeFusedIntegral<std::int32_t>(destination, value, -2147483648.0,
+                                         2147483647.0);
+        return;
+    case DimensionType::Signed64:
+        storeFusedIntegral<std::int64_t>(destination, value, -0x1p63, 0x1p63);
+        return;
+    case DimensionType::Unsigned8:
+        storeFusedIntegral<std::uint8_t>(destination, value, 0.0, 255.0);
+        return;
+    case DimensionType::Unsigned16:
+        storeFusedIntegral<std::uint16_t>(destination, value, 0.0, 65535.0);
+        return;
+    case DimensionType::Unsigned32:
+        storeFusedIntegral<std::uint32_t>(destination, value, 0.0,
+                                          4294967295.0);
+        return;
+    case DimensionType::Unsigned64:
+        storeFusedIntegral<std::uint64_t>(destination, value, 0.0, 0x1p64);
+        return;
+    case DimensionType::Float:
+        if (isnan(value) ||
+            (value >= -0x1.fffffep+127 && value <= 0x1.fffffep+127))
+            destination = static_cast<double>(__double2float_rn(value));
+        return;
+    case DimensionType::Double:
+        destination = value;
+        return;
+    case DimensionType::None:
+        return;
+    }
+}
+
+__device__ double quietNan()
+{
+    return __longlong_as_double(0x7ff8000000000000LL);
+}
+
+__device__ double evaluateFused(const FusedPointProgram& program,
+                                std::uint16_t begin, std::uint16_t count,
+                                const double* values,
+                                double (&stack)[MaximumFusedStackDepth])
+{
+    std::size_t size = 0;
+    const std::size_t end = static_cast<std::size_t>(begin) + count;
+    for (std::size_t position = begin; position < end; ++position)
+    {
+        const FusedInstruction& instruction = program.instructions[position];
+        switch (instruction.op)
+        {
+        case ExpressionOp::PushConstant:
+            stack[size++] = instruction.immediate;
+            break;
+        case ExpressionOp::PushFalse:
+            stack[size++] = 0.0;
+            break;
+        case ExpressionOp::PushTrue:
+            stack[size++] = 1.0;
+            break;
+        case ExpressionOp::LoadDimension:
+            stack[size++] = values[instruction.dimension];
+            break;
+        case ExpressionOp::Add:
+            stack[size - 2U] = __dadd_rn(stack[size - 2U], stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::Subtract:
+            stack[size - 2U] = __dsub_rn(stack[size - 2U], stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::Multiply:
+            stack[size - 2U] = __dmul_rn(stack[size - 2U], stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::Divide:
+            stack[size - 2U] =
+                stack[size - 1U] == 0.0
+                    ? quietNan()
+                    : __ddiv_rn(stack[size - 2U], stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::Negative:
+        {
+            const auto bits = static_cast<unsigned long long>(
+                __double_as_longlong(stack[size - 1U]));
+            stack[size - 1U] = __longlong_as_double(
+                static_cast<long long>(bits ^ 0x8000000000000000ULL));
+            break;
+        }
+        case ExpressionOp::Equal:
+            stack[size - 2U] =
+                static_cast<double>(stack[size - 2U] == stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::NotEqual:
+            stack[size - 2U] =
+                static_cast<double>(stack[size - 2U] != stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::Greater:
+            stack[size - 2U] =
+                static_cast<double>(stack[size - 2U] > stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::GreaterEqual:
+            stack[size - 2U] =
+                static_cast<double>(stack[size - 2U] >= stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::Less:
+            stack[size - 2U] =
+                static_cast<double>(stack[size - 2U] < stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::LessEqual:
+            stack[size - 2U] =
+                static_cast<double>(stack[size - 2U] <= stack[size - 1U]);
+            --size;
+            break;
+        case ExpressionOp::LogicalNot:
+            stack[size - 1U] = static_cast<double>(!stack[size - 1U]);
+            break;
+        case ExpressionOp::LogicalAnd:
+            stack[size - 2U] = static_cast<double>(stack[size - 2U] != 0.0 &&
+                                                   stack[size - 1U] != 0.0);
+            --size;
+            break;
+        case ExpressionOp::LogicalOr:
+            stack[size - 2U] = static_cast<double>(stack[size - 2U] != 0.0 ||
+                                                   stack[size - 1U] != 0.0);
+            --size;
+            break;
+        case ExpressionOp::IsNan:
+            stack[size - 1U] = static_cast<double>(isnan(stack[size - 1U]));
+            break;
+        case ExpressionOp::IsMaximum:
+            stack[size - 1U] = static_cast<double>(stack[size - 1U] ==
+                                                   0x1.fffffffffffffp+1023);
+            break;
+        case ExpressionOp::IsMinimum:
+            stack[size - 1U] = static_cast<double>(stack[size - 1U] ==
+                                                   -0x1.fffffffffffffp+1023);
+            break;
+        case ExpressionOp::Floor:
+        case ExpressionOp::Ceil:
+        case ExpressionOp::Round:
+        case ExpressionOp::Absolute:
+        case ExpressionOp::SquareRoot:
+        case ExpressionOp::Sine:
+        case ExpressionOp::Cosine:
+        case ExpressionOp::Tangent:
+        case ExpressionOp::ArcSine:
+        case ExpressionOp::ArcCosine:
+        case ExpressionOp::ArcTangent:
+        case ExpressionOp::HyperbolicSine:
+        case ExpressionOp::HyperbolicCosine:
+        case ExpressionOp::HyperbolicTangent:
+        case ExpressionOp::InverseHyperbolicSine:
+        case ExpressionOp::InverseHyperbolicCosine:
+        case ExpressionOp::NaturalLog:
+        case ExpressionOp::Log2:
+        case ExpressionOp::Log10:
+        case ExpressionOp::Exponential:
+        case ExpressionOp::Exponential2:
+            return quietNan();
+        }
+    }
+    return size == 1U ? stack[0] : quietNan();
 }
 
 template <std::size_t Length>
@@ -213,9 +600,9 @@ __device__ std::int16_t legacyScanAngle(std::uint8_t encoded)
                                                  : (scaled - 1) / 3);
 }
 
-__device__ void translatePoint(const std::uint8_t* input,
-                               std::uint8_t inputFormat, std::uint8_t* output,
-                               RawSummary* summary)
+__device__ void translatePointFields(const std::uint8_t* input,
+                                     std::uint8_t inputFormat,
+                                     std::uint8_t* output)
 {
     const std::int32_t x = loadLe32(input);
     const std::int32_t y = loadLe32(input + 4);
@@ -278,13 +665,21 @@ __device__ void translatePoint(const std::uint8_t* input,
         else
             zeroBytes<6>(output + 30);
     }
+}
 
+__device__ void summarizeCanonicalPoint(const std::uint8_t* record,
+                                        RawSummary* summary)
+{
+    const std::int32_t x = loadLe32(record);
+    const std::int32_t y = loadLe32(record + 4);
+    const std::int32_t z = loadLe32(record + 8);
     atomicMin(summary->minimum, x);
     atomicMin(summary->minimum + 1, y);
     atomicMin(summary->minimum + 2, z);
     atomicMax(summary->maximum, x);
     atomicMax(summary->maximum + 1, y);
     atomicMax(summary->maximum + 2, z);
+    const std::uint8_t returnNumber = record[14] & 0x0fU;
     if (returnNumber >= 1U && returnNumber <= 15U)
         atomicAdd(summary->returns + returnNumber - 1U, 1ULL);
 }
@@ -301,8 +696,63 @@ __global__ void translateKernel(const std::uint8_t* input,
     const std::size_t grid = static_cast<std::size_t>(blockDim.x) *
                              static_cast<std::size_t>(gridDim.x);
     for (std::size_t index = thread; index < pointCount; index += grid)
-        translatePoint(input + index * inputStride, inputFormat,
-                       output + index * OutputPointBytes, summary);
+    {
+        std::uint8_t* record = output + index * OutputPointBytes;
+        translatePointFields(input + index * inputStride, inputFormat, record);
+        summarizeCanonicalPoint(record, summary);
+    }
+}
+
+__global__ void fusedTranslatePointProgramKernel(
+    const std::uint8_t* input, std::size_t inputStride,
+    std::uint8_t inputFormat, std::size_t pointCount, std::uint8_t* output,
+    RawSummary* summary, FusedPointProgram program)
+{
+    const std::size_t thread = static_cast<std::size_t>(blockIdx.x) *
+                                   static_cast<std::size_t>(blockDim.x) +
+                               static_cast<std::size_t>(threadIdx.x);
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) *
+                             static_cast<std::size_t>(gridDim.x);
+    for (std::size_t point = thread; point < pointCount; point += grid)
+    {
+        std::uint8_t* record = output + point * OutputPointBytes;
+        translatePointFields(input + point * inputStride, inputFormat, record);
+
+        double values[MaximumFusedDimensions]{};
+        for (std::size_t index = 0; index < program.dimensionCount; ++index)
+        {
+            const FusedDimension& dimension = program.dimensions[index];
+            if (dimension.decode)
+                values[index] = decodeCanonicalValue(record, dimension.id);
+            else if (dimension.initializeZero)
+                values[index] = 0.0;
+        }
+
+        double stack[MaximumFusedStackDepth];
+        for (std::size_t index = 0; index < program.assignmentCount; ++index)
+        {
+            const FusedAssignment& assignment = program.assignments[index];
+            if (!assignment.valueCount)
+                continue;
+            if (assignment.conditionCount &&
+                evaluateFused(program, assignment.conditionBegin,
+                              assignment.conditionCount, values, stack) == 0.0)
+                continue;
+            const double value =
+                evaluateFused(program, assignment.valueBegin,
+                              assignment.valueCount, values, stack);
+            FusedDimension& destination =
+                program.dimensions[assignment.destination];
+            storeFusedValue(values[assignment.destination], destination.type,
+                            value);
+        }
+
+        for (std::size_t index = 0; index < program.dimensionCount; ++index)
+            if (program.dimensions[index].pack)
+                packCanonicalValue(record, program.dimensions[index].id,
+                                   values[index]);
+        summarizeCanonicalPoint(record, summary);
+    }
 }
 
 __global__ void summarizeReturnNumbersKernel(const std::uint8_t* values,
@@ -402,6 +852,195 @@ std::size_t checkedAdd(std::size_t left, std::size_t right,
     if (left > std::numeric_limits<std::size_t>::max() - right)
         throw Error(description);
     return left + right;
+}
+
+DimensionType canonicalPhysicalType(DimensionId dimension) noexcept
+{
+    if (dimension == DimensionId(StandardDimension::X) ||
+        dimension == DimensionId(StandardDimension::Y) ||
+        dimension == DimensionId(StandardDimension::Z))
+        return DimensionType::Signed32;
+    if (dimension == DimensionId(StandardDimension::Intensity) ||
+        dimension == DimensionId(StandardDimension::PointSourceId) ||
+        dimension == DimensionId(StandardDimension::Red) ||
+        dimension == DimensionId(StandardDimension::Green) ||
+        dimension == DimensionId(StandardDimension::Blue))
+        return DimensionType::Unsigned16;
+    if (dimension == DimensionId(StandardDimension::GpsTime))
+        return DimensionType::Double;
+    if (dimension == DimensionId(StandardDimension::ScanAngleRank))
+        return DimensionType::Float;
+    if (dimension == DimensionId(StandardDimension::ReturnNumber) ||
+        dimension == DimensionId(StandardDimension::NumberOfReturns) ||
+        dimension == DimensionId(StandardDimension::ScanDirectionFlag) ||
+        dimension == DimensionId(StandardDimension::EdgeOfFlightLine) ||
+        dimension == DimensionId(StandardDimension::Classification) ||
+        dimension == DimensionId(StandardDimension::UserData) ||
+        dimension == DimensionId(StandardDimension::ScanChannel) ||
+        dimension == DimensionId(StandardDimension::Synthetic) ||
+        dimension == DimensionId(StandardDimension::KeyPoint) ||
+        dimension == DimensionId(StandardDimension::Withheld) ||
+        dimension == DimensionId(StandardDimension::Overlap))
+        return DimensionType::Unsigned8;
+    return DimensionType::None;
+}
+
+bool fusedExpressionOperation(ExpressionOp op) noexcept
+{
+    switch (op)
+    {
+    case ExpressionOp::PushConstant:
+    case ExpressionOp::PushFalse:
+    case ExpressionOp::PushTrue:
+    case ExpressionOp::LoadDimension:
+    case ExpressionOp::Add:
+    case ExpressionOp::Subtract:
+    case ExpressionOp::Multiply:
+    case ExpressionOp::Divide:
+    case ExpressionOp::Negative:
+    case ExpressionOp::Equal:
+    case ExpressionOp::NotEqual:
+    case ExpressionOp::Greater:
+    case ExpressionOp::GreaterEqual:
+    case ExpressionOp::Less:
+    case ExpressionOp::LessEqual:
+    case ExpressionOp::LogicalNot:
+    case ExpressionOp::LogicalAnd:
+    case ExpressionOp::LogicalOr:
+    case ExpressionOp::IsNan:
+    case ExpressionOp::IsMaximum:
+    case ExpressionOp::IsMinimum:
+        return true;
+    case ExpressionOp::Floor:
+    case ExpressionOp::Ceil:
+    case ExpressionOp::Round:
+    case ExpressionOp::Absolute:
+    case ExpressionOp::SquareRoot:
+    case ExpressionOp::Sine:
+    case ExpressionOp::Cosine:
+    case ExpressionOp::Tangent:
+    case ExpressionOp::ArcSine:
+    case ExpressionOp::ArcCosine:
+    case ExpressionOp::ArcTangent:
+    case ExpressionOp::HyperbolicSine:
+    case ExpressionOp::HyperbolicCosine:
+    case ExpressionOp::HyperbolicTangent:
+    case ExpressionOp::InverseHyperbolicSine:
+    case ExpressionOp::InverseHyperbolicCosine:
+    case ExpressionOp::NaturalLog:
+    case ExpressionOp::Log2:
+    case ExpressionOp::Log10:
+    case ExpressionOp::Exponential:
+    case ExpressionOp::Exponential2:
+        return false;
+    }
+    return false;
+}
+
+std::optional<FusedPointProgram>
+makeFusedPointProgram(const AssignProgram& source,
+                      const DimensionRegistry& dimensions)
+{
+    if (source.assignments.empty() ||
+        source.assignments.size() > MaximumFusedAssignments)
+        return std::nullopt;
+
+    std::vector<DimensionId> created;
+    for (const PointAssignment& assignment : source.assignments)
+        if (assignment.destinationCreated &&
+            std::find(created.begin(), created.end(), assignment.destination) ==
+                created.end())
+            created.push_back(assignment.destination);
+
+    FusedPointProgram result;
+    const auto bindDimension =
+        [&](DimensionId id) -> std::optional<std::uint16_t>
+    {
+        for (std::uint16_t index = 0; index < result.dimensionCount; ++index)
+            if (result.dimensions[index].id == id.value())
+                return index;
+        if (result.dimensionCount >= MaximumFusedDimensions)
+            return std::nullopt;
+        const DimensionDefinition& definition = dimensions.require(id);
+        FusedDimension binding;
+        binding.id = id.value();
+        if (definition.standard)
+        {
+            binding.type = canonicalPhysicalType(id);
+            binding.decode = true;
+            if (binding.type == DimensionType::None)
+                return std::nullopt;
+        }
+        else
+        {
+            if (std::find(created.begin(), created.end(), id) == created.end())
+                return std::nullopt;
+            binding.type = definition.type;
+            binding.initializeZero = true;
+            if (binding.type == DimensionType::None)
+                return std::nullopt;
+        }
+        const std::uint16_t index = result.dimensionCount++;
+        result.dimensions[index] = binding;
+        return index;
+    };
+    const auto appendExpression = [&](const CompiledExpression& expression,
+                                      std::uint16_t& begin,
+                                      std::uint16_t& count)
+    {
+        if (expression.maximumStackDepth > MaximumFusedStackDepth ||
+            expression.instructions.size() >
+                MaximumFusedInstructions - result.instructionCount)
+            return false;
+        begin = result.instructionCount;
+        count = static_cast<std::uint16_t>(expression.instructions.size());
+        for (const ExpressionInstruction& instruction : expression.instructions)
+        {
+            if (!fusedExpressionOperation(instruction.op))
+                return false;
+            FusedInstruction& target =
+                result.instructions[result.instructionCount++];
+            target.op = instruction.op;
+            target.immediate = instruction.immediate;
+            if (instruction.op == ExpressionOp::LoadDimension)
+            {
+                const std::optional<std::uint16_t> binding =
+                    bindDimension(instruction.dimension);
+                if (!binding)
+                    return false;
+                target.dimension = *binding;
+            }
+        }
+        return true;
+    };
+
+    for (const PointAssignment& assignment : source.assignments)
+    {
+        const std::optional<std::uint16_t> destination =
+            bindDimension(assignment.destination);
+        if (!destination)
+            return std::nullopt;
+        const DimensionDefinition& definition =
+            dimensions.require(assignment.destination);
+        if (definition.standard)
+        {
+            if (assignment.destination == DimensionId(StandardDimension::X) ||
+                assignment.destination == DimensionId(StandardDimension::Y) ||
+                assignment.destination == DimensionId(StandardDimension::Z) ||
+                assignment.destination ==
+                    DimensionId(StandardDimension::ScanAngleRank))
+                return std::nullopt;
+            result.dimensions[*destination].pack = true;
+        }
+        FusedAssignment& target = result.assignments[result.assignmentCount++];
+        target.destination = *destination;
+        if (!appendExpression(assignment.value, target.valueBegin,
+                              target.valueCount) ||
+            !appendExpression(assignment.condition, target.conditionBegin,
+                              target.conditionCount))
+            return std::nullopt;
+    }
+    return result;
 }
 
 RawSummary initialSummary()
@@ -532,6 +1171,21 @@ bool supportsDefaultCudaPointProgram(
     }
 }
 
+bool supportsDefaultFusedCudaPointProgram(
+    const FileView& input, const AssignProgram& program,
+    const DimensionRegistry& dimensions) noexcept
+{
+    try
+    {
+        return supportsDefaultCudaPointProgram(input, program, dimensions) &&
+               makeFusedPointProgram(program, dimensions).has_value();
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 bool preferDefaultCudaPointProgram(std::uint64_t pointCount,
                                    const AssignProgram& program) noexcept
 {
@@ -616,6 +1270,9 @@ void translateDefaultCudaIntoImpl(const FileView& input,
     if (!chunkPoints)
         throw std::invalid_argument("CUDA LAS translation chunk size is zero");
 
+    const std::optional<FusedPointProgram> fusedProgram =
+        program ? makeFusedPointProgram(*program, *dimensions) : std::nullopt;
+
     const std::uint64_t count = input.header().pointCount;
     if (count > (std::numeric_limits<std::size_t>::max() - OutputHeaderBytes) /
                     OutputPointBytes)
@@ -653,7 +1310,7 @@ void translateDefaultCudaIntoImpl(const FileView& input,
     std::vector<DimensionId> packed;
     std::size_t columnCapacity = 0;
     bool writesReturnNumber = false;
-    if (program)
+    if (program && !fusedProgram)
     {
         touched = program->reads;
         for (const DimensionId dimension : program->writes)
@@ -715,7 +1372,7 @@ void translateDefaultCudaIntoImpl(const FileView& input,
                                                            alignof(RawSummary));
         lane->stream =
             static_cast<cudaStream_t>(lane->deviceMemory->nativeStreamHandle());
-        if (program)
+        if (program && !fusedProgram)
         {
             lane->batch = std::make_unique<PointBatch>(
                 chunkPoints,
@@ -755,8 +1412,10 @@ void translateDefaultCudaIntoImpl(const FileView& input,
         lane.pending = false;
     };
 
-    NvtxRange range(program ? "pdg::las::translateDefaultPointProgramCuda"
-                            : "pdg::las::translateDefaultCuda");
+    NvtxRange range(fusedProgram
+                        ? "pdg::las::fusedTranslateDefaultPointProgramCuda"
+                    : program ? "pdg::las::translateDefaultPointProgramCuda"
+                              : "pdg::las::translateDefaultCuda");
     std::size_t sequence = 0;
     for (std::size_t first = 0; first < pointCount; first += chunkPoints)
     {
@@ -779,13 +1438,28 @@ void translateDefaultCudaIntoImpl(const FileView& input,
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             lane.deviceSummary->data(), lane.pinnedSummary->data(),
             sizeof(RawSummary), cudaMemcpyHostToDevice, lane.stream));
-        translateKernel<<<gridSize(chunkCount), BlockSize, 0, lane.stream>>>(
-            static_cast<const std::uint8_t*>(lane.deviceInput->data()),
-            inputStride, input.header().pointFormat, chunkCount,
-            static_cast<std::uint8_t*>(lane.deviceOutput->data()),
-            static_cast<RawSummary*>(lane.deviceSummary->data()));
-        PDG_CUDA_CHECK(cudaGetLastError());
-        if (program)
+        if (fusedProgram)
+        {
+            fusedTranslatePointProgramKernel<<<gridSize(chunkCount), BlockSize,
+                                               0, lane.stream>>>(
+                static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                inputStride, input.header().pointFormat, chunkCount,
+                static_cast<std::uint8_t*>(lane.deviceOutput->data()),
+                static_cast<RawSummary*>(lane.deviceSummary->data()),
+                *fusedProgram);
+            PDG_CUDA_CHECK(cudaGetLastError());
+        }
+        else
+        {
+            translateKernel<<<gridSize(chunkCount), BlockSize, 0,
+                              lane.stream>>>(
+                static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                inputStride, input.header().pointFormat, chunkCount,
+                static_cast<std::uint8_t*>(lane.deviceOutput->data()),
+                static_cast<RawSummary*>(lane.deviceSummary->data()));
+            PDG_CUDA_CHECK(cudaGetLastError());
+        }
+        if (program && !fusedProgram)
         {
             lane.batch->setSize(chunkCount);
             decodeCanonicalColumnsAsync(lane.deviceOutput->data(), chunkCount,

@@ -184,6 +184,61 @@ bool booleanOption(const Json& node, std::string_view name, bool fallback)
     return position->get<bool>();
 }
 
+void declarePureStage(StageDescriptor& descriptor,
+                      bool cardinalityPreserving) noexcept
+{
+    descriptor.fusion.pure = true;
+    descriptor.fusion.cardinalityPreserving = cardinalityPreserving;
+    descriptor.fusion.deterministicSafe = true;
+}
+
+void declareFusablePointStage(StageDescriptor& descriptor, bool prologue,
+                              bool epilogue) noexcept
+{
+    descriptor.fusion.fusableAsPrologue = prologue;
+    descriptor.fusion.fusableAsEpilogue = epilogue;
+}
+
+void declareFusionAnchor(StageDescriptor& descriptor, bool prologue,
+                         bool epilogue,
+                         bool prologueConsumesPointWrites = false) noexcept
+{
+    descriptor.fusion.acceptsFusedPrologue = prologue;
+    descriptor.fusion.acceptsFusedEpilogue = epilogue;
+    descriptor.fusion.prologueConsumesPointWrites = prologueConsumesPointWrites;
+    descriptor.fusion.deterministicSafe = true;
+}
+
+WhereMergeMode parseWhereMerge(const Json& node)
+{
+    const bool hasWhere = node.contains("where");
+    const auto position = node.find("where_merge");
+    if (position == node.end())
+        return hasWhere ? WhereMergeMode::Auto : WhereMergeMode::NotApplicable;
+    if (position->is_boolean())
+        return position->get<bool>() ? WhereMergeMode::MergeSkipped
+                                     : WhereMergeMode::SeparateSkipped;
+    if (position->is_string())
+    {
+        const std::string value = lowercase(position->get<std::string>());
+        if (value == "auto")
+            return WhereMergeMode::Auto;
+        if (value == "true")
+            return WhereMergeMode::MergeSkipped;
+        if (value == "false")
+            return WhereMergeMode::SeparateSkipped;
+    }
+    return WhereMergeMode::Invalid;
+}
+
+void finalizeFusionSemantics(StageDescriptor& descriptor, const Json& node)
+{
+    descriptor.fusion.dimsRead = descriptor.reads;
+    descriptor.fusion.dimsWritten = descriptor.writes;
+    descriptor.fusion.hasWhere = node.contains("where");
+    descriptor.fusion.whereMerge = parseWhereMerge(node);
+}
+
 StageRole roleFor(std::string_view type, std::size_t index, std::size_t last)
 {
     if (startsWith(type, "readers."))
@@ -357,6 +412,8 @@ FerryProgram compileFerry(const Json& node, DimensionRegistry& dimensions,
     descriptor.mutatesCoordinates = contains(descriptor.writes, x) ||
                                     contains(descriptor.writes, y) ||
                                     contains(descriptor.writes, z);
+    declarePureStage(descriptor, true);
+    declareFusablePointStage(descriptor, true, true);
     return program;
 }
 
@@ -384,6 +441,8 @@ AssignProgram compileAssign(const Json& node, DimensionRegistry& dimensions,
     descriptor.mutatesCoordinates = contains(descriptor.writes, x) ||
                                     contains(descriptor.writes, y) ||
                                     contains(descriptor.writes, z);
+    declarePureStage(descriptor, true);
+    declareFusablePointStage(descriptor, true, true);
     return program;
 }
 
@@ -407,6 +466,7 @@ PredicateProgram compileExpression(const Json& node,
     }
     descriptor.reads = program.reads;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -425,6 +485,7 @@ PredicateProgram compileRange(const Json& node, DimensionRegistry& dimensions,
     }
     descriptor.reads = program.reads;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -444,6 +505,7 @@ PredicateProgram compileCrop(const Json& node, DimensionRegistry& dimensions,
     }
     descriptor.reads = program.reads;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -499,6 +561,7 @@ LocateProgram compileLocate(const Json& node, DimensionRegistry& dimensions,
         program.kind = LocateKind::None;
     descriptor.reads.push_back(program.dimension);
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -522,6 +585,7 @@ TransformationProgram compileTransformationStage(const Json& node,
     descriptor.writes = descriptor.reads;
     descriptor.mutatesCoordinates = true;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -543,6 +607,7 @@ RobustProgram compileRobustStage(const Json& node,
         program.madMultiplier = node.at("mad_multiplier").get<double>();
     descriptor.reads.push_back(program.dimension);
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -589,6 +654,7 @@ OutlierProgram compileOutlierStage(const Json& node,
         descriptor.index.neighbors =
             static_cast<std::uint32_t>(program.meanNeighbors) + 1U;
     }
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -609,6 +675,7 @@ RadialDensityProgram compileRadialDensityStage(const Json& node,
         descriptor.index.radius = program.radius;
         descriptor.maximumRadius = program.radius;
     }
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -629,6 +696,7 @@ NormalProgram compileNormalStage(const Json& node, StageDescriptor& descriptor)
     descriptor.index.neighbors =
         static_cast<std::uint32_t>(program.neighbors) + 1U;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -648,6 +716,7 @@ compileApproximateCoplanarStage(const Json& node, StageDescriptor& descriptor)
     descriptor.index.kind = IndexKind::Knn;
     descriptor.index.neighbors = static_cast<std::uint32_t>(program.neighbors);
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -666,6 +735,7 @@ NnDistanceProgram compileNnDistanceStage(const Json& node,
     descriptor.index.kind = IndexKind::Knn;
     descriptor.index.neighbors = program.k + 1U;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -686,6 +756,7 @@ EigenvaluesProgram compileEigenvaluesStage(const Json& node,
     descriptor.index.neighbors =
         static_cast<std::uint32_t>(program.neighbors) + 1U;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -798,6 +869,7 @@ compileCovarianceFeaturesStage(const Json& node, StageDescriptor& descriptor)
     descriptor.index.neighbors =
         static_cast<std::uint32_t>(program.neighbors) + 1U;
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -855,6 +927,7 @@ OrderingProgram compileOrderingStage(const Json& node,
     else
         throw PlanError("filters.sort algorithm must be NORMAL or STABLE");
     descriptor.preservesOrder = false;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -866,6 +939,7 @@ MortonProgram compileMortonStage(const Json& node, StageDescriptor& descriptor)
     descriptor.reads = {DimensionId(StandardDimension::X),
                         DimensionId(StandardDimension::Y)};
     descriptor.preservesOrder = false;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -881,6 +955,7 @@ GroupByProgram compileGroupByStage(const Json& node,
     program.dimension = definition->id;
     descriptor.reads.push_back(program.dimension);
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -927,6 +1002,7 @@ ReturnsProgram compileReturnsStage(const Json& node,
     descriptor.reads = {DimensionId(StandardDimension::ReturnNumber),
                         DimensionId(StandardDimension::NumberOfReturns)};
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -949,6 +1025,7 @@ DividerProgram compileDividerStage(const Json& node,
         throw PlanError("filters.divider count must be in [2, 1000]");
     program.count = static_cast<std::uint32_t>(count);
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -967,6 +1044,7 @@ SplitterProgram compileSplitterStage(const Json& node,
     descriptor.reads = {DimensionId(StandardDimension::X),
                         DimensionId(StandardDimension::Y)};
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, false);
     return program;
 }
 
@@ -1007,6 +1085,7 @@ ColorinterpProgram compileColorinterpStage(const Json& node,
     descriptor.reads = {program.dimension, red, green, blue};
     descriptor.writes = {red, green, blue};
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -1073,6 +1152,7 @@ StatsProgram compileStatsStage(const Json& node, DimensionRegistry& dimensions,
         descriptor.reads.push_back(dimension);
     }
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -1087,6 +1167,7 @@ InfoProgram compileInfoStage(const Json& node, StageDescriptor& descriptor)
                         DimensionId(StandardDimension::Y),
                         DimensionId(StandardDimension::Z)};
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -1129,6 +1210,7 @@ compileExpressionStatsStage(const Json& node, DimensionRegistry& dimensions,
         append(configured);
     appendUnique(descriptor.reads, program.dimension);
     descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
     return program;
 }
 
@@ -1199,7 +1281,8 @@ std::size_t checkedAdd(std::size_t left, std::size_t right, const char* message)
 }
 
 void finishPlan(std::vector<PlannedStage>& stages,
-                DimensionRegistry& dimensions, PlanSummary& summary)
+                DimensionRegistry& dimensions, PlanSummary& summary,
+                PlannerOptions options)
 {
     constexpr std::size_t UniformGridPersistentBytesPerPoint =
         2U * sizeof(std::uint64_t) + 3U * sizeof(std::uint32_t);
@@ -1207,6 +1290,7 @@ void finishPlan(std::vector<PlannedStage>& stages,
     // each stores an outward-rounded min/max float bound for three axes.
     constexpr std::size_t MortonBvhBoundsBytesPerPoint =
         2U * 6U * sizeof(float);
+    summary.deterministic = options.deterministic;
     std::vector<DimensionId> filterWrites;
     for (const PlannedStage& stage : stages)
     {
@@ -1259,6 +1343,8 @@ void finishPlan(std::vector<PlannedStage>& stages,
             stage.descriptor.reads = summary.touchedDimensions;
             stage.descriptor.writes = summary.touchedDimensions;
         }
+        stage.descriptor.fusion.dimsRead = stage.descriptor.reads;
+        stage.descriptor.fusion.dimsWritten = stage.descriptor.writes;
     }
 
     std::vector<std::vector<std::size_t>> consumers(stages.size());
@@ -1380,17 +1466,103 @@ void finishPlan(std::vector<PlannedStage>& stages,
         if (requested && available != NoResidentRegion)
             indexLifetimes[available].lastStage = stage.id;
 
-        const std::string_view type(stage.descriptor.type);
-        const bool changesPointSet =
-            stage.descriptor.kind == StageKind::Split ||
-            type == "filters.merge" || type == "filters.iqr" ||
-            type == "filters.mad";
         const bool invalidates =
             stage.role == StageRole::Reader ||
             stage.preferredResidency != MemoryKind::Device ||
-            stage.descriptor.mutatesCoordinates || changesPointSet ||
+            stage.descriptor.mutatesCoordinates ||
+            !stage.descriptor.fusion.cardinalityPreserving ||
             !stage.descriptor.preservesOrder;
         outputIndex.at(stage.id) = invalidates ? NoResidentRegion : available;
+    }
+
+    // Assemble maximal point-program chains from descriptor contracts. This
+    // code deliberately knows no stage names: descriptors own both the
+    // semantic legality of embedding a point operation and the implementation
+    // capability of the producer/consumer kernel that would host it.
+    const auto isPointProgram = [](const PlannedStage& stage)
+    {
+        const FusionSemantics& fusion = stage.descriptor.fusion;
+        return stage.native && stage.preferredResidency == MemoryKind::Device &&
+               stage.descriptor.kind == StageKind::Pointwise && fusion.pure &&
+               fusion.cardinalityPreserving &&
+               (fusion.fusableAsPrologue || fusion.fusableAsEpilogue);
+    };
+    std::vector<bool> pointStageVisited(stages.size(), false);
+    for (const PlannedStage& first : stages)
+    {
+        if (!isPointProgram(first) || pointStageVisited[first.id])
+            continue;
+        if (first.inputs.size() == 1U)
+        {
+            const std::size_t predecessor = first.inputs.front();
+            if (isPointProgram(stages[predecessor]) &&
+                consumers[predecessor].size() == 1U)
+                continue;
+        }
+
+        std::vector<std::size_t> chain;
+        std::size_t current = first.id;
+        while (isPointProgram(stages[current]) && !pointStageVisited[current])
+        {
+            pointStageVisited[current] = true;
+            chain.push_back(current);
+            if (consumers[current].size() != 1U)
+                break;
+            const std::size_t next = consumers[current].front();
+            if (stages[next].inputs.size() != 1U ||
+                stages[next].inputs.front() != current ||
+                !isPointProgram(stages[next]))
+                break;
+            current = next;
+        }
+
+        FusionSemantics pointProgram;
+        pointProgram.pure = true;
+        pointProgram.cardinalityPreserving = true;
+        pointProgram.fusableAsPrologue = true;
+        pointProgram.fusableAsEpilogue = true;
+        pointProgram.deterministicSafe = true;
+        for (std::size_t stageId : chain)
+        {
+            const FusionSemantics& stageFusion =
+                stages[stageId].descriptor.fusion;
+            pointProgram.pure = pointProgram.pure && stageFusion.pure;
+            pointProgram.cardinalityPreserving =
+                pointProgram.cardinalityPreserving &&
+                stageFusion.cardinalityPreserving;
+            pointProgram.fusableAsPrologue =
+                pointProgram.fusableAsPrologue && stageFusion.fusableAsPrologue;
+            pointProgram.fusableAsEpilogue =
+                pointProgram.fusableAsEpilogue && stageFusion.fusableAsEpilogue;
+            pointProgram.deterministicSafe =
+                pointProgram.deterministicSafe && stageFusion.deterministicSafe;
+            pointProgram.hasWhere =
+                pointProgram.hasWhere || stageFusion.hasWhere;
+            if (stageFusion.whereMerge != WhereMergeMode::NotApplicable)
+                pointProgram.whereMerge = stageFusion.whereMerge;
+            appendUnique(pointProgram.dimsRead, stageFusion.dimsRead);
+            appendUnique(pointProgram.dimsWritten, stageFusion.dimsWritten);
+        }
+
+        const auto addCandidate =
+            [&](std::size_t anchor, FusionPlacement placement)
+        {
+            if (!pointFusionLegal(pointProgram,
+                                  stages[anchor].descriptor.fusion, placement,
+                                  options.deterministic))
+                return;
+            summary.fusionCandidates.push_back(
+                {anchor, placement, chain, pointProgram.dimsRead,
+                 pointProgram.dimsWritten,
+                 pointProgram.deterministicSafe &&
+                     stages[anchor].descriptor.fusion.deterministicSafe});
+        };
+        if (stages[chain.front()].inputs.size() == 1U)
+            addCandidate(stages[chain.front()].inputs.front(),
+                         FusionPlacement::ProducerEpilogue);
+        if (consumers[chain.back()].size() == 1U)
+            addCandidate(consumers[chain.back()].front(),
+                         FusionPlacement::ConsumerPrologue);
     }
 
     // Derive region-wide column lifetimes. This is deliberately based on the
@@ -1595,6 +1767,30 @@ void finishPlan(std::vector<PlannedStage>& stages,
 }
 } // unnamed namespace
 
+bool pointFusionLegal(const FusionSemantics& pointProgram,
+                      const FusionSemantics& anchor, FusionPlacement placement,
+                      bool deterministic) noexcept
+{
+    if (!pointProgram.pure || !pointProgram.cardinalityPreserving ||
+        pointProgram.hasWhere ||
+        pointProgram.whereMerge != WhereMergeMode::NotApplicable)
+        return false;
+    if (deterministic &&
+        (!pointProgram.deterministicSafe || !anchor.deterministicSafe))
+        return false;
+
+    if (placement == FusionPlacement::ProducerEpilogue)
+        return pointProgram.fusableAsEpilogue && anchor.acceptsFusedEpilogue;
+    if (!pointProgram.fusableAsPrologue || !anchor.acceptsFusedPrologue)
+        return false;
+    if (anchor.prologueConsumesPointWrites)
+        return true;
+    return std::none_of(pointProgram.dimsWritten.begin(),
+                        pointProgram.dimsWritten.end(),
+                        [&](DimensionId dimension)
+                        { return contains(anchor.dimsRead, dimension); });
+}
+
 Plan::Plan(std::vector<PlannedStage> stages, PlanSummary summary)
     : m_stages(std::move(stages)), m_summary(std::move(summary))
 {
@@ -1750,6 +1946,13 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                            isUncompressedLasFilename(filename) &&
                            supportedOptions;
             stage.payload = FileStagePlan{filename};
+            if (stage.native)
+            {
+                if (stage.role == StageRole::Reader)
+                    declareFusionAnchor(stage.descriptor, false, true);
+                else
+                    declareFusionAnchor(stage.descriptor, true, false, true);
+            }
         }
         else if (type == "filters.ferry")
         {
@@ -1888,6 +2091,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileOrdinal(node, type);
+                declarePureStage(stage.descriptor, false);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
@@ -2568,6 +2772,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             stage.payload = FallbackStagePlan{sourceNode.dump()};
         }
 
+        finalizeFusionSemantics(stage.descriptor, node);
+
         if (!stage.native)
         {
             summary.allStagesNative = false;
@@ -2587,7 +2793,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             frontier = {stages.back().id};
     }
 
-    finishPlan(stages, dimensions, summary);
+    finishPlan(stages, dimensions, summary, options);
     return Plan(std::move(stages), std::move(summary));
 }
 

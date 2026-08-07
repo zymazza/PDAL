@@ -2048,3 +2048,55 @@ their historical text.
   column estimate. Branch execution remains conservatively disabled by the
   hybrid rewrite until aliasing and ownership differentials prove it; the
   planner nevertheless retains sibling-live storage safely.
+
+## D0052 — Make fusion legality declarative and require a true fused launch
+
+- Date: 2026-08-07
+- Status: accepted; implements the first executable D2 vertical slice and the
+  cardinality-preserving V1 assign/ferry/assignment-expression chain; D2 and
+  the cardinality-changing V1 expression-filter case remain open
+- Context: The pre-P1.5 LAS point-program path kept records on device, but it
+  still launched translation, canonical AoS-to-SoA decode, assignment, return
+  recount, and canonical repack as separate kernels. Calling that path fused
+  obscured its launch and intermediate-traffic costs. Fusion selection also
+  depended on stage-name checks in the CLI instead of a planner contract, so a
+  new stage could be admitted without declaring conditional or deterministic
+  behavior.
+- Decision: Every compiled stage carries descriptor-owned `pure`,
+  `cardinality_preserving`, `dims_read`, `dims_written`,
+  `fusable_as_prologue`, `fusable_as_epilogue`, and `deterministic_safe`
+  semantics plus explicit `where`/`where_merge` state. Kernel-host capability
+  is a separate descriptor declaration; the planner may form a candidate only
+  when both sides declare support, the graph chain is linear, dimensions are
+  legal at the selected boundary, and deterministic mode is safe. Native LAS
+  translation and packing are the first enabled anchors. Their bounded fused
+  kernel translates the source record, evaluates up to eight ordered
+  assign/ferry statements over at most eight touched dimensions and 96 VM
+  instructions, repacks written canonical fields, and accumulates final bounds
+  and ReturnNumber counts in one launch. Programs outside that resource
+  envelope retain the exact resident multi-kernel path; unsupported semantics
+  retain host fallback. A process-level require switch succeeds only when the
+  complete middle chain is a planner-declared fusion candidate and the fused
+  kernel envelope accepts it. Neighborhood descriptors do not advertise host
+  capability until their feature kernels actually accept the point program.
+- Evidence: Host Debug compiles with warnings as errors and all 31 planner
+  tests pass. The fused CUDA unit matrix is byte-identical to the host oracle
+  for point formats 0, 1, 2, 3, 6, 7, and 8 across non-power-of-two chunks.
+  Its four-chunk/two-lane regression and the process-level
+  `pdg_cuda_assign_ferry_fused` differential both pass on the RTX 4090; the
+  latter requires descriptor-planned fusion rather than generic CUDA
+  execution. Compute Sanitizer memcheck, initcheck, racecheck, and synccheck
+  report zero findings. Static SM-89 resource inspection records 56 registers
+  and 320 bytes of stack per fused thread versus 40 registers and no stack for
+  translation alone. This is E7 input, not a performance acceptance claim;
+  achieved occupancy and added DRAM traffic remain to be measured.
+- Consequences: The cardinality-preserving V1 chain has a real
+  producer/consumer fusion path rather than a name for several resident
+  launches. The static resource delta makes the known register/stack-pressure
+  risk explicit. D2 cannot close until compatible neighborhood feature kernels
+  declare and execute their supported prologue or epilogue,
+  `--deterministic` reaches the public planner surface, the expression-filter
+  chain is handled without an avoidable boundary, and E7 records measured
+  occupancy and traffic per chain. D3 may reuse the bounded fused LAS lane as
+  its first tiled scheduling load without treating this checkpoint as P1.5
+  completion.

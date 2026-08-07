@@ -106,6 +106,108 @@ TEST(PipelinePlan, CompilesNativeFerryDagAndResourceSummary)
         std::overflow_error);
 }
 
+TEST(PipelinePlan, DeclaresAndAssemblesDescriptorOwnedFusion)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"([{"type":"readers.las","filename":"input.las"},
+             {"type":"filters.assign","value":"TmpA = Intensity * 2"},
+             {"type":"filters.ferry","dimensions":"TmpA=>Classification"},
+             {"type":"writers.las","filename":"output.las"}])",
+        dimensions, {.strict = false, .deterministic = true});
+
+    ASSERT_EQ(plan.stages().size(), 4U);
+    const pdg::FusionSemantics& reader = plan.stages()[0].descriptor.fusion;
+    const pdg::FusionSemantics& assign = plan.stages()[1].descriptor.fusion;
+    const pdg::FusionSemantics& ferry = plan.stages()[2].descriptor.fusion;
+    const pdg::FusionSemantics& writer = plan.stages()[3].descriptor.fusion;
+    EXPECT_TRUE(reader.acceptsFusedEpilogue);
+    EXPECT_FALSE(reader.acceptsFusedPrologue);
+    EXPECT_TRUE(writer.acceptsFusedPrologue);
+    EXPECT_TRUE(writer.prologueConsumesPointWrites);
+    for (const pdg::FusionSemantics* point : {&assign, &ferry})
+    {
+        EXPECT_TRUE(point->pure);
+        EXPECT_TRUE(point->cardinalityPreserving);
+        EXPECT_TRUE(point->fusableAsPrologue);
+        EXPECT_TRUE(point->fusableAsEpilogue);
+        EXPECT_TRUE(point->deterministicSafe);
+        EXPECT_FALSE(point->hasWhere);
+        EXPECT_EQ(point->whereMerge, pdg::WhereMergeMode::NotApplicable);
+    }
+    EXPECT_EQ(assign.dimsRead, plan.stages()[1].descriptor.reads);
+    EXPECT_EQ(assign.dimsWritten, plan.stages()[1].descriptor.writes);
+    EXPECT_EQ(ferry.dimsRead, plan.stages()[2].descriptor.reads);
+    EXPECT_EQ(ferry.dimsWritten, plan.stages()[2].descriptor.writes);
+
+    const pdg::PlanSummary& summary = plan.summary();
+    EXPECT_TRUE(summary.deterministic);
+    ASSERT_EQ(summary.fusionCandidates.size(), 2U);
+    EXPECT_EQ(summary.fusionCandidates[0].anchorStage, 0U);
+    EXPECT_EQ(summary.fusionCandidates[0].placement,
+              pdg::FusionPlacement::ProducerEpilogue);
+    EXPECT_EQ(summary.fusionCandidates[0].pointStages,
+              (std::vector<std::size_t>{1U, 2U}));
+    EXPECT_EQ(summary.fusionCandidates[1].anchorStage, 3U);
+    EXPECT_EQ(summary.fusionCandidates[1].placement,
+              pdg::FusionPlacement::ConsumerPrologue);
+    EXPECT_EQ(summary.fusionCandidates[1].pointStages,
+              (std::vector<std::size_t>{1U, 2U}));
+}
+
+TEST(PipelinePlan, DeclaresConditionalSemanticsAndBlocksFusion)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["input.las",{"type":"filters.ferry",
+             "dimensions":"Intensity=>PointSourceId","where":"Z > 0",
+             "where_merge":false},"output.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::FusionSemantics& fusion = plan.stages()[1].descriptor.fusion;
+    EXPECT_TRUE(fusion.hasWhere);
+    EXPECT_EQ(fusion.whereMerge, pdg::WhereMergeMode::SeparateSkipped);
+    EXPECT_FALSE(plan.stages()[1].native);
+    EXPECT_TRUE(plan.summary().fusionCandidates.empty());
+}
+
+TEST(PipelinePlan, FusionLegalityHonorsDimensionsAndDeterminism)
+{
+    const pdg::DimensionId classification(
+        pdg::StandardDimension::Classification);
+    pdg::FusionSemantics point;
+    point.pure = true;
+    point.cardinalityPreserving = true;
+    point.fusableAsPrologue = true;
+    point.fusableAsEpilogue = true;
+    point.deterministicSafe = true;
+    point.dimsWritten = {classification};
+
+    pdg::FusionSemantics anchor;
+    anchor.acceptsFusedPrologue = true;
+    anchor.acceptsFusedEpilogue = true;
+    anchor.deterministicSafe = true;
+    anchor.dimsRead = {classification};
+    EXPECT_FALSE(pdg::pointFusionLegal(
+        point, anchor, pdg::FusionPlacement::ConsumerPrologue, false));
+    anchor.prologueConsumesPointWrites = true;
+    EXPECT_TRUE(pdg::pointFusionLegal(
+        point, anchor, pdg::FusionPlacement::ConsumerPrologue, true));
+    EXPECT_TRUE(pdg::pointFusionLegal(
+        point, anchor, pdg::FusionPlacement::ProducerEpilogue, true));
+
+    point.deterministicSafe = false;
+    EXPECT_FALSE(pdg::pointFusionLegal(
+        point, anchor, pdg::FusionPlacement::ConsumerPrologue, true));
+    EXPECT_TRUE(pdg::pointFusionLegal(
+        point, anchor, pdg::FusionPlacement::ConsumerPrologue, false));
+    point.hasWhere = true;
+    point.whereMerge = pdg::WhereMergeMode::Auto;
+    EXPECT_FALSE(pdg::pointFusionLegal(
+        point, anchor, pdg::FusionPlacement::ConsumerPrologue, false));
+}
+
 TEST(PipelinePlan, ResidentLivenessReusesTemporaryColumnStorage)
 {
     pdg::DimensionRegistry dimensions;

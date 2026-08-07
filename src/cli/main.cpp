@@ -667,7 +667,8 @@ bool tryNativePipeline(int argc, char** argv)
         std::getenv("PDG_DISABLE_NATIVE"))
         return false;
 #if !PDG_HAS_CUDA
-    if (std::getenv("PDG_REQUIRE_CUDA_POINT_PROGRAM"))
+    if (std::getenv("PDG_REQUIRE_CUDA_POINT_PROGRAM") ||
+        std::getenv("PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM"))
         return false;
 #endif
 
@@ -724,6 +725,26 @@ bool tryNativePipeline(int argc, char** argv)
             std::get_if<pdg::FileStagePlan>(&stages.back().payload);
         if (!reader || !writer)
             return false;
+
+        std::vector<std::size_t> middleStages;
+        middleStages.reserve(stages.size() - 2U);
+        for (std::size_t index = 1; index + 1U < stages.size(); ++index)
+            middleStages.push_back(index);
+        const bool declaredWholeProgramFusion =
+            std::any_of(plan.summary().fusionCandidates.begin(),
+                        plan.summary().fusionCandidates.end(),
+                        [&](const pdg::FusionCandidate& candidate)
+                        {
+                            const bool surroundingAnchor =
+                                (candidate.anchorStage == 0U &&
+                                 candidate.placement ==
+                                     pdg::FusionPlacement::ProducerEpilogue) ||
+                                (candidate.anchorStage + 1U == stages.size() &&
+                                 candidate.placement ==
+                                     pdg::FusionPlacement::ConsumerPrologue);
+                            return surroundingAnchor &&
+                                   candidate.pointStages == middleStages;
+                        });
 
         const std::filesystem::path inputPath(reader->filename);
         const std::filesystem::path outputPath(writer->filename);
@@ -849,13 +870,23 @@ bool tryNativePipeline(int argc, char** argv)
         bool cudaTranslated = false;
 #if PDG_HAS_CUDA
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_POINT_PROGRAM");
+        const bool requireFusedCuda =
+            std::getenv("PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM");
         const bool forceCuda =
-            std::getenv("PDG_EXPERIMENTAL_CUDA_POINT_PROGRAM") || requireCuda;
+            std::getenv("PDG_EXPERIMENTAL_CUDA_POINT_PROGRAM") || requireCuda ||
+            requireFusedCuda;
         const bool automaticCuda =
             !hasOrdinal && !std::getenv("PDG_DISABLE_CUDA_POINT_PROGRAM") &&
             pdg::las::preferDefaultCudaPointProgram(input.header().pointCount,
                                                     fusedProgram);
-        if ((forceCuda || automaticCuda) &&
+        const bool fusedCudaSupported =
+            !orderedProgram.filtersPoints && declaredWholeProgramFusion &&
+            pdg::las::supportsDefaultFusedCudaPointProgram(input, fusedProgram,
+                                                           dimensions);
+        const bool cudaPlanSupported =
+            orderedProgram.filtersPoints || declaredWholeProgramFusion;
+        if ((!requireFusedCuda || fusedCudaSupported) && cudaPlanSupported &&
+            (forceCuda || automaticCuda) &&
             pdg::las::supportsDefaultCudaPointProgram(input, orderedProgram,
                                                       dimensions))
         {
@@ -903,11 +934,11 @@ bool tryNativePipeline(int argc, char** argv)
                         throw;
                     temporaryOwned = false;
                 }
-                if (requireCuda)
+                if (requireCuda || requireFusedCuda)
                     throw;
             }
         }
-        if (requireCuda && !cudaTranslated)
+        if ((requireCuda || requireFusedCuda) && !cudaTranslated)
             throw pdg::las::Error(
                 "requested point program is outside the exact CUDA envelope");
 #endif
@@ -1009,6 +1040,13 @@ int main(int argc, char** argv)
     {
         std::cerr << "pdg: required exact CUDA point-program path was not "
                      "used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM"))
+    {
+        std::cerr
+            << "pdg: required descriptor-planned fused CUDA point-program "
+               "path was not used\n";
         return 124;
     }
     if (std::getenv("PDG_REQUIRE_HYBRID") ||

@@ -448,6 +448,8 @@ TEST(CudaLasPointProgram, FusedProgramMatchesHostAcrossFormatsAndChunks)
         const pdg::las::FileView file(bytes);
         ASSERT_TRUE(pdg::las::supportsDefaultCudaPointProgram(file, program,
                                                               dimensions));
+        ASSERT_TRUE(pdg::las::supportsDefaultFusedCudaPointProgram(
+            file, program, dimensions));
         auto expected = pdg::las::translateDefault(file, metadata, 1);
         pdg::las::applyDefaultPointProgram(expected, file, program, dimensions,
                                            3);
@@ -458,7 +460,7 @@ TEST(CudaLasPointProgram, FusedProgramMatchesHostAcrossFormatsAndChunks)
     }
 }
 
-TEST(CudaLasPointProgram, FusedTwoLaneSanitizerSmoke)
+TEST(CudaLasPointProgram, FusedSingleKernelTwoLaneSanitizerSmoke)
 {
     try
     {
@@ -477,6 +479,8 @@ TEST(CudaLasPointProgram, FusedTwoLaneSanitizerSmoke)
         1, 2024, pdg::las::oracleSoftwareId()};
     const auto bytes = syntheticCudaLas(7, 1025);
     const pdg::las::FileView file(bytes);
+    ASSERT_TRUE(pdg::las::supportsDefaultFusedCudaPointProgram(file, program,
+                                                               dimensions));
     auto expected = pdg::las::translateDefault(file, metadata, 1);
     pdg::las::applyDefaultPointProgram(expected, file, program, dimensions, 3);
     std::vector<std::byte> actual(expected.size(), std::byte{0xff});

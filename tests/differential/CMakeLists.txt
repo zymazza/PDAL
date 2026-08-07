@@ -850,7 +850,7 @@ if(PDG_ENABLE_CUDA)
 
     add_test(NAME pdg_cuda_assign_ferry_fused
         COMMAND ${CMAKE_COMMAND} -E env
-            PDG_REQUIRE_CUDA_POINT_PROGRAM=1
+            PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM=1
             ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
             --oracle $<TARGET_FILE:pdal>
@@ -862,7 +862,8 @@ if(PDG_ENABLE_CUDA)
             --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/assign-ferry-fused.json
             -- pipeline pipeline.json)
     set_tests_properties(pdg_cuda_assign_ferry_fused
-        PROPERTIES LABELS "differential;cuda;exact;point-program")
+        PROPERTIES LABELS
+            "differential;cuda;exact;point-program;fusion;resident")
 
     foreach(kind IN ITEMS affine chain)
         if(kind STREQUAL "affine")

@@ -991,6 +991,24 @@ contraction/denormal variability but do not replace the physical matrix:
 libdevice, Eigen device code, and CCCL policies remain toolkit- and
 architecture-sensitive exactness surfaces.
 
+## P1.5 descriptor-planned fusion lane
+
+Fusion tests must prove both selection and execution. Planner unit tests cover
+the declared purity, cardinality, dimension, `where`/`where_merge`, placement,
+and deterministic contracts without inspecting stage names. The process test
+`pdg_cuda_assign_ferry_fused` sets
+`PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM=1`; it fails unless the complete middle
+chain is a planner candidate, the bounded single-kernel envelope accepts it,
+CUDA executes, and the candidate output is byte-identical to pinned PDAL.
+
+The compact CUDA unit matrix exercises point formats 0, 1, 2, 3, 6, 7, and 8,
+non-power-of-two chunks, both lanes, conditional writes, custom intermediates,
+canonical field repack, final bounds, and ReturnNumber recount. Run its bounded
+four-launch regression under memcheck, initcheck, racecheck, and synccheck.
+Static cubin resources are diagnostic only; B1/E7 additionally require measured
+occupancy and DRAM traffic for translation alone and for every accepted fused
+chain shape.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

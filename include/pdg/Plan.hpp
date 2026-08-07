@@ -69,6 +69,38 @@ struct IndexRequest
     std::uint32_t neighbors = 0;
 };
 
+enum class WhereMergeMode
+{
+    NotApplicable,
+    Auto,
+    MergeSkipped,
+    SeparateSkipped,
+    Invalid
+};
+
+struct FusionSemantics
+{
+    bool pure = false;
+    bool cardinalityPreserving = false;
+    std::vector<DimensionId> dimsRead;
+    std::vector<DimensionId> dimsWritten;
+    // These flags declare that this stage may be embedded in a surrounding
+    // consumer prologue or producer epilogue without changing its semantics.
+    bool fusableAsPrologue = false;
+    bool fusableAsEpilogue = false;
+    // Kernel capabilities are separate from point-program legality: a pure
+    // stage is not executable inside an anchor unless that anchor explicitly
+    // declares the corresponding entry point.
+    bool acceptsFusedPrologue = false;
+    bool acceptsFusedEpilogue = false;
+    bool deterministicSafe = false;
+    // Most feature prologues may run independent point work but cannot consume
+    // a value just written by that work. Writer pack kernels explicitly can.
+    bool prologueConsumesPointWrites = false;
+    bool hasWhere = false;
+    WhereMergeMode whereMerge = WhereMergeMode::NotApplicable;
+};
+
 struct StageDescriptor
 {
     std::string type;
@@ -79,6 +111,23 @@ struct StageDescriptor
     double maximumRadius = 0.0;
     bool mutatesCoordinates = false;
     bool preservesOrder = true;
+    FusionSemantics fusion;
+};
+
+enum class FusionPlacement
+{
+    ProducerEpilogue,
+    ConsumerPrologue
+};
+
+struct FusionCandidate
+{
+    std::size_t anchorStage = 0;
+    FusionPlacement placement = FusionPlacement::ProducerEpilogue;
+    std::vector<std::size_t> pointStages;
+    std::vector<DimensionId> dimsRead;
+    std::vector<DimensionId> dimsWritten;
+    bool deterministicSafe = false;
 };
 
 enum class ResidencyBoundaryKind
@@ -173,7 +222,9 @@ struct PlanSummary
     std::size_t indexBuilds = 0;
     double maximumRadius = 0.0;
     bool allStagesNative = false;
+    bool deterministic = false;
     std::vector<ResidencyBoundary> residencyBoundaries;
+    std::vector<FusionCandidate> fusionCandidates;
     std::vector<std::string> fallbackReasons;
 };
 
@@ -195,6 +246,7 @@ private:
 struct PlannerOptions
 {
     bool strict = false;
+    bool deterministic = false;
 };
 
 [[nodiscard]] Plan compilePipeline(std::string_view json,
@@ -210,5 +262,10 @@ void preparePlannedDeviceColumns(PointBatch& batch, const PlannedStage& stage);
 void releasePlannedDeviceColumns(PointBatch& batch, const PlannedStage& stage);
 void releaseSpilledDeviceColumns(PointBatch& batch,
                                  const ResidencyBoundary& boundary);
+
+[[nodiscard]] bool pointFusionLegal(const FusionSemantics& pointProgram,
+                                    const FusionSemantics& anchor,
+                                    FusionPlacement placement,
+                                    bool deterministic) noexcept;
 
 } // namespace pdg
