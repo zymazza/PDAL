@@ -4,6 +4,7 @@
 #include <pdg/io/Las.hpp>
 #include <pdg/stages/Assign.hpp>
 #include <pdg/stages/Expression.hpp>
+#include <pdg/stages/Ordinal.hpp>
 
 #include <cstddef>
 #include <span>
@@ -13,17 +14,19 @@
 namespace pdg::las
 {
 
-using PointOperation = std::variant<AssignProgram, PredicateProgram>;
+using PointOperation =
+    std::variant<AssignProgram, PredicateProgram, OrdinalProgram>;
 
 // Ordered point-local operations lowered from a linear PDAL region. Assign
-// and ferry stages remain in declaration order, while predicate stages retain
-// stable survivor order.
+// and ferry stages remain in declaration order, while value predicates and
+// global ordinal selectors retain stable survivor order.
 struct OrderedPointProgram
 {
     std::vector<PointOperation> operations;
     std::vector<DimensionId> reads;
     std::vector<DimensionId> writes;
     bool filtersPoints = false;
+    OrdinalMode ordinalMode = OrdinalMode::Streaming;
 };
 
 // Executes an ordered, fused point program against the canonical format-7

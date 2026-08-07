@@ -4,10 +4,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace pdg
 {
@@ -15,6 +19,8 @@ namespace pdg
 namespace
 {
 using Json = nlohmann::json;
+
+std::string lowercase(std::string value);
 
 bool hasOnlyKeys(const Json& stage,
                  std::initializer_list<std::string_view> supported)
@@ -37,6 +43,29 @@ bool stringOrStringArray(const Json& value)
         return false;
     return std::all_of(value.begin(), value.end(),
                        [](const Json& item) { return item.is_string(); });
+}
+
+bool isUnsignedInteger(const Json& value)
+{
+    return value.is_number_unsigned() ||
+           (value.is_number_integer() && value.get<std::int64_t>() >= 0);
+}
+
+bool isSigned32Integer(const Json& value)
+{
+    if (!value.is_number_integer())
+        return false;
+    const std::int64_t number = value.get<std::int64_t>();
+    return number >= std::numeric_limits<std::int32_t>::min() &&
+           number <= std::numeric_limits<std::int32_t>::max();
+}
+
+bool isExactDecimationStep(const Json& value)
+{
+    if (!value.is_number())
+        return false;
+    const double step = value.get<double>();
+    return std::isfinite(step) && step >= 1.0;
 }
 
 bool eligiblePointStage(const Json& stage)
@@ -85,7 +114,531 @@ bool eligiblePointStage(const Json& stage)
         return bounds != stage.end() && bounds->is_string() &&
                (outside == stage.end() || outside->is_boolean());
     }
+    if (stageType == "filters.decimation")
+    {
+        if (!hasOnlyKeys(stage, {"type", "step", "offset", "limit"}))
+            return false;
+        const auto step = stage.find("step");
+        const auto offset = stage.find("offset");
+        const auto limit = stage.find("limit");
+        return (step == stage.end() || isExactDecimationStep(*step)) &&
+               (offset == stage.end() || isUnsignedInteger(*offset)) &&
+               (limit == stage.end() || isUnsignedInteger(*limit));
+    }
+    if (stageType == "filters.head" || stageType == "filters.tail")
+    {
+        if (!hasOnlyKeys(stage, {"type", "count", "invert"}))
+            return false;
+        const auto count = stage.find("count");
+        const auto invert = stage.find("invert");
+        return (count == stage.end() || isUnsignedInteger(*count)) &&
+               (invert == stage.end() || invert->is_boolean());
+    }
+    if (stageType == "filters.transformation")
+    {
+        if (!hasOnlyKeys(stage, {"type", "matrix", "invert"}))
+            return false;
+        const auto matrix = stage.find("matrix");
+        const auto invert = stage.find("invert");
+        return matrix != stage.end() && matrix->is_string() &&
+               (invert == stage.end() ||
+                (invert->is_boolean() && !invert->get<bool>()));
+    }
     return false;
+}
+
+bool eligibleResidentPointStage(const Json& stage)
+{
+    if (!eligiblePointStage(stage))
+        return false;
+    const std::string type = stage.at("type").get<std::string>();
+    return type == "filters.assign" || type == "filters.ferry";
+}
+
+bool eligibleLocateStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "dimension", "minmax"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto dimension = stage.find("dimension");
+    const auto minmax = stage.find("minmax");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.locate" &&
+           dimension != stage.end() && dimension->is_string() &&
+           (minmax == stage.end() || minmax->is_string());
+}
+
+bool eligibleRobustStage(const Json& stage)
+{
+    if (!stage.is_object())
+        return false;
+    const auto type = stage.find("type");
+    const auto dimension = stage.find("dimension");
+    if (type == stage.end() || !type->is_string() || dimension == stage.end() ||
+        !dimension->is_string())
+        return false;
+    const std::string name = type->get<std::string>();
+    if (name == "filters.iqr")
+    {
+        return hasOnlyKeys(stage, {"type", "dimension", "k"}) &&
+               (!stage.contains("k") || stage.at("k").is_number());
+    }
+    if (name == "filters.mad")
+    {
+        return hasOnlyKeys(stage,
+                           {"type", "dimension", "k", "mad_multiplier"}) &&
+               (!stage.contains("k") || stage.at("k").is_number()) &&
+               (!stage.contains("mad_multiplier") ||
+                stage.at("mad_multiplier").is_number());
+    }
+    return false;
+}
+
+bool eligibleOrderStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage,
+                     {"type", "dimension", "dimensions", "order", "algorithm"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.sort")
+        return false;
+    const auto dimension = stage.find("dimension");
+    const auto dimensions = stage.find("dimensions");
+    if ((dimension == stage.end()) == (dimensions == stage.end()))
+        return false;
+    if ((dimension != stage.end() && !stringOrStringArray(*dimension)) ||
+        (dimensions != stage.end() && !stringOrStringArray(*dimensions)))
+        return false;
+    return (!stage.contains("order") || stage.at("order").is_string()) &&
+           (!stage.contains("algorithm") || stage.at("algorithm").is_string());
+}
+
+bool eligibleRandomizeBridge(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "seed"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto seed = stage.find("seed");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.randomize" &&
+           (seed == stage.end() || isUnsignedInteger(*seed));
+}
+
+bool eligibleMortonStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "reverse"}))
+        return false;
+    const auto type = stage.find("type");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.mortonorder" &&
+           (!stage.contains("reverse") || stage.at("reverse").is_boolean());
+}
+
+bool eligibleGroupByStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "dimension"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto dimension = stage.find("dimension");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.groupby" &&
+           dimension != stage.end() && dimension->is_string();
+}
+
+bool eligibleReturnsStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "groups"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto groups = stage.find("groups");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.returns" &&
+           (groups == stage.end() || stringOrStringArray(*groups));
+}
+
+bool eligibleMergeStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type"}))
+        return false;
+    const auto type = stage.find("type");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.merge";
+}
+
+bool eligibleDividerStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "mode", "count"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto count = stage.find("count");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.divider" || count == stage.end() ||
+        !isUnsignedInteger(*count))
+        return false;
+    const std::uint64_t value = count->get<std::uint64_t>();
+    if (value < 2U || value > 1000U)
+        return false;
+    const auto mode = stage.find("mode");
+    if (mode == stage.end())
+        return true;
+    if (!mode->is_string())
+        return false;
+    const std::string name = lowercase(mode->get<std::string>());
+    return name == "partition" || name == "round_robin";
+}
+
+bool eligibleSplitterStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "length", "origin_x",
+                                                   "origin_y", "buffer"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.splitter")
+        return false;
+    const auto finiteOption = [&](std::string_view name, double fallback)
+    {
+        const auto position = stage.find(std::string(name));
+        if (position == stage.end())
+            return std::pair<bool, double>{true, fallback};
+        if (!position->is_number())
+            return std::pair<bool, double>{false, fallback};
+        const double value = position->get<double>();
+        return std::pair<bool, double>{std::isfinite(value), value};
+    };
+    const auto [validLength, length] = finiteOption("length", 1000.0);
+    const auto [validBuffer, buffer] = finiteOption("buffer", 0.0);
+    const auto [validX, x] = finiteOption("origin_x", 0.0);
+    const auto [validY, y] = finiteOption("origin_y", 0.0);
+    (void)x;
+    (void)y;
+    return validLength && validBuffer && validX && validY && length > 0.0 &&
+           buffer < length / 2.0;
+}
+
+bool eligibleColorinterpStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "dimension", "minimum", "maximum", "clamp",
+                             "ramp", "invert", "mad", "mad_multiplier", "k"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.colorinterp")
+        return false;
+    const auto numeric = [](const Json& value) { return value.is_number(); };
+    if ((stage.contains("dimension") && !stage.at("dimension").is_string()) ||
+        (stage.contains("minimum") && !numeric(stage.at("minimum"))) ||
+        (stage.contains("maximum") && !numeric(stage.at("maximum"))) ||
+        (stage.contains("clamp") && !stage.at("clamp").is_boolean()) ||
+        (stage.contains("ramp") && !stage.at("ramp").is_string()) ||
+        (stage.contains("invert") && !stage.at("invert").is_boolean()) ||
+        (stage.contains("mad") && !stage.at("mad").is_boolean()) ||
+        (stage.contains("mad_multiplier") &&
+         !numeric(stage.at("mad_multiplier"))) ||
+        (stage.contains("k") && !numeric(stage.at("k"))))
+        return false;
+    return !stage.contains("minimum") || !stage.contains("maximum") ||
+           stage.at("maximum").get<double>() >
+               stage.at("minimum").get<double>();
+}
+
+bool eligibleStatsStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "dimensions", "enumerate", "global",
+                             "count", "advanced", "commonsrs"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.stats")
+        return false;
+    for (const std::string_view option :
+         {"dimensions", "enumerate", "global", "count"})
+    {
+        const std::string name(option);
+        if (stage.contains(name) && !stringOrStringArray(stage.at(name)))
+            return false;
+    }
+    return (!stage.contains("advanced") || stage.at("advanced").is_boolean()) &&
+           (!stage.contains("commonsrs") || stage.at("commonsrs").is_string());
+}
+
+bool eligibleInfoStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "point", "query"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.info")
+        return false;
+    return (!stage.contains("point") || stage.at("point").is_string()) &&
+           (!stage.contains("query") || stage.at("query").is_string());
+}
+
+bool eligibleExpressionStatsStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "dimension", "expressions"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto dimension = stage.find("dimension");
+    const auto expressions = stage.find("expressions");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.expressionstats" &&
+           dimension != stage.end() && dimension->is_string() &&
+           expressions != stage.end() && stringOrStringArray(*expressions);
+}
+
+bool eligibleOutlierStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "method", "min_k", "radius", "mean_k",
+                             "multiplier", "class"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.outlier")
+        return false;
+    return (!stage.contains("method") || stage.at("method").is_string()) &&
+           (!stage.contains("min_k") || isSigned32Integer(stage.at("min_k"))) &&
+           (!stage.contains("radius") || stage.at("radius").is_number()) &&
+           (!stage.contains("mean_k") ||
+            isSigned32Integer(stage.at("mean_k"))) &&
+           (!stage.contains("multiplier") ||
+            stage.at("multiplier").is_number()) &&
+           (!stage.contains("class") ||
+            (isUnsignedInteger(stage.at("class")) &&
+             stage.at("class").get<std::uint64_t>() <= 255U));
+}
+
+bool eligibleRadialDensityStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "radius"}))
+        return false;
+    const auto type = stage.find("type");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "filters.radialdensity" &&
+           (!stage.contains("radius") || stage.at("radius").is_number());
+}
+
+bool eligibleNormalStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "knn", "always_up", "refine"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.normal")
+        return false;
+    if (stage.contains("knn"))
+    {
+        if (!isSigned32Integer(stage.at("knn")))
+            return false;
+        const std::int64_t neighbors = stage.at("knn").get<std::int64_t>();
+        if (neighbors < 2 || neighbors >= 64)
+            return false;
+    }
+    return (!stage.contains("always_up") ||
+            stage.at("always_up").is_boolean()) &&
+           (!stage.contains("refine") || (stage.at("refine").is_boolean() &&
+                                          !stage.at("refine").get<bool>()));
+}
+
+bool eligibleNnDistanceStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "mode", "k"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.nndistance")
+        return false;
+    const std::uint64_t neighbors =
+        stage.contains("k") && isUnsignedInteger(stage.at("k"))
+            ? stage.at("k").get<std::uint64_t>()
+            : 10U;
+    if ((!stage.contains("k") || isUnsignedInteger(stage.at("k"))) &&
+        neighbors >= 1U && neighbors < 64U)
+    {
+        if (!stage.contains("mode"))
+            return true;
+        if (!stage.at("mode").is_string())
+            return false;
+        const std::string mode = lowercase(stage.at("mode").get<std::string>());
+        return mode == "kth" || mode == "avg";
+    }
+    return false;
+}
+
+bool eligibleEigenvaluesStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "knn", "normalize", "stride", "min_k"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.eigenvalues")
+        return false;
+    const std::int64_t neighbors =
+        stage.contains("knn") && isSigned32Integer(stage.at("knn"))
+            ? stage.at("knn").get<std::int64_t>()
+            : 8;
+    return (!stage.contains("knn") || isSigned32Integer(stage.at("knn"))) &&
+           neighbors >= 2 && neighbors < 64 &&
+           (!stage.contains("normalize") ||
+            stage.at("normalize").is_boolean()) &&
+           (!stage.contains("stride") ||
+            (isUnsignedInteger(stage.at("stride")) &&
+             stage.at("stride").get<std::uint64_t>() == 1U)) &&
+           (!stage.contains("min_k") || isSigned32Integer(stage.at("min_k")));
+}
+
+bool supportedCovarianceFeatureSet(const Json& value)
+{
+    if (!stringOrStringArray(value))
+        return false;
+    bool found = false;
+    const auto inspect = [&](const Json& item)
+    {
+        const std::string text = item.get<std::string>();
+        std::size_t begin = 0;
+        while (begin <= text.size())
+        {
+            const std::size_t comma = text.find(',', begin);
+            const std::size_t end =
+                comma == std::string::npos ? text.size() : comma;
+            std::size_t first = begin;
+            while (first < end &&
+                   std::isspace(static_cast<unsigned char>(text[first])))
+                ++first;
+            std::size_t last = end;
+            while (last > first &&
+                   std::isspace(static_cast<unsigned char>(text[last - 1U])))
+                --last;
+            const std::string feature =
+                lowercase(text.substr(first, last - first));
+            if (feature != "dimensionality" && feature != "linearity" &&
+                feature != "planarity" && feature != "scattering" &&
+                feature != "verticality" && feature != "omnivariance" &&
+                feature != "anisotropy" && feature != "eigenentropy" &&
+                feature != "eigenvaluesum" && feature != "surfacevariation" &&
+                feature != "demantkeverticality")
+                return false;
+            found = true;
+            if (comma == std::string::npos)
+                break;
+            begin = comma + 1U;
+        }
+        return true;
+    };
+    if (value.is_array())
+    {
+        for (const Json& item : value)
+            if (!inspect(item))
+                return false;
+    }
+    else if (!inspect(value))
+        return false;
+    return found;
+}
+
+bool eligibleCovarianceFeaturesStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "knn", "threads", "feature_set", "stride",
+                             "min_k", "mode", "optimized"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.covariancefeatures")
+        return false;
+    const std::int64_t neighbors =
+        stage.contains("knn") && isSigned32Integer(stage.at("knn"))
+            ? stage.at("knn").get<std::int64_t>()
+            : 10;
+    if ((!stage.contains("knn") || isSigned32Integer(stage.at("knn"))) &&
+        neighbors >= 2 && neighbors < 64 &&
+        (!stage.contains("threads") ||
+         (isSigned32Integer(stage.at("threads")) &&
+          stage.at("threads").get<std::int64_t>() == 1)) &&
+        (!stage.contains("feature_set") ||
+         supportedCovarianceFeatureSet(stage.at("feature_set"))) &&
+        (!stage.contains("stride") ||
+         (isUnsignedInteger(stage.at("stride")) &&
+          stage.at("stride").get<std::uint64_t>() == 1U)) &&
+        (!stage.contains("min_k") || isSigned32Integer(stage.at("min_k"))) &&
+        (!stage.contains("optimized") || (stage.at("optimized").is_boolean() &&
+                                          !stage.at("optimized").get<bool>())))
+    {
+        if (!stage.contains("mode"))
+            return true;
+        if (!stage.at("mode").is_string())
+            return false;
+        const std::string mode = lowercase(stage.at("mode").get<std::string>());
+        return mode == "raw" || mode == "sqrt" || mode == "normalized";
+    }
+    return false;
+}
+
+bool eligibleNeighborhoodStage(const Json& stage)
+{
+    return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
+           eligibleEigenvaluesStage(stage) ||
+           eligibleCovarianceFeaturesStage(stage);
+}
+
+std::uint32_t neighborhoodRequest(const Json& stage)
+{
+    const std::string type = stage.at("type").get<std::string>();
+    if (type == "filters.nndistance")
+    {
+        const std::uint64_t neighbors =
+            stage.contains("k") ? stage.at("k").get<std::uint64_t>() : 10U;
+        return static_cast<std::uint32_t>(neighbors) + 1U;
+    }
+    const std::int64_t defaultNeighbors =
+        type == "filters.covariancefeatures" ? 10 : 8;
+    const std::int64_t neighbors = stage.contains("knn")
+                                       ? stage.at("knn").get<std::int64_t>()
+                                       : defaultNeighbors;
+    return static_cast<std::uint32_t>(neighbors) + 1U;
+}
+
+std::string_view neighborhoodReplacement(const Json& stage)
+{
+    const std::string type = stage.at("type").get<std::string>();
+    if (type == "filters.nndistance")
+        return HybridNnDistanceStage;
+    if (type == "filters.normal")
+        return HybridNormalStage;
+    if (type == "filters.eigenvalues")
+        return HybridEigenvaluesStage;
+    return HybridCovarianceFeaturesStage;
+}
+
+bool stageIsOrdinal(const Json& stage)
+{
+    const std::string type = stage.at("type").get<std::string>();
+    return type == "filters.decimation" || type == "filters.head" ||
+           type == "filters.tail";
+}
+
+bool stageIsValuePredicate(const Json& stage)
+{
+    const std::string type = stage.at("type").get<std::string>();
+    return type == "filters.expression" || type == "filters.range" ||
+           type == "filters.crop";
+}
+
+bool decimationNeedsStandardCountValidation(const Json& stage)
+{
+    if (stage.at("type").get<std::string>() != "filters.decimation")
+        return false;
+    const auto offset = stage.find("offset");
+    return offset != stage.end() && offset->get<std::uint64_t>() != 0;
 }
 
 bool startsWith(std::string_view value, std::string_view prefix)
@@ -134,9 +687,12 @@ bool exactModeWriterFilename(std::string filename)
     filename = lowercase(std::move(filename));
     return endsWith(filename, ".las");
 }
+
 } // unnamed namespace
 
-HybridPipelineRewrite rewriteHybridPipeline(std::string_view text)
+HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
+                                            bool preserveStageBoundaries,
+                                            bool enableExperimentalReplacements)
 {
     Json root;
     try
@@ -168,11 +724,286 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text)
     bool singleKnownStableReader = false;
     bool exactWriter = false;
     bool linear = true;
+    bool multipleViewsPossible = false;
     std::size_t readerCount = 0;
     std::size_t writerCount = 0;
+    std::uint64_t pendingNeighborhoodRegion = 0;
     std::size_t index = 0;
     while (index < pipeline->size())
     {
+        if (enableExperimentalReplacements &&
+            eligibleStatsStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridStatsStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleInfoStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridInfoStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleExpressionStatsStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridExpressionStatsStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleOutlierStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridOutlierStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleRadialDensityStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridRadialDensityStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleNeighborhoodStage(pipeline->at(index)))
+        {
+            std::size_t end = index;
+            std::uint32_t maximumNeighbors = 0;
+            while (end < pipeline->size() &&
+                   eligibleNeighborhoodStage(pipeline->at(end)))
+            {
+                maximumNeighbors =
+                    (std::max)(maximumNeighbors,
+                               neighborhoodRequest(pipeline->at(end)));
+                ++end;
+            }
+            // Zero is reserved for an unplanned one-stage invocation.  The
+            // source position makes this identifier deterministic while only
+            // needing to be unique within one rewritten pipeline execution.
+            const std::uint64_t region = static_cast<std::uint64_t>(index) + 1U;
+            const bool retainForPointProgram =
+                end < pipeline->size() &&
+                eligibleResidentPointStage(pipeline->at(end));
+            for (std::size_t stageIndex = index; stageIndex < end; ++stageIndex)
+            {
+                Json replacement = pipeline->at(stageIndex);
+                replacement["type"] =
+                    neighborhoodReplacement(pipeline->at(stageIndex));
+                replacement["pdg_region_id"] = region;
+                replacement["pdg_region_neighbors"] = maximumNeighbors;
+                replacement["pdg_region_reuse"] = stageIndex != index;
+                replacement["pdg_region_last"] =
+                    stageIndex + 1U == end && !retainForPointProgram;
+                rewritten.push_back(std::move(replacement));
+                ++result.replacementRegions;
+                ++result.fusedStages;
+            }
+            pendingNeighborhoodRegion =
+                retainForPointProgram ? region : std::uint64_t(0);
+            index = end;
+            continue;
+        }
+
+        if (eligibleColorinterpStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridColorinterpStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (eligibleDividerStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridDividerStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            inputOrderProven = true;
+            multipleViewsPossible = true;
+            continue;
+        }
+
+        if (eligibleSplitterStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridSplitterStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            inputOrderProven = true;
+            multipleViewsPossible = true;
+            continue;
+        }
+
+        if (eligibleReturnsStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridReturnsStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+
+            // Return groups are stable within each input PointView and the
+            // implementation is explicitly multi-view aware.
+            inputOrderProven = true;
+            multipleViewsPossible = true;
+            continue;
+        }
+
+        if (eligibleMergeStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridMergeStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+
+            // Upstream merge emits its one persistent PointView after
+            // appending each incoming view in execution order.
+            multipleViewsPossible = false;
+            continue;
+        }
+
+        if (eligibleGroupByStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridGroupByStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+
+            // This implementation is explicitly multi-view aware and retains
+            // source-first view identity. Other native candidates remain
+            // closed after this boundary until independently proved.
+            inputOrderProven = true;
+            multipleViewsPossible = true;
+            continue;
+        }
+
+        if (eligibleMortonStage(pipeline->at(index)))
+        {
+            if (multipleViewsPossible)
+                result.hasUnstableInputOrderRegion = true;
+            if (!inputOrderProven)
+            {
+                rewritten.push_back(pipeline->at(index));
+                inputOrderProven = true;
+                ++index;
+                continue;
+            }
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridMortonOrderStage;
+            rewritten.push_back(std::move(replacement));
+            inputOrderProven = true;
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (eligibleOrderStage(pipeline->at(index)))
+        {
+            if (multipleViewsPossible)
+                result.hasUnstableInputOrderRegion = true;
+            if (!inputOrderProven)
+            {
+                // Preserve the upstream sort as the ordering barrier when the
+                // reader's source order is not proven. This still permits
+                // later exact regions without claiming the sort itself ran on
+                // PDG.
+                rewritten.push_back(pipeline->at(index));
+                inputOrderProven = true;
+                ++index;
+                continue;
+            }
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridOrderStage;
+            rewritten.push_back(std::move(replacement));
+            inputOrderProven = true;
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (eligibleRobustStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven || multipleViewsPossible)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            const std::string originalType =
+                replacement.at("type").get<std::string>();
+            replacement["type"] = HybridRobustStage;
+            replacement["method"] =
+                originalType == "filters.iqr" ? "iqr" : "mad";
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
+        if (eligibleLocateStage(pipeline->at(index)))
+        {
+            if (!inputOrderProven || multipleViewsPossible)
+                result.hasUnstableInputOrderRegion = true;
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridLocateStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            continue;
+        }
+
         if (!eligiblePointStage(pipeline->at(index)))
         {
             const Json& stage = pipeline->at(index);
@@ -191,8 +1022,35 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text)
                         singleKnownStableReader = stable && readerCount == 1U;
                         inputOrderProven = singleKnownStableReader;
                     }
-                    else if (name == "filters.sort")
+                    else if (eligibleRandomizeBridge(stage))
+                    {
+                        // Upstream randomize mutates only the current
+                        // PointView's index vector. It neither creates nor
+                        // combines views, so an already-proven input remains
+                        // safe for a later native region. Keep the original
+                        // std::mt19937/std::shuffle implementation because its
+                        // exact permutation is library-version dependent.
+                    }
+                    else if (eligibleStatsStage(stage) ||
+                             eligibleInfoStage(stage) ||
+                             eligibleExpressionStatsStage(stage))
+                    {
+                        // These upstream metadata stages observe each input
+                        // PointView but neither mutate point order nor change
+                        // view topology. Keep them as exact host bridges until
+                        // native replacements have positive end-to-end gates.
+                    }
+                    else if (name == "filters.sort" ||
+                             name == "filters.mortonorder")
                         inputOrderProven = true;
+                    // An unchanged filter can preserve, split, merge, or
+                    // synthesize PointViews. Until that individual stage's
+                    // output-view contract is proved, later single-view
+                    // native stages must not rewrite the graph. Ordering
+                    // stages above establish point order but do not collapse
+                    // existing views.
+                    else if (startsWith(name, "filters."))
+                        multipleViewsPossible = true;
                     else if (startsWith(name, "writers."))
                     {
                         ++writerCount;
@@ -231,19 +1089,39 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text)
             continue;
         }
 
-        if (!inputOrderProven)
+        if (!inputOrderProven || multipleViewsPossible)
             result.hasUnstableInputOrderRegion = true;
         Json region = Json::array();
+        bool regionHasValuePredicate = false;
         while (index < pipeline->size() &&
                eligiblePointStage(pipeline->at(index)))
         {
-            region.push_back(pipeline->at(index));
+            if (preserveStageBoundaries && !region.empty())
+                break;
+            const Json& candidate = pipeline->at(index);
+            if (!region.empty() && regionHasValuePredicate &&
+                stageIsOrdinal(candidate))
+                break;
+            result.standardModeRequiresPointCountValidation =
+                result.standardModeRequiresPointCountValidation ||
+                decimationNeedsStandardCountValidation(candidate);
+            regionHasValuePredicate =
+                regionHasValuePredicate || stageIsValuePredicate(candidate);
+            region.push_back(candidate);
             ++index;
         }
         result.fusedStages += region.size();
+        ++result.replacementRegions;
         ++result.pointProgramRegions;
-        rewritten.push_back(
-            {{"type", HybridPointProgramStage}, {"program", region.dump()}});
+        Json replacement{{"type", HybridPointProgramStage},
+                         {"program", region.dump()}};
+        if (pendingNeighborhoodRegion)
+        {
+            replacement["pdg_neighborhood_region_id"] =
+                pendingNeighborhoodRegion;
+            pendingNeighborhoodRegion = 0;
+        }
+        rewritten.push_back(std::move(replacement));
     }
 
     *pipeline = std::move(rewritten);

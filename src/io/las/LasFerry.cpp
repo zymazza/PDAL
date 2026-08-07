@@ -506,9 +506,10 @@ bool supportsDefaultPointProgram(const FileView& input,
                 continue;
             }
 
-            const PredicateProgram& predicate =
-                std::get<PredicateProgram>(operation);
-            for (DimensionId id : predicate.reads)
+            const auto* predicate = std::get_if<PredicateProgram>(&operation);
+            if (!predicate)
+                continue;
+            for (DimensionId id : predicate->reads)
             {
                 const DimensionDefinition& source = dimensions.require(id);
                 if (!source.standard)

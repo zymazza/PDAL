@@ -1,4 +1,4 @@
-# PDAL-GPU — Build Specification for the Coding Agent (v0.1)
+# PDAL-GPU — Build Specification for the Coding Agent (v0.2)
 
 > Working identifiers: repo `pdal-gpu`, CLI binary `pdg`, C++ namespace `pdg`, Python package `pdg`.
 > All naming is provisional — see §15 before any public launch.
@@ -8,18 +8,33 @@
 ## 0. How to read this spec
 
 - **§12 is your work queue.** Execute phases in order; reorder freely *within* a phase.
-- **§7 is the authoritative scope.** Every stage in the catalog ships; nothing else does (v1).
+- **§7 is the initial acceleration queue.** D0019 expands the final product
+  boundary to every stage and configured plugin in an equivalent upstream PDAL
+  build; the catalog controls delivery order, not permission to omit the long
+  tail.
 - **§14 gates override enthusiasm.** Risky bets (GPU LAZ, JIT, GPU Delaunay) live behind measurable go/no-go criteria.
 - **§13 is how you work.** Definition of done, profiling discipline, and what to do when the spec is ambiguous.
-- Prime directive: **maximum throughput on consumer NVIDIA hardware**, reference device RTX 4090. Speed outranks compatibility, portability, and feature breadth. When two designs conflict, benchmark both if cheap, otherwise pick the one that is faster on the reference device and record the decision in `DECISIONS.md`.
+- Prime directive: **maximum throughput on consumer NVIDIA hardware subject to
+  exact default compatibility**, reference device RTX 4090. When two exact
+  designs conflict, benchmark both and choose the faster one on the reference
+  device, recording the decision in `DECISIONS.md`. Semantically relaxed modes
+  must be explicit and never alter default output.
 
 ## 1. Mission
 
-Reimplement the PDAL point-cloud processing library as a GPU-native engine: same conceptual pipeline model (readers → filters → writers driven by pipeline JSON), rebuilt from scratch around CUDA, device-resident columnar data, and a single shared spatial index. Success is defined as **order-of-magnitude measured speedups over PDAL 2.x on identical hardware**, with output parity validated per §11, released as open source.
+Accelerate the forked PDAL point-cloud processing library as a catalog-wide
+GPU-native engine: preserve its applications, readers, filters, writers,
+plugins, and pipeline model while moving meaningful data-parallel regions to
+CUDA, retaining device-resident columnar data across stages, and sharing one
+spatial index. Success requires complete exact functional parity, zero
+temporary upstream fallbacks at the full-product milestone, and measured
+end-to-end speedups over the pinned PDAL oracle on identical hardware.
 
 Principles, in priority order:
 
-1. **Speed first.** Every other property is negotiable.
+1. **Exact by default.** Output bytes, ordering, metadata, diagnostics, and
+   failure behavior match the pinned oracle; speed is optimized inside that
+   contract.
 2. **Measure everything.** No performance claim without a benchmark number committed to `BENCHMARKS.md`. No optimization without a profile.
 3. **Bandwidth is the budget.** Most point-cloud stages are memory-bound. The reference device moves ~1 TB/s; per-point stages are designed and judged against that roofline, not FLOPs.
 4. **One index, many consumers.** Roughly a third of the catalog is "spatial query + small per-point math." Build the neighborhood engine once, superbly, and make every stage a client of it. Never let a stage build a private index.
@@ -27,13 +42,20 @@ Principles, in priority order:
 6. **A CPU fallback beats a missing feature.** Stages not yet ported run on host threads with automatic transfers at the boundary — but every fallback is logged, and the long-term direction is always device-side.
 7. **Open-source hygiene from day one.** Tests, docs, licenses, reproducible builds. This will be public.
 
-## 2. Non-goals (v1)
+## 2. Non-goals for the first release
 
 - Multi-node distribution. Multi-GPU (single-GPU only, but do not bake single-GPU assumptions into the tile scheduler's interfaces).
 - Native Windows or macOS. Linux x86_64 only; WSL2 counts as Linux.
 - HIP/SYCL/OpenCL portability layers. CUDA-native for maximum speed; portability is a post-1.0 conversation.
-- Bit-exact PDAL parity or preservation of PDAL's point ordering (see §8 semantics deltas).
-- Native support for long-tail formats (e57, rdb, rxp, i3s, nitf, mbio, slpk, …). These route through the libpdal bridge (§6.5) — never hand-port them.
+- Approximate arithmetic, reordered points, nondeterministic metadata, or any
+  other relaxed behavior in the default compatibility mode. Such behavior is
+  permitted only behind an explicit `--fast` request with separately labeled
+  artifacts and benchmarks.
+- Reimplementing every third-party or proprietary long-tail codec merely to
+  execute codec work on CUDA. Formats such as e57, rdb, rxp, i3s, nitf, mbio,
+  and slpk remain fully and exactly supported through an optimized bridge when
+  the external codec is evidence-backed as GPU-inapplicable; adjacent native
+  regions must retain device residency wherever possible.
 - Any GUI or viewer.
 
 ## 3. Target platform & stack
@@ -94,7 +116,13 @@ Conventions: RAII wrappers for all device resources; no raw `cudaMalloc` outside
 - **Canonical storage:** XYZ as `int32` triplets + dataset-level fp64 `scale`/`offset` — LAS semantics, exact, 12 B/pt. This is what lives in VRAM and what readers decode to.
 - **Working frame:** neighborhood, feature, grid, and geometry math runs in **fp32 local coordinates**: `(int32 * scale) − tile_origin`, with `tile_origin` snapped per tile. Error analysis: a 2 km tile at mm resolution needs 21 bits — comfortably inside fp32's 24-bit mantissa. Enforced by gate G6 (fp32-local error audit).
 - **fp64 is exceptional**, used only in: CRS transforms, GpsTime, tile-origin bookkeeping, and final global accumulators (or Kahan-compensated fp32). Never in `[knn]` inner loops — the reference device runs fp64 at 1/64 rate and it will show up instantly in nsight.
-- **Determinism switch:** default mode permits float-atomic nondeterminism (rasterization, unordered reductions) for speed. `--deterministic` selects fixed-order reductions and integer-domain atomics where feasible; must be bitwise-stable run-to-run. Each stage documents which mode(s) it honors.
+- **Determinism policy:** compatibility mode is the default and must match the
+  pinned PDAL oracle byte-for-byte, including point order and metadata, while
+  remaining bitwise-stable across repeated runs. Use fixed-order reductions,
+  integer-domain accumulation, deterministic tie-breaking, or the fastest
+  exact host implementation as necessary. An explicit `--fast` mode may opt
+  into reordered or nondeterministic algorithms, but it is never selected
+  implicitly and never satisfies exact product coverage.
 
 **Dimension registry:** mirrors PDAL's dimension names and types verbatim (`X,Y,Z`, `Intensity` u16, `ReturnNumber` u8, `NumberOfReturns` u8, `Classification` u8, `GpsTime` f64, `Red/Green/Blue` u16, `PointSourceId` u16, `UserData` u8, `ScanAngleRank`, …) plus typed custom dimensions. String→column lookup happens at plan time only; kernels see raw typed pointers.
 
@@ -139,7 +167,9 @@ Shared, tested, benchmarked once — used everywhere:
 - Analytic symmetric 3×3 eigensolver (hybrid analytic + QL fallback, Kopp 2008). This single routine backs ~10 stages.
 - 3×3 SVD (McAdams et al.) for `estimaterank` and registration.
 - Numerically stable covariance accumulation at fp32 (two-pass or Welford) — naïve Σx² at fp32 on UTM-scale numbers is exactly the bug the local frame exists to prevent; assert coordinates are local-frame in debug builds.
-- Philox counter-based RNG (reproducible under `--deterministic`).
+- The exact default random stages reproduce the pinned PDAL RNG, seed, and
+  output ordering. Philox is available only to an explicitly requested
+  `--fast` algorithm with its own reproducibility contract.
 - Segmented reductions / histograms via CUB; prefix-covariance trick for `optimalneighborhood` (sort neighbors by distance once, sweep k with incremental covariance updates instead of recomputing per k).
 
 ## 6. I/O subsystem
@@ -158,12 +188,22 @@ Read: octree pushdown for spatial/resolution queries; nodes are natural tiles an
 ### 6.4 Other native formats
 text/CSV, PLY, PCD, EPT (read). GDAL handles raster in/out (colorization sources, DEM inputs, GeoTIFF products); OGR handles polygon inputs (`crop`, `overlay`) and vector outputs (`hexbin` boundaries).
 
-### 6.5 The libpdal bridge (coverage escape hatch)
-`readers.pdal` / `writers.pdal` wrap any stage of an installed PDAL as a CPU stage, streaming PointViews into pinned buffers. This buys the entire long tail of ~30 exotic formats for free and is the designated answer whenever someone asks for a format not listed above. Bridge usage is logged so real demand can be measured before anything is ported natively.
+### 6.5 The libpdal bridge (transitional coverage)
+`readers.pdal` / `writers.pdal` wrap a stage of an installed PDAL as a CPU
+stage, streaming PointViews into pinned buffers. This keeps the long tail of
+exotic formats usable while their native paths are implemented. Bridge usage
+is logged and never counted as completed GPU-native coverage; D0019 governs the
+full-product exit.
 
-## 7. Stage catalog (authoritative scope)
+## 7. Initial acceleration catalog (delivery priority)
 
-PDAL stage names are retained **verbatim** for pipeline compatibility (§8). Tags: `pp` per-point map · `knn` neighborhood query · `grid` raster/voxel op · `sort` sort/partition · `red` reduction · `iter` iterative/solver · `geom` vector-geometry · `cpu` host-side v1. **Ph** = delivery phase (§12). **Val** = validation tier (§11): E exact · N numeric-tolerance · S statistical-agreement · Q qualitative+invariants.
+PDAL stage names are retained **verbatim** for pipeline compatibility (§8).
+Tags: `pp` per-point map · `knn` neighborhood query · `grid` raster/voxel op ·
+`sort` sort/partition · `red` reduction · `iter` iterative/solver · `geom`
+vector-geometry · `cpu` host-side work. **Ph** = delivery phase (§12). **Val**
+names a supplemental algorithmic validation tier (§11): E exact · N numeric ·
+S statistical · Q qualitative/invariants. Every default stage path must also
+pass the byte-exact compatibility tier; N/S/Q never replace it.
 
 ### 7.1 Ground / terrain classification
 
@@ -174,7 +214,7 @@ PDAL stage names are retained **verbatim** for pipeline compatibility (§8). Tag
 | `filters.csf` | cloth = particle grid; position-based dynamics, Jacobi iterations, collision vs inverted cloud. Physics sim — near-perfect GPU fit. | 3 | S |
 | `filters.skewnessbalancing` | global sort by Z + iterative skewness sweep (reductions) | 3 | S |
 | `filters.sparsesurface` | radius-based ground sparsification via shared index | 5 | S |
-| `filters.trajectory` | small nonlinear least-squares — CPU v1, revisit only if profiled as bottleneck | 5 | N |
+| `filters.trajectory` | batch residual/Jacobian evaluation on CUDA; choose the measured fastest exact small-system solve and retain an optimized host bridge only with a GPU-inapplicability record | 5 | N |
 
 ### 7.2 Noise & outliers
 
@@ -232,7 +272,7 @@ All are clients of §5.4 + §5.5; each is "one query + registers of math." Ph 2,
 | `filters.cluster` | implicit radius graph → GPU connected components (ECL-CC style label propagation/union-find) | 3 | S |
 | `filters.dbscan` | core/border classification via radius counts + CC | 3 | S |
 | `filters.lloydkmeans` | standard GPU k-means (assign kernel + segmented centroid reduce) | 5 | S |
-| `filters.litree` | CPU v1 (sequential region growing); GPU rework post-1.0 | 5 | S |
+| `filters.litree` | shared-index seed search plus CUDA frontier region growing; retain serial control on host only where profiling proves it irreducible | 5 | S |
 | `filters.supervoxel` | iterative constrained clustering over the grid | 5 | S/Q |
 
 ### 7.7 Ordering
@@ -241,7 +281,7 @@ All are clients of §5.4 + §5.5; each is "one query + registers of math." Ph 2,
 |---|---|---|---|
 | `filters.sort` | CUB radix/merge by dimension | 1 | E |
 | `filters.mortonorder` | already the index build path — expose it | 1 | E |
-| `filters.randomize` | Philox shuffle | 1 | E (set) |
+| `filters.randomize` | reproduce the pinned PDAL RNG/seed/order exactly; optional Philox shuffle only in explicit `--fast` mode | 1 | E |
 
 ### 7.8 Registration & transforms
 
@@ -249,13 +289,13 @@ All are clients of §5.4 + §5.5; each is "one query + registers of math." Ph 2,
 |---|---|---|---|
 | `filters.icp` | per-iteration NN correspondences via grid → 3×3 cross-covariance reduce → Umeyama/svd3 → iterate | 5 | N |
 | `filters.cpd` | truncated-Gaussian EM: responsibilities via radius queries, solves via cuBLAS | 5 | N |
-| `filters.teaser` | external TEASER++ plugin, CPU, off by default | 5 | Q |
+| `filters.teaser` | preserve the configured external TEASER++ plugin through an exact optimized bridge; accelerate transferable correspondence work or record GPU-inapplicability | 5 | Q |
 | `filters.transformation` | 4×4 in fp64 offset math + fp32 local, `pp` | 1 | N |
 | `filters.reprojection` | batched PROJ on host (pinned, overlapped) **plus** native fp64 device kernels for the common set: geographic↔geocentric, UTM/TM, LCC, Web Mercator, 7-param datum. fp64 per-point transforms are fine (~50 GFLOP per 100M pts ≈ 40 ms at 1.3 TFLOPS); it's fp64 in *loops* that's banned. | 2 | N |
 | `filters.projpipeline` | batched host PROJ | 2 | N |
 | `filters.straighten` | closest-segment param via small polyline BVH, `pp` | 5 | N |
 | `filters.georeference` | pose interpolation (binary search on GpsTime) + rigid transform, `pp` | 5 | N |
-| `filters.h3` | CPU v1 (h3 lib); port core cell math to device only if profiled | 5 | E |
+| `filters.h3` | batch cell math on device when faster; otherwise use an exact optimized h3-library bridge with an accepted GPU-inapplicability record | 5 | E |
 
 ### 7.9 Culling
 
@@ -287,7 +327,7 @@ All are clients of §5.4 + §5.5; each is "one query + registers of math." Ph 2,
 
 | Stage | GPU strategy | Ph | Val |
 |---|---|---|---|
-| `filters.stats` | CUB reductions + histograms; advanced moments optional | 1 | N |
+| `filters.stats` | fixed-order reductions, histograms, and all upstream moments with exact metadata emission | 1 | N |
 | `filters.expressionstats` | predicate VM + segmented counts | 1 | N |
 | `filters.info` | reductions + query | 1 | E |
 | `filters.hexbin` | hex-cell occupancy on device; boundary trace on host (cheap) | 3 | S/Q |
@@ -296,9 +336,9 @@ All are clients of §5.4 + §5.5; each is "one query + registers of math." Ph 2,
 
 | Stage | GPU strategy | Ph | Val |
 |---|---|---|---|
-| `filters.delaunay` | CPU delaunator v1; gDel2D behind gate G4 | 5 | Q |
-| `filters.greedyprojection` | CPU only v1 — inherently sequential; lowest priority in the library | 5 | Q |
-| `filters.poisson` | CPU (Kazhdan reference) v1; GPU multigrid port is post-1.0 research | 5 | Q |
+| `filters.delaunay` | exact delaunator bridge while gate G4 evaluates gDel2D; a failed gate requires a measured GPU-inapplicability record | 5 | Q |
+| `filters.greedyprojection` | shared-index CUDA neighborhood work with measured host control for irreducibly sequential frontier decisions | 5 | Q |
+| `filters.poisson` | exact CUDA multigrid/solver path or an evidence-backed optimized external bridge; neither route is deferred past the full-product milestone | 5 | Q |
 | `filters.faceraster` | device triangle rasterization, barycentric Z — the GPU's home turf | 3 | N |
 
 ### 7.13 Language & callback hooks
@@ -307,7 +347,7 @@ All are clients of §5.4 + §5.5; each is "one query + registers of math." Ph 2,
 |---|---|---|
 | `filters.python` | host callback that can hand **device** arrays to user code via `__cuda_array_interface__` (CuPy/torch operate in place — a capability CPU PDAL cannot offer) | 6 |
 | `filters.streamcallback` | C++ host callback at tile granularity | 6 |
-| `filters.matlab` / `filters.julia` | out of scope v1 (bridge §6.5 if demanded) | — |
+| `filters.matlab` / `filters.julia` | preserve configured upstream behavior; optimize bridge/residency and decide GPU applicability with evidence | 6 |
 
 ### 7.14 Applications (`pdg <verb>`)
 
@@ -326,9 +366,22 @@ All are clients of §5.4 + §5.5; each is "one query + registers of math." Ph 2,
 
 ## 8. PDAL compatibility
 
-- **Pipeline JSON:** accept PDAL's format — same stage type strings, same option names, for everything implemented. Unknown stages route to the libpdal bridge with a warning, or error under `--strict`.
-- **Documented semantics deltas** (each stage's doc page carries its own list): output point order is not PDAL's (a `--stable-order` flag exists but costs performance); `where` / `where_merge` are supported via predicate masks; execution is tile-batched rather than point-streamed; metadata JSON is best-effort parity for `stats`, `info`, `hexbin`, crop counts.
-- **Conformance suite:** `tests/golden` executes a curated set of real PDAL pipelines through both engines (pinned PDAL version) and diffs outputs per validation tier. Autzen and 3DEP tiles are the shared fixtures.
+- **Pipeline JSON and applications:** accept the pinned PDAL surface verbatim:
+  stage strings, option names and defaults, tags/inputs, graph behavior,
+  application arguments, plugins, and failures. A temporary bridge may carry
+  an unported configured stage during development, but it does not close the
+  catalog row or the full-product milestone.
+- **Default observable contract:** output bytes, point and view order, dimension
+  types, metadata, filenames, stdout/stderr, exit status, warnings, and failure
+  boundaries match the pinned oracle. Tiling, batching, fusion, and device
+  residency are implementation details and may not create a semantic delta.
+  `where` and `where_merge` retain their exact PDAL behavior. Any reordered,
+  approximate, or best-effort behavior belongs only to explicit `--fast` mode.
+- **Conformance suite:** run the complete published upstream test procedure plus
+  generated option/error matrices and representative real pipelines through
+  both engines. Compare complete process artifacts, not only point-set or
+  numeric equality; Autzen, 3DEP, and the registered local corpora provide
+  scale and format diversity.
 
 ## 9. APIs
 
@@ -357,25 +410,39 @@ Reference workload: 100 M-point ALS tile, k = 16, fp32 local frame, NVMe ≥ 7 G
 Standing rules:
 
 - Every `pp`/`red` kernel ≥ 70% of DRAM roofline (ncu-verified) or a written justification exists.
-- Every GPU stage in P2/P3 must beat same-machine PDAL by ≥ 10× single-thread — measured, not assumed; PDAL baseline numbers are committed alongside.
+- Every automatically selected CUDA path must beat the fastest exact host/PDAL
+  path end-to-end with a predeclared confidence rule; otherwise the selector
+  uses the host path. A 10× gain remains a target for compute-heavy P2/P3
+  stages, not permission to launch CUDA when it makes a real pipeline slower.
 - Reference pipelines live in `bench/pipelines/` (`dtm.json`, `features.json`, `denoise.json`, `downsample.json`) and run nightly on the dev GPU; smoke subset runs per-PR with a ±5% regression gate.
 
 ## 11. Validation & testing policy
 
-- **Tier E (exact):** set-equality of surviving points / assigned values, order-insensitive.
-- **Tier N (numeric):** vs pinned-version PDAL fp64 goldens; defaults rel 1e-4 / abs 1e-6 in the local frame; per-stage tolerances documented next to the test with a one-line rationale.
-- **Tier S (statistical):** label agreement thresholds on 5 fixture tiles — SMRF/PMF ≥ 99.0% classification match, CSF ≥ 97% (stochastic), clustering via adjusted-Rand ≥ 0.95; `sample` must satisfy the min-distance property *exactly* with count within ±2%; ICP recovers synthetic transforms within 1e-3 rad / 1 cm.
-- **Tier Q (qualitative + invariants):** meshes checked by invariant (manifoldness where promised, area/volume tolerance) + rendered-artifact review.
-- Property tests per family (e.g., normals unit-length; culls are subsets; voxel filters emit ≤ 1 pt/voxel). Fuzz all readers with libFuzzer. compute-sanitizer memcheck + racecheck clean is a merge requirement. `--deterministic` mode has a bitwise repeatability test.
+- **Tier E (exact default, mandatory for every catalog row):** complete process
+  equivalence to the pinned oracle: every output byte and filename, point/view
+  order, metadata, stdout/stderr, exit status, warning, and failure boundary.
+- **Tier N (supplemental):** numeric error and conditioning properties for
+  explicit `--fast` algorithms or internal invariant tests; tolerances never
+  authorize a default-mode mismatch.
+- **Tier S (supplemental):** statistical quality and algorithm-health metrics on
+  fixture tiles for explicit `--fast` modes; the same stage still needs Tier E
+  in compatibility mode.
+- **Tier Q (supplemental):** geometry/mesh invariants and rendered-artifact
+  review in addition to, never instead of, exact default conformance.
+- Property tests per family (for example normals are unit length, culls are
+  subsets, and voxel filters emit at most one point per voxel) complement exact
+  process differentials. Fuzz all readers with libFuzzer. Compute Sanitizer
+  memcheck, initcheck, racecheck, and synccheck plus ASan/UBSan are merge gates.
+  Default mode has schedule-perturbation and bitwise-repeatability tests.
 
 ## 12. Phased delivery plan (exit criteria are the phase)
 
 - **P0 — Scaffold.** Repo, CMake presets, CI (build + host tests in CUDA container; GPU jobs on a self-hosted 4090 runner), allocator, `PointBatch`, dimension registry, LAS read/write with device round-trip. *Exit:* `pdg translate in.las out.las` preserves payload byte-for-byte; CI green.
 - **P1 — Per-point core.** Expression parser + bytecode VM; fused `pp` engine; assign/ferry/colorinterp/transformation; compaction culls (expression, decimation, head/tail, locate, iqr/mad, crop-bbox); sort/mortonorder/randomize; partition family (splitter, divider, groupby, returns, merge); stats/info/expressionstats; `pdg bench` harness + PDAL baselines. *Exit:* fused `pp` chains ≥ 70% DRAM roofline; bench suite + goldens green.
 - **P2 — Spatial engine + feature family.** Grid + LBVH, query API, §7.5 features, outlier, sample, neighborclassifier, radiusassign, label_duplicates, separatescanline, voxel filters, reprojection. *Exit:* `normal` meets target on 100 M pts; gate **G1** decided; gate **G6** (fp32-local audit) passed.
-- **P3 — Terrain & grid.** smrf, pmf, csf, elm, skewnessbalancing, dem, hag family, griddecimation, cluster/dbscan, crop-polygon/overlay/geomdistance, faceraster, hexbin, writers.gdal DTM path, `ground`/`density` verbs. *Exit:* `dtm.json` E2E ≤ 30 s; Tier-S thresholds met.
+- **P3 — Terrain & grid.** smrf, pmf, csf, elm, skewnessbalancing, dem, hag family, griddecimation, cluster/dbscan, crop-polygon/overlay/geomdistance, faceraster, hexbin, writers.gdal DTM path, `ground`/`density` verbs. *Exit:* `dtm.json` E2E ≤ 30 s; exact gates and supplemental Tier-S health thresholds met.
 - **P4 — I/O acceleration.** Chunk-parallel CPU LAZ, COPC read/write, EPT, PLY/PCD/text, libpdal bridge, cuFile gate **G5**, GPU-LAZ experiment gate **G2**. *Exit:* LAZ decode saturates all cores with overlapped upload; COPC pushdown correct; gates decided.
-- **P5 — Heavy & global.** icp, cpd, fps, lloydkmeans, m3c2, relaxationdartthrowing, sparsesurface, chipper, hausdorff/chamfer/delta/eval, straighten, georeference, gpstimeconvert, h3, mongo, delaunay (+gate **G4**), poisson (CPU), greedyprojection (CPU), litree (CPU), supervoxel, trajectory (CPU), teaser plugin. *Exit:* catalog coverage 100% (native or documented CPU fallback).
+- **P5 — Heavy, global, and catalog closure.** icp, cpd, fps, lloydkmeans, m3c2, relaxationdartthrowing, sparsesurface, chipper, hausdorff/chamfer/delta/eval, straighten, georeference, gpstimeconvert, h3, mongo, delaunay (+gate **G4**), poisson, greedyprojection, litree, supervoxel, trajectory, teaser plugin, and every remaining configured driver. *Exit:* temporary upstream fallback count is zero; every meaningful data-parallel operation is CUDA-native and composable, while any GPU-inapplicable external/serial operation has an accepted evidence record and an optimized exact host/bridge path; optional-plugin configurations and exact default outputs are covered.
 - **P6 — Release.** Python package + zero-copy interop, docs site with per-stage parity notes, conformance report vs PDAL, packaging (pip wheels with CUDA constraints; conda later), README with headline benchmark table, `v0.1.0`.
 
 Cross-phase resequencing requires a `DECISIONS.md` entry.
@@ -385,10 +452,13 @@ Cross-phase resequencing requires a `DECISIONS.md` entry.
 ### 13.1 Definition of done — any stage
 1. Descriptor with PDAL-compatible name/options; plan metadata (`reads/writes/kind/max_radius`) correct.
 2. Kernels follow §4 conventions; NVTX range present.
-3. Unit tests + golden test at the catalog's tier; tolerances documented.
+3. Unit tests + byte-exact complete-process differential are mandatory; the
+   catalog's supplemental numeric/statistical/qualitative tier is added where
+   useful and any tolerance is documented.
 4. nvbench entry; numbers vs PDAL baseline appended to `BENCHMARKS.md`.
-5. Doc page with PDAL semantics deltas.
-6. compute-sanitizer clean.
+5. Doc page with PDAL parity, option coverage, residency, fallback status, and
+   any explicitly requested nondefault `--fast` semantics.
+6. ASan/UBSan and all four Compute Sanitizer tools clean on the relevant path.
 
 ### 13.2 Performance discipline
 - Profile before optimizing; optimize the roofline gap, not intuition. Every kernel PR includes ncu captures (SM throughput, DRAM throughput, occupancy, % of roofline) pasted in the PR and logged.

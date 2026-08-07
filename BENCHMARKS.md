@@ -239,3 +239,221 @@ PDAL run were byte-identical at SHA-256
 `f1b2ccbb699dc9eeb794adba755600774a05354c62d31668693f2cb389381fa1`.
 Hardware performance counters were unavailable to Nsight Compute under the
 driver's profiling policy, so this entry makes no roofline-percentage claim.
+
+## Unaccepted diagnostic — exact host `filters.stats` replacement
+
+- Recorded: 2026-08-07 02:42:59 UTC
+- Working tree: dirty development snapshot; not eligible for a numbered
+  benchmark checkpoint
+- Mode/build: exact, Release, GCC 16.1.1, `-O3 -DNDEBUG`, CUDA disabled
+- Input: LAS 1.4 format 6, 21,970,934 points, 659,129,493 bytes, SHA-256
+  `d4f2392d40d311ef478329fd844f6d8a3572eb96f40ba81bbcb6201ae19fa16e`
+- Pipeline: basic stats for X, Y, Z, Intensity, Classification, and GpsTime
+- Protocol: one warmup and three alternating measured samples per executable;
+  warm cache, CPU governor `powersave`
+
+| Executable | Median | p5 | p95 | M points/s |
+| --- | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 5.785434 s | 5.783101 s | 5.811799 s | 3.7976 |
+| PDG forced host wrapper | 6.363435 s | 6.325856 s | 6.367343 s | 3.4527 |
+
+The forced host wrapper measured **0.909x** pinned PDAL. Every warmup and
+measured output was the same 790,955,889 bytes with SHA-256
+`ff14463744dbe9ddd2f1d10271d278a7e41478e254d96a0780bda9d7aa1da2fe`;
+status, stdout, and stderr also matched. The raw report is
+`build/benchmarks/host-stats-22m-diagnostic-dirty.json`.
+
+This is a negative selection result, not an accepted speed claim. Automatic
+host replacement is disabled; option-free execution keeps pinned PDAL for the
+stats stage while qualified adjacent regions may remain native. CUDA runtime
+and break-even measurements are still required on the RTX 4090.
+
+A separate one-warmup/three-sample trial after applying that selection rule
+measured option-free PDG at 5.848450 s versus its interleaved oracle at
+5.823799 s, or 0.996x. All artifacts retained the same hash. This confirms the
+default delegates the unqualified stage with only process-selection overhead;
+the raw report is
+`build/benchmarks/host-stats-22m-default-diagnostic-dirty.json`.
+
+## Unaccepted diagnostic — exact grid/BVH G1 selection matrix
+
+- Recorded: 2026-08-07 06:43:37 UTC
+- Commit: `1b1cf8187c24c0ff7e63d0986dd959dd2b2838b4`; dirty development
+  snapshot, so this is not eligible for a numbered benchmark checkpoint
+- Machine: NVIDIA GeForce RTX 4090, SM 8.9, 25,280,839,680 bytes; driver
+  610.43.03, CUDA runtime/toolkit 13.3
+- Mode/build: exact, Release, GCC 16.1.1, `-O3 -DNDEBUG`
+- Workload: deterministic synthetic uniform-ALS, clustered-TLS, and
+  mixed-density point sets; `k=16`; reusable index already resident
+- Protocol: two warmups and seven measured samples per backend, alternating
+  grid-first and BVH-first order; medians below are CUDA-event query time
+
+Every row first compared the complete result buffer and status buffer from the
+uniform grid and Morton BVH byte-for-byte. All comparisons passed, including
+ordered neighbor-dependent means and all six ordered covariance coefficients.
+
+| Profile/query | Points | Selector | Grid median | BVH median | Measured winner |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Uniform ALS / mean distance | 1,048,576 | grid | 55.471 ms | 1,141.179 ms | grid, 20.573x |
+| Uniform ALS / covariance | 1,048,576 | grid | 56.550 ms | 1,140.486 ms | grid, 20.168x |
+| Clustered TLS / mean distance | 262,144 | grid | 48.753 ms | 61.584 ms | grid, 1.263x |
+| Clustered TLS / covariance | 262,144 | grid | 49.141 ms | 62.696 ms | grid, 1.276x |
+| Clustered TLS / mean distance | 524,288 | Morton BVH | 239.776 ms | 158.995 ms | BVH, 1.508x |
+| Clustered TLS / covariance | 524,288 | Morton BVH | 242.740 ms | 158.429 ms | BVH, 1.532x |
+| Clustered TLS / mean distance | 1,048,576 | Morton BVH | 564.256 ms | 406.034 ms | BVH, 1.390x |
+| Clustered TLS / covariance | 1,048,576 | Morton BVH | 563.410 ms | 408.374 ms | BVH, 1.380x |
+| Mixed density / mean distance | 1,048,576 | grid | 617.267 ms | 1,251.376 ms | grid, 2.027x |
+| Mixed density / covariance | 1,048,576 | grid | 617.171 ms | 1,241.313 ms | grid, 2.011x |
+
+The original evenly spaced occupancy probe selected BVH for the 65,536-point
+clustered and mixed cases even though grid was faster. It also aliases
+periodically ordered sources. The corrected selector uses deterministic hashed
+sample positions and selects BVH only when the sample shows broad clustering
+and estimates a hot cell with at least 2,048 points. It chooses the measured
+winner at every point in the table. Persistent storage at 1,048,576 points was
+29,360,128 bytes for grid and 54,525,928 bytes for this power-of-two BVH; the
+planner retains its conservative 76-byte/point non-power-of-two bound.
+
+The raw reports are
+`build/benchmarks/pdg-spatial-g1-{uniform-als,clustered-tls,mixed-density}-*.json`.
+Their SHA-256 hashes can be regenerated with
+`sha256sum build/benchmarks/pdg-spatial-g1-*.json`; the ten reports are retained
+with this development build. This remains an unaccepted diagnostic because the
+tree was dirty, the profiles are synthetic, and the run has no complete PDAL
+process baseline. A clean-tree real-corpus and end-to-end neighborhood matrix
+is still required before G1 or any stage speedup is accepted.
+
+## Unaccepted diagnostic — exact CUDA `filters.expressionstats`
+
+- Recorded: 2026-08-07 09:30:42 UTC
+- Commit: `1b1cf8187c24c0ff7e63d0986dd959dd2b2838b4`; dirty development
+  snapshot `ae892ae30fa04b1b34faad325089d0432026469c482dc1f8e48e6ee217db83f3`,
+  so this is not eligible for a numbered benchmark checkpoint
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090, driver 610.43.03,
+  CUDA 13.3, Release `-O3 -DNDEBUG`, NVMe/ext4, CPU governor `powersave`
+- Pipeline: three expression statistics over `Classification`, `Intensity`,
+  `ReturnNumber`, and `NumberOfReturns`; template SHA-256
+  `99d71c707276a38a0c6e034e1d2fcadc7d18ab7330f6116233cfb2940501948f`
+- Exactness protocol: frozen wall clock, alternating executable order,
+  identical status/stdout/stderr, and identical output size/SHA-256 for every
+  warm-up and measured artifact
+
+The repeated crossover sample used the first 1,000,000 points of the ADKLR
+ALS tile (36,002,265 bytes, SHA-256
+`c7e2f2fcae85f0e5c5d2853b0af92f1bc30a5293b7e39fbb85b49094b5985b2a`),
+with two warm-ups and ten measured samples per executable:
+
+| Executable | Median | p5 | p95 | M points/s |
+| --- | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 0.797752 s | 0.792126 s | 0.819043 s | 1.2535 |
+| PDG forced CUDA | 0.633355 s | 0.611448 s | 0.651635 s | 1.5789 |
+| PDG forced host | 0.779113 s | 0.775437 s | 0.786612 s | 1.2835 |
+
+Forced CUDA is **1.260x** pinned PDAL and approximately **1.230x** the
+optimized PDG host path at this size. Every artifact is 36,002,265 bytes with
+SHA-256
+`6b686f2dc515e68b97610f41e579e5cb6e7cd2fd586d2d563ea6f7fc91b8bf57`.
+At 250,000 points, a one-shot probe measured only 0.702x pinned PDAL, so small
+inputs must remain on host.
+
+Independent larger one-shot diagnostics broaden the format and corpus check:
+
+| Corpus | Format | Points | Pinned PDAL | Forced CUDA | Speedup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ADKLR ALS | LAS 1.4/6 | 21,970,934 | 15.585881 s | 6.642444 s | 2.346x |
+| snow-road-twin RGB/NIR | LAS | 5,114,283 | 3.913759 s | 2.048268 s | 1.911x |
+| VEIL Flatirons | LAZ | 36,772,046 | 26.275503 s | 11.062169 s | 2.375x |
+
+The full ADKLR and VEIL outputs are respectively 790,955,889 bytes at SHA-256
+`ff14463744dbe9ddd2f1d10271d278a7e41478e254d96a0780bda9d7aa1da2fe`
+and 1,323,795,923 bytes at SHA-256
+`2639d99d6be5d3ca24d3893a6918500f5c58e316f1fbb541f5d86edc41cd7ba4`.
+Raw reports are
+`build/benchmarks/expressionstats-{adklr-1m-cuda-dirty-10x,adklr-1m-host-dirty-10x,adklr-22m-cuda-dirty-trial,snow-road-5m-cuda-dirty-trial,veil-flatirons-36m-cuda-dirty-trial}.json`.
+
+This is a positive diagnostic gate, not an accepted speed claim or production
+selector threshold. A clean-tree repeated benchmark and profile remain
+required. Standalone `filters.stats` and option-free `filters.info` were also
+measured rather than promoted: their 21,970,934-point forced-CUDA trials were
+exact but only 0.468x and 0.859x pinned PDAL, so their immediate optimization
+target is plan residency/fusion, not automatic standalone GPU execution.
+
+## Unaccepted diagnostic — exact global ordering and multi-view publication
+
+- Recorded: 2026-08-07 09:52:45 UTC
+- Commit: `1b1cf8187c24c0ff7e63d0986dd959dd2b2838b4`; dirty development
+  snapshot `82ed403ffc05baed9ec83e61f753b04de31c13d52a207f5bfd3a030e01816a1b`,
+  so this is not eligible for a numbered benchmark checkpoint
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090, driver 610.43.03,
+  CUDA 13.3, Release `-O3 -DNDEBUG`, NVMe/ext4, CPU governor `powersave`
+- Exactness: every warm-up and measured process must match status, streams,
+  and the complete output artifact set. For numbered writers the runner hashes
+  every logical filename/size/content tuple and a canonical manifest; missing,
+  extra, renumbered, or byte-different files invalidate the report.
+
+At 250,000 points every forced CUDA path is exact but loses once transfer,
+PointView construction, and publication are included:
+
+| Stage | Output artifacts | CUDA/PDAL |
+| --- | ---: | ---: |
+| Stable sort | 1 | 0.477x |
+| Ordinary Morton | 1 | 0.524x |
+| Groupby | 3 | 0.331x |
+| Returns + merge | 1 | 0.378x |
+| Divider, 17 views | 17 | 0.358x |
+| Splitter | 10 | 0.355x |
+
+At 21,970,934 points the same real ADKLR ALS tile produces this selection
+matrix. The groupby, divider, and splitter manifests contain four, 17, and 49
+exact output files respectively.
+
+| Stage | Forced CUDA/PDAL | Selection outcome |
+| --- | ---: | --- |
+| Stable sort | 1.850x one-shot | compare against optimized host |
+| Ordinary Morton | 1.936x | positive device candidate |
+| Groupby | 0.913x | host standalone |
+| Returns + merge | 0.982x | host standalone |
+| Divider | 0.952x | host standalone |
+| Splitter | 0.932x | host standalone |
+
+Repeated sort trials reject a standalone GPU selector. With one warm-up and
+five measured samples, CUDA is 5.215134 s versus its 9.429862 s oracle
+(1.808x), while PDG host is 5.294636 s versus its 9.510529 s oracle (1.796x).
+The approximately 0.7% CUDA edge is below a safe margin, and at 4,000,000
+points ten-sample medians favor PDG host: 1.593x PDAL versus 1.375x for CUDA.
+Device sort remains valuable only when a resident plan avoids the standalone
+publication boundary.
+
+Ordinary Morton is materially different. The 4,000,000-point LAS 1.4/7 prefix
+is 144,002,265 bytes with SHA-256
+`4d260e0ec12c3ba8370efea72ad1c3eb5b7c681cfd8b40637df9fe35749d87f5`.
+One warm-up and five measured samples per executable give:
+
+| Executable | Median | p5 | p95 | M points/s |
+| --- | ---: | ---: | ---: | ---: |
+| Pinned PDAL (CUDA interleave) | 2.190322 s | 2.172174 s | 2.202326 s | 1.8262 |
+| PDG forced CUDA | 1.479006 s | 1.447681 s | 1.528715 s | 2.7045 |
+| Pinned PDAL (host interleave) | 2.271032 s | 2.252180 s | 2.288305 s | 1.7613 |
+| PDG forced host | 2.222121 s | 2.201212 s | 2.232617 s | 1.8001 |
+
+CUDA is **1.481x** its pinned-PDAL baseline and approximately **1.50x** the
+PDG host median. Every output is 144,002,265 bytes with SHA-256
+`c05224b327f318d48882826d5bc781f9fd6b7687e34f727a1d4b2f7a1ad08deb`.
+A 1,000,000-point one-shot trial is only 1.052x PDAL, so a release selector
+must retain a conservative size margin.
+
+Independent exact one-shot Morton trials corroborate the device result:
+
+| Corpus/mode | Points | CUDA/PDAL | PDG host/PDAL where measured |
+| --- | ---: | ---: | ---: |
+| ADKLR ordinary LAS | 21,970,934 | 1.936x | 0.961x |
+| snow-road-twin ordinary LAS | 5,114,283 | 1.578x | — |
+| VEIL ordinary LAZ | 36,772,046 | 2.032x | — |
+| ADKLR reverse LAS | 4,000,000 | 1.682x | 0.997x |
+
+Raw reports are retained as
+`build/benchmarks/{sort,morton,groupby,returns,divider,splitter}-adklr-*-dirty-*.json`
+plus `morton-{reverse-adklr-4m,snow-road-5m,veil-flatirons-36m}-cuda-dirty-trial.json`.
+This remains diagnostic evidence because the tree is dirty and no accepted
+profile accompanies it. Clean-tree repetition and profile evidence are still
+required before an automatic Morton threshold is enabled.

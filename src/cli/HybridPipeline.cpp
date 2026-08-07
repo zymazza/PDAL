@@ -5,10 +5,12 @@
 #include <pdal/Log.hpp>
 #include <pdal/PDALUtils.hpp>
 #include <pdal/PipelineManager.hpp>
+#include <pdal/util/FileUtils.hpp>
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <sstream>
 #include <string>
@@ -19,8 +21,33 @@ namespace pdg::cli
 
 std::optional<int> tryHybridPipeline(int argc, char** argv)
 {
-    if (argc != 3 || std::string_view(argv[1]) != "pipeline" ||
+    if (argc < 3 || std::string_view(argv[1]) != "pipeline" ||
         std::getenv("PDG_DISABLE_HYBRID"))
+        return std::nullopt;
+
+    bool forceStream = false;
+    bool forceStandard = false;
+    std::string metadataFile;
+    for (int index = 3; index < argc; ++index)
+    {
+        const std::string_view option(argv[index]);
+        if (option == "--stream")
+            forceStream = true;
+        else if (option == "--nostream")
+            forceStandard = true;
+        else if (option == "--metadata")
+        {
+            if (++index >= argc)
+                return std::nullopt;
+            metadataFile = argv[index];
+        }
+        else if (option.starts_with("--metadata="))
+            metadataFile =
+                option.substr(std::string_view("--metadata=").size());
+        else
+            return std::nullopt;
+    }
+    if (forceStream && forceStandard)
         return std::nullopt;
 
     const std::filesystem::path path(argv[2]);
@@ -41,13 +68,22 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
     HybridPipelineRewrite rewritten;
     try
     {
-        rewritten = rewriteHybridPipeline(text);
+        const bool enableExperimentalReplacements =
+            std::getenv("PDG_REQUIRE_HYBRID") ||
+            std::getenv("PDG_REQUIRE_STREAMING_HYBRID") ||
+            std::getenv("PDG_REQUIRE_CUDA_HYBRID") ||
+            std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+        rewritten = rewriteHybridPipeline(text, !metadataFile.empty(),
+                                          enableExperimentalReplacements);
     }
-    catch (const std::exception&)
+    catch (const std::exception& exception)
     {
+        if (std::getenv("PDG_DEBUG_HYBRID"))
+            std::cerr << "pdg: hybrid rewrite failed: " << exception.what()
+                      << '\n';
         return std::nullopt;
     }
-    if (!rewritten.pointProgramRegions || !rewritten.linearPipeline ||
+    if (!rewritten.replacementRegions || !rewritten.linearPipeline ||
         rewritten.hasUnstableInputOrderRegion)
         return std::nullopt;
 
@@ -66,8 +102,11 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
         original.prepare();
         originalStreamable = original.pipelineStreamable();
     }
-    catch (const std::exception&)
+    catch (const std::exception& exception)
     {
+        if (std::getenv("PDG_DEBUG_HYBRID"))
+            std::cerr << "pdg: original hybrid validation failed: "
+                      << exception.what() << '\n';
         return std::nullopt;
     }
 
@@ -76,7 +115,12 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
     // Retain the coverage flag as a conservative envelope check.
     if (originalStreamable && !rewritten.standardModeRewriteIsExact)
         return std::nullopt;
+    if (!originalStreamable &&
+        rewritten.standardModeRequiresPointCountValidation)
+        return std::nullopt;
     if (std::getenv("PDG_REQUIRE_STREAMING_HYBRID") && !originalStreamable)
+        return std::nullopt;
+    if (forceStream && !originalStreamable)
         return std::nullopt;
 
     try
@@ -92,8 +136,11 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
             return std::nullopt;
         prepared.prepare();
     }
-    catch (const std::exception&)
+    catch (const std::exception& exception)
     {
+        if (std::getenv("PDG_DEBUG_HYBRID"))
+            std::cerr << "pdg: rewritten hybrid validation failed: "
+                      << exception.what() << '\n';
         return std::nullopt;
     }
 
@@ -101,16 +148,31 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
     {
         constexpr pdal::point_count_t StreamBatchPoints = 131072U;
         pdal::PipelineManager manager(StreamBatchPoints);
-        manager.setLog(pdal::Log::makeLog("PDAL", "stderr"));
+        // Match the upstream `pdal pipeline` kernel's observable log leader.
+        manager.setLog(pdal::Log::makeLog("pdal pipeline", "stderr"));
         std::istringstream pipeline(rewritten.json);
         manager.readPipeline(pipeline);
         if (!manager.hasReader())
             throw pdal::pdal_error("Pipeline does not start with a reader.");
-        const pdal::PipelineManager::ExecResult result =
-            manager.execute(pdal::ExecMode::PreferStream);
+        pdal::ExecMode mode = originalStreamable ? pdal::ExecMode::PreferStream
+                                                 : pdal::ExecMode::Standard;
+        if (forceStream)
+            mode = pdal::ExecMode::Stream;
+        else if (forceStandard)
+            mode = pdal::ExecMode::Standard;
+        const pdal::PipelineManager::ExecResult result = manager.execute(mode);
         if (result.m_mode == pdal::ExecMode::None)
             throw pdal::pdal_error(
                 "Couldn't run pipeline in requested execution mode.");
+        if (!metadataFile.empty())
+        {
+            std::ostream* output = pdal::Utils::createFile(metadataFile, false);
+            if (!output)
+                throw pdal::pdal_error("Can't open file '" + metadataFile +
+                                       "' for metadata output.");
+            pdal::Utils::toJSON(manager.getMetadata(), *output);
+            pdal::Utils::closeFile(output);
+        }
         return 0;
     }
     catch (const std::exception& exception)

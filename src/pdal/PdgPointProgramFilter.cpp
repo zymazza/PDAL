@@ -8,6 +8,8 @@
 #include <pdg/PointBatch.hpp>
 #include <pdg/stages/Assign.hpp>
 #include <pdg/stages/Expression.hpp>
+#include <pdg/stages/Ordinal.hpp>
+#include <pdg/stages/Transformation.hpp>
 
 #include <pdal/Filter.hpp>
 #include <pdal/PointRef.hpp>
@@ -15,6 +17,8 @@
 #include <pdal/util/ProgramArgs.hpp>
 
 #include <pdal/BatchStreamable.hpp>
+
+#include "PdgNeighborhood.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -25,8 +29,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -46,8 +52,8 @@ class UnsupportedDeviceProgram final : public std::runtime_error
 {
 public:
     UnsupportedDeviceProgram()
-        : std::runtime_error(
-              "point program is outside the exact CUDA expression envelope")
+        : std::runtime_error("point program is outside the exact CUDA "
+                             "execution envelope")
     {
     }
 };
@@ -199,6 +205,25 @@ class PdgPointProgramFilter final : public Filter, public BatchStreamable
 public:
     std::string getName() const override
     {
+        // A one-stage region must retain the public stage name so pipeline
+        // metadata and log attribution remain byte-for-byte compatible. The
+        // private registration name is used only for genuinely fused regions.
+        try
+        {
+            if (!m_programText.empty())
+            {
+                const Json stages = Json::parse(m_programText);
+                if (stages.is_array() && stages.size() == 1U &&
+                    stages.front().is_object() &&
+                    stages.front().contains("type") &&
+                    stages.front().at("type").is_string())
+                    return stages.front().at("type").get<std::string>();
+            }
+        }
+        catch (const Json::exception&)
+        {
+            // initialize() owns the exact diagnostic for malformed programs.
+        }
         return std::string(pdg::HybridPointProgramStage);
     }
 
@@ -213,11 +238,18 @@ private:
         bool written = false;
     };
 
-    using Operation = std::variant<pdg::AssignProgram, pdg::PredicateProgram>;
+    using Operation =
+        std::variant<pdg::AssignProgram, pdg::PredicateProgram,
+                     pdg::OrdinalProgram, pdg::TransformationProgram>;
+    using OperationStates = std::vector<std::optional<pdg::OrdinalState>>;
 
     void addArgs(ProgramArgs& args) override
     {
         args.add("program", "Internal fused PDG point program", m_programText);
+        args.add("pdg_neighborhood_region_id",
+                 "Internal resident neighborhood region identifier",
+                 m_neighborhoodRegion, std::uint64_t(0))
+            .setHidden();
     }
 
     void initialize() override
@@ -235,7 +267,17 @@ private:
             throwError("internal point program must be a nonempty array");
     }
 
-    void addDimensions(PointLayoutPtr layout) override
+    void addDimensions(PointLayoutPtr) override
+    {
+        // Upstream assign registers new destinations from prepared(), while
+        // ferry registers them from addDimensions(). A fused region can
+        // contain either and can depend on a custom dimension created by an
+        // earlier region during prepared(). Defer compilation and binding to
+        // prepared() so earlier regions are visible without exposing this
+        // region's new dimensions to intervening initialize() metadata.
+    }
+
+    void compileProgram(PointLayoutPtr layout)
     {
         m_dimensions = std::make_unique<pdg::DimensionRegistry>();
         for (Dimension::Id id : layout->dims())
@@ -275,6 +317,7 @@ private:
         m_program = {};
         m_operations.clear();
         m_hasPredicate = false;
+        m_hasTransformation = false;
         pdg::AssignProgram pendingAssignments;
         const auto flushAssignments = [&]
         {
@@ -329,11 +372,41 @@ private:
                 m_operations.emplace_back(*predicate);
                 m_hasPredicate = true;
             }
+            else if (const auto* ordinal = std::get_if<pdg::OrdinalProgram>(
+                         &stages[index].payload))
+            {
+                flushAssignments();
+                m_operations.emplace_back(*ordinal);
+                m_hasPredicate = true;
+            }
+            else if (const auto* transformation =
+                         std::get_if<pdg::TransformationProgram>(
+                             &stages[index].payload))
+            {
+                flushAssignments();
+                m_operations.emplace_back(*transformation);
+                m_hasTransformation = true;
+            }
             else
                 throwError("internal point program contains an unsupported "
                            "stage");
         }
         flushAssignments();
+
+        // Upstream assign/ferry stages register newly written dimensions from
+        // prepared(), after every stage has completed initialize(). Defer the
+        // layout mutation to the same phase so an intervening metadata stage
+        // observes the original schema during initialize().
+    }
+
+    void prepared(PointTableRef table) override
+    {
+        compileProgram(table.layout());
+        bindDimensions(table.layout());
+    }
+
+    void bindDimensions(PointLayoutPtr layout)
+    {
 
         for (pdg::DimensionId id : m_program.writes)
         {
@@ -374,10 +447,30 @@ private:
         for (pdg::DimensionId id : m_program.writes)
             appendBinding(id, true);
         for (const Operation& operation : m_operations)
+        {
             if (const auto* predicate =
                     std::get_if<pdg::PredicateProgram>(&operation))
                 for (pdg::DimensionId id : predicate->reads)
                     appendBinding(id, false);
+            else if (std::holds_alternative<pdg::TransformationProgram>(
+                         operation))
+            {
+                for (const pdg::StandardDimension dimension :
+                     {pdg::StandardDimension::X, pdg::StandardDimension::Y,
+                      pdg::StandardDimension::Z})
+                {
+                    const pdg::DimensionId id(dimension);
+                    appendBinding(id, true);
+                    const auto binding =
+                        std::find_if(m_bindings.begin(), m_bindings.end(),
+                                     [&](const Binding& candidate)
+                                     { return candidate.pdgId == id; });
+                    if (binding->physicalType != pdg::DimensionType::Double)
+                        throwError("transformation requires double XYZ "
+                                   "columns");
+                }
+            }
+        }
 
         m_compactionColumns.clear();
         for (const Binding& binding : m_bindings)
@@ -405,7 +498,8 @@ private:
             std::find(m_program.writes.begin(), m_program.writes.end(), y) !=
                 m_program.writes.end() ||
             std::find(m_program.writes.begin(), m_program.writes.end(), z) !=
-                m_program.writes.end();
+                m_program.writes.end() ||
+            m_hasTransformation;
         m_hasWrites =
             std::any_of(m_bindings.begin(), m_bindings.end(),
                         [](const Binding& binding) { return binding.written; });
@@ -556,31 +650,106 @@ private:
                     table.setSkip(pointId);
     }
 
+    OperationStates makeOrdinalStates(pdg::OrdinalMode mode,
+                                      std::uint64_t inputTotal) const
+    {
+        OperationStates states(m_operations.size());
+        std::uint64_t currentTotal = inputTotal;
+        bool dataDependentCount = false;
+        for (std::size_t index = 0; index < m_operations.size(); ++index)
+        {
+            const Operation& operation = m_operations[index];
+            if (std::holds_alternative<pdg::PredicateProgram>(operation))
+            {
+                dataDependentCount = true;
+                continue;
+            }
+            const auto* ordinal = std::get_if<pdg::OrdinalProgram>(&operation);
+            if (!ordinal)
+                continue;
+            if (mode == pdg::OrdinalMode::Standard && dataDependentCount)
+                throw std::invalid_argument(
+                    "standard ordinal stage follows a data-dependent "
+                    "predicate inside one fused region");
+            states[index] = pdg::makeOrdinalState(*ordinal, mode, currentTotal);
+            if (mode == pdg::OrdinalMode::Standard)
+                currentTotal =
+                    pdg::ordinalStandardOutputCount(*ordinal, currentTotal);
+        }
+        return states;
+    }
+
+    void emitTailWarnings(std::uint64_t inputTotal) const
+    {
+        std::uint64_t currentTotal = inputTotal;
+        bool dataDependentCount = false;
+        for (const Operation& operation : m_operations)
+        {
+            if (std::holds_alternative<pdg::PredicateProgram>(operation))
+            {
+                dataDependentCount = true;
+                continue;
+            }
+            const auto* ordinal = std::get_if<pdg::OrdinalProgram>(&operation);
+            if (!ordinal)
+                continue;
+            if (dataDependentCount)
+                throw std::invalid_argument(
+                    "tail warning requires a known fused-region point count");
+            if (ordinal->kind == pdg::OrdinalKind::Tail &&
+                ordinal->count > currentTotal)
+                std::cerr << "(pdal pipeline filters.tail Warning) Requested "
+                             "number of points (count="
+                          << ordinal->count
+                          << ") exceeds number of available points.\n";
+            currentTotal =
+                pdg::ordinalStandardOutputCount(*ordinal, currentTotal);
+        }
+    }
+
     pdg::PointBatch* executeHostOperations(pdg::PointBatch& first,
                                            pdg::PointBatch* second,
-                                           std::uint8_t* keep) const
+                                           std::uint8_t* keep,
+                                           OperationStates& states) const
     {
         pdg::PointBatch* active = &first;
         pdg::PointBatch* spare = second;
-        for (const Operation& operation : m_operations)
+        for (std::size_t index = 0; index < m_operations.size(); ++index)
         {
+            const Operation& operation = m_operations[index];
             if (const auto* assignments =
                     std::get_if<pdg::AssignProgram>(&operation))
                 pdg::executeAssign(*active, *assignments);
-            else
+            else if (const auto* predicate =
+                         std::get_if<pdg::PredicateProgram>(&operation))
             {
-                const auto& predicate =
-                    std::get<pdg::PredicateProgram>(operation);
-                pdg::evaluatePredicate(*active, predicate, keep);
+                pdg::evaluatePredicate(*active, *predicate, keep);
                 static_cast<void>(pdg::compactPointBatch(
                     *active, *spare, m_compactionColumns, keep));
                 std::swap(active, spare);
             }
+            else if (const auto* ordinal =
+                         std::get_if<pdg::OrdinalProgram>(&operation))
+            {
+                if (!states[index])
+                    throw std::logic_error(
+                        "ordinal operation state is missing");
+                pdg::evaluateOrdinal(*active, *ordinal, *states[index], keep);
+                static_cast<void>(pdg::compactPointBatch(
+                    *active, *spare, m_compactionColumns, keep));
+                std::swap(active, spare);
+            }
+            else if (const auto* transformation =
+                         std::get_if<pdg::TransformationProgram>(&operation))
+                pdg::executeTransformation(*active, *transformation);
+            else
+                throw std::logic_error("unknown host point operation");
         }
         return active;
     }
 
-    void executeHost(PointView& view, PointView* output)
+    void executeHost(PointView& view, PointView* output,
+                     OperationStates& states)
     {
         const std::size_t capacity =
             std::min<std::size_t>(view.size(), 1U << 20U);
@@ -607,7 +776,8 @@ private:
             gather(view, offset, count, first);
             initializeIndexes(first, count);
             pdg::PointBatch* active = executeHostOperations(
-                first, second.get(), keep.empty() ? nullptr : keep.data());
+                first, second.get(), keep.empty() ? nullptr : keep.data(),
+                states);
             scatter(view, offset, count, *active, output);
         }
     }
@@ -615,29 +785,47 @@ private:
 #if PDG_HAS_CUDA
     pdg::PointBatch* executeDeviceOperations(pdg::PointBatch& first,
                                              pdg::PointBatch* second,
-                                             std::uint8_t* keep) const
+                                             std::uint8_t* keep,
+                                             OperationStates& states) const
     {
         pdg::PointBatch* active = &first;
         pdg::PointBatch* spare = second;
-        for (const Operation& operation : m_operations)
+        for (std::size_t index = 0; index < m_operations.size(); ++index)
         {
+            const Operation& operation = m_operations[index];
             if (const auto* assignments =
                     std::get_if<pdg::AssignProgram>(&operation))
                 pdg::executeAssign(*active, *assignments);
-            else
+            else if (const auto* predicate =
+                         std::get_if<pdg::PredicateProgram>(&operation))
             {
-                const auto& predicate =
-                    std::get<pdg::PredicateProgram>(operation);
-                pdg::evaluatePredicate(*active, predicate, keep);
+                pdg::evaluatePredicate(*active, *predicate, keep);
                 static_cast<void>(pdg::compactPointBatch(
                     *active, *spare, m_compactionColumns, keep));
                 std::swap(active, spare);
             }
+            else if (const auto* ordinal =
+                         std::get_if<pdg::OrdinalProgram>(&operation))
+            {
+                if (!states[index])
+                    throw std::logic_error(
+                        "ordinal operation state is missing");
+                pdg::evaluateOrdinal(*active, *ordinal, *states[index], keep);
+                static_cast<void>(pdg::compactPointBatch(
+                    *active, *spare, m_compactionColumns, keep));
+                std::swap(active, spare);
+            }
+            else if (const auto* transformation =
+                         std::get_if<pdg::TransformationProgram>(&operation))
+                pdg::executeTransformation(*active, *transformation);
+            else
+                throw std::logic_error("unknown device point operation");
         }
         return active;
     }
 
-    void executeCuda(PointView& view, PointView* output)
+    void executeCuda(PointView& view, PointView* output,
+                     OperationStates& states)
     {
         const std::size_t capacity = std::min<std::size_t>(
             view.size(), configuredChunkPoints(1U << 17U));
@@ -672,9 +860,19 @@ private:
                 if (!pdg::assignSupportsExactDevice(first, *assignments))
                     throw UnsupportedDeviceProgram();
             }
-            else if (!pdg::predicateSupportsExactDevice(
-                         first, std::get<pdg::PredicateProgram>(operation)))
-                throw UnsupportedDeviceProgram();
+            else if (const auto* predicate =
+                         std::get_if<pdg::PredicateProgram>(&operation))
+            {
+                if (!pdg::predicateSupportsExactDevice(first, *predicate))
+                    throw UnsupportedDeviceProgram();
+            }
+            else if (const auto* transformation =
+                         std::get_if<pdg::TransformationProgram>(&operation))
+            {
+                if (!pdg::transformationSupportsExactDevice(first,
+                                                            *transformation))
+                    throw UnsupportedDeviceProgram();
+            }
         }
         const cudaStream_t stream =
             static_cast<cudaStream_t>(device->nativeStreamHandle());
@@ -704,7 +902,7 @@ private:
             auto* keepBytes =
                 keep ? static_cast<std::uint8_t*>(keep->data()) : nullptr;
             pdg::PointBatch* active =
-                executeDeviceOperations(first, second.get(), keepBytes);
+                executeDeviceOperations(first, second.get(), keepBytes, states);
             staging.setSize(active->size());
             for (const Binding& binding : m_bindings)
             {
@@ -745,6 +943,7 @@ private:
         m_streamHostFirst.reset();
         m_streamHostMemory.reset();
         m_streamHostKeep.clear();
+        m_streamOrdinalStates.clear();
         m_streamPointStride = 0;
         m_streamReady = false;
         m_streamUseCuda = false;
@@ -824,10 +1023,20 @@ private:
                                                     *assignments))
                     return false;
             }
-            else if (!pdg::predicateSupportsExactDevice(
-                         *m_streamDeviceFirst,
-                         std::get<pdg::PredicateProgram>(operation)))
-                return false;
+            else if (const auto* predicate =
+                         std::get_if<pdg::PredicateProgram>(&operation))
+            {
+                if (!pdg::predicateSupportsExactDevice(*m_streamDeviceFirst,
+                                                       *predicate))
+                    return false;
+            }
+            else if (const auto* transformation =
+                         std::get_if<pdg::TransformationProgram>(&operation))
+            {
+                if (!pdg::transformationSupportsExactDevice(
+                        *m_streamDeviceFirst, *transformation))
+                    return false;
+            }
         }
         return true;
     }
@@ -861,8 +1070,8 @@ private:
             m_streamDeviceKeep
                 ? static_cast<std::uint8_t*>(m_streamDeviceKeep->data())
                 : nullptr;
-        pdg::PointBatch* active =
-            executeDeviceOperations(first, m_streamDeviceSecond.get(), keep);
+        pdg::PointBatch* active = executeDeviceOperations(
+            first, m_streamDeviceSecond.get(), keep, m_streamOrdinalStates);
         staging.setSize(active->size());
         for (const Binding& binding : m_bindings)
         {
@@ -938,8 +1147,8 @@ private:
             m_streamDeviceKeep
                 ? static_cast<std::uint8_t*>(m_streamDeviceKeep->data())
                 : nullptr;
-        pdg::PointBatch* active =
-            executeDeviceOperations(first, m_streamDeviceSecond.get(), keep);
+        pdg::PointBatch* active = executeDeviceOperations(
+            first, m_streamDeviceSecond.get(), keep, m_streamOrdinalStates);
         const std::uint64_t* outputPointIds =
             m_hasPredicate ? active->data<std::uint64_t>(m_indexId)
                            : devicePointIds;
@@ -995,6 +1204,8 @@ private:
         auto* streamTable = dynamic_cast<StreamPointTable*>(&table);
         if (!streamTable)
             return;
+        m_streamOrdinalStates =
+            makeOrdinalStates(pdg::OrdinalMode::Streaming, 0);
         const std::size_t capacity =
             static_cast<std::size_t>(streamTable->capacity());
         if (!capacity)
@@ -1114,7 +1325,8 @@ private:
         initializeIndexes(*m_streamHostFirst, points);
         pdg::PointBatch* active = executeHostOperations(
             *m_streamHostFirst, m_streamHostSecond.get(),
-            m_streamHostKeep.empty() ? nullptr : m_streamHostKeep.data());
+            m_streamHostKeep.empty() ? nullptr : m_streamHostKeep.data(),
+            m_streamOrdinalStates);
         scatter(table, pointLimit, points, *active);
     }
 
@@ -1129,6 +1341,12 @@ private:
             if (requireCuda)
                 throwError("required exact CUDA hybrid point-program path "
                            "received an empty view");
+            if (!m_operations.empty())
+            {
+                static_cast<void>(makeOrdinalStates(pdg::OrdinalMode::Standard,
+                                                    view->size()));
+                emitTailWarnings(view->size());
+            }
             if (!m_hasPredicate)
                 result.insert(view);
             return result;
@@ -1139,16 +1357,23 @@ private:
             return result;
         }
 
+        OperationStates ordinalStates =
+            makeOrdinalStates(pdg::OrdinalMode::Standard, view->size());
+        emitTailWarnings(view->size());
+
         const bool forceCuda =
             requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
-        const bool automaticCuda = !m_hasPredicate &&
+        const bool automaticCuda = !m_hasPredicate && !m_hasTransformation &&
                                    !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
                                    preferCuda(view->size(), m_program);
         PointViewPtr output = m_hasPredicate ? view->makeNew() : view;
         bool usedCuda = false;
 #if PDG_HAS_CUDA
+        if (m_neighborhoodRegion && !m_hasPredicate && !m_hasTransformation)
+            usedCuda = pdg_detail::tryCudaResidentAssignments(
+                *view, m_neighborhoodRegion, m_program, requireCuda);
         bool deviceAvailable = false;
-        if (forceCuda || automaticCuda)
+        if (!usedCuda && (forceCuda || automaticCuda))
         {
             try
             {
@@ -1160,11 +1385,12 @@ private:
                     throw;
             }
         }
-        if ((forceCuda || automaticCuda) && deviceAvailable)
+        if (!usedCuda && (forceCuda || automaticCuda) && deviceAvailable)
         {
             try
             {
-                executeCuda(*view, m_hasPredicate ? output.get() : nullptr);
+                executeCuda(*view, m_hasPredicate ? output.get() : nullptr,
+                            ordinalStates);
                 usedCuda = true;
             }
             catch (const UnsupportedDeviceProgram&)
@@ -1175,11 +1401,14 @@ private:
             }
         }
 #endif
+        if (m_neighborhoodRegion && !usedCuda)
+            pdg_detail::clearCudaNeighborhood(*view);
         if (requireCuda && !usedCuda)
             throwError(
                 "required exact CUDA hybrid point-program path was not used");
         if (!usedCuda)
-            executeHost(*view, m_hasPredicate ? output.get() : nullptr);
+            executeHost(*view, m_hasPredicate ? output.get() : nullptr,
+                        ordinalStates);
         if (m_writesCoordinates)
             view->invalidateProducts();
         result.insert(output);
@@ -1187,6 +1416,7 @@ private:
     }
 
     std::string m_programText;
+    std::uint64_t m_neighborhoodRegion = 0;
     Json m_stageNodes;
     std::unique_ptr<pdg::DimensionRegistry> m_dimensions;
     pdg::AssignProgram m_program;
@@ -1199,6 +1429,7 @@ private:
     std::unique_ptr<pdg::PointBatch> m_streamHostFirst;
     std::unique_ptr<pdg::PointBatch> m_streamHostSecond;
     std::vector<std::uint8_t> m_streamHostKeep;
+    OperationStates m_streamOrdinalStates;
     std::unique_ptr<pdg::MemoryResource> m_streamPinnedMemory;
     std::unique_ptr<pdg::MemoryResource> m_streamDeviceMemory;
     std::unique_ptr<pdg::PointBatch> m_streamStaging;
@@ -1211,6 +1442,7 @@ private:
     std::unique_ptr<pdg::Allocation> m_streamPointIdsDevice;
     std::size_t m_streamPointStride = 0;
     bool m_hasPredicate = false;
+    bool m_hasTransformation = false;
     bool m_hasWrites = false;
     bool m_writesCoordinates = false;
     bool m_streamReady = false;

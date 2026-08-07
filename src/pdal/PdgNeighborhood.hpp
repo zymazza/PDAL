@@ -1,0 +1,114 @@
+#pragma once
+
+#include <pdg/index/SpatialIndex.hpp>
+#include <pdg/stages/Assign.hpp>
+#include <pdg/stages/Neighborhood.hpp>
+
+#include <pdal/PointView.hpp>
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace pdal::pdg_detail
+{
+
+enum class EigenStatus
+{
+    Success,
+    CovarianceZero,
+    SolverFailure
+};
+
+struct EigenResult
+{
+    pdg::EigenSystem3d system;
+    EigenStatus status = EigenStatus::Success;
+};
+
+// Planner annotations for a maximal run of compatible neighborhood stages.
+// Region zero is a one-stage, non-retained request.  A nonzero region keeps
+// XYZ, the shared index, and cached eigensystems attached to the PointView
+// until its final stage has received its result.
+struct CudaNeighborhoodRegion
+{
+    std::uint64_t id = 0;
+    std::uint32_t maximumNeighbors = 0;
+    bool reuseExpected = false;
+    bool last = true;
+};
+
+struct CudaNeighborhoodResults
+{
+    std::vector<std::uint8_t> status;
+};
+
+// Internal deterministic backend selector. Test-only force switches exercise
+// both traversal implementations without changing public PDAL options.
+[[nodiscard]] pdg::UniformGridConfig
+selectCudaKnnConfig(const pdg::PointBatch& hostBatch, std::uint8_t dimensions,
+                    std::uint32_t neighbors);
+
+// Shared exact radius execution for radius-bounded PDAL stages. The helper
+// selects whole-view or capacity-bounded core/ghost tiles, owns the one shared
+// grid implementation, and returns results in original PointView order.
+[[nodiscard]] bool tryCudaRadiusCounts(PointView& view, double radius,
+                                       std::vector<std::uint32_t>& counts,
+                                       bool requireCuda);
+[[nodiscard]] bool tryCudaRadiusScaledValues(PointView& view, double radius,
+                                             double factor,
+                                             std::vector<double>& values,
+                                             bool requireCuda);
+
+// The only class allowed to access PointView's opaque fork-internal resident
+// product.  Keeping the product type out of libpdal avoids coupling upstream
+// PointView headers to CUDA or PDG implementation headers.
+class ResidentPointViewAccess
+{
+public:
+    [[nodiscard]] static std::shared_ptr<void> get(const PointView& view);
+    static void set(PointView& view, std::shared_ptr<void> product);
+    static void clear(PointView& view);
+};
+
+// Reproduces pdal::math::computeCovariance and the fixed-size
+// SelfAdjointEigenSolver result without relying on private libpdal symbols.
+[[nodiscard]] EigenResult computeEigenSystem(const PointView& view,
+                                             const PointIdList& neighbors);
+
+// Execute the common exact kNN/covariance/eigensystem backend, project the
+// requested output columns on device, and publish only those columns through
+// the current host PointView boundary. The caller supplies PDAL's actual
+// requested neighbor count, including the query point. Device XYZ, index,
+// eigensystems, and projected columns remain attached across one planned run.
+[[nodiscard]] bool
+tryCudaNormalColumns(PointView& view, std::uint32_t neighbors,
+                     CudaNeighborhoodRegion region, bool alwaysUp,
+                     std::shared_ptr<const CudaNeighborhoodResults>& result,
+                     bool requireCuda);
+[[nodiscard]] bool
+tryCudaEigenvalueColumns(PointView& view, std::uint32_t neighbors,
+                         CudaNeighborhoodRegion region, bool normalize,
+                         std::shared_ptr<const CudaNeighborhoodResults>& result,
+                         bool requireCuda);
+[[nodiscard]] bool tryCudaNnDistanceColumns(PointView& view,
+                                            std::uint32_t neighbors,
+                                            CudaNeighborhoodRegion region,
+                                            pdg::KnnDistanceMode mode,
+                                            bool requireCuda);
+[[nodiscard]] bool tryCudaCovarianceFeatureColumns(
+    PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
+    pdg::EigenvalueMode mode, std::uint32_t features,
+    std::shared_ptr<const CudaNeighborhoodResults>& result, bool requireCuda);
+
+// Execute a following assignment/ferry-only program directly against the
+// retained neighborhood PointBatch. Standard feature columns already on the
+// device are consumed without re-upload. The resident region is closed on
+// success or fallback.
+[[nodiscard]] bool tryCudaResidentAssignments(PointView& view,
+                                              std::uint64_t region,
+                                              const pdg::AssignProgram& program,
+                                              bool requireCuda);
+void clearCudaNeighborhood(PointView& view);
+
+} // namespace pdal::pdg_detail

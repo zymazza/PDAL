@@ -24,6 +24,12 @@ selection, fallback, or public coverage claims.
 6. The PDAL fork is the product. Preserve every configured PDAL command and
    stage while native CUDA coverage grows inside it. Report functional and
    GPU-native coverage separately; never call a host fallback GPU-native.
+7. The final scope is catalog-wide. A temporary upstream fallback preserves
+   usability during development but does not complete a stage. Before claiming
+   a fully GPU-accelerated product, every extant data-parallel stage in an
+   equivalently configured upstream build must have a composable native CUDA
+   path; genuinely GPU-inapplicable bridges require an explicit evidence-backed
+   decision and optimized residency boundaries. See D0019.
 
 The exact-output requirement supersedes the looser order-insensitive and
 numeric-tolerance language in `spec.md`. See decision D0002.

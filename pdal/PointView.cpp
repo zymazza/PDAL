@@ -124,6 +124,23 @@ void PointView::stableSort(Compare comp)
     basic_sort(std::stable_sort<std::vector<PointId>::iterator, PointView::Compare>, comp);
 }
 
+void PointView::applyPermutation(const PointIdList& permutation)
+{
+    if (permutation.size() != size())
+        throw pdal_error("Point view permutation size mismatch.");
+
+    PointIdList reordered(permutation.size());
+    for (size_t i = 0; i < permutation.size(); ++i)
+    {
+        const PointId source = permutation[i];
+        if (source >= size())
+            throw pdal_error("Point view permutation index out of range.");
+        reordered[i] = m_index[source];
+    }
+    for (size_t i = 0; i < reordered.size(); ++i)
+        m_index[i] = reordered[i];
+}
+
 void PointView::calculateBounds(BOX2D& output) const
 {
     for (PointId idx = 0; idx < size(); idx++)
@@ -219,6 +236,7 @@ void PointView::invalidateProducts()
 {
     m_index2.reset();
     m_index3.reset();
+    m_pdgResidentProduct.reset();
     // Should all meshes also be invalidated?
 }
 

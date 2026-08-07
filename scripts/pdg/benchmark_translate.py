@@ -59,6 +59,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--runs", type=positive, default=15)
     parser.add_argument("--warmups", type=nonnegative, default=2)
+    parser.add_argument(
+        "--candidate-mode",
+        choices=("native", "hybrid-host", "hybrid-cuda", "default"),
+        default="native",
+        help=(
+            "candidate execution gate; native preserves the historical "
+            "direct-LAS benchmark behavior"
+        ),
+    )
     parser.add_argument("--frozen-time-library", required=True, type=Path)
     parser.add_argument("--freeze-epoch", type=int, default=1_704_067_200)
     return parser.parse_args()
@@ -297,8 +306,16 @@ def base_environment(oracle: Path, frozen_time_library: Path,
     if result.get("LD_PRELOAD"):
         preload += ":" + result["LD_PRELOAD"]
     result["LD_PRELOAD"] = preload
-    result.pop("PDG_DISABLE_NATIVE", None)
-    result.pop("PDG_REQUIRE_NATIVE", None)
+    for name in (
+        "PDG_DISABLE_NATIVE",
+        "PDG_REQUIRE_NATIVE",
+        "PDG_DISABLE_HYBRID",
+        "PDG_REQUIRE_HYBRID",
+        "PDG_DISABLE_CUDA_HYBRID",
+        "PDG_REQUIRE_CUDA_HYBRID",
+        "PDG_EXPERIMENTAL_CUDA_HYBRID",
+    ):
+        result.pop(name, None)
     return result
 
 
@@ -311,20 +328,91 @@ def pipeline_stages(value: Any) -> list[Any]:
     return stages
 
 
+def output_target(output_path: Path, writer_filename: object) -> tuple[Path, bool]:
+    """Return the isolated writer target and whether it is PDAL-numbered."""
+    if not isinstance(writer_filename, str):
+        raise BenchmarkError("pipeline writer filename must be a string")
+    markers = writer_filename.count("#")
+    if markers > 1:
+        raise BenchmarkError(
+            "benchmark runner supports one numbered-writer marker"
+        )
+    if not markers:
+        return output_path, False
+    return output_path.with_name(
+        f"{output_path.stem}-#{output_path.suffix}"
+    ), True
+
+
+def output_artifact_paths(target: Path, numbered: bool) -> list[Path]:
+    if not numbered:
+        return [target] if target.is_file() else []
+    prefix, suffix = target.name.split("#", 1)
+    result = [
+        path for path in target.parent.iterdir()
+        if path.is_file()
+        and path.name.startswith(prefix)
+        and path.name.endswith(suffix)
+        and len(path.name) > len(prefix) + len(suffix)
+    ]
+    return sorted(result, key=lambda path: path.name)
+
+
+def collect_output_artifacts(target: Path, numbered: bool) -> list[dict[str, Any]]:
+    paths = output_artifact_paths(target, numbered)
+    if not paths:
+        raise BenchmarkError("process produced no output artifacts")
+    artifacts: list[dict[str, Any]] = []
+    prefix = ""
+    suffix = target.suffix
+    if numbered:
+        prefix, suffix = target.name.split("#", 1)
+    for path in paths:
+        logical_name = (
+            path.name[len(prefix):] if numbered else f"<output>{suffix}"
+        )
+        artifacts.append({
+            "name": logical_name,
+            "bytes": path.stat().st_size,
+            "sha256": sha256_file(path),
+        })
+    return artifacts
+
+
+def output_manifest_sha256(artifacts: list[dict[str, Any]]) -> str:
+    return sha256_bytes(json.dumps(
+        artifacts, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8"))
+
+
 def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              environment: dict[str, str],
-             pipeline_template: Any | None) -> dict[str, Any]:
+             pipeline_template: Any | None,
+             candidate_mode: str) -> dict[str, Any]:
     env = environment.copy()
     if label == "candidate":
-        env["PDG_REQUIRE_NATIVE"] = "1"
+        if candidate_mode == "native":
+            env["PDG_REQUIRE_NATIVE"] = "1"
+        elif candidate_mode in ("hybrid-host", "hybrid-cuda"):
+            env["PDG_DISABLE_NATIVE"] = "1"
+            env["PDG_REQUIRE_HYBRID"] = "1"
+            if candidate_mode == "hybrid-host":
+                env["PDG_DISABLE_CUDA_HYBRID"] = "1"
+            else:
+                env["PDG_REQUIRE_CUDA_HYBRID"] = "1"
     invocation = None
+    target = output_path
+    numbered = False
     if pipeline_template is None:
         command = [str(program), "translate", str(input_path), str(output_path)]
     else:
         pipeline = copy.deepcopy(pipeline_template)
         stages = pipeline_stages(pipeline)
         stages[0]["filename"] = str(input_path)
-        stages[-1]["filename"] = str(output_path)
+        target, numbered = output_target(
+            output_path, stages[-1].get("filename")
+        )
+        stages[-1]["filename"] = str(target)
         invocation = output_path.with_suffix(".pipeline.json")
         invocation.write_text(
             json.dumps(pipeline, indent=2, sort_keys=True) + "\n",
@@ -344,11 +432,19 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
     ended = time.perf_counter_ns()
     if invocation is not None:
         invocation.unlink(missing_ok=True)
-    if completed.returncode != 0 or not output_path.is_file():
+    if completed.returncode != 0:
         raise BenchmarkError(
             f"{label} failed with status {completed.returncode}: "
             + completed.stderr.decode("utf-8", errors="replace")
         )
+    artifacts = collect_output_artifacts(target, numbered)
+    total_output_bytes = sum(int(item["bytes"]) for item in artifacts)
+    manifest_hash = output_manifest_sha256(artifacts)
+    output_hash = (
+        str(artifacts[0]["sha256"])
+        if not numbered and len(artifacts) == 1
+        else manifest_hash
+    )
     result = {
         "label": label,
         "seconds": (ended - started) / 1_000_000_000,
@@ -357,10 +453,14 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         "stderr_sha256": sha256_bytes(completed.stderr),
         "stdout_bytes": len(completed.stdout),
         "stderr_bytes": len(completed.stderr),
-        "output_bytes": output_path.stat().st_size,
-        "output_sha256": sha256_file(output_path),
+        "output_artifact_count": len(artifacts),
+        "output_bytes": total_output_bytes,
+        "output_sha256": output_hash,
+        "output_manifest_sha256": manifest_hash,
+        "outputs": artifacts,
     }
-    output_path.unlink()
+    for artifact in output_artifact_paths(target, numbered):
+        artifact.unlink()
     return result
 
 
@@ -371,8 +471,10 @@ def exact_signature(result: dict[str, Any]) -> tuple[Any, ...]:
         result["stderr_sha256"],
         result["stdout_bytes"],
         result["stderr_bytes"],
-        result["output_bytes"],
-        result["output_sha256"],
+        tuple(
+            (item["name"], item["bytes"], item["sha256"])
+            for item in result["outputs"]
+        ),
     )
 
 
@@ -448,7 +550,7 @@ def main() -> int:
                         output = temporary_path / f"{sequence:04d}-{label}.las"
                         result = run_once(
                             label, program, args.input, output, environment,
-                            pipeline_template,
+                            pipeline_template, args.candidate_mode,
                         )
                         result.update(
                             {
@@ -499,7 +601,12 @@ def main() -> int:
             normalized_pipeline = copy.deepcopy(pipeline_template)
             normalized_stages = pipeline_stages(normalized_pipeline)
             normalized_stages[0]["filename"] = f"sha256:{input_hash}"
-            normalized_stages[-1]["filename"] = "<output>"
+            _, numbered = output_target(
+                Path("output.las"), normalized_stages[-1].get("filename")
+            )
+            normalized_stages[-1]["filename"] = (
+                "<output>#.las" if numbered else "<output>"
+            )
             assert args.pipeline is not None
             assert pipeline_template_bytes is not None
             pipeline = {
@@ -550,7 +657,8 @@ def main() -> int:
                 "binary_sha256": sha256_file(args.candidate),
                 "version": command_output([str(args.candidate), "version"]),
                 "build": parse_cache(candidate_build_dir),
-                "native_path_required": True,
+                "execution_mode": args.candidate_mode,
+                "native_path_required": args.candidate_mode == "native",
                 "summary": candidate_summary,
             },
             "comparison": {
@@ -558,8 +666,12 @@ def main() -> int:
                 "median_speedup": oracle_summary["median_seconds"]
                 / candidate_summary["median_seconds"],
                 "exact_outputs": True,
+                "output_artifact_count": all_runs[0]["output_artifact_count"],
                 "output_bytes": all_runs[0]["output_bytes"],
                 "output_sha256": output_hash,
+                "output_manifest_sha256":
+                    all_runs[0]["output_manifest_sha256"],
+                "outputs": all_runs[0]["outputs"],
             },
             "environment": {
                 "freeze_epoch": args.freeze_epoch,

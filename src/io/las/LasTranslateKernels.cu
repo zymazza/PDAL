@@ -16,6 +16,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -473,9 +474,9 @@ bool supportsDefaultCudaPointProgram(
                 for (DimensionId id : assignments->writes)
                     appendTouched(id);
             }
-            else
-                for (DimensionId id :
-                     std::get<PredicateProgram>(operation).reads)
+            else if (const auto* predicate =
+                         std::get_if<PredicateProgram>(&operation))
+                for (DimensionId id : predicate->reads)
                     appendTouched(id);
         }
         for (DimensionId id : touched)
@@ -489,9 +490,39 @@ bool supportsDefaultCudaPointProgram(
                 if (!assignSupportsExactDevice(layout, *assignments))
                     return false;
             }
-            else if (!predicateSupportsExactDevice(
-                         layout, std::get<PredicateProgram>(operation)))
+            else if (const auto* predicate =
+                         std::get_if<PredicateProgram>(&operation))
+            {
+                if (!predicateSupportsExactDevice(layout, *predicate))
+                    return false;
+            }
+            else if (!ordinalSupportsMode(std::get<OrdinalProgram>(operation),
+                                          program.ordinalMode))
                 return false;
+        }
+
+        std::uint64_t ordinalInputTotal = input.header().pointCount;
+        bool dataDependentCount = false;
+        for (const PointOperation& operation : program.operations)
+        {
+            if (std::holds_alternative<PredicateProgram>(operation))
+            {
+                dataDependentCount = true;
+                continue;
+            }
+            const auto* ordinal = std::get_if<OrdinalProgram>(&operation);
+            if (!ordinal)
+                continue;
+            if (program.ordinalMode == OrdinalMode::Standard)
+            {
+                if (dataDependentCount || (ordinal->kind == OrdinalKind::Tail &&
+                                           ordinal->count > ordinalInputTotal))
+                    return false;
+                static_cast<void>(makeOrdinalState(
+                    *ordinal, program.ordinalMode, ordinalInputTotal));
+                ordinalInputTotal =
+                    ordinalStandardOutputCount(*ordinal, ordinalInputTotal);
+            }
         }
         return true;
     }
@@ -856,6 +887,7 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
     for (DimensionId id : written)
         appendUnique(touched, id);
     bool hasPredicate = false;
+    bool hasOrdinal = false;
     for (const PointOperation& operation : program.operations)
     {
         if (const auto* assignments = std::get_if<AssignProgram>(&operation))
@@ -868,11 +900,17 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
                 appendUnique(written, id);
             }
         }
+        else if (const auto* predicate =
+                     std::get_if<PredicateProgram>(&operation))
+        {
+            hasPredicate = true;
+            for (DimensionId id : predicate->reads)
+                appendUnique(touched, id);
+        }
         else
         {
             hasPredicate = true;
-            for (DimensionId id : std::get<PredicateProgram>(operation).reads)
-                appendUnique(touched, id);
+            hasOrdinal = true;
         }
     }
 
@@ -975,13 +1013,38 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
         return lane;
     };
 
-    const std::size_t laneCount = pointCount > chunkPoints ? 2U : 1U;
+    const std::size_t laneCount =
+        !hasOrdinal && pointCount > chunkPoints ? 2U : 1U;
     std::vector<std::unique_ptr<OrderedCudaLane>> lanes;
     lanes.reserve(laneCount);
     for (std::size_t lane = 0; lane < laneCount; ++lane)
         lanes.push_back(makeLane());
 
     HostSummary summary;
+    std::vector<std::optional<OrdinalState>> ordinalStates(
+        program.operations.size());
+    std::uint64_t ordinalInputTotal = inputCount;
+    bool dataDependentCount = false;
+    for (std::size_t index = 0; index < program.operations.size(); ++index)
+    {
+        const PointOperation& operation = program.operations[index];
+        if (std::holds_alternative<PredicateProgram>(operation))
+        {
+            dataDependentCount = true;
+            continue;
+        }
+        const auto* ordinal = std::get_if<OrdinalProgram>(&operation);
+        if (!ordinal)
+            continue;
+        if (program.ordinalMode == OrdinalMode::Standard && dataDependentCount)
+            throw Error("standard ordinal stage follows a data-dependent "
+                        "predicate inside the direct CUDA region");
+        ordinalStates[index] =
+            makeOrdinalState(*ordinal, program.ordinalMode, ordinalInputTotal);
+        if (program.ordinalMode == OrdinalMode::Standard)
+            ordinalInputTotal =
+                ordinalStandardOutputCount(*ordinal, ordinalInputTotal);
+    }
     std::uint64_t emittedPointCount = 0;
     const auto finish = [&](OrderedCudaLane& lane)
     {
@@ -1040,17 +1103,32 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
                                   lane.stream>>>(
             active->data<std::uint64_t>(indexId), chunkCount);
         PDG_CUDA_CHECK(cudaGetLastError());
-        for (const PointOperation& operation : program.operations)
+        for (std::size_t operationIndex = 0;
+             operationIndex < program.operations.size(); ++operationIndex)
         {
+            const PointOperation& operation =
+                program.operations[operationIndex];
             if (const auto* assignments =
                     std::get_if<AssignProgram>(&operation))
                 executeAssign(*active, *assignments);
-            else
+            else if (const auto* predicate =
+                         std::get_if<PredicateProgram>(&operation))
             {
                 auto* keep =
                     static_cast<std::uint8_t*>(lane.deviceKeep->data());
-                evaluatePredicate(*active,
-                                  std::get<PredicateProgram>(operation), keep);
+                evaluatePredicate(*active, *predicate, keep);
+                static_cast<void>(
+                    compactPointBatch(*active, *spare, compacted, keep));
+                std::swap(active, spare);
+            }
+            else
+            {
+                if (!ordinalStates[operationIndex])
+                    throw Error("ordered CUDA ordinal state is missing");
+                auto* keep =
+                    static_cast<std::uint8_t*>(lane.deviceKeep->data());
+                evaluateOrdinal(*active, std::get<OrdinalProgram>(operation),
+                                *ordinalStates[operationIndex], keep);
                 static_cast<void>(
                     compactPointBatch(*active, *spare, compacted, keep));
                 std::swap(active, spare);

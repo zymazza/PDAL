@@ -1,0 +1,154 @@
+/******************************************************************************
+ * Copyright (c) 2016, Bradley J Chambers (brad.chambers@gmail.com)
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the conditions in the PDAL BSD
+ * license are met. See LICENSE and NOTICE in this source tree.
+ ****************************************************************************/
+
+#include <pdg/Hybrid.hpp>
+#include <pdg/index/SpatialIndex.hpp>
+
+#include "PdgNeighborhood.hpp"
+
+#include <pdal/Filter.hpp>
+#include <pdal/KDIndex.hpp>
+#include <pdal/StageFactory.hpp>
+#include <pdal/util/ProgramArgs.hpp>
+#include <pdal/util/Utils.hpp>
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace pdal
+{
+namespace
+{
+enum class DistanceMode
+{
+    Kth,
+    Average
+};
+
+std::istream& operator>>(std::istream& input, DistanceMode& mode)
+{
+    std::string value;
+    input >> value;
+    value = Utils::tolower(value);
+    if (value == "kth")
+        mode = DistanceMode::Kth;
+    else if (value == "avg")
+        mode = DistanceMode::Average;
+    else
+        input.setstate(std::ios_base::failbit);
+    return input;
+}
+
+std::ostream& operator<<(std::ostream& output, DistanceMode mode)
+{
+    if (mode == DistanceMode::Kth)
+        output << "kth";
+    else
+        output << "avg";
+    return output;
+}
+} // unnamed namespace
+
+// Exact compatibility wrapper for PDAL's k-th/average nearest-neighbor
+// distance stage. Both modes consume the planner-owned resident spatial index;
+// the original KD3Index implementation remains the compatibility fallback.
+class PdgNNDistanceFilter final : public Filter
+{
+public:
+    std::string getName() const override
+    {
+        return "filters.nndistance";
+    }
+
+private:
+    void addArgs(ProgramArgs& args) override
+    {
+        args.add("mode", "Distance computation mode (kth, avg)", m_mode,
+                 DistanceMode::Kth);
+        args.add("k", "k neighbors", m_k, std::size_t(10));
+        args.add("pdg_region_id", "Internal resident-region identifier",
+                 m_region.id, std::uint64_t(0))
+            .setHidden();
+        args.add("pdg_region_neighbors",
+                 "Internal resident-region neighbor envelope",
+                 m_region.maximumNeighbors, std::uint32_t(0))
+            .setHidden();
+        args.add("pdg_region_reuse", "Internal resident-region reuse marker",
+                 m_region.reuseExpected, false)
+            .setHidden();
+        args.add("pdg_region_last", "Internal resident-region final marker",
+                 m_region.last, true)
+            .setHidden();
+    }
+
+    void addDimensions(PointLayoutPtr layout) override
+    {
+        layout->registerDim(Dimension::Id::NNDistance);
+    }
+
+    void computeKd(PointView& view) const
+    {
+        KD3Index& index = view.build3dIndex();
+        const std::size_t neighbors = m_k + 1U;
+        log()->get(LogLevel::Debug) << "Computing k-distances...\n";
+        for (PointId point = 0; point < view.size(); ++point)
+        {
+            PointIdList indices(neighbors);
+            std::vector<double> squaredDistances(neighbors);
+            index.knnSearch(point, neighbors, &indices, &squaredDistances);
+            double value = 0.0;
+            if (m_mode == DistanceMode::Kth)
+                value = std::sqrt(squaredDistances[neighbors - 1U]);
+            else
+            {
+                for (std::size_t neighbor = 1U; neighbor < neighbors;
+                     ++neighbor)
+                    value += std::sqrt(squaredDistances[neighbor]);
+                value /= static_cast<double>(neighbors - 1U);
+            }
+            view.setField(Dimension::Id::NNDistance, point, value);
+        }
+    }
+
+    void filter(PointView& view) override
+    {
+        const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        const bool requestCuda =
+            !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
+        const bool eligible = m_k >= 1U && m_k < 64U;
+        const pdg::KnnDistanceMode mode = m_mode == DistanceMode::Kth
+                                              ? pdg::KnnDistanceMode::Kth
+                                              : pdg::KnnDistanceMode::Average;
+        const bool usedCuda = requestCuda && eligible &&
+                              pdg_detail::tryCudaNnDistanceColumns(
+                                  view, static_cast<std::uint32_t>(m_k) + 1U,
+                                  m_region, mode, requireCuda);
+        if (requireCuda && !usedCuda)
+            throwError(
+                "required exact CUDA hybrid nndistance path was not used");
+        if (!usedCuda)
+            computeKd(view);
+    }
+
+    std::size_t m_k = 10U;
+    DistanceMode m_mode = DistanceMode::Kth;
+    pdg_detail::CudaNeighborhoodRegion m_region;
+};
+
+static StaticPluginInfo const s_info{
+    std::string(pdg::HybridNnDistanceStage),
+    "Internal exact PDG shared-index nearest-neighbor distance filter", ""};
+
+CREATE_STATIC_STAGE(PdgNNDistanceFilter, s_info)
+
+} // namespace pdal

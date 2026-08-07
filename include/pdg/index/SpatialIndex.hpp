@@ -1,0 +1,279 @@
+#pragma once
+
+#include <pdg/Memory.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+namespace pdg
+{
+
+class PointBatch;
+class SpatialIndex;
+
+// Packed upper triangle of the symmetric 3D covariance matrix. Values retain
+// PDAL's float-demeaned, sample-covariance arithmetic contract.
+struct Covariance3d
+{
+    double xx = 0.0;
+    double xy = 0.0;
+    double xz = 0.0;
+    double yy = 0.0;
+    double yz = 0.0;
+    double zz = 0.0;
+};
+
+// Eigenvalues are ascending. Eigenvector column `eigen` is stored at
+// vectors[axis * 3 + eigen], matching the coefficient order observed by
+// PDAL's neighborhood filters.
+struct EigenSystem3d
+{
+    std::array<double, 3> values{0.0, 0.0, 0.0};
+    std::array<double, 9> vectors{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+};
+
+enum class KnnDistanceMode : std::uint8_t
+{
+    Kth,
+    Average
+};
+
+namespace detail
+{
+struct MortonBvhBounds
+{
+    std::array<float, 3> minimum{};
+    std::array<float, 3> maximum{};
+};
+
+void buildUniformGridDevice(SpatialIndex& index);
+void radiusCountsDevice(const SpatialIndex& index, double radius,
+                        std::uint32_t* counts);
+void radiusScaledValuesDevice(const SpatialIndex& index, double radius,
+                              double factor, double* values);
+void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                     std::uint32_t* pointIds, double* squaredDistances,
+                     std::uint8_t* status);
+void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                            double* means, std::uint8_t* status);
+void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                             KnnDistanceMode mode, double* values,
+                             std::uint8_t* status);
+void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                          Covariance3d* covariances, std::uint8_t* status);
+void knnEigenSystemsDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                           EigenSystem3d* systems, std::uint8_t* status);
+} // namespace detail
+
+inline constexpr std::uint8_t KnnExact = 0U;
+inline constexpr std::uint8_t KnnDistanceTie = 1U;
+inline constexpr std::uint8_t KnnSearchIncomplete = 2U;
+inline constexpr std::uint8_t KnnCovarianceZero = 4U;
+inline constexpr std::uint8_t KnnEigenFailure = 8U;
+// Set by a downstream feature projection when PDAL would reject an otherwise
+// solved eigensystem (currently the all-zero clamped feature spectrum).
+inline constexpr std::uint8_t KnnFeatureInvalid = 16U;
+
+enum class SpatialIndexBackend : std::uint8_t
+{
+    UniformGrid,
+    MortonBvh
+};
+
+struct UniformGridConfig
+{
+    std::uint8_t dimensions = 3;
+    double cellSize = 0.0;
+    std::array<double, 3> origin{0.0, 0.0, 0.0};
+    std::array<std::uint32_t, 3> maximumCell{0, 0, 0};
+    SpatialIndexBackend backend = SpatialIndexBackend::UniformGrid;
+};
+
+// Builds the exact grid frame from finite logical-double coordinates. The
+// cell edge is normally the largest radius requested by a planned native
+// region, so every radius query visits at most 3^dimensions cells.
+[[nodiscard]] UniformGridConfig
+makeUniformGridConfig(const PointBatch& hostBatch, std::uint8_t dimensions,
+                      double cellSize);
+
+// Chooses a bounded uniform-grid frame for an exact k-nearest candidate
+// search. The current primitive supports one through 64 requested neighbors.
+// Dense/adaptive point sets that exceed the bounded shell search are reported
+// per point rather than being published as exact results.
+[[nodiscard]] UniformGridConfig makeKnnGridConfig(const PointBatch& hostBatch,
+                                                  std::uint8_t dimensions,
+                                                  std::uint32_t neighbors);
+
+// Builds the same 63-bit Morton frame at maximum useful resolution and marks
+// it for an implicit linear BVH over the stable Morton point order. Unlike the
+// bounded grid-shell traversal, this backend proves exact completion across
+// sparse gaps and mixed-density point sets.
+[[nodiscard]] UniformGridConfig makeMortonBvhConfig(const PointBatch& hostBatch,
+                                                    std::uint8_t dimensions);
+
+// Selects the compact uniform grid for ordinary density and the Morton BVH
+// when a bounded deterministic occupancy probe finds broad clustering and an
+// estimated hot-cell population above the measured grid/BVH crossover.
+// Selection affects only traversal; exact distance, ordering, tie, and status
+// contracts are shared.
+[[nodiscard]] UniformGridConfig
+makeAdaptiveKnnConfig(const PointBatch& hostBatch, std::uint8_t dimensions,
+                      std::uint32_t neighbors);
+
+// The current exact device envelope is finite logical-double XYZ (XY for a
+// two-dimensional index), at most INT_MAX points, and no more than 21 cell
+// bits per axis. The grid only selects candidates; consumers retain double
+// distance arithmetic for compatibility.
+[[nodiscard]] bool
+uniformGridMaySupportExactDevice(const PointBatch& batch,
+                                 const UniformGridConfig& config) noexcept;
+
+// Planner/tile-owned persistent compact cell table. Coordinate-mutating
+// stages invalidate this object; subsequent neighborhood consumers rebuild it
+// once and share the resulting sorted point and cell arrays.
+class SpatialIndex
+{
+public:
+    SpatialIndex(PointBatch& batch, UniformGridConfig config);
+    ~SpatialIndex();
+
+    SpatialIndex(const SpatialIndex&) = delete;
+    SpatialIndex& operator=(const SpatialIndex&) = delete;
+    SpatialIndex(SpatialIndex&&) noexcept;
+    SpatialIndex& operator=(SpatialIndex&&) noexcept;
+
+    void build();
+    void invalidate() noexcept;
+
+    [[nodiscard]] bool valid() const noexcept;
+    [[nodiscard]] std::size_t buildCount() const noexcept;
+    [[nodiscard]] std::size_t cellCount() const noexcept;
+    [[nodiscard]] std::size_t allocatedBytes() const noexcept;
+    [[nodiscard]] MemoryKind memoryKind() const noexcept;
+    [[nodiscard]] const UniformGridConfig& config() const noexcept;
+    [[nodiscard]] const PointBatch& batch() const noexcept;
+
+private:
+    void allocateStorage();
+    void allocateBvhStorage();
+
+    friend void detail::buildUniformGridDevice(SpatialIndex& index);
+    friend void detail::radiusCountsDevice(const SpatialIndex& index,
+                                           double radius,
+                                           std::uint32_t* counts);
+    friend void detail::radiusScaledValuesDevice(const SpatialIndex& index,
+                                                 double radius, double factor,
+                                                 double* values);
+    friend void detail::knnGatherDevice(const SpatialIndex& index,
+                                        std::uint32_t neighbors,
+                                        std::uint32_t* pointIds,
+                                        double* squaredDistances,
+                                        std::uint8_t* status);
+    friend void detail::knnMeanDistancesDevice(const SpatialIndex& index,
+                                               std::uint32_t neighbors,
+                                               double* means,
+                                               std::uint8_t* status);
+    friend void detail::knnDistanceValuesDevice(const SpatialIndex& index,
+                                                std::uint32_t neighbors,
+                                                KnnDistanceMode mode,
+                                                double* values,
+                                                std::uint8_t* status);
+    friend void detail::knnCovariancesDevice(const SpatialIndex& index,
+                                             std::uint32_t neighbors,
+                                             Covariance3d* covariances,
+                                             std::uint8_t* status);
+    friend void detail::knnEigenSystemsDevice(const SpatialIndex& index,
+                                              std::uint32_t neighbors,
+                                              EigenSystem3d* systems,
+                                              std::uint8_t* status);
+    friend void radiusCounts(const SpatialIndex& index, double radius,
+                             std::uint32_t* counts);
+    friend void radiusScaledValues(const SpatialIndex& index, double radius,
+                                   double factor, double* values);
+    friend void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
+                          std::uint32_t* pointIds, double* squaredDistances,
+                          std::uint8_t* status);
+    friend void knnMeanDistances(const SpatialIndex& index,
+                                 std::uint32_t neighbors, double* means,
+                                 std::uint8_t* status);
+    friend void knnDistanceValues(const SpatialIndex& index,
+                                  std::uint32_t neighbors, KnnDistanceMode mode,
+                                  double* values, std::uint8_t* status);
+    friend void knnCovariances(const SpatialIndex& index,
+                               std::uint32_t neighbors,
+                               Covariance3d* covariances, std::uint8_t* status);
+    friend void knnEigenSystems(const SpatialIndex& index,
+                                std::uint32_t neighbors, EigenSystem3d* systems,
+                                std::uint8_t* status);
+
+    PointBatch* m_batch = nullptr;
+    UniformGridConfig m_config;
+    bool m_valid = false;
+    std::size_t m_buildCount = 0;
+    std::size_t m_cellCount = 0;
+    std::unique_ptr<Allocation> m_sortedKeys;
+    std::unique_ptr<Allocation> m_sortedPointIds;
+    std::unique_ptr<Allocation> m_uniqueKeys;
+    std::unique_ptr<Allocation> m_cellOffsets;
+    std::unique_ptr<Allocation> m_cellCounts;
+    std::size_t m_bvhLeafBase = 0;
+    std::unique_ptr<Allocation> m_bvhBounds;
+};
+
+// Emits the number of points whose squared distance is strictly less than
+// radius^2 for every source point. The source point is therefore included for
+// positive radii, matching PDAL's KD2Index/KD3Index radius contract.
+void radiusCounts(const SpatialIndex& index, double radius,
+                  std::uint32_t* counts);
+
+// Applies one binary64 multiplication to each exact radius count. This is the
+// reusable projection used by filters.radialdensity; callers compute and pass
+// the stage's factor so its literal operation order remains explicit.
+void radiusScaledValues(const SpatialIndex& index, double radius, double factor,
+                        double* values);
+
+// Emits `neighbors` entries per source point, ordered by increasing squared
+// distance. Rows have a fixed `neighbors` stride. When the input has fewer
+// points than requested, unused entries are UINT32_MAX/infinity. A nonzero
+// status means a consumer must use its compatibility path: distance ties make
+// nanoflann traversal order observable, while an incomplete status means the
+// bounded grid search could not prove that every closer cell was visited.
+void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
+               std::uint32_t* pointIds, double* squaredDistances,
+               std::uint8_t* status);
+
+// Applies PDAL OutlierFilter's ordered online mean to neighbors 1..k-1 while
+// preserving knnGather's tie/incomplete status. The source point at distance
+// zero is entry 0. Distance-only consumers may accept KnnDistanceTie because
+// tied values are identical; they must reject KnnSearchIncomplete.
+void knnMeanDistances(const SpatialIndex& index, std::uint32_t neighbors,
+                      double* means, std::uint8_t* status);
+
+// Reproduces filters.nndistance: Kth emits sqrt(distance[k]) and Average
+// performs a serial sum of sqrt(distance[1..k]) followed by one division.
+// `neighbors` includes the query point and is therefore the stage's k + 1.
+// Distance ties are value-invariant; incomplete searches must not be
+// published.
+void knnDistanceValues(const SpatialIndex& index, std::uint32_t neighbors,
+                       KnnDistanceMode mode, double* values,
+                       std::uint8_t* status);
+
+// Computes PDAL's exact sample covariance for every k-nearest row. The
+// centroid follows upstream's ordered online mean; each demeaned coordinate is
+// narrowed to float before the six products are accumulated. Consumers that
+// observe point identities must reject KnnDistanceTie, and every consumer must
+// reject KnnSearchIncomplete. At least three neighbors and at least k input
+// points are required.
+void knnCovariances(const SpatialIndex& index, std::uint32_t neighbors,
+                    Covariance3d* covariances, std::uint8_t* status);
+
+// Extends knnCovariances with the same SelfAdjointEigenSolver contract used by
+// PDAL's normal, eigenvalue, covariance-feature, and optimal-neighborhood
+// stages. Approximate-zero covariance and solver failure are explicit status
+// bits; each stage preserves its corresponding upstream skip/error behavior.
+void knnEigenSystems(const SpatialIndex& index, std::uint32_t neighbors,
+                     EigenSystem3d* systems, std::uint8_t* status);
+
+} // namespace pdg

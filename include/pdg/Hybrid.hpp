@@ -9,23 +9,53 @@ namespace pdg
 
 inline constexpr std::string_view HybridPointProgramStage =
     "filters.pdg_pointprogram";
+inline constexpr std::string_view HybridLocateStage = "filters.pdg_locate";
+inline constexpr std::string_view HybridRobustStage = "filters.pdg_robust";
+inline constexpr std::string_view HybridOrderStage = "filters.pdg_order";
+inline constexpr std::string_view HybridMortonOrderStage =
+    "filters.pdg_mortonorder";
+inline constexpr std::string_view HybridGroupByStage = "filters.pdg_groupby";
+inline constexpr std::string_view HybridReturnsStage = "filters.pdg_returns";
+inline constexpr std::string_view HybridMergeStage = "filters.pdg_merge";
+inline constexpr std::string_view HybridDividerStage = "filters.pdg_divider";
+inline constexpr std::string_view HybridSplitterStage = "filters.pdg_splitter";
+inline constexpr std::string_view HybridColorinterpStage =
+    "filters.pdg_colorinterp";
+inline constexpr std::string_view HybridStatsStage = "filters.pdg_stats";
+inline constexpr std::string_view HybridInfoStage = "filters.pdg_info";
+inline constexpr std::string_view HybridExpressionStatsStage =
+    "filters.pdg_expressionstats";
+inline constexpr std::string_view HybridOutlierStage = "filters.pdg_outlier";
+inline constexpr std::string_view HybridRadialDensityStage =
+    "filters.pdg_radialdensity";
+inline constexpr std::string_view HybridNnDistanceStage =
+    "filters.pdg_nndistance";
+inline constexpr std::string_view HybridNormalStage = "filters.pdg_normal";
+inline constexpr std::string_view HybridEigenvaluesStage =
+    "filters.pdg_eigenvalues";
+inline constexpr std::string_view HybridCovarianceFeaturesStage =
+    "filters.pdg_covariancefeatures";
 
 struct HybridPipelineRewrite
 {
     std::string json;
+    std::size_t replacementRegions = 0;
     std::size_t pointProgramRegions = 0;
     std::size_t fusedStages = 0;
     bool linearPipeline = false;
     bool hasUnstableInputOrderRegion = false;
     bool standardModeRewriteIsExact = false;
+    bool standardModeRequiresPointCountValidation = false;
 };
 
-// Replaces conservative, linear assign/ferry regions with one internal
-// point-program stage. Every other stage and option remains in the upstream
-// PDAL pipeline and is therefore executed by its original implementation.
-// Invalid JSON is reported to the caller so the exact CLI can delegate it to
-// the pinned oracle without changing diagnostics.
+// Replaces conservative, linear point-program regions and exact global
+// reductions/selections with internal stages. Every other stage and option
+// remains in the upstream PDAL pipeline and is therefore executed by its
+// original implementation. Invalid JSON is reported to the caller so the exact
+// CLI can delegate it to the pinned oracle without changing diagnostics.
 [[nodiscard]] HybridPipelineRewrite
-rewriteHybridPipeline(std::string_view pipelineJson);
+rewriteHybridPipeline(std::string_view pipelineJson,
+                      bool preserveStageBoundaries = false,
+                      bool enableExperimentalReplacements = false);
 
 } // namespace pdg

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -584,6 +585,125 @@ TEST(CudaLasPointProgram, OrderedPredicateTwoLaneSanitizerSmoke)
     }
 }
 
+TEST(CudaLasPointProgram, OrderedOrdinalModesPreserveGlobalSequence)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    constexpr std::size_t PointCount = 1025;
+    constexpr std::size_t HeaderBytes = 375;
+    constexpr std::size_t PointBytes = 36;
+    const auto bytes = syntheticCudaLas(7, PointCount);
+    const pdg::las::FileView file(bytes);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+
+    const auto execute = [&](pdg::las::OrderedPointProgram program,
+                             const std::vector<std::size_t>& survivors)
+    {
+        pdg::DimensionRegistry dimensions;
+        ASSERT_TRUE(pdg::las::supportsDefaultCudaPointProgram(file, program,
+                                                              dimensions));
+        std::vector<std::byte> actual(HeaderBytes + PointCount * PointBytes,
+                                      std::byte{0xff});
+        std::vector<std::uint8_t> coverage(actual.size());
+        const std::uint64_t survivorCount =
+            pdg::las::translateDefaultOrderedPointProgramCudaToSink(
+                file, metadata, program, dimensions,
+                [&](std::size_t offset, std::span<const std::byte> chunk)
+                {
+                    ASSERT_LE(offset + chunk.size(), actual.size());
+                    for (std::size_t index = 0; index < chunk.size(); ++index)
+                        EXPECT_EQ(coverage[offset + index]++, 0U);
+                    std::memcpy(actual.data() + offset, chunk.data(),
+                                chunk.size());
+                },
+                257);
+        ASSERT_EQ(survivorCount, survivors.size());
+        actual.resize(HeaderBytes + survivors.size() * PointBytes);
+        coverage.resize(actual.size());
+        EXPECT_TRUE(std::ranges::all_of(coverage, [](std::uint8_t value)
+                                        { return value == 1U; }));
+        EXPECT_EQ(pdg::las::FileView(actual).header().pointCount,
+                  survivors.size());
+        const std::span<const std::byte> output(actual);
+        for (std::size_t point = 0; point < survivors.size(); ++point)
+            EXPECT_EQ(readCudaValue<std::uint8_t>(
+                          output, HeaderBytes + point * PointBytes + 16U),
+                      static_cast<std::uint8_t>(survivors[point] * 67U));
+    };
+
+    pdg::OrdinalProgram streamingDecimation;
+    streamingDecimation.kind = pdg::OrdinalKind::Decimation;
+    streamingDecimation.step = 4.2;
+    streamingDecimation.offset = 10;
+    streamingDecimation.limit = 900;
+    pdg::OrdinalProgram streamingHead;
+    streamingHead.kind = pdg::OrdinalKind::Head;
+    streamingHead.count = 75;
+    streamingHead.invert = true;
+    pdg::las::OrderedPointProgram streaming;
+    streaming.operations.emplace_back(streamingDecimation);
+    streaming.operations.emplace_back(streamingHead);
+    streaming.filtersPoints = true;
+    streaming.ordinalMode = pdg::OrdinalMode::Streaming;
+    std::vector<std::size_t> streamingSurvivors;
+    std::uint64_t kept = 0;
+    std::uint64_t decimated = 0;
+    for (std::uint64_t point = 0; point < PointCount; ++point)
+    {
+        if (point < streamingDecimation.offset ||
+            point >= streamingDecimation.limit ||
+            point !=
+                streamingDecimation.offset +
+                    static_cast<std::uint64_t>(std::llround(
+                        static_cast<double>(kept) * streamingDecimation.step)))
+            continue;
+        ++kept;
+        if (decimated++ >= streamingHead.count)
+            streamingSurvivors.push_back(static_cast<std::size_t>(point));
+    }
+    execute(streaming, streamingSurvivors);
+
+    pdg::OrdinalProgram standardDecimation;
+    standardDecimation.kind = pdg::OrdinalKind::Decimation;
+    standardDecimation.step = 4.2;
+    standardDecimation.offset = 10;
+    standardDecimation.limit = 900;
+    pdg::OrdinalProgram standardHead;
+    standardHead.kind = pdg::OrdinalKind::Head;
+    standardHead.count = 200;
+    pdg::OrdinalProgram standardTail;
+    standardTail.kind = pdg::OrdinalKind::Tail;
+    standardTail.count = 50;
+    standardTail.invert = true;
+    pdg::las::OrderedPointProgram standard;
+    standard.operations.emplace_back(standardDecimation);
+    standard.operations.emplace_back(standardHead);
+    standard.operations.emplace_back(standardTail);
+    standard.filtersPoints = true;
+    standard.ordinalMode = pdg::OrdinalMode::Standard;
+    std::vector<std::size_t> standardSurvivors;
+    const std::uint64_t standardCount = static_cast<std::uint64_t>(
+        std::llround(static_cast<double>(standardDecimation.limit -
+                                         standardDecimation.offset) /
+                     standardDecimation.step));
+    for (std::uint64_t sequence = 0;
+         sequence < std::min<std::uint64_t>(standardCount, 150U); ++sequence)
+        standardSurvivors.push_back(
+            standardDecimation.offset +
+            static_cast<std::size_t>(std::llround(
+                static_cast<double>(sequence) * standardDecimation.step)));
+    execute(standard, standardSurvivors);
+}
+
 TEST(CudaLasPointProgram, RejectsUnprovenAndAcceptsExactSummaryRecount)
 {
     const auto bytes = syntheticCudaLas(7, 1);
@@ -603,6 +723,28 @@ TEST(CudaLasPointProgram, RejectsUnprovenAndAcceptsExactSummaryRecount)
     ASSERT_TRUE(pdg::assignSupportsExactDevice(returnProgram));
     EXPECT_TRUE(pdg::las::supportsDefaultCudaPointProgram(file, returnProgram,
                                                           dimensions));
+
+    pdg::OrdinalProgram decimation;
+    decimation.kind = pdg::OrdinalKind::Decimation;
+    decimation.offset = 2;
+    pdg::las::OrderedPointProgram ordinal;
+    ordinal.operations.emplace_back(decimation);
+    ordinal.filtersPoints = true;
+    ordinal.ordinalMode = pdg::OrdinalMode::Standard;
+    EXPECT_FALSE(
+        pdg::las::supportsDefaultCudaPointProgram(file, ordinal, dimensions));
+    ordinal.ordinalMode = pdg::OrdinalMode::Streaming;
+    EXPECT_TRUE(
+        pdg::las::supportsDefaultCudaPointProgram(file, ordinal, dimensions));
+
+    pdg::OrdinalProgram tail;
+    tail.kind = pdg::OrdinalKind::Tail;
+    ordinal.operations = {tail};
+    EXPECT_FALSE(
+        pdg::las::supportsDefaultCudaPointProgram(file, ordinal, dimensions));
+    ordinal.ordinalMode = pdg::OrdinalMode::Standard;
+    EXPECT_FALSE(
+        pdg::las::supportsDefaultCudaPointProgram(file, ordinal, dimensions));
 }
 
 TEST(CudaLasPointProgram, AutomaticSelectorStaysInsideMeasuredEnvelope)

@@ -1,0 +1,378 @@
+#include "PdgNeighborhood.hpp"
+
+#include <pdg/Cuda.hpp>
+#include <pdg/Hybrid.hpp>
+#include <pdg/Memory.hpp>
+#include <pdg/PointBatch.hpp>
+#include <pdg/index/SpatialIndex.hpp>
+
+#include <pdal/Filter.hpp>
+#include <pdal/KDIndex.hpp>
+#include <pdal/StageFactory.hpp>
+#include <pdal/util/ProgramArgs.hpp>
+#include <pdal/util/Utils.hpp>
+
+#if PDG_HAS_CUDA
+#include <cuda_runtime_api.h>
+#endif
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace pdal
+{
+
+namespace
+{
+constexpr pdg::DimensionId X(pdg::StandardDimension::X);
+constexpr pdg::DimensionId Y(pdg::StandardDimension::Y);
+constexpr pdg::DimensionId Z(pdg::StandardDimension::Z);
+
+struct Indices
+{
+    PointIdList inliers;
+    PointIdList outliers;
+};
+} // unnamed namespace
+
+// Exact compatibility wrapper for the pinned OutlierFilter. Radius and
+// statistical modes consume the same planner-owned compact spatial index;
+// default execution retains nanoflann until same-machine crossover evidence
+// qualifies automatic CUDA selection.
+class PdgOutlierFilter final : public Filter
+{
+public:
+    std::string getName() const override
+    {
+        return "filters.outlier";
+    }
+
+private:
+    void addArgs(ProgramArgs& args) override
+    {
+        args.add("method", "Method [default: statistical]", m_method,
+                 "statistical");
+        args.add("min_k", "Minimum number of neighbors in radius", m_minK, 2);
+        args.add("radius", "Radius", m_radius, 1.0);
+        args.add("mean_k", "Mean number of neighbors", m_meanK, 8);
+        args.add("multiplier", "Standard deviation threshold", m_multiplier,
+                 2.0);
+        args.add("class", "Class to use for noise points", m_class,
+                 ClassLabel::LowPoint);
+    }
+
+    void addDimensions(PointLayoutPtr layout) override
+    {
+        layout->registerDim(Dimension::Id::Classification);
+    }
+
+    pdg::PointBatch gather(PointView& view, pdg::MemoryResource& memory) const
+    {
+        const std::size_t count = static_cast<std::size_t>(view.size());
+        pdg::PointBatch batch(
+            count, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
+            *m_dimensions, memory);
+        for (pdg::DimensionId dimension : {X, Y, Z})
+            batch.materialize(dimension, pdg::DimensionType::Double);
+        batch.setSize(count);
+        for (PointId point = 0; point < view.size(); ++point)
+        {
+            const std::size_t offset = static_cast<std::size_t>(point);
+            batch.data<double>(X)[offset] =
+                view.getFieldAs<double>(Dimension::Id::X, point);
+            batch.data<double>(Y)[offset] =
+                view.getFieldAs<double>(Dimension::Id::Y, point);
+            batch.data<double>(Z)[offset] =
+                view.getFieldAs<double>(Dimension::Id::Z, point);
+        }
+        return batch;
+    }
+
+    static Indices classify(const std::vector<std::uint32_t>& counts,
+                            int minimumNeighbors)
+    {
+        Indices indices;
+        for (std::size_t point = 0; point < counts.size(); ++point)
+        {
+            if (static_cast<std::size_t>(counts[point]) >
+                static_cast<std::size_t>(minimumNeighbors))
+                indices.inliers.push_back(static_cast<PointId>(point));
+            else
+                indices.outliers.push_back(static_cast<PointId>(point));
+        }
+        return indices;
+    }
+
+    Indices processRadiusKd(PointViewPtr view) const
+    {
+        KD3Index index(*view);
+        index.build();
+        Indices indices;
+        for (PointId point = 0; point < view->size(); ++point)
+        {
+            const PointIdList neighbors = index.radius(point, m_radius);
+            if (neighbors.size() > static_cast<std::size_t>(m_minK))
+                indices.inliers.push_back(point);
+            else
+                indices.outliers.push_back(point);
+        }
+        return indices;
+    }
+
+    Indices processRadiusHost(PointViewPtr view) const
+    {
+        try
+        {
+            pdg::HostMemoryResource memory;
+            pdg::PointBatch batch = gather(*view, memory);
+            const pdg::UniformGridConfig config =
+                pdg::makeUniformGridConfig(batch, 3, m_radius);
+            pdg::SpatialIndex index(batch, config);
+            index.build();
+            std::vector<std::uint32_t> counts(batch.size());
+            pdg::radiusCounts(index, m_radius, counts.data());
+            return classify(counts, m_minK);
+        }
+        catch (const std::exception&)
+        {
+            // Nonpositive/nonfinite radii, nonfinite coordinates, and very
+            // large views retain the pinned nanoflann behavior.
+            return processRadiusKd(std::move(view));
+        }
+    }
+
+    Indices classifyStatistical(const std::vector<double>& distances) const
+    {
+        std::size_t samples = 0;
+        double mean = 0.0;
+        double secondMoment = 0.0;
+        for (double distance : distances)
+        {
+            const std::size_t previous = samples;
+            ++samples;
+            const double delta = distance - mean;
+            const double normalized = delta / static_cast<double>(samples);
+            mean += normalized;
+            secondMoment += delta * normalized * static_cast<double>(previous);
+        }
+        const double variance =
+            secondMoment / (static_cast<double>(samples) - 1.0);
+        const double threshold = mean + m_multiplier * std::sqrt(variance);
+
+        Indices indices;
+        for (std::size_t point = 0; point < distances.size(); ++point)
+        {
+            if (distances[point] < threshold)
+                indices.inliers.push_back(static_cast<PointId>(point));
+            else
+                indices.outliers.push_back(static_cast<PointId>(point));
+        }
+        return indices;
+    }
+
+    Indices processStatisticalKd(PointViewPtr view) const
+    {
+        KD3Index index(*view);
+        index.build();
+        const point_count_t pointCount = view->size();
+        std::vector<double> distances(pointCount, 0.0);
+
+        const point_count_t count = m_meanK + 1;
+        PointIdList pointIds(count);
+        std::vector<double> squaredDistances(count);
+        for (PointId point = 0; point < pointCount; ++point)
+        {
+            index.knnSearch(point, count, &pointIds, &squaredDistances);
+            for (std::size_t neighbor = 1; neighbor < count; ++neighbor)
+            {
+                const double delta =
+                    std::sqrt(squaredDistances[neighbor]) - distances[point];
+                distances[point] += delta / static_cast<double>(neighbor);
+            }
+            pointIds.clear();
+            pointIds.resize(count);
+            squaredDistances.clear();
+            squaredDistances.resize(count);
+        }
+        return classifyStatistical(distances);
+    }
+
+#if PDG_HAS_CUDA
+    bool tryStatisticalCuda(PointView& view, std::vector<double>& distances,
+                            std::vector<std::uint8_t>& status,
+                            bool requireCuda) const
+    {
+        if (m_meanK < 0 || m_meanK >= 64)
+            return false;
+        const std::uint32_t neighbors =
+            static_cast<std::uint32_t>(m_meanK) + 1U;
+        if (static_cast<std::size_t>(view.size()) < neighbors)
+            return false;
+        try
+        {
+            if (pdg::cudaDevices().empty())
+                return false;
+            std::unique_ptr<pdg::MemoryResource> pinnedMemory =
+                pdg::makeCudaPinnedMemoryResource();
+            pdg::PointBatch host = gather(view, *pinnedMemory);
+            const pdg::UniformGridConfig config =
+                pdg_detail::selectCudaKnnConfig(host, 3, neighbors);
+            if (!pdg::uniformGridMaySupportExactDevice(host, config))
+                return false;
+
+            std::unique_ptr<pdg::MemoryResource> deviceMemory =
+                pdg::makeCudaMemoryResource();
+            pdg::PointBatch device(host.size(), host.coordinateEncoding(),
+                                   *m_dimensions, *deviceMemory);
+            for (pdg::DimensionId dimension : {X, Y, Z})
+                device.materialize(dimension, pdg::DimensionType::Double);
+            device.setSize(host.size());
+            const cudaStream_t stream =
+                static_cast<cudaStream_t>(device.nativeStreamHandle());
+            for (pdg::DimensionId dimension : {X, Y, Z})
+                PDG_CUDA_CHECK(cudaMemcpyAsync(device.rawData(dimension),
+                                               host.rawData(dimension),
+                                               host.size() * sizeof(double),
+                                               cudaMemcpyHostToDevice, stream));
+
+            pdg::SpatialIndex index(device, config);
+            index.build();
+            std::unique_ptr<pdg::Allocation> deviceDistances =
+                deviceMemory->allocate(host.size() * sizeof(double),
+                                       alignof(double));
+            std::unique_ptr<pdg::Allocation> deviceStatus =
+                deviceMemory->allocate(host.size(), alignof(std::uint8_t));
+            pdg::knnMeanDistances(
+                index, neighbors, static_cast<double*>(deviceDistances->data()),
+                static_cast<std::uint8_t*>(deviceStatus->data()));
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                distances.data(), deviceDistances->data(),
+                host.size() * sizeof(double), cudaMemcpyDeviceToHost, stream));
+            PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
+                                           host.size(), cudaMemcpyDeviceToHost,
+                                           stream));
+            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            for (std::uint8_t pointStatus : status)
+                if ((pointStatus & pdg::KnnSearchIncomplete) != 0U)
+                    return false;
+            return true;
+        }
+        catch (const pdg::CudaError&)
+        {
+            if (requireCuda)
+                throw;
+            return false;
+        }
+        catch (const std::exception&)
+        {
+            return false;
+        }
+    }
+#else
+    bool tryStatisticalCuda(PointView&, std::vector<double>&,
+                            std::vector<std::uint8_t>&, bool) const
+    {
+        return false;
+    }
+#endif
+
+    PointViewSet run(PointViewPtr view) override
+    {
+        PointViewSet viewSet;
+        if (view->empty())
+            return viewSet;
+
+        Indices indices;
+        if (Utils::iequals(m_method, "statistical"))
+        {
+            const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+            const bool requestCuda =
+                requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+            std::vector<double> distances(
+                static_cast<std::size_t>(view->size()));
+            std::vector<std::uint8_t> status(
+                static_cast<std::size_t>(view->size()));
+            const bool usedCuda =
+                requestCuda &&
+                tryStatisticalCuda(*view, distances, status, requireCuda);
+            if (requireCuda && !usedCuda)
+                throwError(
+                    "required exact CUDA hybrid outlier path was not used");
+            indices = usedCuda ? classifyStatistical(distances)
+                               : processStatisticalKd(view);
+        }
+        else if (Utils::iequals(m_method, "radius"))
+        {
+            const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+            const bool requestCuda =
+                requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+            std::vector<std::uint32_t> counts(
+                static_cast<std::size_t>(view->size()));
+            const bool usedCuda =
+                requestCuda && pdg_detail::tryCudaRadiusCounts(
+                                   *view, m_radius, counts, requireCuda);
+            if (requireCuda && !usedCuda)
+                throwError(
+                    "required exact CUDA hybrid outlier path was not used");
+            indices =
+                usedCuda ? classify(counts, m_minK) : processRadiusHost(view);
+        }
+        else
+        {
+            log()->get(LogLevel::Warning)
+                << "Requested method is unrecognized. Please choose from "
+                   "\"statistical\" or \"radius\".\n";
+            viewSet.insert(view);
+            return viewSet;
+        }
+
+        if (indices.inliers.empty())
+        {
+            log()->get(LogLevel::Warning)
+                << "Requested filter would remove all points. Try a larger "
+                   "radius/smaller minimum neighbors.\n";
+            viewSet.insert(view);
+            return viewSet;
+        }
+
+        if (!indices.outliers.empty())
+        {
+            log()->get(LogLevel::Debug2)
+                << "Labeled " << indices.outliers.size()
+                << " outliers as noise!\n";
+            for (PointId point : indices.outliers)
+                view->setField(Dimension::Id::Classification, point, m_class);
+            viewSet.insert(view);
+        }
+        else
+        {
+            log()->get(LogLevel::Warning)
+                << "Filtered cloud has no outliers!\n";
+            viewSet.insert(view);
+        }
+        return viewSet;
+    }
+
+    std::string m_method;
+    int m_minK = 2;
+    double m_radius = 1.0;
+    int m_meanK = 8;
+    double m_multiplier = 2.0;
+    std::uint8_t m_class = ClassLabel::LowPoint;
+    std::unique_ptr<pdg::DimensionRegistry> m_dimensions =
+        std::make_unique<pdg::DimensionRegistry>();
+};
+
+static StaticPluginInfo const s_info{
+    std::string(pdg::HybridOutlierStage),
+    "Internal exact PDG shared-index outlier filter", ""};
+
+CREATE_STATIC_STAGE(PdgOutlierFilter, s_info)
+
+} // namespace pdal

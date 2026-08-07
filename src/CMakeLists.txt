@@ -5,6 +5,8 @@ set(PDG_CORE_SOURCES
     core/memory.cpp
     core/point_batch.cpp
     expr/Expression.cpp
+    index/SpatialIndex.cpp
+    index/SpatialTile.cpp
     io/las/Las.cpp
     io/las/LasFerry.cpp
     io/las/LasPointIo.cpp
@@ -12,25 +14,64 @@ set(PDG_CORE_SOURCES
     plan/Hybrid.cpp
     plan/Pipeline.cpp
     stages/Assign.cpp
+    stages/ColorMap.cpp
     stages/Crop.cpp
     stages/Ferry.cpp
-    stages/Range.cpp)
+    stages/Histogram.cpp
+    stages/Information.cpp
+    stages/Locate.cpp
+    stages/Morton.cpp
+    stages/Ordering.cpp
+    stages/Ordinal.cpp
+    stages/Partition.cpp
+    stages/Range.cpp
+    stages/Robust.cpp
+    stages/Summary.cpp
+    stages/Transformation.cpp)
 
 if (PDG_ENABLE_CUDA)
     list(APPEND PDG_CORE_SOURCES
         core/allocator.cu
         core/compaction.cu
         core/packed_point_batch.cu
+        index/SpatialIndexKernels.cu
+        index/SpatialTileCuda.cu
         io/las/LasKernels.cu
         io/las/LasTranslateKernels.cu
         stages/AssignKernels.cu
-        stages/FerryKernels.cu)
+        stages/ColorMapKernels.cu
+        stages/FerryKernels.cu
+        stages/HistogramKernels.cu
+        stages/InformationKernels.cu
+        stages/LocateKernels.cu
+        stages/MortonKernels.cu
+        stages/NeighborhoodKernels.cu
+        stages/OrderingKernels.cu
+        stages/OrdinalKernels.cu
+        stages/PartitionKernels.cu
+        stages/RobustKernels.cu
+        stages/SummaryKernels.cu
+        stages/TransformationKernels.cu)
 else()
     list(APPEND PDG_CORE_SOURCES
         core/compaction_stub.cpp
         stages/AssignCudaStub.cpp
+        stages/ColorMapCudaStub.cpp
         core/cuda_stub.cpp
-        stages/FerryCudaStub.cpp)
+        index/SpatialIndexCudaStub.cpp
+        index/SpatialTileCudaStub.cpp
+        stages/FerryCudaStub.cpp
+        stages/HistogramCudaStub.cpp
+        stages/InformationCudaStub.cpp
+        stages/LocateCudaStub.cpp
+        stages/MortonCudaStub.cpp
+        stages/NeighborhoodCudaStub.cpp
+        stages/OrderingCudaStub.cpp
+        stages/OrdinalCudaStub.cpp
+        stages/PartitionCudaStub.cpp
+        stages/RobustCudaStub.cpp
+        stages/SummaryCudaStub.cpp
+        stages/TransformationCudaStub.cpp)
 endif()
 
 add_library(pdg_core STATIC ${PDG_CORE_SOURCES})
@@ -47,7 +88,8 @@ target_include_directories(pdg_core
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/core
-        ${NLOHMANN_INCLUDE_DIR})
+        ${NLOHMANN_INCLUDE_DIR}
+        ${PDAL_VENDOR_EIGEN_DIR})
 target_compile_definitions(pdg_core
     PUBLIC
         PDG_HAS_CUDA=$<BOOL:${PDG_ENABLE_CUDA}>
@@ -73,6 +115,11 @@ else()
 endif()
 
 if (PDG_ENABLE_CUDA)
+    set_source_files_properties(index/SpatialIndexKernels.cu PROPERTIES
+        COMPILE_OPTIONS
+            "--fmad=false;--expt-relaxed-constexpr;-Xcompiler=-Wno-unknown-pragmas")
+    set_source_files_properties(stages/NeighborhoodKernels.cu PROPERTIES
+        COMPILE_OPTIONS "--fmad=false;--expt-relaxed-constexpr")
     set_target_properties(pdg_core PROPERTIES
         CUDA_STANDARD 20
         CUDA_STANDARD_REQUIRED ON
@@ -83,14 +130,43 @@ endif()
 add_executable(pdg_cli
     cli/HybridPipeline.cpp
     cli/main.cpp
-    pdal/PdgPointProgramFilter.cpp)
+    pdal/PdgColorinterpFilter.cpp
+    pdal/PdgCovarianceFeaturesFilter.cpp
+    pdal/PdgDividerFilter.cpp
+    pdal/PdgEigenvaluesFilter.cpp
+    pdal/PdgGroupByFilter.cpp
+    pdal/PdgInfoFilter.cpp
+    pdal/PdgLocateFilter.cpp
+    pdal/PdgMergeFilter.cpp
+    pdal/PdgMortonOrderFilter.cpp
+    pdal/PdgNNDistanceFilter.cpp
+    pdal/PdgNeighborhood.cpp
+    pdal/PdgNormalFilter.cpp
+    pdal/PdgOrderFilter.cpp
+    pdal/PdgOutlierFilter.cpp
+    pdal/PdgPointProgramFilter.cpp
+    pdal/PdgRadialDensityFilter.cpp
+    pdal/PdgReturnsFilter.cpp
+    pdal/PdgRobustFilter.cpp
+    pdal/PdgStatsFilter.cpp
+    pdal/PdgExpressionStatsFilter.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/BaseParser.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/ConditionalExpression.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/ConditionalParser.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/Expression.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/IdentExpression.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/Lexer.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/MathExpression.cpp
+    ${PROJECT_SOURCE_DIR}/filters/private/expr/MathParser.cpp)
+target_sources(pdg_cli PRIVATE pdal/PdgSplitterFilter.cpp)
 set_target_properties(pdg_cli PROPERTIES OUTPUT_NAME pdg)
 target_compile_features(pdg_cli PRIVATE cxx_std_20)
-target_link_libraries(pdg_cli PRIVATE PDG::core PDAL::PDAL)
+target_link_libraries(pdg_cli PRIVATE PDG::core PDAL::PDAL GDAL::GDAL)
 target_include_directories(pdg_cli PRIVATE ${NLOHMANN_INCLUDE_DIR})
 target_include_directories(pdg_cli PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_BINARY_DIR}/include)
+    ${PROJECT_BINARY_DIR}/include
+    ${PDAL_VENDOR_EIGEN_DIR})
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)

@@ -31,10 +31,12 @@ TEST(HybridPipeline, FusesLinearRegionsAroundHostStages)
           {"type":"writers.las","filename":"out.las"}]})");
 
     EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(rewritten.replacementRegions, 2U);
     EXPECT_EQ(rewritten.fusedStages, 3U);
     EXPECT_TRUE(rewritten.linearPipeline);
     EXPECT_EQ(occurrences(rewritten.json, pdg::HybridPointProgramStage), 2U);
-    EXPECT_EQ(occurrences(rewritten.json, "filters.stats"), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridStatsStage), 0U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"type\":\"filters.stats\""), 1U);
     EXPECT_EQ(occurrences(rewritten.json, "filters.assign"), 2U);
     EXPECT_EQ(occurrences(rewritten.json, "filters.ferry"), 1U);
 }
@@ -125,6 +127,764 @@ TEST(HybridPipeline, FusesOnlySingleBoundsCropEnvelope)
     EXPECT_EQ(occurrences(unsupported.json, "filters.crop"), 2U);
 }
 
+TEST(HybridPipeline, FusesOrdinalStagesAndSplitsAfterValuePredicates)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"Classification = 7"},
+          {"type":"filters.head","count":100},
+          {"type":"filters.expression","expression":"X > 0"},
+          {"type":"filters.decimation","step":2.5},
+          {"type":"filters.tail","count":10,"invert":true},
+          "out.las"])");
+
+    EXPECT_EQ(rewritten.fusedStages, 5U);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridPointProgramStage), 2U);
+    EXPECT_FALSE(rewritten.standardModeRequiresPointCountValidation);
+
+    const pdg::HybridPipelineRewrite guarded = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.decimation","offset":4},
+             "out.las"])");
+    EXPECT_TRUE(guarded.standardModeRequiresPointCountValidation);
+}
+
+TEST(HybridPipeline, RewritesExactLocateBetweenPointProgramRegions)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"Scratch = Intensity * 2"},
+          {"type":"filters.locate","dimension":"Scratch","minmax":"MIN"},
+          {"type":"filters.assign","value":"Classification = 8"},
+          "out.las"])");
+
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(rewritten.replacementRegions, 3U);
+    EXPECT_EQ(rewritten.fusedStages, 3U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridPointProgramStage), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridLocateStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.locate"), 0U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.locate","dimension":"Z",
+                 "where":"Classification == 2"}, "out.las"])");
+    EXPECT_EQ(unsupported.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(unsupported.json, pdg::HybridLocateStage), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.locate"), 1U);
+}
+
+TEST(HybridPipeline, FusesTransformationWithAdjacentPointOperations)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"X = X + 0.25"},
+          {"type":"filters.transformation",
+           "matrix":"1 0.5 0 4 0 1 0.25 5 0.125 0 1 6 0 0 0 1"},
+          {"type":"filters.ferry","dimensions":"Z=>HeightAboveGround"},
+          "out.las"])");
+
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(rewritten.replacementRegions, 1U);
+    EXPECT_EQ(rewritten.fusedStages, 3U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridPointProgramStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.transformation"), 1U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+              {"type":"filters.transformation",
+               "matrix":"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1",
+               "invert":true},
+              {"type":"filters.transformation",
+               "matrix":"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1",
+               "override_srs":"EPSG:3857"},
+              "out.las"])");
+    EXPECT_EQ(unsupported.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(unsupported.json, pdg::HybridPointProgramStage), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.transformation"), 2U);
+}
+
+TEST(HybridPipeline, RewritesRobustSelectionsBetweenPointRegions)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"Scratch = Intensity * 2"},
+          {"type":"filters.mad","dimension":"Scratch","k":2.5,
+           "mad_multiplier":1.4862},
+          {"type":"filters.assign","value":"Classification = 12"},
+          {"type":"filters.iqr","dimension":"Z"},
+          "out.las"])");
+
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(rewritten.replacementRegions, 4U);
+    EXPECT_EQ(rewritten.fusedStages, 4U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridPointProgramStage), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridRobustStage), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"method\":\"mad\""), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"method\":\"iqr\""), 1U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+              {"type":"filters.iqr","dimension":"Z","k":"1.5"},
+              {"type":"filters.mad","dimension":"Z",
+               "where":"Z > 0"}, "out.las"])");
+    EXPECT_EQ(unsupported.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(unsupported.json, pdg::HybridRobustStage), 0U);
+}
+
+TEST(HybridPipeline, RewritesExactOrderingBetweenPointRegions)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"Scratch = Intensity"},
+          {"type":"filters.sort","dimensions":["Classification","Scratch"],
+           "order":"DESC","algorithm":"STABLE"},
+          {"type":"filters.assign","value":"UserData = Classification"},
+          "out.las"])");
+
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(rewritten.replacementRegions, 3U);
+    EXPECT_EQ(rewritten.fusedStages, 3U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridOrderStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.sort"), 0U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+              {"type":"filters.sort","dimension":"Z",
+               "where":"Classification == 2"},
+              {"type":"filters.sort","dimension":"Z","order":7},
+              "out.las"])");
+    EXPECT_EQ(unsupported.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(unsupported.json, pdg::HybridOrderStage), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.sort"), 2U);
+}
+
+TEST(HybridPipeline, KeepsNativeRegionsOpenAcrossAuditedRandomizeBridge)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.randomize","seed":7},
+          {"type":"filters.assign","value":"UserData = Classification"},
+          "out.las"])");
+
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_FALSE(rewritten.hasUnstableInputOrderRegion);
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(rewritten.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.randomize"), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridPointProgramStage), 1U);
+
+    const pdg::HybridPipelineRewrite where = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.randomize","seed":7,"where":"Z > 0"},
+          {"type":"filters.assign","value":"UserData = Classification"},
+          "out.las"])");
+    EXPECT_TRUE(where.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite multiView = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.divider","count":2},
+          {"type":"filters.randomize","seed":7},
+          {"type":"filters.assign","value":"UserData = Classification"},
+          "out#.las"])");
+    EXPECT_TRUE(multiView.hasUnstableInputOrderRegion);
+}
+
+TEST(HybridPipeline, RewritesExactStatsWithoutChangingViewTopology)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"Scratch = Intensity"},
+          {"type":"filters.stats","dimensions":["Z","Classification"],
+           "count":"Classification","advanced":true},
+          {"type":"filters.assign","value":"UserData = Classification"},
+          "out.las"])",
+        false, true);
+
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_FALSE(rewritten.hasUnstableInputOrderRegion);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(rewritten.replacementRegions, 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.pdg_stats"), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"type\":\"filters.stats\""), 0U);
+
+    const pdg::HybridPipelineRewrite multiView = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.divider","count":2},
+          {"type":"filters.stats","dimensions":"Z"},
+          {"type":"filters.merge"}, "out.las"])",
+        false, true);
+    EXPECT_FALSE(multiView.hasUnstableInputOrderRegion);
+    EXPECT_EQ(occurrences(multiView.json, "filters.pdg_stats"), 1U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.stats","where":"Z > 0"},
+          {"type":"filters.stats","advanced":"true"}, "out.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.pdg_stats"), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "\"type\":\"filters.stats\""), 2U);
+}
+
+TEST(HybridPipeline, LeavesUnqualifiedStatsOnPinnedUpstreamByDefault)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.stats","dimensions":"X,Y,Z"},
+          "out.las"])");
+
+    EXPECT_EQ(rewritten.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.pdg_stats"), 0U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"type\":\"filters.stats\""), 1U);
+}
+
+TEST(HybridPipeline, GatesSharedIndexOutlierReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.outlier","method":"radius","radius":2.5,
+       "min_k":4,"class":18}, "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridOutlierStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridOutlierStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.outlier","radius":"2"}, "out.las"])",
+            R"(["in.las", {"type":"filters.outlier","where":"Z > 0"}, "out.las"])",
+            R"(["in.las", {"type":"filters.outlier","class":300}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridOutlierStage), 0U);
+    }
+}
+
+TEST(HybridPipeline, GatesSharedIndexRadialDensityReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.radialdensity","radius":2.5}, "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridRadialDensityStage),
+              0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridRadialDensityStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.radialdensity","radius":"2"}, "out.las"])",
+            R"(["in.las", {"type":"filters.radialdensity","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridRadialDensityStage),
+                  0U);
+    }
+}
+
+TEST(HybridPipeline, GatesSharedIndexNormalReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.normal","knn":12,"always_up":false},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridNormalStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridNormalStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.normal","knn":64}, "out.las"])",
+            R"(["in.las", {"type":"filters.normal","radius":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.normal","refine":true}, "out.las"])",
+            R"json(["in.las", {"type":"filters.normal","viewpoint":"POINT Z (0 0 1)"}, "out.las"])json",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridNormalStage), 0U);
+    }
+}
+
+TEST(HybridPipeline, GatesSharedIndexEigenvaluesReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.eigenvalues","knn":12,"normalize":true,
+       "stride":1,"min_k":5},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridEigenvaluesStage),
+              0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridEigenvaluesStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.eigenvalues","knn":64}, "out.las"])",
+            R"(["in.las", {"type":"filters.eigenvalues","radius":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.eigenvalues","stride":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.eigenvalues","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridEigenvaluesStage), 0U);
+    }
+}
+
+TEST(HybridPipeline, GatesSharedIndexNnDistanceReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.nndistance","mode":"avg","k":12},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridNnDistanceStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridNnDistanceStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.nndistance","k":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.nndistance","k":64}, "out.las"])",
+            R"(["in.las", {"type":"filters.nndistance","mode":"mean"}, "out.las"])",
+            R"(["in.las", {"type":"filters.nndistance","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridNnDistanceStage), 0U);
+    }
+}
+
+TEST(HybridPipeline, GatesSharedIndexCovarianceFeaturesReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.covariancefeatures","knn":12,"threads":1,
+       "feature_set":"dimensionality,omnivariance,anisotropy",
+       "stride":1,"min_k":5,"mode":"normalized","optimized":false},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(
+        occurrences(defaultRewrite.json, pdg::HybridCovarianceFeaturesStage),
+        0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridCovarianceFeaturesStage),
+              1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.covariancefeatures","knn":64}, "out.las"])",
+            R"(["in.las", {"type":"filters.covariancefeatures","radius":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.covariancefeatures","stride":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.covariancefeatures","threads":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.covariancefeatures","optimized":true}, "out.las"])",
+            R"(["in.las", {"type":"filters.covariancefeatures","feature_set":"all"}, "out.las"])",
+            R"(["in.las", {"type":"filters.covariancefeatures","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(
+            occurrences(fallback.json, pdg::HybridCovarianceFeaturesStage), 0U);
+    }
+}
+
+TEST(HybridPipeline, MarksOneResidentRegionAcrossEigenNeighborhoodConsumers)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.eigenvalues","knn":12},
+          {"type":"filters.covariancefeatures","knn":8,
+           "feature_set":"dimensionality"},
+          "out.las"])",
+        false, true);
+
+    EXPECT_EQ(rewritten.replacementRegions, 3U);
+    EXPECT_EQ(rewritten.fusedStages, 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_id\":2"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_neighbors\":13"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_reuse\":true"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_last\":true"), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridNormalStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridEigenvaluesStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridCovarianceFeaturesStage),
+              1U);
+
+    const pdg::HybridPipelineRewrite separated = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.assign","value":"Classification = 2"},
+          {"type":"filters.eigenvalues","knn":8},
+          "out.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_reuse\":true"), 0U);
+    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_last\":true"), 1U);
+    EXPECT_EQ(occurrences(separated.json, "\"pdg_neighborhood_region_id\":2"),
+              1U);
+    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_id\":2"), 1U);
+    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_id\":4"), 1U);
+}
+
+TEST(HybridPipeline, ExtendsNeighborhoodColumnsIntoAdjacentPointProgram)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.covariancefeatures","knn":12,
+           "feature_set":"dimensionality"},
+          {"type":"filters.assign",
+           "value":"Classification = Linearity * 10"},
+          "out.las"])",
+        false, true);
+
+    EXPECT_EQ(rewritten.replacementRegions, 2U);
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_neighborhood_region_id\":2"),
+              1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_last\":false"), 1U);
+
+    const pdg::HybridPipelineRewrite predicate = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.covariancefeatures","knn":12,
+           "feature_set":"dimensionality"},
+          {"type":"filters.range","limits":"Linearity[0.5:]"},
+          "out.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(predicate.json, "pdg_neighborhood_region_id"), 0U);
+    EXPECT_EQ(occurrences(predicate.json, "\"pdg_region_last\":true"), 1U);
+}
+
+TEST(HybridPipeline, SharesNnDistanceAndRetainsItsColumnForPointPrograms)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.nndistance","mode":"avg","k":12},
+          {"type":"filters.ferry","dimensions":"NNDistance=>GpsTime"},
+          "out.las"])",
+        false, true);
+
+    EXPECT_EQ(rewritten.replacementRegions, 3U);
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_id\":2"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_neighbors\":13"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_reuse\":true"), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_last\":false"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_neighborhood_region_id\":2"),
+              1U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridNnDistanceStage), 1U);
+}
+
+TEST(HybridPipeline, GatesMetadataReplacementsAndPreservesHostBridges)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.assign","value":"Scratch = Intensity"},
+      {"type":"filters.info","point":"0,3"},
+      {"type":"filters.expressionstats","dimension":"Classification",
+       "expressions":["Classification == 2","Scratch < 100"]},
+      {"type":"filters.stats","dimensions":"Z"},
+      {"type":"filters.assign","value":"UserData = Classification"},
+      "out.las"] )";
+
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_FALSE(defaultRewrite.hasUnstableInputOrderRegion);
+    EXPECT_EQ(defaultRewrite.pointProgramRegions, 2U);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 2U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, "filters.pdg_info"), 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, "filters.pdg_expressionstats"),
+              0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, "filters.pdg_stats"), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+    EXPECT_EQ(enabled.pointProgramRegions, 2U);
+    EXPECT_EQ(enabled.replacementRegions, 5U);
+    EXPECT_EQ(occurrences(enabled.json, "filters.pdg_info"), 1U);
+    EXPECT_EQ(occurrences(enabled.json, "filters.pdg_expressionstats"), 1U);
+    EXPECT_EQ(occurrences(enabled.json, "filters.pdg_stats"), 1U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+              {"type":"filters.info","point":7},
+              {"type":"filters.info","p":"0,1"},
+              {"type":"filters.expressionstats","dimension":"Z",
+               "expressions":true}, "out.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.pdg_info"), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.pdg_expressionstats"), 0U);
+}
+
+TEST(HybridPipeline, RewritesMortonOrderingAsGlobalBarrier)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"Scratch = Intensity"},
+          {"type":"filters.mortonorder","reverse":true},
+          {"type":"filters.expression","expression":"Classification == 2"},
+          "out.las"])");
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(rewritten.replacementRegions, 3U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridMortonOrderStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.mortonorder"), 0U);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+              {"type":"filters.mortonorder","reverse":"true"},
+              {"type":"filters.mortonorder","where":"X > 0"},
+              "out.las"])");
+    EXPECT_EQ(unsupported.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(unsupported.json, pdg::HybridMortonOrderStage), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.mortonorder"), 2U);
+}
+
+TEST(HybridPipeline, RewritesTerminalCategoricalGrouping)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.assign","value":"Scratch = Classification"},
+          {"type":"filters.groupby","dimension":"Scratch"},
+          "out#.las"])");
+    EXPECT_TRUE(rewritten.linearPipeline);
+    EXPECT_FALSE(rewritten.hasUnstableInputOrderRegion);
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(rewritten.replacementRegions, 2U);
+    EXPECT_EQ(rewritten.fusedStages, 2U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridGroupByStage), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "filters.groupby"), 0U);
+
+    const pdg::HybridPipelineRewrite splitInput = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.splitter","length":1000},
+             {"type":"filters.groupby","dimension":"Classification"},
+             "out#.las"])");
+    EXPECT_FALSE(splitInput.hasUnstableInputOrderRegion);
+    EXPECT_EQ(occurrences(splitInput.json, pdg::HybridGroupByStage), 1U);
+
+    const pdg::HybridPipelineRewrite unsafeSplitInput =
+        pdg::rewriteHybridPipeline(
+            R"(["in.las", {"type":"filters.splitter","length":1000},
+                 {"type":"filters.head","count":1}, "out#.las"])");
+    EXPECT_TRUE(unsafeSplitInput.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite downstream = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.groupby","dimension":"Classification"},
+                 {"type":"filters.head","count":1}, "out#.las"])");
+    EXPECT_TRUE(downstream.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite orderedDownstream =
+        pdg::rewriteHybridPipeline(
+            R"(["in.las", {"type":"filters.groupby","dimension":"Classification"},
+                 {"type":"filters.sort","dimension":"X"},
+                 {"type":"filters.head","count":1}, "out#.las"])");
+    EXPECT_TRUE(orderedDownstream.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+                 {"type":"filters.groupby","dimension":"Classification",
+                  "where":"Classification > 1"}, "out#.las"])");
+    EXPECT_EQ(unsupported.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(unsupported.json, pdg::HybridGroupByStage), 0U);
+    EXPECT_EQ(occurrences(unsupported.json, "filters.groupby"), 1U);
+
+    const pdg::HybridPipelineRewrite unsupportedThenNative =
+        pdg::rewriteHybridPipeline(
+            R"(["in.las",
+                 {"type":"filters.groupby","dimension":"Classification",
+                  "where":"Classification > 1"},
+                 {"type":"filters.head","count":1}, "out#.las"])");
+    EXPECT_TRUE(unsupportedThenNative.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite unprovenFilterThenNative =
+        pdg::rewriteHybridPipeline(
+            R"json(["in.las",
+                    {"type":"filters.crop",
+                     "bounds":["([0, 1], [0, 1])",
+                               "([2, 3], [2, 3])"]},
+                    {"type":"filters.head","count":1},
+                    "out#.las"])json");
+    EXPECT_TRUE(unprovenFilterThenNative.hasUnstableInputOrderRegion);
+}
+
+TEST(HybridPipeline, RewritesReturnsAndUsesMergeAsMultiViewBarrier)
+{
+    const pdg::HybridPipelineRewrite exact = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+             {"type":"filters.returns","groups":["first","last","only"]},
+             {"type":"filters.merge"},
+             {"type":"filters.head","count":7}, "out.las"])");
+    EXPECT_TRUE(exact.linearPipeline);
+    EXPECT_FALSE(exact.hasUnstableInputOrderRegion);
+    EXPECT_TRUE(exact.standardModeRewriteIsExact);
+    EXPECT_EQ(exact.replacementRegions, 3U);
+    EXPECT_EQ(exact.fusedStages, 3U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridReturnsStage), 1U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridMergeStage), 1U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridPointProgramStage), 1U);
+
+    const pdg::HybridPipelineRewrite withoutMerge = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.returns","groups":"last"},
+                 {"type":"filters.head","count":1}, "out#.las"])");
+    EXPECT_TRUE(withoutMerge.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite splitterMerge = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.splitter","length":1000},
+                 {"type":"filters.merge"},
+                 {"type":"filters.head","count":1}, "out.las"])");
+    EXPECT_FALSE(splitterMerge.hasUnstableInputOrderRegion);
+    EXPECT_EQ(occurrences(splitterMerge.json, pdg::HybridMergeStage), 1U);
+    EXPECT_EQ(occurrences(splitterMerge.json, pdg::HybridPointProgramStage),
+              1U);
+
+    for (const std::string& pipeline : {
+             R"(["in.las", {"type":"filters.returns","groups":7},
+                  "out#.las"])",
+             R"(["in.las", {"type":"filters.returns","groups":"last",
+                  "where":"X > 0"}, "out#.las"])",
+             R"(["in.las", {"type":"filters.merge",
+                  "spatialreference":"EPSG:4326"}, "out.las"])",
+         })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(pipeline);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridReturnsStage), 0U)
+            << pipeline;
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridMergeStage), 0U)
+            << pipeline;
+    }
+}
+
+TEST(HybridPipeline, RewritesAuditedDividerAndSplitterForms)
+{
+    const pdg::HybridPipelineRewrite exact = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+             {"type":"filters.divider","mode":"ROUND_ROBIN","count":7},
+             {"type":"filters.splitter","length":250,"buffer":-1},
+             {"type":"filters.merge"},
+             {"type":"filters.head","count":3}, "out.las"])");
+    EXPECT_TRUE(exact.linearPipeline);
+    EXPECT_FALSE(exact.hasUnstableInputOrderRegion);
+    EXPECT_TRUE(exact.standardModeRewriteIsExact);
+    EXPECT_EQ(exact.replacementRegions, 4U);
+    EXPECT_EQ(exact.fusedStages, 4U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridDividerStage), 1U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridSplitterStage), 1U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridMergeStage), 1U);
+
+    const pdg::HybridPipelineRewrite buffered = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.splitter","length":1000,
+             "buffer":20}, "out#.las"])");
+    EXPECT_FALSE(buffered.hasUnstableInputOrderRegion);
+    EXPECT_EQ(occurrences(buffered.json, pdg::HybridSplitterStage), 1U);
+
+    const pdg::HybridPipelineRewrite unsafeDownstream =
+        pdg::rewriteHybridPipeline(
+            R"(["in.las", {"type":"filters.divider","count":2},
+                 {"type":"filters.head","count":1}, "out#.las"])");
+    EXPECT_TRUE(unsafeDownstream.hasUnstableInputOrderRegion);
+
+    for (const std::string& pipeline : {
+             R"(["in.las", {"type":"filters.divider","capacity":25},
+                  "out#.las"])",
+             R"(["in.las", {"type":"filters.divider","count":1},
+                  "out#.las"])",
+             R"(["in.las", {"type":"filters.divider","count":2,
+                  "mode":"sideways"}, "out#.las"])",
+             R"(["in.las", {"type":"filters.splitter","length":"10"},
+                  "out#.las"])",
+             R"(["in.las", {"type":"filters.splitter","length":10,
+                  "buffer":5}, "out#.las"])",
+             R"(["in.las", {"type":"filters.splitter","length":10,
+                  "where":"X > 0"}, "out#.las"])",
+         })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(pipeline);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridDividerStage), 0U)
+            << pipeline;
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridSplitterStage), 0U)
+            << pipeline;
+    }
+}
+
+TEST(HybridPipeline, RewritesAuditedColorinterpFormsAcrossViews)
+{
+    const pdg::HybridPipelineRewrite exact = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+             {"type":"filters.colorinterp","dimension":"Intensity",
+              "minimum":0,"maximum":65535,"clamp":true,
+              "ramp":"heat_map","invert":true},
+             {"type":"filters.divider","count":3},
+             {"type":"filters.colorinterp","k":1.5,"mad":true,
+              "mad_multiplier":2.5}, "out#.las"])");
+    EXPECT_TRUE(exact.linearPipeline);
+    EXPECT_FALSE(exact.hasUnstableInputOrderRegion);
+    EXPECT_TRUE(exact.standardModeRewriteIsExact);
+    EXPECT_EQ(exact.replacementRegions, 3U);
+    EXPECT_EQ(exact.fusedStages, 3U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridColorinterpStage), 2U);
+    EXPECT_EQ(occurrences(exact.json, pdg::HybridDividerStage), 1U);
+
+    for (const std::string& pipeline : {
+             R"(["in.las", {"type":"filters.colorinterp",
+                  "minimum":"0","maximum":1}, "out.las"])",
+             R"(["in.las", {"type":"filters.colorinterp",
+                  "minimum":1,"maximum":1}, "out.las"])",
+             R"(["in.las", {"type":"filters.colorinterp",
+                  "clamp":"true"}, "out.las"])",
+             R"(["in.las", {"type":"filters.colorinterp",
+                  "where":"Z > 0"}, "out.las"])",
+         })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(pipeline);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridColorinterpStage), 0U)
+            << pipeline;
+    }
+}
+
 TEST(HybridPipeline, FlagsUnsortedParallelReaderOrder)
 {
     const pdg::HybridPipelineRewrite unsafe = pdg::rewriteHybridPipeline(
@@ -132,6 +892,22 @@ TEST(HybridPipeline, FlagsUnsortedParallelReaderOrder)
           {"type":"filters.expression","expression":"X < Y"},
           "out.las"])");
     EXPECT_TRUE(unsafe.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite unsafeLocate = pdg::rewriteHybridPipeline(
+        R"([{"type":"readers.copc","filename":"in.copc.laz"},
+              {"type":"filters.locate","dimension":"Z"}, "out.las"])");
+    EXPECT_TRUE(unsafeLocate.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite unsafeRobust = pdg::rewriteHybridPipeline(
+        R"([{"type":"readers.copc","filename":"in.copc.laz"},
+              {"type":"filters.iqr","dimension":"Z"}, "out.las"])");
+    EXPECT_TRUE(unsafeRobust.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite unsafeGroup = pdg::rewriteHybridPipeline(
+        R"([{"type":"readers.copc","filename":"in.copc.laz"},
+                 {"type":"filters.groupby","dimension":"Classification"},
+                 "out#.las"])");
+    EXPECT_TRUE(unsafeGroup.hasUnstableInputOrderRegion);
 
     const pdg::HybridPipelineRewrite normalized = pdg::rewriteHybridPipeline(
         R"([{"type":"readers.copc","filename":"in.copc.laz"},

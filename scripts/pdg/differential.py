@@ -31,11 +31,22 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--frozen-time-library", type=Path)
     parser.add_argument(
+        "--oracle-preload",
+        action="append",
+        default=[],
+        type=Path,
+        help=(
+            "shared library to preload before the frozen-time shim for the oracle"
+        ),
+    )
+    parser.add_argument(
         "--candidate-preload",
         action="append",
         default=[],
         type=Path,
-        help="shared library to preload before the frozen-time shim for the candidate",
+        help=(
+            "shared library to preload before the frozen-time shim for the candidate"
+        ),
     )
     parser.add_argument("--freeze-epoch", type=int, default=1_704_067_200)
     parser.add_argument("command", nargs=argparse.REMAINDER)
@@ -289,9 +300,9 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    for preload in args.candidate_preload:
+    for preload in (*args.oracle_preload, *args.candidate_preload):
         if not preload.is_file():
-            print(f"candidate preload does not exist: {preload}", file=sys.stderr)
+            print(f"preload does not exist: {preload}", file=sys.stderr)
             return 2
 
     args.work_dir.mkdir(parents=True, exist_ok=True)
@@ -310,16 +321,23 @@ def main() -> int:
         shutil.rmtree(case_root)
         return 2
 
-    env = environment(
+    oracle_env = environment(
         args.oracle, args.frozen_time_library, args.freeze_epoch
     )
-    candidate_env = env.copy()
+    if args.oracle_preload:
+        preload = ":".join(str(path.resolve()) for path in args.oracle_preload)
+        if oracle_env.get("LD_PRELOAD"):
+            preload += ":" + oracle_env["LD_PRELOAD"]
+        oracle_env["LD_PRELOAD"] = preload
+    candidate_env = environment(
+        args.oracle, args.frozen_time_library, args.freeze_epoch
+    )
     if args.candidate_preload:
         preload = ":".join(str(path.resolve()) for path in args.candidate_preload)
         if candidate_env.get("LD_PRELOAD"):
             preload += ":" + candidate_env["LD_PRELOAD"]
         candidate_env["LD_PRELOAD"] = preload
-    oracle_run = run(args.oracle, args.command, oracle_directory, env)
+    oracle_run = run(args.oracle, args.command, oracle_directory, oracle_env)
     candidate_run = run(
         args.candidate, args.command, candidate_directory, candidate_env
     )
@@ -333,6 +351,9 @@ def main() -> int:
         "oracle": str(args.oracle.resolve()),
         "candidate": str(args.candidate.resolve()),
         "freeze_epoch": args.freeze_epoch if args.frozen_time_library else None,
+        "oracle_preload": [
+            str(path.resolve()) for path in args.oracle_preload
+        ],
         "candidate_preload": [
             str(path.resolve()) for path in args.candidate_preload
         ],

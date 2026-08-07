@@ -93,11 +93,260 @@ jobs:
       - name: Build with leak detection
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
-        run: cmake --build build/pdg-host-sanitize --target pdg_cli pdg_unit_tests pdg_check_dimensions
+        run: >-
+          cmake --build build/pdg-host-sanitize --target
+          pdg_cli pdg_unit_tests pdg_check_dimensions
+          pdg_differential_prerequisites
       - name: ASan and UBSan tests
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
         run: ctest --test-dir build/pdg-host-sanitize -L pdg --output-on-failure
+      - name: Exact ordinal process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/ordinal_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact locate process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/locate_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact transformation process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/transformation_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact robust-statistics process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/robust_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact ordering process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/ordering_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact Morton process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/morton_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact groupby process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/groupby_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact returns and merge process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/returns_merge_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact divider and splitter process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/divider_splitter_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact color interpolation process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/colorinterp_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact statistics process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/stats_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact information process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/info_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact expression statistics process matrix under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          python3 tests/differential/expressionstats_matrix.py \
+            --oracle build/pdg-host-sanitize/bin/pdal \
+            --candidate build/pdg-host-sanitize/bin/pdg \
+            --differential scripts/pdg/differential.py \
+            --fixture-root test/data \
+            --work-dir build/pdg-host-sanitize/tests/differential \
+            --frozen-time-library \
+              build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+            --oracle-preload "$asan_library" \
+            --candidate-preload "$asan_library"
+      - name: Exact neighborhood process matrices under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: |
+          asan_library="$(g++ -print-file-name=libasan.so)"
+          for matrix in outlier normal eigenvalues covariancefeatures nndistance; do
+            python3 "tests/differential/${matrix}_matrix.py" \
+              --oracle build/pdg-host-sanitize/bin/pdal \
+              --candidate build/pdg-host-sanitize/bin/pdg \
+              --differential scripts/pdg/differential.py \
+              --fixture-root test/data \
+              --work-dir build/pdg-host-sanitize/tests/differential \
+              --frozen-time-library \
+                build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+              --oracle-preload "$asan_library" \
+              --candidate-preload "$asan_library"
+          done
+          env PDG_DISABLE_NATIVE=1 \
+            PDG_REQUIRE_HYBRID=1 \
+            PDG_DISABLE_CUDA_HYBRID=1 \
+            python3 scripts/pdg/differential.py \
+              --oracle build/pdg-host-sanitize/bin/pdal \
+              --candidate build/pdg-host-sanitize/bin/pdg \
+              --case pdg_hybrid_neighborhood_resident_host_asan_exact \
+              --work-dir \
+                build/pdg-host-sanitize/tests/differential/asan-resident \
+              --frozen-time-library \
+                build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+              --oracle-preload "$asan_library" \
+              --candidate-preload "$asan_library" \
+              --seed-file input.las=test/data/las/simple.las \
+              --seed-file \
+                pipeline.json=test/data/pdg/hybrid-neighborhood-resident.json \
+              -- pipeline pipeline.json
+          env PDG_DISABLE_NATIVE=1 \
+            PDG_REQUIRE_HYBRID=1 \
+            PDG_DISABLE_CUDA_HYBRID=1 \
+            python3 scripts/pdg/differential.py \
+              --oracle build/pdg-host-sanitize/bin/pdal \
+              --candidate build/pdg-host-sanitize/bin/pdg \
+              --case pdg_hybrid_nndistance_resident_host_asan_exact \
+              --work-dir \
+                build/pdg-host-sanitize/tests/differential/asan-nndistance \
+              --frozen-time-library \
+                build/pdg-host-sanitize/lib/libpdg_frozen_time.so \
+              --oracle-preload "$asan_library" \
+              --candidate-preload "$asan_library" \
+              --seed-file input.las=test/data/las/simple.las \
+              --seed-file \
+                pipeline.json=test/data/pdg/hybrid-nndistance-resident.json \
+              -- pipeline pipeline.json
 
   cuda-compile:
     runs-on: ubuntu-24.04
@@ -139,18 +388,167 @@ jobs:
         run: |
           compute-sanitizer --tool memcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
           compute-sanitizer --tool initcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
       - name: CUDA race and synchronization checks
         run: |
           compute-sanitizer --tool racecheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*-CudaLasPointProgram.FusedProgramMatchesHostAcrossFormatsAndChunks:CudaLasTranslation.SupportedFormatMatrixMatchesHostAcrossChunks'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*-CudaLasPointProgram.FusedProgramMatchesHostAcrossFormatsAndChunks:CudaLasTranslation.SupportedFormatMatrixMatchesHostAcrossChunks'
           compute-sanitizer --tool synccheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaPackedPointBatch.*'
+            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
+      - name: CUDA groupby multi-view integration sanitizers
+        run: |
+          for tool in memcheck initcheck racecheck synccheck; do
+            run_dir="$(mktemp -d)"
+            cp test/data/las/simple.las "$run_dir/input.las"
+            cp test/data/pdg/hybrid-groupby-classification.json \
+              "$run_dir/pipeline.json"
+            (
+              cd "$run_dir"
+              compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                PDG_REQUIRE_CUDA_HYBRID=1 \
+                "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                pipeline pipeline.json
+            )
+          done
+      - name: CUDA returns multi-view integration sanitizers
+        run: |
+          for tool in memcheck initcheck racecheck synccheck; do
+            run_dir="$(mktemp -d)"
+            cp test/data/las/simple.las "$run_dir/input.las"
+            cp test/data/pdg/hybrid-returns-all.json \
+              "$run_dir/pipeline.json"
+            (
+              cd "$run_dir"
+              compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                PDG_REQUIRE_CUDA_HYBRID=1 \
+                "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                pipeline pipeline.json
+            )
+          done
+      - name: CUDA divider multi-view integration sanitizers
+        run: |
+          for tool in memcheck initcheck racecheck synccheck; do
+            run_dir="$(mktemp -d)"
+            cp test/data/las/simple.las "$run_dir/input.las"
+            cp test/data/pdg/hybrid-divider-round-robin.json \
+              "$run_dir/pipeline.json"
+            (
+              cd "$run_dir"
+              compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                PDG_REQUIRE_CUDA_HYBRID=1 \
+                "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                pipeline pipeline.json
+            )
+          done
+      - name: CUDA splitter multi-view integration sanitizers
+        run: |
+          for tool in memcheck initcheck racecheck synccheck; do
+            run_dir="$(mktemp -d)"
+            cp test/data/las/simple.las "$run_dir/input.las"
+            cp test/data/pdg/hybrid-splitter-primary.json \
+              "$run_dir/pipeline.json"
+            (
+              cd "$run_dir"
+              compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                PDG_REQUIRE_CUDA_HYBRID=1 \
+                "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                pipeline pipeline.json
+            )
+          done
+      - name: CUDA color interpolation integration sanitizers
+        run: |
+          for tool in memcheck initcheck racecheck synccheck; do
+            run_dir="$(mktemp -d)"
+            cp test/data/las/simple.las "$run_dir/input.las"
+            cp test/data/pdg/hybrid-colorinterp-stream.json \
+              "$run_dir/pipeline.json"
+            (
+              cd "$run_dir"
+              compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                PDG_REQUIRE_STREAMING_HYBRID=1 \
+                PDG_REQUIRE_CUDA_HYBRID=1 \
+                "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                pipeline pipeline.json
+            )
+          done
+      - name: CUDA statistics integration sanitizers
+        run: |
+          for tool in memcheck initcheck racecheck synccheck; do
+            run_dir="$(mktemp -d)"
+            cp test/data/las/simple.las "$run_dir/input.las"
+            cp test/data/pdg/hybrid-stats-stream.json \
+              "$run_dir/pipeline.json"
+            (
+              cd "$run_dir"
+              compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                PDG_REQUIRE_STREAMING_HYBRID=1 \
+                PDG_REQUIRE_CUDA_HYBRID=1 \
+                "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                pipeline pipeline.json
+            )
+          done
+      - name: CUDA metadata integration sanitizers
+        run: |
+          for pipeline in hybrid-info-basic hybrid-expressionstats-basic; do
+            for tool in memcheck initcheck racecheck synccheck; do
+              run_dir="$(mktemp -d)"
+              cp test/data/las/simple.las "$run_dir/input.las"
+              cp "test/data/pdg/$pipeline.json" "$run_dir/pipeline.json"
+              (
+                cd "$run_dir"
+                compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                  env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                  PDG_REQUIRE_CUDA_HYBRID=1 \
+                  "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                  pipeline pipeline.json --metadata metadata.json
+              )
+            done
+          done
+      - name: CUDA shared spatial-index integration sanitizers
+        run: |
+          for pipeline in \
+            hybrid-outlier-radius hybrid-outlier-statistical hybrid-normal \
+            hybrid-radialdensity \
+            hybrid-eigenvalues hybrid-covariancefeatures \
+            hybrid-covariancefeatures-extended-sqrt \
+            hybrid-neighborhood-resident \
+            hybrid-neighborhood-column-consumer \
+            hybrid-nndistance-resident; do
+            for tool in memcheck initcheck racecheck synccheck; do
+              run_dir="$(mktemp -d)"
+              if [ "$pipeline" = hybrid-outlier-radius ] || \
+                 [ "$pipeline" = hybrid-radialdensity ]; then
+                cp test/data/pdg/neighborhood-points.csv "$run_dir/input.csv"
+              else
+                cp test/data/las/simple.las "$run_dir/input.las"
+              fi
+              cp "test/data/pdg/$pipeline.json" "$run_dir/pipeline.json"
+              (
+                cd "$run_dir"
+                compute-sanitizer --tool "$tool" --error-exitcode=99 \
+                  env PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+                  PDG_REQUIRE_CUDA_HYBRID=1 \
+                  PDG_REQUIRE_NEIGHBORHOOD_REUSE=1 \
+                  PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1 \
+                  PDG_SPATIAL_TILE_EDGE=2 \
+                  PDG_REQUIRE_SPATIAL_TILING=1 \
+                  PDG_FORCE_MORTON_BVH=1 \
+                  "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
+                  pipeline pipeline.json
+              )
+            done
+          done
       - name: Exact CUDA CLI differential
         env:
           PDG_REQUIRE_CUDA_TRANSLATE: "1"

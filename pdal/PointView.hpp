@@ -58,6 +58,11 @@ class KD3Index;
 class BOX2D;
 class BOX3D;
 
+namespace pdg_detail
+{
+class ResidentPointViewAccess;
+}
+
 struct RasterLimits;
 template <class T> class Raster;
 using Rasterd = Raster<double>;
@@ -72,6 +77,7 @@ class PDAL_EXPORT PointView
     friend class PointRef;
     friend class PointViewIter;
     friend struct PointViewLess;
+    friend class pdg_detail::ResidentPointViewAccess;
 public:
     PointView(const PointView&) = delete;
     PointView& operator=(const PointView&) = delete;
@@ -266,6 +272,9 @@ public:
     void sort(Compare comp);
     void stableSort(Dimension::Id id);
     void stableSort(Compare comp);
+    // Reorder this view from output-position to current input-position. The
+    // caller must provide a permutation of [0, size()).
+    void applyPermutation(const PointIdList& permutation);
     void dump(std::ostream& ostr) const;
     bool hasDim(Dimension::Id id) const
         { return layout()->hasDim(id); }
@@ -390,6 +399,10 @@ protected:
     std::map<std::string, std::unique_ptr<Rasterd>> m_rasters;
     std::unique_ptr<KD3Index> m_index3;
     std::unique_ptr<KD2Index> m_index2;
+    // Opaque, fork-internal storage for a planner-bounded device-resident
+    // region.  Upstream stages never inspect it, and invalidateProducts()
+    // drops it alongside the host spatial products.
+    std::shared_ptr<void> m_pdgResidentProduct;
 
 private:
     static int m_lastId;

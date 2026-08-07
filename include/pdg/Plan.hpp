@@ -3,8 +3,20 @@
 #include <pdg/Dimension.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/stages/Assign.hpp>
+#include <pdg/stages/ColorMap.hpp>
 #include <pdg/stages/Expression.hpp>
 #include <pdg/stages/Ferry.hpp>
+#include <pdg/stages/Grouping.hpp>
+#include <pdg/stages/Locate.hpp>
+#include <pdg/stages/Metadata.hpp>
+#include <pdg/stages/Morton.hpp>
+#include <pdg/stages/Neighborhood.hpp>
+#include <pdg/stages/Ordering.hpp>
+#include <pdg/stages/Ordinal.hpp>
+#include <pdg/stages/Partition.hpp>
+#include <pdg/stages/Robust.hpp>
+#include <pdg/stages/Summary.hpp>
+#include <pdg/stages/Transformation.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -76,8 +88,15 @@ struct FallbackStagePlan
     std::string optionsJson;
 };
 
-using StagePayload = std::variant<FileStagePlan, FerryProgram, AssignProgram,
-                                  PredicateProgram, FallbackStagePlan>;
+using StagePayload =
+    std::variant<FileStagePlan, FerryProgram, AssignProgram, PredicateProgram,
+                 OrdinalProgram, LocateProgram, TransformationProgram,
+                 RobustProgram, OrderingProgram, MortonProgram, GroupByProgram,
+                 ReturnsProgram, MergeProgram, DividerProgram, SplitterProgram,
+                 ColorinterpProgram, StatsProgram, InfoProgram,
+                 ExpressionStatsProgram, OutlierProgram, RadialDensityProgram,
+                 NnDistanceProgram, NormalProgram, EigenvaluesProgram,
+                 CovarianceFeaturesProgram, FallbackStagePlan>;
 
 struct PlannedStage
 {
@@ -97,6 +116,7 @@ struct PlanSummary
 {
     std::vector<DimensionId> touchedDimensions;
     std::size_t bytesPerPoint = 0;
+    std::size_t indexBytesPerPoint = 0;
     std::size_t hostDeviceTransfers = 0;
     std::size_t indexBuilds = 0;
     double maximumRadius = 0.0;

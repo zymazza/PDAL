@@ -1,0 +1,1410 @@
+#include <pdg/Cuda.hpp>
+#include <pdg/PointBatch.hpp>
+#include <pdg/index/SpatialIndex.hpp>
+
+#include <Eigen/Eigenvalues>
+
+#include <cub/device/device_radix_sort.cuh>
+#include <cub/device/device_run_length_encode.cuh>
+#include <cub/device/device_scan.cuh>
+#include <cuda_runtime.h>
+#include <math_constants.h>
+#include <nvtx3/nvToolsExt.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+
+namespace pdg::detail
+{
+
+namespace
+{
+constexpr int BlockSize = 256;
+constexpr int KnnBlockSize = 64;
+constexpr std::uint32_t MaximumCell = (1U << 21U) - 1U;
+constexpr std::uint32_t MaximumKnnNeighbors = 64U;
+constexpr std::uint32_t MaximumKnnShell = 4096U;
+constexpr double DoubleEpsilon = 2.220446049250313080847263336181640625e-16;
+constexpr DimensionId X(StandardDimension::X);
+constexpr DimensionId Y(StandardDimension::Y);
+constexpr DimensionId Z(StandardDimension::Z);
+
+class NvtxRange
+{
+public:
+    explicit NvtxRange(const char* name)
+    {
+        nvtxRangePushA(name);
+    }
+
+    ~NvtxRange()
+    {
+        nvtxRangePop();
+    }
+};
+
+unsigned int launchBlocks(std::size_t size, int blockSize = BlockSize)
+{
+    const std::size_t natural =
+        (size - 1U) / static_cast<std::size_t>(blockSize) + 1U;
+    return static_cast<unsigned int>(
+        (std::min)(natural, static_cast<std::size_t>(65535)));
+}
+
+__device__ std::uint32_t cellCoordinate(double value, double origin,
+                                        double cellSize) noexcept
+{
+    return static_cast<std::uint32_t>(
+        floor(__ddiv_rn(__dsub_rn(value, origin), cellSize)));
+}
+
+__host__ __device__ std::uint64_t cellKey(std::uint32_t x, std::uint32_t y,
+                                          std::uint32_t z) noexcept
+{
+    std::uint64_t key = 0;
+    for (unsigned int bit = 0; bit < 21U; ++bit)
+    {
+        key |= static_cast<std::uint64_t>((x >> bit) & 1U) << (3U * bit);
+        key |= static_cast<std::uint64_t>((y >> bit) & 1U) << (3U * bit + 1U);
+        key |= static_cast<std::uint64_t>((z >> bit) & 1U) << (3U * bit + 2U);
+    }
+    return key;
+}
+
+__global__ void generateCellsKernel(const double* x, const double* y,
+                                    const double* z, std::size_t size,
+                                    std::uint8_t dimensions, double cellSize,
+                                    double originX, double originY,
+                                    double originZ, std::uint64_t* keys,
+                                    std::uint32_t* pointIds)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t point = thread; point < size; point += grid)
+    {
+        const std::uint32_t cellX = cellCoordinate(x[point], originX, cellSize);
+        const std::uint32_t cellY = cellCoordinate(y[point], originY, cellSize);
+        const std::uint32_t cellZ =
+            dimensions == 3 ? cellCoordinate(z[point], originZ, cellSize) : 0U;
+        keys[point] = cellKey(cellX, cellY, cellZ);
+        pointIds[point] = static_cast<std::uint32_t>(point);
+    }
+}
+
+__device__ std::uint32_t findCell(const std::uint64_t* keys,
+                                  std::uint32_t count,
+                                  std::uint64_t key) noexcept
+{
+    std::uint32_t begin = 0;
+    std::uint32_t end = count;
+    while (begin < end)
+    {
+        const std::uint32_t middle = begin + (end - begin) / 2U;
+        if (keys[middle] < key)
+            begin = middle + 1U;
+        else
+            end = middle;
+    }
+    return begin < count && keys[begin] == key ? begin : count;
+}
+
+__global__ void radiusCountsKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, double cellSize, double originX, double originY,
+    double originZ, const std::uint64_t* uniqueKeys,
+    const std::uint32_t* cellOffsets, const std::uint32_t* cellCounts,
+    std::uint32_t cellCount, const std::uint32_t* sortedPointIds,
+    double radiusSquared, std::uint32_t* outputCounts, double* outputValues,
+    double factor)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        const std::uint32_t queryCellX =
+            cellCoordinate(x[query], originX, cellSize);
+        const std::uint32_t queryCellY =
+            cellCoordinate(y[query], originY, cellSize);
+        const std::uint32_t queryCellZ =
+            dimensions == 3 ? cellCoordinate(z[query], originZ, cellSize) : 0U;
+        std::uint32_t count = 0;
+        const int zMinimum = dimensions == 3 ? -1 : 0;
+        const int zMaximum = dimensions == 3 ? 1 : 0;
+        for (int dzCell = zMinimum; dzCell <= zMaximum; ++dzCell)
+            for (int dyCell = -1; dyCell <= 1; ++dyCell)
+                for (int dxCell = -1; dxCell <= 1; ++dxCell)
+                {
+                    const long long cellX =
+                        static_cast<long long>(queryCellX) + dxCell;
+                    const long long cellY =
+                        static_cast<long long>(queryCellY) + dyCell;
+                    const long long cellZ =
+                        static_cast<long long>(queryCellZ) + dzCell;
+                    if (cellX < 0 || cellY < 0 || cellZ < 0 ||
+                        cellX > MaximumCell || cellY > MaximumCell ||
+                        cellZ > MaximumCell)
+                        continue;
+                    const std::uint64_t key =
+                        cellKey(static_cast<std::uint32_t>(cellX),
+                                static_cast<std::uint32_t>(cellY),
+                                static_cast<std::uint32_t>(cellZ));
+                    const std::uint32_t cell =
+                        findCell(uniqueKeys, cellCount, key);
+                    if (cell == cellCount)
+                        continue;
+                    const std::uint32_t end =
+                        cellOffsets[cell] + cellCounts[cell];
+                    for (std::uint32_t item = cellOffsets[cell]; item < end;
+                         ++item)
+                    {
+                        const std::uint32_t candidate = sortedPointIds[item];
+                        const double dx = __dsub_rn(x[query], x[candidate]);
+                        const double dy = __dsub_rn(y[query], y[candidate]);
+                        double distance =
+                            __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+                        if (dimensions == 3)
+                        {
+                            const double dz = __dsub_rn(z[query], z[candidate]);
+                            distance = __dadd_rn(distance, __dmul_rn(dz, dz));
+                        }
+                        if (distance < radiusSquared)
+                            ++count;
+                    }
+                }
+        if (outputCounts)
+            outputCounts[query] = count;
+        if (outputValues)
+            outputValues[query] = __dmul_rn(static_cast<double>(count), factor);
+    }
+}
+
+__device__ bool neighborPrecedes(double leftDistance, std::uint32_t leftPoint,
+                                 double rightDistance,
+                                 std::uint32_t rightPoint) noexcept
+{
+    return leftDistance < rightDistance ||
+           (leftDistance == rightDistance && leftPoint < rightPoint);
+}
+
+__device__ void retainNeighbor(std::uint32_t candidate, double distance,
+                               std::uint32_t capacity, std::uint32_t& retained,
+                               std::uint32_t* bestPoints,
+                               double* bestDistances) noexcept
+{
+    std::uint32_t position = 0U;
+    while (position < retained &&
+           neighborPrecedes(bestDistances[position], bestPoints[position],
+                            distance, candidate))
+        ++position;
+    if (position >= capacity)
+        return;
+    const std::uint32_t newCount =
+        retained < capacity ? retained + 1U : retained;
+    for (std::uint32_t item = newCount; item > position + 1U; --item)
+    {
+        bestPoints[item - 1U] = bestPoints[item - 2U];
+        bestDistances[item - 1U] = bestDistances[item - 2U];
+    }
+    bestPoints[position] = candidate;
+    bestDistances[position] = distance;
+    retained = newCount;
+}
+
+using BvhBounds = MortonBvhBounds;
+
+__device__ BvhBounds invalidBvhBounds() noexcept
+{
+    BvhBounds bounds;
+    bounds.minimum = {CUDART_INF_F, CUDART_INF_F, CUDART_INF_F};
+    bounds.maximum = {-CUDART_INF_F, -CUDART_INF_F, -CUDART_INF_F};
+    return bounds;
+}
+
+__device__ bool validBvhBounds(const BvhBounds& bounds) noexcept
+{
+    return bounds.minimum[0] <= bounds.maximum[0];
+}
+
+__device__ BvhBounds mergeBvhBounds(const BvhBounds& left,
+                                    const BvhBounds& right) noexcept
+{
+    if (!validBvhBounds(left))
+        return right;
+    if (!validBvhBounds(right))
+        return left;
+    BvhBounds result;
+    for (unsigned int axis = 0U; axis < 3U; ++axis)
+    {
+        result.minimum[axis] = left.minimum[axis] < right.minimum[axis]
+                                   ? left.minimum[axis]
+                                   : right.minimum[axis];
+        result.maximum[axis] = left.maximum[axis] > right.maximum[axis]
+                                   ? left.maximum[axis]
+                                   : right.maximum[axis];
+    }
+    return result;
+}
+
+__device__ BvhBounds pointBvhBounds(const double* x, const double* y,
+                                    const double* z, std::uint8_t dimensions,
+                                    const double* origin,
+                                    std::uint32_t point) noexcept
+{
+    const double coordinates[3] = {x[point], y[point],
+                                   dimensions == 3 ? z[point] : 0.0};
+    BvhBounds bounds;
+    for (std::uint8_t axis = 0U; axis < dimensions; ++axis)
+    {
+        const double local = __dsub_rn(coordinates[axis], origin[axis]);
+        bounds.minimum[axis] = __double2float_rd(local);
+        bounds.maximum[axis] = __double2float_ru(local);
+    }
+    for (std::uint8_t axis = dimensions; axis < 3U; ++axis)
+        bounds.minimum[axis] = bounds.maximum[axis] = 0.0F;
+    return bounds;
+}
+
+__device__ BvhBounds heapBvhBounds(std::uint32_t node, std::uint32_t leafBase,
+                                   std::uint32_t pointCount,
+                                   const std::uint32_t* sortedPointIds,
+                                   const BvhBounds* internalBounds,
+                                   const double* x, const double* y,
+                                   const double* z, std::uint8_t dimensions,
+                                   const double* origin) noexcept
+{
+    const std::uint32_t leafStart = leafBase - 1U;
+    if (node < leafStart)
+        return internalBounds[node];
+    const std::uint32_t position = node - leafStart;
+    if (position >= pointCount)
+        return invalidBvhBounds();
+    return pointBvhBounds(x, y, z, dimensions, origin,
+                          sortedPointIds[position]);
+}
+
+__device__ double bvhDistanceSquared(const double* query,
+                                     std::uint8_t dimensions,
+                                     const double* origin,
+                                     const BvhBounds& bounds) noexcept
+{
+    if (!validBvhBounds(bounds))
+        return CUDART_INF;
+    double distance = 0.0;
+    for (std::uint8_t axis = 0U; axis < dimensions; ++axis)
+    {
+        const double local = __dsub_rn(query[axis], origin[axis]);
+        double delta = 0.0;
+        if (local < static_cast<double>(bounds.minimum[axis]))
+            delta = __dsub_ru(static_cast<double>(bounds.minimum[axis]), local);
+        else if (local > static_cast<double>(bounds.maximum[axis]))
+            delta = __dsub_ru(local, static_cast<double>(bounds.maximum[axis]));
+        double scale = __dadd_ru(fabs(query[axis]), fabs(origin[axis]));
+        scale = __dadd_ru(scale, fabs(local));
+        scale = __dadd_ru(scale, fabs(delta));
+        scale = __dadd_ru(scale, 1.0);
+        const double error = __dmul_ru(scale, 16.0 * DoubleEpsilon);
+        delta = delta > error ? __dsub_rd(delta, error) : 0.0;
+        distance = __dadd_rd(distance, __dmul_rd(delta, delta));
+    }
+    return distance;
+}
+
+__global__ void buildMortonBvhLevelKernel(
+    const double* x, const double* y, const double* z, std::uint32_t pointCount,
+    std::uint8_t dimensions, double originX, double originY, double originZ,
+    const std::uint32_t* sortedPointIds, std::uint32_t leafBase,
+    std::uint32_t firstNode, std::uint32_t nodeCount, BvhBounds* internalBounds)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    const double origin[3] = {originX, originY, originZ};
+    for (std::size_t offset = thread; offset < nodeCount; offset += grid)
+    {
+        const std::uint32_t node =
+            firstNode + static_cast<std::uint32_t>(offset);
+        const std::uint32_t left = node * 2U + 1U;
+        const std::uint32_t right = left + 1U;
+        internalBounds[node] = mergeBvhBounds(
+            heapBvhBounds(left, leafBase, pointCount, sortedPointIds,
+                          internalBounds, x, y, z, dimensions, origin),
+            heapBvhBounds(right, leafBase, pointCount, sortedPointIds,
+                          internalBounds, x, y, z, dimensions, origin));
+    }
+}
+
+__global__ void bvhRadiusCountsKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, double originX, double originY, double originZ,
+    const std::uint32_t* sortedPointIds, const BvhBounds* internalBounds,
+    std::uint32_t leafBase, double radiusSquared, std::uint32_t* outputCounts,
+    double* outputValues, double factor)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    const double origin[3] = {originX, originY, originZ};
+    const std::uint32_t pointCount = static_cast<std::uint32_t>(size);
+    const std::uint32_t leafStart = leafBase - 1U;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        const double queryCoordinates[3] = {x[query], y[query],
+                                            dimensions == 3 ? z[query] : 0.0};
+        std::uint32_t stack[64];
+        std::uint32_t stackSize = 1U;
+        stack[0] = leafBase > 1U ? 0U : leafStart;
+        std::uint32_t count = 0U;
+        while (stackSize != 0U)
+        {
+            const std::uint32_t node = stack[--stackSize];
+            const BvhBounds bounds =
+                heapBvhBounds(node, leafBase, pointCount, sortedPointIds,
+                              internalBounds, x, y, z, dimensions, origin);
+            if (bvhDistanceSquared(queryCoordinates, dimensions, origin,
+                                   bounds) >= radiusSquared)
+                continue;
+            if (node >= leafStart)
+            {
+                const std::uint32_t position = node - leafStart;
+                if (position >= pointCount)
+                    continue;
+                const std::uint32_t candidate = sortedPointIds[position];
+                const double dx = __dsub_rn(x[query], x[candidate]);
+                const double dy = __dsub_rn(y[query], y[candidate]);
+                double distance =
+                    __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+                if (dimensions == 3)
+                {
+                    const double dz = __dsub_rn(z[query], z[candidate]);
+                    distance = __dadd_rn(distance, __dmul_rn(dz, dz));
+                }
+                if (distance < radiusSquared)
+                    ++count;
+                continue;
+            }
+            stack[stackSize++] = node * 2U + 2U;
+            stack[stackSize++] = node * 2U + 1U;
+        }
+        if (outputCounts)
+            outputCounts[query] = count;
+        if (outputValues)
+            outputValues[query] = __dmul_rn(static_cast<double>(count), factor);
+    }
+}
+
+__device__ double
+conservativeFaceDistanceSquared(double query, double origin, double cellSize,
+                                std::uint32_t boundaryCell) noexcept
+{
+    const double offset =
+        __dmul_rn(static_cast<double>(boundaryCell), cellSize);
+    const double boundary = __dadd_rn(origin, offset);
+    const double raw = fabs(__dsub_rn(query, boundary));
+    double scale = __dadd_ru(fabs(query), fabs(origin));
+    scale = __dadd_ru(scale, fabs(offset));
+    scale = __dadd_ru(scale, fabs(cellSize));
+    // Grid classification and face construction each use rounded binary64
+    // operations. Subtracting a deliberately wide error interval makes the
+    // stopping bound one-sided: it can cause extra shell visits, never omit a
+    // candidate that could be closer.
+    const double error = __dmul_ru(scale, 32.0 * DoubleEpsilon);
+    const double lower = __dsub_rd(raw, error);
+    return lower > 0.0 ? __dmul_rd(lower, lower) : 0.0;
+}
+
+__device__ double outsideShellDistanceSquared(
+    const double* queryCoordinates, const std::uint32_t* queryCell,
+    const std::uint32_t* maximumCell, std::uint8_t dimensions,
+    std::uint32_t shell, double cellSize, const double* origin) noexcept
+{
+    double lower = CUDART_INF;
+    for (std::uint8_t axis = 0; axis < dimensions; ++axis)
+    {
+        if (queryCell[axis] > shell)
+        {
+            const double candidate = conservativeFaceDistanceSquared(
+                queryCoordinates[axis], origin[axis], cellSize,
+                queryCell[axis] - shell);
+            lower = lower < candidate ? lower : candidate;
+        }
+        if (queryCell[axis] + shell < maximumCell[axis])
+        {
+            const double candidate = conservativeFaceDistanceSquared(
+                queryCoordinates[axis], origin[axis], cellSize,
+                queryCell[axis] + shell + 1U);
+            lower = lower < candidate ? lower : candidate;
+        }
+    }
+    return lower;
+}
+
+__global__ void knnGatherKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, double cellSize, double originX, double originY,
+    double originZ, std::uint32_t maximumCellX, std::uint32_t maximumCellY,
+    std::uint32_t maximumCellZ, const std::uint64_t* uniqueKeys,
+    const std::uint32_t* cellOffsets, const std::uint32_t* cellCounts,
+    std::uint32_t cellCount, const std::uint32_t* sortedPointIds,
+    std::uint32_t neighbors, std::uint32_t* outputPoints,
+    double* outputDistances, double* outputMeans, double* outputNnDistances,
+    KnnDistanceMode nnDistanceMode, Covariance3d* outputCovariances,
+    std::uint8_t* outputStatus)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        const double queryCoordinates[3] = {x[query], y[query],
+                                            dimensions == 3 ? z[query] : 0.0};
+        const double origin[3] = {originX, originY, originZ};
+        const std::uint32_t queryCell[3] = {
+            cellCoordinate(queryCoordinates[0], originX, cellSize),
+            cellCoordinate(queryCoordinates[1], originY, cellSize),
+            dimensions == 3
+                ? cellCoordinate(queryCoordinates[2], originZ, cellSize)
+                : 0U};
+        const std::uint32_t maximumCell[3] = {
+            maximumCellX, maximumCellY, dimensions == 3 ? maximumCellZ : 0U};
+        const std::uint32_t pointCount = static_cast<std::uint32_t>(size);
+        const std::uint32_t outputCount =
+            pointCount < neighbors ? pointCount : neighbors;
+        const std::uint32_t retainedCapacity =
+            pointCount < neighbors + (pointCount > neighbors ? 1U : 0U)
+                ? pointCount
+                : neighbors + (pointCount > neighbors ? 1U : 0U);
+        std::uint32_t bestPoints[MaximumKnnNeighbors + 1U];
+        double bestDistances[MaximumKnnNeighbors + 1U];
+        std::uint32_t retained = 0U;
+        std::uint32_t visited = 0U;
+        std::uint32_t maximumShell =
+            queryCell[0] > maximumCell[0] - queryCell[0]
+                ? queryCell[0]
+                : maximumCell[0] - queryCell[0];
+        const std::uint32_t yShell =
+            queryCell[1] > maximumCell[1] - queryCell[1]
+                ? queryCell[1]
+                : maximumCell[1] - queryCell[1];
+        maximumShell = maximumShell > yShell ? maximumShell : yShell;
+        if (dimensions == 3)
+        {
+            const std::uint32_t zShell =
+                queryCell[2] > maximumCell[2] - queryCell[2]
+                    ? queryCell[2]
+                    : maximumCell[2] - queryCell[2];
+            maximumShell = maximumShell > zShell ? maximumShell : zShell;
+        }
+        const std::uint32_t shellLimit =
+            maximumShell < MaximumKnnShell ? maximumShell : MaximumKnnShell;
+        bool provenComplete = false;
+        for (std::uint32_t shell = 0U; shell <= shellLimit; ++shell)
+        {
+            const int signedShell = static_cast<int>(shell);
+            const std::uint32_t leftX =
+                shell < queryCell[0] ? shell : queryCell[0];
+            const std::uint32_t rightXAvailable = maximumCell[0] - queryCell[0];
+            const std::uint32_t rightX =
+                shell < rightXAvailable ? shell : rightXAvailable;
+            const std::uint32_t leftY =
+                shell < queryCell[1] ? shell : queryCell[1];
+            const std::uint32_t rightYAvailable = maximumCell[1] - queryCell[1];
+            const std::uint32_t rightY =
+                shell < rightYAvailable ? shell : rightYAvailable;
+            const std::uint32_t leftZ =
+                shell < queryCell[2] ? shell : queryCell[2];
+            const std::uint32_t rightZAvailable = maximumCell[2] - queryCell[2];
+            const std::uint32_t rightZ =
+                shell < rightZAvailable ? shell : rightZAvailable;
+            const int xMinimum = -static_cast<int>(leftX);
+            const int xMaximum = static_cast<int>(rightX);
+            const int yMinimum = -static_cast<int>(leftY);
+            const int yMaximum = static_cast<int>(rightY);
+            const int zMinimum = dimensions == 3 ? -static_cast<int>(leftZ) : 0;
+            const int zMaximum = dimensions == 3 ? static_cast<int>(rightZ) : 0;
+            for (int dzCell = zMinimum; dzCell <= zMaximum; ++dzCell)
+                for (int dyCell = yMinimum; dyCell <= yMaximum; ++dyCell)
+                    for (int dxCell = xMinimum; dxCell <= xMaximum; ++dxCell)
+                    {
+                        const int absoluteX = dxCell < 0 ? -dxCell : dxCell;
+                        const int absoluteY = dyCell < 0 ? -dyCell : dyCell;
+                        const int absoluteZ = dzCell < 0 ? -dzCell : dzCell;
+                        const int yzMaximum =
+                            absoluteY > absoluteZ ? absoluteY : absoluteZ;
+                        const int cellShell =
+                            absoluteX > yzMaximum ? absoluteX : yzMaximum;
+                        if (cellShell != signedShell)
+                            continue;
+                        const long long cellX =
+                            static_cast<long long>(queryCell[0]) + dxCell;
+                        const long long cellY =
+                            static_cast<long long>(queryCell[1]) + dyCell;
+                        const long long cellZ =
+                            static_cast<long long>(queryCell[2]) + dzCell;
+                        if (cellX < 0 || cellY < 0 || cellZ < 0 ||
+                            cellX > maximumCellX || cellY > maximumCellY ||
+                            cellZ > maximumCellZ)
+                            continue;
+                        const std::uint64_t key =
+                            cellKey(static_cast<std::uint32_t>(cellX),
+                                    static_cast<std::uint32_t>(cellY),
+                                    static_cast<std::uint32_t>(cellZ));
+                        const std::uint32_t cell =
+                            findCell(uniqueKeys, cellCount, key);
+                        if (cell == cellCount)
+                            continue;
+                        const std::uint32_t end =
+                            cellOffsets[cell] + cellCounts[cell];
+                        for (std::uint32_t item = cellOffsets[cell]; item < end;
+                             ++item)
+                        {
+                            const std::uint32_t candidate =
+                                sortedPointIds[item];
+                            const double dx =
+                                __dsub_rn(queryCoordinates[0], x[candidate]);
+                            const double dy =
+                                __dsub_rn(queryCoordinates[1], y[candidate]);
+                            double distance =
+                                __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+                            if (dimensions == 3)
+                            {
+                                const double dz = __dsub_rn(queryCoordinates[2],
+                                                            z[candidate]);
+                                distance =
+                                    __dadd_rn(distance, __dmul_rn(dz, dz));
+                            }
+                            retainNeighbor(candidate, distance,
+                                           retainedCapacity, retained,
+                                           bestPoints, bestDistances);
+                            ++visited;
+                        }
+                    }
+
+            if (visited == pointCount)
+            {
+                provenComplete = true;
+                break;
+            }
+            if (retained >= outputCount && outputCount != 0U)
+            {
+                const double outside = outsideShellDistanceSquared(
+                    queryCoordinates, queryCell, maximumCell, dimensions, shell,
+                    cellSize, origin);
+                if (bestDistances[outputCount - 1U] < outside)
+                {
+                    provenComplete = true;
+                    break;
+                }
+            }
+        }
+
+        std::uint8_t status = provenComplete ? KnnExact : KnnSearchIncomplete;
+        for (std::uint32_t item = 1U; item < retained; ++item)
+            if (bestDistances[item - 1U] == bestDistances[item])
+                status = static_cast<std::uint8_t>(status | KnnDistanceTie);
+        outputStatus[query] = status;
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        const std::uint32_t available =
+            outputCount < retained ? outputCount : retained;
+
+        if (outputMeans)
+        {
+            double mean = 0.0;
+            for (std::uint32_t neighbor = 1U; neighbor < neighbors; ++neighbor)
+            {
+                const double squaredDistance =
+                    neighbor < available ? bestDistances[neighbor] : CUDART_INF;
+                const double distance = __dsqrt_rn(squaredDistance);
+                const double delta = __dsub_rn(distance, mean);
+                mean = __dadd_rn(
+                    mean, __ddiv_rn(delta, static_cast<double>(neighbor)));
+            }
+            outputMeans[query] = mean;
+        }
+
+        if (outputNnDistances)
+        {
+            if (nnDistanceMode == KnnDistanceMode::Kth)
+            {
+                const double squaredDistance =
+                    neighbors - 1U < available ? bestDistances[neighbors - 1U]
+                                               : CUDART_INF;
+                outputNnDistances[query] = __dsqrt_rn(squaredDistance);
+            }
+            else
+            {
+                double value = 0.0;
+                for (std::uint32_t neighbor = 1U; neighbor < neighbors;
+                     ++neighbor)
+                {
+                    const double squaredDistance = neighbor < available
+                                                       ? bestDistances[neighbor]
+                                                       : CUDART_INF;
+                    value = __dadd_rn(value, __dsqrt_rn(squaredDistance));
+                }
+                outputNnDistances[query] =
+                    __ddiv_rn(value, static_cast<double>(neighbors - 1U));
+            }
+        }
+
+        if (outputCovariances)
+        {
+            if (available < neighbors)
+            {
+                outputCovariances[query] = {CUDART_NAN, CUDART_NAN, CUDART_NAN,
+                                            CUDART_NAN, CUDART_NAN, CUDART_NAN};
+            }
+            else
+            {
+                double meanX = 0.0;
+                double meanY = 0.0;
+                double meanZ = 0.0;
+                for (std::uint32_t item = 0U; item < neighbors; ++item)
+                {
+                    const std::uint32_t point = bestPoints[item];
+                    const double count = static_cast<double>(item + 1U);
+                    meanX = __dadd_rn(
+                        meanX, __ddiv_rn(__dsub_rn(x[point], meanX), count));
+                    meanY = __dadd_rn(
+                        meanY, __ddiv_rn(__dsub_rn(y[point], meanY), count));
+                    meanZ = __dadd_rn(
+                        meanZ, __ddiv_rn(__dsub_rn(z[point], meanZ), count));
+                }
+                Covariance3d covariance;
+                for (std::uint32_t item = 0U; item < neighbors; ++item)
+                {
+                    const std::uint32_t point = bestPoints[item];
+                    const double dx = static_cast<double>(
+                        __double2float_rn(__dsub_rn(x[point], meanX)));
+                    const double dy = static_cast<double>(
+                        __double2float_rn(__dsub_rn(y[point], meanY)));
+                    const double dz = static_cast<double>(
+                        __double2float_rn(__dsub_rn(z[point], meanZ)));
+                    covariance.xx = __dadd_rn(covariance.xx, __dmul_rn(dx, dx));
+                    covariance.xy = __dadd_rn(covariance.xy, __dmul_rn(dx, dy));
+                    covariance.xz = __dadd_rn(covariance.xz, __dmul_rn(dx, dz));
+                    covariance.yy = __dadd_rn(covariance.yy, __dmul_rn(dy, dy));
+                    covariance.yz = __dadd_rn(covariance.yz, __dmul_rn(dy, dz));
+                    covariance.zz = __dadd_rn(covariance.zz, __dmul_rn(dz, dz));
+                }
+                const double divisor = static_cast<double>(neighbors - 1U);
+                covariance.xx = __ddiv_rn(covariance.xx, divisor);
+                covariance.xy = __ddiv_rn(covariance.xy, divisor);
+                covariance.xz = __ddiv_rn(covariance.xz, divisor);
+                covariance.yy = __ddiv_rn(covariance.yy, divisor);
+                covariance.yz = __ddiv_rn(covariance.yz, divisor);
+                covariance.zz = __ddiv_rn(covariance.zz, divisor);
+                outputCovariances[query] = covariance;
+            }
+        }
+
+        for (std::uint32_t item = 0U; item < available; ++item)
+        {
+            if (outputPoints)
+                outputPoints[row + item] = bestPoints[item];
+            if (outputDistances)
+                outputDistances[row + item] = bestDistances[item];
+        }
+        for (std::uint32_t item = available; item < neighbors; ++item)
+        {
+            if (outputPoints)
+                outputPoints[row + item] = 0xffffffffU;
+            if (outputDistances)
+                outputDistances[row + item] = CUDART_INF;
+        }
+    }
+}
+
+__global__ void bvhKnnGatherKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, double originX, double originY, double originZ,
+    const std::uint32_t* sortedPointIds, const BvhBounds* internalBounds,
+    std::uint32_t leafBase, std::uint32_t neighbors,
+    std::uint32_t* outputPoints, double* outputDistances, double* outputMeans,
+    double* outputNnDistances, KnnDistanceMode nnDistanceMode,
+    Covariance3d* outputCovariances, std::uint8_t* outputStatus)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    const double origin[3] = {originX, originY, originZ};
+    const std::uint32_t pointCount = static_cast<std::uint32_t>(size);
+    const std::uint32_t leafStart = leafBase - 1U;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        const double queryCoordinates[3] = {x[query], y[query],
+                                            dimensions == 3 ? z[query] : 0.0};
+        const std::uint32_t outputCount =
+            pointCount < neighbors ? pointCount : neighbors;
+        const std::uint32_t retainedCapacity =
+            pointCount < neighbors + (pointCount > neighbors ? 1U : 0U)
+                ? pointCount
+                : neighbors + (pointCount > neighbors ? 1U : 0U);
+        std::uint32_t bestPoints[MaximumKnnNeighbors + 1U];
+        double bestDistances[MaximumKnnNeighbors + 1U];
+        std::uint32_t retained = 0U;
+        std::uint32_t stack[64];
+        std::uint32_t stackSize = 1U;
+        stack[0] = leafBase > 1U ? 0U : leafStart;
+        while (stackSize != 0U)
+        {
+            const std::uint32_t node = stack[--stackSize];
+            const BvhBounds bounds =
+                heapBvhBounds(node, leafBase, pointCount, sortedPointIds,
+                              internalBounds, x, y, z, dimensions, origin);
+            const double lower = bvhDistanceSquared(queryCoordinates,
+                                                    dimensions, origin, bounds);
+            if (retained >= outputCount && outputCount != 0U &&
+                lower > bestDistances[outputCount - 1U])
+                continue;
+
+            if (node >= leafStart)
+            {
+                const std::uint32_t position = node - leafStart;
+                if (position >= pointCount)
+                    continue;
+                const std::uint32_t candidate = sortedPointIds[position];
+                const double dx = __dsub_rn(queryCoordinates[0], x[candidate]);
+                const double dy = __dsub_rn(queryCoordinates[1], y[candidate]);
+                double distance =
+                    __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+                if (dimensions == 3)
+                {
+                    const double dz =
+                        __dsub_rn(queryCoordinates[2], z[candidate]);
+                    distance = __dadd_rn(distance, __dmul_rn(dz, dz));
+                }
+                retainNeighbor(candidate, distance, retainedCapacity, retained,
+                               bestPoints, bestDistances);
+                continue;
+            }
+
+            const std::uint32_t left = node * 2U + 1U;
+            const std::uint32_t right = left + 1U;
+            const double leftDistance = bvhDistanceSquared(
+                queryCoordinates, dimensions, origin,
+                heapBvhBounds(left, leafBase, pointCount, sortedPointIds,
+                              internalBounds, x, y, z, dimensions, origin));
+            const double rightDistance = bvhDistanceSquared(
+                queryCoordinates, dimensions, origin,
+                heapBvhBounds(right, leafBase, pointCount, sortedPointIds,
+                              internalBounds, x, y, z, dimensions, origin));
+            if (leftDistance <= rightDistance)
+            {
+                stack[stackSize++] = right;
+                stack[stackSize++] = left;
+            }
+            else
+            {
+                stack[stackSize++] = left;
+                stack[stackSize++] = right;
+            }
+        }
+
+        std::uint8_t status = KnnExact;
+        for (std::uint32_t item = 1U; item < retained; ++item)
+            if (bestDistances[item - 1U] == bestDistances[item])
+                status = static_cast<std::uint8_t>(status | KnnDistanceTie);
+        outputStatus[query] = status;
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        const std::uint32_t available =
+            outputCount < retained ? outputCount : retained;
+
+        if (outputMeans)
+        {
+            double mean = 0.0;
+            for (std::uint32_t neighbor = 1U; neighbor < neighbors; ++neighbor)
+            {
+                const double squaredDistance =
+                    neighbor < available ? bestDistances[neighbor] : CUDART_INF;
+                const double distance = __dsqrt_rn(squaredDistance);
+                const double delta = __dsub_rn(distance, mean);
+                mean = __dadd_rn(
+                    mean, __ddiv_rn(delta, static_cast<double>(neighbor)));
+            }
+            outputMeans[query] = mean;
+        }
+
+        if (outputNnDistances)
+        {
+            if (nnDistanceMode == KnnDistanceMode::Kth)
+            {
+                const double squaredDistance =
+                    neighbors - 1U < available ? bestDistances[neighbors - 1U]
+                                               : CUDART_INF;
+                outputNnDistances[query] = __dsqrt_rn(squaredDistance);
+            }
+            else
+            {
+                double value = 0.0;
+                for (std::uint32_t neighbor = 1U; neighbor < neighbors;
+                     ++neighbor)
+                {
+                    const double squaredDistance = neighbor < available
+                                                       ? bestDistances[neighbor]
+                                                       : CUDART_INF;
+                    value = __dadd_rn(value, __dsqrt_rn(squaredDistance));
+                }
+                outputNnDistances[query] =
+                    __ddiv_rn(value, static_cast<double>(neighbors - 1U));
+            }
+        }
+
+        if (outputCovariances)
+        {
+            if (available < neighbors)
+            {
+                outputCovariances[query] = {CUDART_NAN, CUDART_NAN, CUDART_NAN,
+                                            CUDART_NAN, CUDART_NAN, CUDART_NAN};
+            }
+            else
+            {
+                double meanX = 0.0;
+                double meanY = 0.0;
+                double meanZ = 0.0;
+                for (std::uint32_t item = 0U; item < neighbors; ++item)
+                {
+                    const std::uint32_t point = bestPoints[item];
+                    const double count = static_cast<double>(item + 1U);
+                    meanX = __dadd_rn(
+                        meanX, __ddiv_rn(__dsub_rn(x[point], meanX), count));
+                    meanY = __dadd_rn(
+                        meanY, __ddiv_rn(__dsub_rn(y[point], meanY), count));
+                    meanZ = __dadd_rn(
+                        meanZ, __ddiv_rn(__dsub_rn(z[point], meanZ), count));
+                }
+                Covariance3d covariance;
+                for (std::uint32_t item = 0U; item < neighbors; ++item)
+                {
+                    const std::uint32_t point = bestPoints[item];
+                    const double dx = static_cast<double>(
+                        __double2float_rn(__dsub_rn(x[point], meanX)));
+                    const double dy = static_cast<double>(
+                        __double2float_rn(__dsub_rn(y[point], meanY)));
+                    const double dz = static_cast<double>(
+                        __double2float_rn(__dsub_rn(z[point], meanZ)));
+                    covariance.xx = __dadd_rn(covariance.xx, __dmul_rn(dx, dx));
+                    covariance.xy = __dadd_rn(covariance.xy, __dmul_rn(dx, dy));
+                    covariance.xz = __dadd_rn(covariance.xz, __dmul_rn(dx, dz));
+                    covariance.yy = __dadd_rn(covariance.yy, __dmul_rn(dy, dy));
+                    covariance.yz = __dadd_rn(covariance.yz, __dmul_rn(dy, dz));
+                    covariance.zz = __dadd_rn(covariance.zz, __dmul_rn(dz, dz));
+                }
+                const double divisor = static_cast<double>(neighbors - 1U);
+                covariance.xx = __ddiv_rn(covariance.xx, divisor);
+                covariance.xy = __ddiv_rn(covariance.xy, divisor);
+                covariance.xz = __ddiv_rn(covariance.xz, divisor);
+                covariance.yy = __ddiv_rn(covariance.yy, divisor);
+                covariance.yz = __ddiv_rn(covariance.yz, divisor);
+                covariance.zz = __ddiv_rn(covariance.zz, divisor);
+                outputCovariances[query] = covariance;
+            }
+        }
+
+        for (std::uint32_t item = 0U; item < available; ++item)
+        {
+            if (outputPoints)
+                outputPoints[row + item] = bestPoints[item];
+            if (outputDistances)
+                outputDistances[row + item] = bestDistances[item];
+        }
+        for (std::uint32_t item = available; item < neighbors; ++item)
+        {
+            if (outputPoints)
+                outputPoints[row + item] = 0xffffffffU;
+            if (outputDistances)
+                outputDistances[row + item] = CUDART_INF;
+        }
+    }
+}
+
+__global__ void eigenSystemsKernel(const Covariance3d* covariances,
+                                   std::size_t size, EigenSystem3d* systems,
+                                   std::uint8_t* status)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t point = thread; point < size; point += grid)
+    {
+        EigenSystem3d result;
+        if ((status[point] & KnnSearchIncomplete) != 0U)
+        {
+            systems[point] = result;
+            continue;
+        }
+        const Covariance3d& covariance = covariances[point];
+        Eigen::Matrix3d matrix;
+        matrix(0, 0) = covariance.xx;
+        matrix(0, 1) = covariance.xy;
+        matrix(0, 2) = covariance.xz;
+        matrix(1, 0) = covariance.xy;
+        matrix(1, 1) = covariance.yy;
+        matrix(1, 2) = covariance.yz;
+        matrix(2, 0) = covariance.xz;
+        matrix(2, 1) = covariance.yz;
+        matrix(2, 2) = covariance.zz;
+        if (matrix.isZero())
+        {
+            status[point] =
+                static_cast<std::uint8_t>(status[point] | KnnCovarianceZero);
+            systems[point] = result;
+            continue;
+        }
+
+        Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(matrix);
+        if (solver.info() != Eigen::Success)
+        {
+            status[point] =
+                static_cast<std::uint8_t>(status[point] | KnnEigenFailure);
+            systems[point] = result;
+            continue;
+        }
+        for (std::size_t eigen = 0; eigen < 3U; ++eigen)
+        {
+            result.values[eigen] =
+                solver.eigenvalues()[static_cast<Eigen::Index>(eigen)];
+            for (std::size_t axis = 0; axis < 3U; ++axis)
+                result.vectors[axis * 3U + eigen] =
+                    solver.eigenvectors()(static_cast<Eigen::Index>(axis),
+                                          static_cast<Eigen::Index>(eigen));
+        }
+        systems[point] = result;
+    }
+}
+} // unnamed namespace
+
+void buildUniformGridDevice(SpatialIndex& index)
+{
+    PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA uniform-grid construction requires a device batch");
+    if (batch.size() == 0)
+        return;
+
+    NvtxRange range("pdg::index.uniform_grid.build");
+    MemoryResource& memory = batch.memoryResource();
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    const std::size_t keyBytes = batch.size() * sizeof(std::uint64_t);
+    const std::size_t pointBytes = batch.size() * sizeof(std::uint32_t);
+    std::unique_ptr<Allocation> inputKeys =
+        memory.allocate(keyBytes, alignof(std::uint64_t));
+    std::unique_ptr<Allocation> inputPointIds =
+        memory.allocate(pointBytes, alignof(std::uint32_t));
+    auto* keys = static_cast<std::uint64_t*>(inputKeys->data());
+    auto* pointIds = static_cast<std::uint32_t*>(inputPointIds->data());
+    const UniformGridConfig& config = index.m_config;
+    generateCellsKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, config.cellSize, config.origin[0], config.origin[1],
+        config.origin[2], keys, pointIds);
+    PDG_CUDA_CHECK(cudaGetLastError());
+
+    std::size_t sortTemporaryBytes = 0;
+    PDG_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        nullptr, sortTemporaryBytes, keys,
+        static_cast<std::uint64_t*>(index.m_sortedKeys->data()), pointIds,
+        static_cast<std::uint32_t*>(index.m_sortedPointIds->data()),
+        static_cast<int>(batch.size()), 0, 63, stream));
+    std::unique_ptr<Allocation> sortTemporary =
+        memory.allocate(sortTemporaryBytes, alignof(std::max_align_t));
+    PDG_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        sortTemporary->data(), sortTemporaryBytes, keys,
+        static_cast<std::uint64_t*>(index.m_sortedKeys->data()), pointIds,
+        static_cast<std::uint32_t*>(index.m_sortedPointIds->data()),
+        static_cast<int>(batch.size()), 0, 63, stream));
+
+    std::unique_ptr<Allocation> deviceCellCount =
+        memory.allocate(sizeof(int), alignof(int));
+    std::size_t encodeTemporaryBytes = 0;
+    PDG_CUDA_CHECK(cub::DeviceRunLengthEncode::Encode(
+        nullptr, encodeTemporaryBytes,
+        static_cast<const std::uint64_t*>(index.m_sortedKeys->data()),
+        static_cast<std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<int*>(deviceCellCount->data()),
+        static_cast<int>(batch.size()), stream));
+    std::unique_ptr<Allocation> encodeTemporary =
+        memory.allocate(encodeTemporaryBytes, alignof(std::max_align_t));
+    PDG_CUDA_CHECK(cub::DeviceRunLengthEncode::Encode(
+        encodeTemporary->data(), encodeTemporaryBytes,
+        static_cast<const std::uint64_t*>(index.m_sortedKeys->data()),
+        static_cast<std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<int*>(deviceCellCount->data()),
+        static_cast<int>(batch.size()), stream));
+
+    int hostCellCount = 0;
+    PDG_CUDA_CHECK(cudaMemcpyAsync(&hostCellCount, deviceCellCount->data(),
+                                   sizeof(int), cudaMemcpyDeviceToHost,
+                                   stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (hostCellCount < 0)
+        throw std::runtime_error("CUDA uniform-grid cell count is negative");
+    index.m_cellCount = static_cast<std::size_t>(hostCellCount);
+
+    std::size_t scanTemporaryBytes = 0;
+    PDG_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
+        nullptr, scanTemporaryBytes,
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t*>(index.m_cellOffsets->data()), hostCellCount,
+        stream));
+    std::unique_ptr<Allocation> scanTemporary =
+        memory.allocate(scanTemporaryBytes, alignof(std::max_align_t));
+    PDG_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
+        scanTemporary->data(), scanTemporaryBytes,
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t*>(index.m_cellOffsets->data()), hostCellCount,
+        stream));
+
+    if (config.backend == SpatialIndexBackend::MortonBvh &&
+        index.m_bvhLeafBase > 1U)
+    {
+        const std::uint32_t leafBase =
+            static_cast<std::uint32_t>(index.m_bvhLeafBase);
+        for (std::uint32_t levelWidth = leafBase / 2U; levelWidth != 0U;
+             levelWidth /= 2U)
+        {
+            const std::uint32_t firstNode = levelWidth - 1U;
+            buildMortonBvhLevelKernel<<<launchBlocks(levelWidth), BlockSize, 0,
+                                        stream>>>(
+                batch.data<double>(X), batch.data<double>(Y),
+                config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+                static_cast<std::uint32_t>(batch.size()), config.dimensions,
+                config.origin[0], config.origin[1], config.origin[2],
+                static_cast<const std::uint32_t*>(
+                    index.m_sortedPointIds->data()),
+                leafBase, firstNode, levelWidth,
+                static_cast<BvhBounds*>(index.m_bvhBounds->data()));
+            PDG_CUDA_CHECK(cudaGetLastError());
+        }
+    }
+}
+
+void radiusCountsDevice(const SpatialIndex& index, double radius,
+                        std::uint32_t* counts)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA radius counts require a device spatial index");
+    if (batch.size() == 0)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.radius_counts"
+                        : "pdg::index.uniform_grid.radius_counts");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    const double radiusSquared = radius * radius;
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhRadiusCountsKernel<<<launchBlocks(batch.size()), BlockSize, 0,
+                                stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), radiusSquared,
+            counts, nullptr, 0.0);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    radiusCountsKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, config.cellSize, config.origin[0], config.origin[1],
+        config.origin[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        radiusSquared, counts, nullptr, 0.0);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void radiusScaledValuesDevice(const SpatialIndex& index, double radius,
+                              double factor, double* values)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA scaled radius values require a device spatial index");
+    if (batch.size() == 0U)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.radius_scaled_values"
+                        : "pdg::index.uniform_grid.radius_scaled_values");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    const double radiusSquared = radius * radius;
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhRadiusCountsKernel<<<launchBlocks(batch.size()), BlockSize, 0,
+                                stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), radiusSquared,
+            nullptr, values, factor);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    radiusCountsKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, config.cellSize, config.origin[0], config.origin[1],
+        config.origin[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        radiusSquared, nullptr, values, factor);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                     std::uint32_t* pointIds, double* squaredDistances,
+                     std::uint8_t* status)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest gather requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_gather"
+                        : "pdg::index.uniform_grid.knn_gather");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhKnnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize),
+                             KnnBlockSize, 0, stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors,
+            pointIds, squaredDistances, nullptr, nullptr, KnnDistanceMode::Kth,
+            nullptr, status);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
+                      stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, config.cellSize, config.origin[0], config.origin[1],
+        config.origin[2], config.maximumCell[0], config.maximumCell[1],
+        config.maximumCell[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        neighbors, pointIds, squaredDistances, nullptr, nullptr,
+        KnnDistanceMode::Kth, nullptr, status);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                            double* means, std::uint8_t* status)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest means require a device spatial index");
+    if (batch.size() == 0)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_mean_distances"
+                        : "pdg::index.uniform_grid.knn_mean_distances");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhKnnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize),
+                             KnnBlockSize, 0, stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors, nullptr,
+            nullptr, means, nullptr, KnnDistanceMode::Kth, nullptr, status);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
+                      stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, config.cellSize, config.origin[0], config.origin[1],
+        config.origin[2], config.maximumCell[0], config.maximumCell[1],
+        config.maximumCell[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        neighbors, nullptr, nullptr, means, nullptr, KnnDistanceMode::Kth,
+        nullptr, status);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                             KnnDistanceMode mode, double* values,
+                             std::uint8_t* status)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest distance requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_distance_values"
+                        : "pdg::index.uniform_grid.knn_distance_values");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhKnnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize),
+                             KnnBlockSize, 0, stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors, nullptr,
+            nullptr, nullptr, values, mode, nullptr, status);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
+                      stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, config.cellSize, config.origin[0], config.origin[1],
+        config.origin[2], config.maximumCell[0], config.maximumCell[1],
+        config.maximumCell[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        neighbors, nullptr, nullptr, nullptr, values, mode, nullptr, status);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                          Covariance3d* covariances, std::uint8_t* status)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest covariance requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_covariances"
+                        : "pdg::index.uniform_grid.knn_covariances");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhKnnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize),
+                             KnnBlockSize, 0, stream>>>(
+            batch.data<double>(X), batch.data<double>(Y), batch.data<double>(Z),
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors, nullptr,
+            nullptr, nullptr, nullptr, KnnDistanceMode::Kth, covariances,
+            status);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
+                      stream>>>(
+        batch.data<double>(X), batch.data<double>(Y), batch.data<double>(Z),
+        batch.size(), config.dimensions, config.cellSize, config.origin[0],
+        config.origin[1], config.origin[2], config.maximumCell[0],
+        config.maximumCell[1], config.maximumCell[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        neighbors, nullptr, nullptr, nullptr, nullptr, KnnDistanceMode::Kth,
+        covariances, status);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void knnEigenSystemsDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                           EigenSystem3d* systems, std::uint8_t* status)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest eigensystem requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+
+    NvtxRange range(index.m_config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_eigen_systems"
+                        : "pdg::index.uniform_grid.knn_eigen_systems");
+    MemoryResource& memory = batch.memoryResource();
+    std::unique_ptr<Allocation> covariances = memory.allocate(
+        batch.size() * sizeof(Covariance3d), alignof(Covariance3d));
+    knnCovariancesDevice(index, neighbors,
+                         static_cast<Covariance3d*>(covariances->data()),
+                         status);
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    eigenSystemsKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        static_cast<const Covariance3d*>(covariances->data()), batch.size(),
+        systems, status);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+} // namespace pdg::detail

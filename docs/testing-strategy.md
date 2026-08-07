@@ -149,7 +149,9 @@ The test preset is intentionally sequential. Several upstream tests share
 files below `test/temp` and are not safe under an unrestricted `ctest -j` run.
 Remote STAC, EPT, and COPC cases also require access to their published HTTP
 and S3 fixtures. On 2026-08-06 the dependency set in this preset registered
-142 tests, all of which passed in one sequential run. See the
+142 tests. A complete network-enabled run passed 142/142; an earlier restricted
+run also passed all 140 local executables and isolated the two remote-fixture
+failures to unavailable network access. See the
 [upstream testing guide](https://pdal.io/en/2.9.0/project/testing.html).
 
 ### 0.1 Full-tool and execution-boundary conformance
@@ -169,6 +171,17 @@ point program before, between, and after non-native stages, and require the
 same output bytes, streams, exit status, and failure boundary as the original
 graph. A region is not considered covered merely because a fully specialized
 LAS pipeline passed.
+
+Release conformance also generates a row for every stage and every supported
+optional-plugin build configuration. Each row records functional parity,
+option/error coverage, native backend status, residency transitions, device
+runtime/sanitizer status, break-even threshold, and representative end-to-end
+performance. A host fallback can keep the functional column green during
+development, but it cannot close the native-completion column. A stage may be
+classified GPU-inapplicable only through an accepted decision showing that its
+work is external, irreducibly serial, or loses end-to-end on the supported
+size range; adjacent accelerated regions must still avoid gratuitous host
+round trips.
 
 Only genuinely linear, single-reader graphs are currently eligible for an
 in-process rewrite. Tagged stages, explicit `inputs`, multiple readers, and
@@ -205,6 +218,136 @@ written. The type-widening `ScanAngleRank=>Intensity` ferry regression, for
 example, requires the hybrid candidate to preserve PDAL's runtime conversion
 failure and empty output artifact. Test both sides of every eligibility edge so
 conservative fallback cannot become accidental semantic expansion.
+
+For multi-view stages, a point-set comparison is insufficient. Capture the
+ordered artifact-name set, every file byte, empty outputs, warnings, and
+downstream composition. Exercise consecutive partitions and multiple incoming
+views so persistent stage state is visible. Divider tests must retain requested
+empty views and per-view source order; splitter tests must pin first-encounter
+tile ids, default-origin persistence, exact negative grid boundaries, strict
+buffer edges, and all four possible memberships. Follow partitions with both a
+numbered writer and an audited merge plus an order-sensitive stage.
+
+For the shared spatial engine, compare bulk query outputs independently of any
+consumer stage and then repeat through complete stages. Radius fixtures include
+self-neighbors, duplicate coordinates, points exactly on `r²`, points on both
+sides of cell faces, empty/single-point views, 2D-vs-3D disagreement,
+nonfinite coordinates, invalid radii, and cell-frame limits. Planner tests put
+two neighborhood stages back-to-back, branch them from a common point set, and
+separate them with XYZ mutation, compaction, ordering, split, and merge stages;
+the reported index-build count and backend-specific 28-byte grid or
+76-byte worst-case adaptive-kNN estimate must match the lifecycle. kNN
+properties compare every id and squared-distance row against brute force for
+k=1/8/32/64, cover 2D-vs-3D, `k > size`, observable distance ties, and a sparse
+frame where the bounded grid must report incomplete instead of guessing while
+the Morton BVH must prove an exact result. A small mixed-density cluster plus
+distant outliers pins the grid below the measured crossover; a broad dense
+cluster plus outliers forces BVH, and a regular 3D lattice pins grid. The probe
+uses deterministic hashed source positions so periodic input order cannot
+alias it. Selector performance fixtures at 262,144, 524,288, and 1,048,576
+points must choose the measured winner, while both backends reproduce ordered
+means, `filters.nndistance` values, covariance coefficients, and eigensystems
+bit-for-bit. The distance property separately pins the `kth` square root and
+the serial `avg` square-root/add/divide sequence; equal-distance ties are
+accepted only because both modes observe values rather than point identities.
+CUDA properties run radius, kNN, ordered mean, ordered distance, covariance,
+and eigen queries through both backends across more than one launch tile. The
+composed resident CUDA differentials force the Morton BVH, and all
+spatial properties plus forced radius/statistical process differentials run
+under memcheck, initcheck, racecheck, and synccheck before automatic selection
+is possible.
+
+Radius-bounded out-of-core tests treat tiling as a semantic partition, not a
+mere chunk-size variation. Core cells are half-open and assign every source
+point exactly one owner; radius halos are closed and may duplicate candidates,
+but a ghost can never publish a result. Place points on negative and positive
+core faces, exactly on halo faces, exactly at `radius²`, immediately inside and
+outside both boundaries, and at duplicate coordinates. Retain source order in
+every tile, vary the tile edge independently of the radius, and compare the
+whole-view and mosaicked outputs bit for bit. Run both a count-valued client
+(`filters.outlier`) and a binary64-scaled client (`filters.radialdensity`) so
+owner/scatter correctness cannot hide arithmetic-order errors. A 2D core tile
+may feed a 3D query because it only adds candidates; explicitly reject a 3D
+tile feeding a 2D query. Exercise empty mosaics, nonfinite coordinates, signed
+tile-frame overflow, too-small halos, per-tile capacity overflow, incomplete
+owner publication, and forced allocation failure before accepting automatic
+capacity selection.
+
+The process gate must force at least two tiles and compare the complete
+artifact, streams, diagnostics, and exit status with upstream; a silently
+selected whole-view path is a failed tiled test. Repeat with several tile edges
+and memory budgets, then run the primitive and complete forced-tiled pipelines
+under memcheck, initcheck, racecheck, and synccheck. Current radius execution is
+double-buffered when staging is pinned and exposes its lane/reuse counts to the
+test contract; pageable staging stays on one reusable lane. The seam property
+forces both lanes through repeated reuse, injects a later invalid tile while
+another lane remains in flight, and then reuses the caller-owned allocation
+pool for an exact recovery run. Continue to perturb completion order and
+allocation failure while requiring the same output hash. kNN tiling requires a
+separate adaptive-halo or global completion proof and must not be inferred from
+the radius result.
+
+Covariance/eigensystem tests pin more than the geometric answer. They compare
+the ordered online centroid, float-narrowed demeaned coordinates, all six
+sample-covariance coefficients, zero-matrix classification, three ascending
+eigenvalues, all nine eigenvector coefficients, and every status bit directly
+with the same Eigen solver used by upstream. Current fixtures include duplicate
+and equal-distance neighborhoods, insufficient rows, zero covariance, and a
+bounded-search failure. Promotion fixtures additionally require collinear and
+planar sets, nearly repeated eigenvalues, and ill-conditioned covariance. The
+complete `filters.normal` matrix separately covers orientation, curvature, skip
+messages, empty views, `knn` boundaries, radius/viewpoint/refinement/where
+fallbacks, and the invalid simultaneous `knn`/`radius` error. Unit-length or
+orthogonality checks remain useful metamorphic guards, but are never accepted
+as substitutes for exact coefficients and complete-process artifacts.
+
+The same primitive is exercised through separate complete-process matrices
+for `filters.nndistance`, `filters.eigenvalues`, and
+`filters.covariancefeatures`. Nndistance covers defaults, both modes, exact
+operation order, case-insensitive parsing, ties/duplicates, insufficient and
+empty views, both native boundaries, invalid options, and conditional
+fallback. Eigenvalues covers
+normalization, stride/radius selection, ignored `min_k`, ties, empty input,
+and both k boundaries. Covariance features covers all three eigenvalue modes,
+every non-density feature, feature-list parsing/order, zero/duplicate
+neighborhoods, and the density/optimized prerequisites that remain on
+upstream. Device-column properties initialize outputs with sentinels, cross
+launch-block boundaries, exercise raw/sqrt/normalized modes, preserve skipped
+rows, and compare every projected binary64 bit and status byte with host
+formulas. `Omnivariance` and `Eigenentropy` have separate complete-process
+fixtures because CUDA `cbrt` failed the bit gate by one ULP on an observed
+input; their exact host bridge copies only three eigenvalues and must reproduce
+the upstream artifact before its result is uploaded into the resident batch.
+The bridge is reported explicitly and is not counted as a native CUDA formula.
+
+The resident-neighborhood composition fixture runs `filters.normal`,
+`filters.eigenvalues`, and `filters.covariancefeatures` consecutively with the
+same `knn`. Its host lane checks the complete upstream artifact. Its CUDA lane
+sets `PDG_REQUIRE_NEIGHBORHOOD_REUSE=1`, so the second and third wrappers fail
+unless they inherit the first wrapper's device XYZ batch and spatial index;
+the cached eigensystem is reused for the equal request. Run the same fixture
+under memcheck, initcheck, racecheck, and synccheck. A byte-identical result
+without the forced reuse assertion is not accepted as residency evidence.
+
+A second composition fixture appends an assign/ferry-compatible point program
+that reads `Linearity`, `Curvature`, and `Eigenvalue0`. It sets both
+`PDG_REQUIRE_NEIGHBORHOOD_REUSE=1` and
+`PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1`; passing therefore proves that the
+program executed in the retained device batch, gathered only missing standard
+columns, and did not rebuild or re-upload the feature columns. The complete LAS
+artifact, diagnostics, and exit status must match upstream, and the entire
+pipeline runs under all four Compute Sanitizer tools. Planner tests separately
+prove that a non-consuming predicate closes the region instead of receiving a
+false residency annotation.
+
+A third composition fixture runs `filters.normal`, `filters.nndistance(kth)`,
+an `NNDistance=>GpsTime` ferry, and `filters.nndistance(avg)`. The first two
+stages must share one XYZ batch/index, the ferry must consume the resident
+`NNDistance` column directly, and the final distance stage must establish a
+new region after that point-program boundary. Both reuse environment gates are
+mandatory. The host and CUDA artifacts are compared byte-for-byte, the option
+matrix and composition run with ASan/UBSan leak detection, and the complete
+CUDA pipeline runs under all four Compute Sanitizer tools.
 
 ### 3. Metamorphic tests
 
@@ -250,13 +393,15 @@ or differential regression case.
 - stress stream/event lifetime, pool reuse, zero-sized allocations, OOM plan
   fallback, graph cancellation, and exceptions crossing API boundaries.
 - assert halo points are queryable but never emitted and that index rebuild
-  counts match planner expectations.
+  counts match planner expectations; require exactly one core owner and a
+  complete source-order mosaic under every tested tile edge.
 
 For an exact differential run with an ASan candidate, pass the compiler's
-`libasan.so` path through `--candidate-preload`. This keeps the sanitizer
-runtime first while the frozen-time shim follows it. The Linux shim uses
-direct clock syscalls for non-realtime clocks so sanitizer initialization
-cannot recurse through `dlsym`.
+`libasan.so` path through `--candidate-preload`. If the oracle is instrumented
+too, also pass it through `--oracle-preload`. This keeps the sanitizer runtime
+first while the frozen-time shim follows it. The Linux shim uses direct clock
+syscalls for non-realtime clocks so sanitizer initialization cannot recurse
+through `dlsym`.
 
 CUDA builds add a complete-output comparison against the exact host writer and
 a generated matrix for formats 0–3 and 6–8. The matrix crosses staging chunk
@@ -300,6 +445,236 @@ packed field values. On the RTX 4090 all device tests pass in Debug and
 Release, and memcheck, initcheck, racecheck, and synccheck report zero errors
 or hazards.
 
+Ordinal-selection coverage treats execution mode and chunk boundaries as part
+of the observable contract. Unit tests pin PDAL's different fractional
+decimation sequences in standard and streaming mode, global head state, tail
+inversion, zero/oversized counts, warning text, and unsafe standard offset
+domains. `tests/differential/ordinal_matrix.py` runs 23 complete-process cases
+covering defaults, integral and fractional steps, offset/limit, empty input,
+two decimators, predicate splits, chained head/tail, warnings, and conservative
+fallback. It accepts `--candidate-preload` so the same matrix runs against an
+ASan/UBSan candidate with `libasan` before the frozen-time shim. A
+21,970,934-point local LAS case crosses more than 160 batches while bounding
+the derived output to 100 points. CUDA promotion additionally requires the
+compiled host/device mask comparison and four-chunk direct-LAS regression to
+run on hardware under memcheck, initcheck, racecheck, and synccheck; until
+those gates pass, compilation is reported separately from device validation.
+
+Global-reduction coverage treats the selected source index as observable, not
+just the extreme value. `tests/differential/locate_matrix.py` runs 15 complete
+process cases over maxima/minima, case-insensitive and invalid kinds, integer
+and floating dimensions, NaNs, empty input, a custom-dimension point-program
+chain, a predicate/reduction chain, and conservative fallback boundaries. The
+host and device candidate records explicitly distinguish a comparable value
+from PDAL's initial sentinel so all-NaN, infinity-only, and exact-sentinel
+inputs still select source point zero. Unit and process cases force chunk and
+block boundaries through ties. The matrix accepts independent oracle and
+candidate preloads and therefore also runs against ASan/UBSan builds. CUDA
+promotion additionally requires the multi-block typed reduction under
+memcheck, initcheck, racecheck, and synccheck plus a same-machine break-even
+matrix; until then `filters.locate` remains force/require-only.
+The local large-corpus case scans the read-only 21,970,934-point
+`snow-road-twin` LAS file in 131,072-point chunks and matches the one-point
+oracle LAS exactly (2,301 bytes, SHA-256
+`44e4bf505c7f304ddba014a29f3b5480dce1ea04a2ccf918d2e8a1cd650d3095`).
+
+Coordinate-map coverage treats simultaneous reads, arithmetic order, and
+coordinate metadata as observable. `tests/differential/transformation_matrix.py`
+runs nine complete-process cases covering identity, mixed affine coefficients,
+full homogeneous division, a 198,975-point streaming-boundary input, an
+assign/transformation/predicate chain, empty input, and untouched-PDAL fallback
+for inversion, SRS override, and matrix files. Unit tests independently pin
+matrix length and the original-XYZ dependency; the CUDA unit compares all bits
+for a 131,103-point multi-block affine launch. The process matrix runs again
+with ASan/UBSan. CUDA promotion additionally requires both forced affine
+process differentials, all four Compute Sanitizer tools, and a same-machine
+break-even matrix on the RTX 4090.
+
+Color-interpolation coverage treats GDAL ramp bytes, execution mode, and
+mutable per-view bounds as observable. `tests/differential/colorinterp_matrix.py`
+runs 39 complete processes over all embedded ramps and an external TIFF;
+explicit, partial, auto, stddev, and MAD bounds; negative and explicit `k`;
+clamp/invert and existing colors; NaN, one-point, empty, and multi-batch data;
+expression, sort, divider, and consecutive-stage composition; fallbacks and
+failures. It pins the upstream difference between stream mode (explicit bounds,
+where `processOne` does not recompute `k`) and standard mode, plus first-view
+auto-range persistence after a partition. Unit tests cover exact bin edges and
+a compiled 131,103-point host/device RGB comparison. The 39-case matrix is
+green in Debug, Release, and ASan/UBSan builds. A read-only 21,970,934-point
+explicit-range streaming case also matches the oracle's 790,955,889-byte LAS
+exactly (SHA-256
+`43fead56eade3ffa503311d9f47328d2fbd6888b913b5c7d92dfa12c8881dc23`).
+Device promotion still requires the forced explicit-stream,
+inferred-standard, and divided multi-view CUDA process tests, memcheck,
+initcheck, racecheck, synccheck, and a same-machine end-to-end break-even result
+that includes GDAL load, transfers, and output writes; a fast kernel alone is
+not a qualification.
+
+Stats coverage treats ordered reduction state and complete metadata as
+observable. Direct units feed identical values, including special binary64
+cases, into `pdal::stats::Summary` and the native primitive and compare every
+state/derived bit. `tests/differential/stats_matrix.py` runs 22 complete
+processes over default/explicit dimensions, advanced moments,
+enumerate/count/global modes, NaNs, empty input, forced stream and standard
+execution, warnings and invalid options, point-region and multi-view
+composition, explicit native replacement, and default upstream selection. It
+compares metadata JSON as well as output files, status, stdout, and stderr and
+passes in Debug, Release, and ASan/UBSan builds. A compiled CUDA property
+crosses tile boundaries with 131,103 points, three concurrent dimensions, and
+persistent prefix state. A 21,970,934-point six-dimension run emits the same
+790,955,889-byte LAS as the oracle, SHA-256
+`ff14463744dbe9ddd2f1d10271d278a7e41478e254d96a0780bda9d7aa1da2fe`.
+The host wrapper's 0.909x diagnostic is a rejection gate: option-free stats
+remains upstream, while the audited stage boundary permits native regions on
+either side. Device promotion requires forced stream/standard process
+differentials, memcheck, initcheck, racecheck, synccheck, and an end-to-end RTX
+4090 break-even matrix; compilation does not count as runtime validation.
+
+Information metadata coverage treats parser quirks, key ordering, and binary64
+representations as observable. `tests/differential/info_matrix.py` runs 20
+complete processes over option-free bounds/count, point ranges and ordering,
+2D ties, the historical 3D query parse, alternate separators, combined
+point/query behavior, empty data, forced stream/standard execution, point-
+program and partition composition, fallbacks, and failures.
+`tests/differential/expressionstats_matrix.py` runs 19 host/fallback complete processes over
+canonical expression ordering, overlapping predicates, floating and NaN
+targets, no matches, empty input, stream/standard execution, custom
+intermediates, multi-view composition, fallbacks, and errors. Both compare
+metadata JSON, output artifacts, status, stdout, and stderr and pass in Debug,
+Release, and ASan/UBSan builds.
+
+Its `--require-cuda` lane runs the ten cases wholly inside the exact device
+envelope and fails if the GPU implementation is not selected. It covers both
+execution modes, overlapping/no-match predicates, custom intermediates,
+point-program boundaries, and post-partition multi-view accumulation. The
+direct 131,103-point property runs under memcheck, initcheck, racecheck, and
+synccheck; the full ten-case process lane also runs under memcheck and
+racecheck, with initcheck and synccheck success required before promotion.
+
+The read-only 21,970,934-point corpus also passes both host differentials. Both
+produce the oracle's exact 790,955,889-byte LAS; info metadata is 25,937 bytes
+with SHA-256
+`5c7bd64c2c329f2ac770526bf931c55aba10b98cae7701459d02040ee61a56d4`,
+and expressionstats metadata is 15,242 bytes with SHA-256
+`795209c4dc3e679dc83a56f28dee0ea46a12a4086bd16e090d8d59608741c84b`.
+
+Primitive units separately pin BOX3D sentinels, NaNs, infinities, signed-zero
+bits, first ties, encoded-coordinate decode, chunk-global merging, numeric map
+order, duplicate counts, empty selection, and envelope rejection. CUDA
+properties cross a 131,103-point reduction boundary. The histogram property
+also checks stable predicate selection and the first source bit pattern for
+equivalent `+0`/`-0` keys. Expressionstats is no longer compile-only: its
+physical property, forced process matrix, sanitizer lane, and dirty-tree
+real-corpus break-even diagnostics pass. Info remains unpromoted, and both
+stages still need resident-plan coverage plus an accepted clean-tree selector
+benchmark before automatic device use.
+
+Randomize coverage distinguishes exact serial permutation generation from
+composition. `tests/differential/randomize_matrix.py` runs 14 complete
+processes over fixed seeds including zero and `UINT32_MAX`, point regions on
+both sides, stable ordering, empty and multi-batch inputs, per-view shuffle plus
+merge, and invalid/option-rich delegation. The matrix passes in Debug, Release,
+and ASan/UBSan. A 21,970,934-point seeded shuffle followed by a native
+assignment produces the oracle's exact 790,955,889-byte LAS (SHA-256
+`e66521fc478722f27b5d782410b8ec32b3e8774ffe426d4380b8a260eb98b347`).
+This validates that the unchanged shuffle is an ordering bridge; it does not
+qualify a CUDA randomize implementation.
+
+Robust-statistics coverage preserves the selection algorithm, not merely an
+equivalent-looking fence. `tests/differential/robust_matrix.py` runs 16
+complete processes over IQR/MAD defaults, explicit/zero/negative multipliers,
+integer and floating dimensions, NaNs, custom intermediates, empty views,
+fallback options, and missing-dimension failure. Host units pin quartile
+indices, upper medians, strict endpoints, deviation division, and encoded
+coordinate conversion. Device eligibility explicitly excludes nonfinite and
+negative-zero keys; the CUDA regression sorts 131,103 finite values and
+compares every threshold bit and mask byte. The matrix is repeated under
+ASan/UBSan with `libasan` explicitly preloaded into both oracle and candidate.
+Two read-only large-corpus cases run IQR with `k=-1` and MAD with `k=0` over
+21,970,934 points; each matches the oracle's empty 2,265-byte LAS with SHA-256
+`24fd80a8db0b248e9b86e83560679fce458af8b12a4cd24cf4dcaa1d633b583b`.
+GPU promotion additionally requires forced process differentials, all four
+Compute Sanitizer tools, and a same-machine break-even matrix.
+
+Ordering coverage treats the permutation itself as observable. Host tests
+reproduce the exact `std::sort` first pass and later stable passes over each
+physical PDAL type, including the resulting last-dimension priority.
+`tests/differential/ordering_matrix.py` runs 20 complete processes across
+normal/stable and ascending/descending forms, duplicate integer keys, NaNs,
+dimension aliases/arrays, repeated keys, custom point-program intermediates,
+selection after ordering, empty and 198,975-point inputs, fallbacks, and
+preparation failures. CUDA tests compare complete 131,103-point permutations
+for stable duplicates, unique normal keys, and a multi-key program. A separate
+device case requires normal-key ties to reject publication. The process matrix
+runs under ASan/UBSan. A read-only large-corpus case stable-sorts
+Classification over 21,970,934 points and then retains 100 points; both
+processes emit the same 5,865-byte LAS with SHA-256
+`f0961728c852e64d6d9e1106525913aa2361ea3348ca87f897d3a92f1f020885`.
+The physical CUDA properties, forced stable process differential, and all four
+direct Compute Sanitizer tools pass. Complete-process measurement rejects a
+standalone selector: at 21,970,934 points CUDA and PDG host are within about
+0.7%, and host wins at 4,000,000 points. Retain the device permutation for
+resident compositions and rerun the break-even gate when publication no
+longer crosses PointView/host boundaries.
+
+Morton coverage treats the upstream traversal—not merely spatial locality—as
+observable. Host properties compare the ordinary 62-bit radix key with PDAL's
+most-significant-differing-axis comparator and pin the reverse grid,
+interleave, bit reversal, and stable duplicate-code order.
+`tests/differential/morton_matrix.py` runs 15 complete processes across
+ordinary/reverse modes, duplicate and degenerate coordinates, sequential
+Morton stages, a following predicate, empty views, 198,975-point input,
+fallbacks, and failures. The matrix also runs under ASan/UBSan with libasan
+preloaded into both processes. A read-only 21,970,934-point local LAS followed
+by a 100-point head emits the same 5,865-byte artifact in both processes
+(SHA-256
+`61638be4f61d806608c4ac6df4da0e0715915d0347b1dcf68b57afe1bf898c6e`).
+The physical CUDA regression compares every key bit and the complete stable
+permutation for 131,103 points in both modes. Forced ordinary and reverse
+process differentials and all four direct Compute Sanitizer tools pass.
+Dirty-tree measurements establish a positive 4,000,000-point crossover over
+both PDAL and the optimized host path, with exact corroborating LAS and LAZ
+corpora; clean-tree repetition and profile evidence remain mandatory before an
+automatic threshold is accepted.
+
+Categorical-partition coverage treats output view identity and file numbering
+as observable. `filters.groupby` creates views when a key first appears, even
+though its internal map is key-sorted, and preserves source order within each
+view. `tests/differential/groupby_matrix.py` runs 16 complete processes across
+standard/custom/negative keys, single and multiple groups, preceding sort and
+splitter stages, consecutive groupings, unsafe downstream guard fallbacks,
+multiple input views, empty and 198,975-point inputs, runtime conversion
+failure, and preparation errors. It compares the full set of generated files
+and repeats under ASan/UBSan. A read-only 21,970,934-
+point local case emits four byte-identical LAS files totaling 790,962,684
+bytes. The forced stable signed-key partition and all four direct primitive
+sanitizer tools pass on the RTX 4090. End-to-end measurement, including
+PointView assembly and multi-file writes, rejects standalone CUDA at both
+250,000 and 21,970,934 points; future promotion is conditional on resident
+multi-view publication removing that boundary.
+
+Return-partition and merge coverage additionally treats fixed view identity,
+empty-group warnings, malformed return fields, persistent merge state, and the
+point at which downstream single-view rewriting becomes safe as observable.
+`tests/differential/returns_merge_matrix.py` runs 29 complete processes over
+default/reordered/array/duplicate/empty groups; malformed, zero, and invalid
+return values; sort, splitter, and groupby predecessors; consecutive returns;
+198,975-point, empty, and missing-dimension inputs; warnings and failures;
+single/multiple-view
+merge; merge followed by point programs or grouping; SRS and `where`
+fallbacks; and unknown options. Every status, stream, filename, missing or
+extra artifact, size, and byte is compared. The matrix is clean under
+ASan/UBSan. A 21,970,934-point read-only local case executes
+`returns(all) -> merge -> head(100)` and matches the oracle's 5,865-byte LAS
+with SHA-256
+`64432d20259eaabbe5c3c93e6be1243f07f9ec0160de90af38f17e2162b853a1`.
+The 131,103-point property, forced process differential, and all four direct
+primitive sanitizer tools pass on the RTX 4090. Complete-process measurement
+including PointView assembly is exact but does not beat PDAL, so the device
+partition remains a resident composition primitive rather than an automatic
+standalone path. Divider and splitter follow the same rule; their artifact-set
+benchmarks cover 17 and 49 numbered outputs respectively.
+
 ### 8. Performance and roofline tests
 
 Benchmark exact and fast modes independently on the same machine and input.
@@ -324,7 +699,33 @@ not written if any exactness check fails.
 Passing `--pipeline path.json` to the same runner benchmarks a pipeline instead
 of `translate`. The runner replaces only the first reader and final writer
 filenames for each isolated invocation, hashes the normalized pipeline, and
-retains the same exactness precondition and alternating measurement order.
+retains the same exactness precondition and alternating measurement order. A
+final writer filename containing one PDAL `#` view marker is isolated as a
+numbered artifact set. Every logical filename, byte count, and SHA-256 must
+match across every warm-up and measured run; the report records each member,
+the total bytes, count, and a canonical manifest SHA-256. Missing, extra,
+renumbered, reordered, empty, or byte-different outputs invalidate the run.
+`pdg_benchmark_runner_multi_output_contract` pins both legacy single-file
+hashing and the numbered manifest behavior.
+
+The shared-index primitive has a separate opt-in benchmark target:
+
+```sh
+cmake -S . -B build/pdg-cuda-release -DPDG_BUILD_BENCHMARKS=ON
+cmake --build build/pdg-cuda-release --target pdg_spatial_benchmark
+build/pdg-cuda-release/bin/pdg_spatial_benchmark \
+  --profile clustered-tls --query covariance --points 1048576 \
+  --neighbors 16 --warmups 2 --iterations 7 \
+  --output build/benchmarks/pdg-spatial-g1-clustered-tls-cov-1m.json
+sha256sum build/benchmarks/pdg-spatial-g1-*.json
+```
+
+Run both queries for all three deterministic profiles and the clustered
+crossover sizes. The executable alternates backend order and refuses to report
+unless complete output and status buffers match byte-for-byte. These resident
+primitive timings diagnose G1 selection only; acceptance additionally requires
+a clean tree, the full statistical protocol, real local ALS/TLS/mixed-density
+corpora, and complete-process PDAL baselines with exact output artifacts.
 
 The native CLI maps read-only input and writes directly into a caller-owned,
 mapped output that remains unpublished until translation succeeds. Unit tests

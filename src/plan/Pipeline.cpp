@@ -1,11 +1,20 @@
 #include <pdg/Plan.hpp>
+#include <pdg/stages/ColorMap.hpp>
 #include <pdg/stages/Crop.hpp>
+#include <pdg/stages/Expression.hpp>
+#include <pdg/stages/Locate.hpp>
+#include <pdg/stages/Morton.hpp>
+#include <pdg/stages/Ordering.hpp>
+#include <pdg/stages/Ordinal.hpp>
+#include <pdg/stages/Partition.hpp>
 #include <pdg/stages/Range.hpp>
+#include <pdg/stages/Summary.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <limits>
 #include <map>
@@ -114,6 +123,64 @@ bool hasOnlyOptions(const Json& node,
             return false;
     }
     return true;
+}
+
+bool isUnsignedInteger(const Json& value)
+{
+    return value.is_number_unsigned() ||
+           (value.is_number_integer() && value.get<std::int64_t>() >= 0);
+}
+
+bool isSigned32Integer(const Json& value)
+{
+    if (!value.is_number_integer())
+        return false;
+    const std::int64_t number = value.get<std::int64_t>();
+    return number >= std::numeric_limits<std::int32_t>::min() &&
+           number <= std::numeric_limits<std::int32_t>::max();
+}
+
+std::int32_t signed32Option(const Json& node, std::string_view name,
+                            std::int32_t fallback)
+{
+    const auto position = node.find(std::string(name));
+    if (position == node.end())
+        return fallback;
+    if (!isSigned32Integer(*position))
+        throw PlanError("pipeline field '" + std::string(name) +
+                        "' must be a 32-bit integer");
+    return position->get<std::int32_t>();
+}
+
+bool isExactDecimationStep(const Json& value)
+{
+    if (!value.is_number())
+        return false;
+    const double step = value.get<double>();
+    return std::isfinite(step) && step >= 1.0;
+}
+
+std::uint64_t unsignedOption(const Json& node, std::string_view name,
+                             std::uint64_t fallback)
+{
+    const auto position = node.find(std::string(name));
+    if (position == node.end())
+        return fallback;
+    if (!isUnsignedInteger(*position))
+        throw PlanError("pipeline field '" + std::string(name) +
+                        "' must be a nonnegative integer");
+    return position->get<std::uint64_t>();
+}
+
+bool booleanOption(const Json& node, std::string_view name, bool fallback)
+{
+    const auto position = node.find(std::string(name));
+    if (position == node.end())
+        return fallback;
+    if (!position->is_boolean())
+        throw PlanError("pipeline field '" + std::string(name) +
+                        "' must be a boolean");
+    return position->get<bool>();
 }
 
 StageRole roleFor(std::string_view type, std::size_t index, std::size_t last)
@@ -379,6 +446,672 @@ PredicateProgram compileCrop(const Json& node, DimensionRegistry& dimensions,
     return program;
 }
 
+OrdinalProgram compileOrdinal(const Json& node, std::string_view type)
+{
+    OrdinalProgram program;
+    if (type == "filters.decimation")
+    {
+        program.kind = OrdinalKind::Decimation;
+        const auto step = node.find("step");
+        if (step != node.end())
+        {
+            if (!step->is_number())
+                throw PlanError("pipeline field 'step' must be a number");
+            program.step = step->get<double>();
+        }
+        program.offset = unsignedOption(node, "offset", 0);
+        program.limit = unsignedOption(
+            node, "limit", (std::numeric_limits<std::uint64_t>::max)());
+    }
+    else
+    {
+        program.kind =
+            type == "filters.head" ? OrdinalKind::Head : OrdinalKind::Tail;
+        program.count = unsignedOption(node, "count", 10);
+        program.invert = booleanOption(node, "invert", false);
+    }
+    if (!ordinalSupportsMode(program, OrdinalMode::Standard))
+        throw PlanError(std::string(type) +
+                        " options are outside the exact ordinal envelope");
+    return program;
+}
+
+LocateProgram compileLocate(const Json& node, DimensionRegistry& dimensions,
+                            StageDescriptor& descriptor)
+{
+    const std::string name = requireString(node.at("dimension"), "dimension");
+    const DimensionDefinition* definition = dimensions.find(name);
+    if (!definition)
+        throw PlanError("filters.locate dimension does not exist: " + name);
+
+    LocateProgram program;
+    program.dimension = definition->id;
+    const auto minmax = node.find("minmax");
+    const std::string kind =
+        lowercase(minmax == node.end() ? std::string("max")
+                                       : requireString(*minmax, "minmax"));
+    if (kind == "min")
+        program.kind = LocateKind::Minimum;
+    else if (kind == "max")
+        program.kind = LocateKind::Maximum;
+    else
+        program.kind = LocateKind::None;
+    descriptor.reads.push_back(program.dimension);
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+TransformationProgram compileTransformationStage(const Json& node,
+                                                 StageDescriptor& descriptor)
+{
+    TransformationProgram program;
+    try
+    {
+        program =
+            compileTransformation(requireString(node.at("matrix"), "matrix"));
+    }
+    catch (const std::exception& error)
+    {
+        throw PlanError(std::string("invalid filters.transformation matrix: ") +
+                        error.what());
+    }
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = descriptor.reads;
+    descriptor.mutatesCoordinates = true;
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+RobustProgram compileRobustStage(const Json& node,
+                                 DimensionRegistry& dimensions,
+                                 StageDescriptor& descriptor, RobustKind kind)
+{
+    const std::string name = requireString(node.at("dimension"), "dimension");
+    const DimensionDefinition* definition = dimensions.find(name);
+    if (!definition)
+        throw PlanError("robust filter dimension does not exist: " + name);
+    RobustProgram program;
+    program.dimension = definition->id;
+    program.kind = kind;
+    program.multiplier = node.contains("k")
+                             ? node.at("k").get<double>()
+                             : (kind == RobustKind::Iqr ? 1.5 : 2.0);
+    if (kind == RobustKind::Mad && node.contains("mad_multiplier"))
+        program.madMultiplier = node.at("mad_multiplier").get<double>();
+    descriptor.reads.push_back(program.dimension);
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+OutlierProgram compileOutlierStage(const Json& node,
+                                   StageDescriptor& descriptor)
+{
+    OutlierProgram program;
+    const std::string method = lowercase(
+        node.contains("method") ? requireString(node.at("method"), "method")
+                                : std::string("statistical"));
+    if (method == "statistical")
+        program.method = OutlierMethod::Statistical;
+    else if (method == "radius")
+        program.method = OutlierMethod::Radius;
+    else
+        program.method = OutlierMethod::Unknown;
+    program.minimumNeighbors = signed32Option(node, "min_k", 2);
+    program.radius =
+        node.contains("radius") ? node.at("radius").get<double>() : 1.0;
+    program.meanNeighbors = signed32Option(node, "mean_k", 8);
+    program.multiplier =
+        node.contains("multiplier") ? node.at("multiplier").get<double>() : 2.0;
+    program.classification = static_cast<std::uint8_t>(
+        node.contains("class") ? node.at("class").get<std::uint32_t>() : 7U);
+
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::Classification)};
+    descriptor.preservesOrder = true;
+    if (program.method == OutlierMethod::Radius &&
+        std::isfinite(program.radius) && program.radius > 0.0)
+    {
+        descriptor.index.kind = IndexKind::Radius;
+        descriptor.index.radius = program.radius;
+        descriptor.maximumRadius = program.radius;
+    }
+    else if (program.method == OutlierMethod::Statistical &&
+             program.meanNeighbors >= 0 &&
+             static_cast<std::uint64_t>(program.meanNeighbors) + 1U <=
+                 std::numeric_limits<std::uint32_t>::max())
+    {
+        descriptor.index.kind = IndexKind::Knn;
+        descriptor.index.neighbors =
+            static_cast<std::uint32_t>(program.meanNeighbors) + 1U;
+    }
+    return program;
+}
+
+RadialDensityProgram compileRadialDensityStage(const Json& node,
+                                               StageDescriptor& descriptor)
+{
+    RadialDensityProgram program;
+    program.radius =
+        node.contains("radius") ? node.at("radius").get<double>() : 1.0;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::RadialDensity)};
+    descriptor.preservesOrder = true;
+    if (std::isfinite(program.radius) && program.radius > 0.0)
+    {
+        descriptor.index.kind = IndexKind::Radius;
+        descriptor.index.radius = program.radius;
+        descriptor.maximumRadius = program.radius;
+    }
+    return program;
+}
+
+NormalProgram compileNormalStage(const Json& node, StageDescriptor& descriptor)
+{
+    NormalProgram program;
+    program.neighbors = signed32Option(node, "knn", 8);
+    program.alwaysUp =
+        node.contains("always_up") ? node.at("always_up").get<bool>() : true;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::NormalX),
+                         DimensionId(StandardDimension::NormalY),
+                         DimensionId(StandardDimension::NormalZ),
+                         DimensionId(StandardDimension::Curvature)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors =
+        static_cast<std::uint32_t>(program.neighbors) + 1U;
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+NnDistanceProgram compileNnDistanceStage(const Json& node,
+                                         StageDescriptor& descriptor)
+{
+    NnDistanceProgram program;
+    program.k = static_cast<std::uint32_t>(unsignedOption(node, "k", 10U));
+    if (node.contains("mode") &&
+        lowercase(requireString(node.at("mode"), "mode")) == "avg")
+        program.mode = KnnDistanceMode::Average;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::NNDistance)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors = program.k + 1U;
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+EigenvaluesProgram compileEigenvaluesStage(const Json& node,
+                                           StageDescriptor& descriptor)
+{
+    EigenvaluesProgram program;
+    program.neighbors = signed32Option(node, "knn", 8);
+    program.normalize =
+        node.contains("normalize") ? node.at("normalize").get<bool>() : false;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::Eigenvalue0),
+                         DimensionId(StandardDimension::Eigenvalue1),
+                         DimensionId(StandardDimension::Eigenvalue2)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors =
+        static_cast<std::uint32_t>(program.neighbors) + 1U;
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+bool parseCovarianceFeatureSet(const Json& node, std::uint32_t& mask,
+                               std::vector<DimensionId>& dimensions)
+{
+    mask = 0U;
+    dimensions.clear();
+    const auto add = [&](std::string feature)
+    {
+        feature = lowercase(trim(feature));
+        const auto append =
+            [&](CovarianceFeature bit, StandardDimension dimension)
+        {
+            mask |= static_cast<std::uint32_t>(bit);
+            appendUnique(dimensions, DimensionId(dimension));
+        };
+        if (feature == "dimensionality")
+        {
+            append(CovarianceLinearity, StandardDimension::Linearity);
+            append(CovariancePlanarity, StandardDimension::Planarity);
+            append(CovarianceScattering, StandardDimension::Scattering);
+            append(CovarianceVerticality, StandardDimension::Verticality);
+        }
+        else if (feature == "linearity")
+            append(CovarianceLinearity, StandardDimension::Linearity);
+        else if (feature == "planarity")
+            append(CovariancePlanarity, StandardDimension::Planarity);
+        else if (feature == "scattering")
+            append(CovarianceScattering, StandardDimension::Scattering);
+        else if (feature == "verticality")
+            append(CovarianceVerticality, StandardDimension::Verticality);
+        else if (feature == "omnivariance")
+            append(CovarianceOmnivariance, StandardDimension::Omnivariance);
+        else if (feature == "anisotropy")
+            append(CovarianceAnisotropy, StandardDimension::Anisotropy);
+        else if (feature == "eigenentropy")
+            append(CovarianceEigenentropy, StandardDimension::Eigenentropy);
+        else if (feature == "eigenvaluesum")
+            append(CovarianceEigenvalueSum, StandardDimension::EigenvalueSum);
+        else if (feature == "surfacevariation")
+            append(CovarianceSurfaceVariation,
+                   StandardDimension::SurfaceVariation);
+        else if (feature == "demantkeverticality")
+            append(CovarianceDemantkeVerticality,
+                   StandardDimension::DemantkeVerticality);
+        else
+            return false;
+        return true;
+    };
+    const auto appendText = [&](const Json& value)
+    {
+        if (!value.is_string())
+            return false;
+        const std::string text = value.get<std::string>();
+        std::size_t begin = 0;
+        while (begin <= text.size())
+        {
+            const std::size_t comma = text.find(',', begin);
+            const std::size_t end =
+                comma == std::string::npos ? text.size() : comma;
+            if (!add(text.substr(begin, end - begin)))
+                return false;
+            if (comma == std::string::npos)
+                break;
+            begin = comma + 1U;
+        }
+        return true;
+    };
+
+    const auto position = node.find("feature_set");
+    if (position == node.end())
+        return add("dimensionality");
+    if (position->is_array())
+    {
+        if (position->empty())
+            return false;
+        for (const Json& value : *position)
+            if (!appendText(value))
+                return false;
+        return mask != 0U;
+    }
+    return appendText(*position) && mask != 0U;
+}
+
+CovarianceFeaturesProgram
+compileCovarianceFeaturesStage(const Json& node, StageDescriptor& descriptor)
+{
+    CovarianceFeaturesProgram program;
+    program.neighbors = signed32Option(node, "knn", 10);
+    std::vector<DimensionId> writes;
+    if (!parseCovarianceFeatureSet(node, program.features, writes))
+        throw PlanError("unsupported covariance feature set");
+    if (node.contains("mode"))
+    {
+        const std::string mode =
+            lowercase(requireString(node.at("mode"), "mode"));
+        if (mode == "raw")
+            program.mode = EigenvalueMode::Raw;
+        else if (mode == "normalized")
+            program.mode = EigenvalueMode::Normalized;
+        else
+            program.mode = EigenvalueMode::Sqrt;
+    }
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = std::move(writes);
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors =
+        static_cast<std::uint32_t>(program.neighbors) + 1U;
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+OrderingProgram compileOrderingStage(const Json& node,
+                                     DimensionRegistry& dimensions,
+                                     StageDescriptor& descriptor)
+{
+    const Json* values = nullptr;
+    if (node.contains("dimension"))
+        values = &node.at("dimension");
+    else if (node.contains("dimensions"))
+        values = &node.at("dimensions");
+    if (!values)
+        throw PlanError("filters.sort requires at least one dimension");
+
+    std::vector<std::string> names;
+    if (values->is_array())
+    {
+        for (const Json& value : *values)
+            names.push_back(requireString(value, "dimensions"));
+    }
+    else
+        names.push_back(requireString(*values, "dimensions"));
+    if (names.empty())
+        throw PlanError("filters.sort requires at least one dimension");
+
+    OrderingProgram program;
+    for (const std::string& name : names)
+    {
+        const DimensionDefinition* definition = dimensions.find(name);
+        if (!definition)
+            throw PlanError("filters.sort dimension does not exist: " + name);
+        program.dimensions.push_back(definition->id);
+        appendUnique(descriptor.reads, definition->id);
+    }
+
+    const std::string order = lowercase(
+        node.contains("order") ? requireString(node.at("order"), "order")
+                               : std::string("asc"));
+    if (order == "asc")
+        program.direction = OrderingDirection::Ascending;
+    else if (order == "desc")
+        program.direction = OrderingDirection::Descending;
+    else
+        throw PlanError("filters.sort order must be ASC or DESC");
+
+    const std::string algorithm =
+        lowercase(node.contains("algorithm")
+                      ? requireString(node.at("algorithm"), "algorithm")
+                      : std::string("normal"));
+    if (algorithm == "normal")
+        program.algorithm = OrderingAlgorithm::Normal;
+    else if (algorithm == "stable")
+        program.algorithm = OrderingAlgorithm::Stable;
+    else
+        throw PlanError("filters.sort algorithm must be NORMAL or STABLE");
+    descriptor.preservesOrder = false;
+    return program;
+}
+
+MortonProgram compileMortonStage(const Json& node, StageDescriptor& descriptor)
+{
+    MortonProgram program;
+    if (node.contains("reverse"))
+        program.reverse = node.at("reverse").get<bool>();
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y)};
+    descriptor.preservesOrder = false;
+    return program;
+}
+
+GroupByProgram compileGroupByStage(const Json& node,
+                                   DimensionRegistry& dimensions,
+                                   StageDescriptor& descriptor)
+{
+    const std::string name = requireString(node.at("dimension"), "dimension");
+    const DimensionDefinition* definition = dimensions.find(name);
+    if (!definition)
+        throw PlanError("filters.groupby dimension does not exist: " + name);
+    GroupByProgram program;
+    program.dimension = definition->id;
+    descriptor.reads.push_back(program.dimension);
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+ReturnsProgram compileReturnsStage(const Json& node,
+                                   StageDescriptor& descriptor)
+{
+    ReturnsProgram program;
+    program.groups = 0U;
+    std::vector<std::string> values;
+    if (!node.contains("groups"))
+        values.push_back("last");
+    else if (node.at("groups").is_array())
+    {
+        for (const Json& value : node.at("groups"))
+            values.push_back(requireString(value, "groups"));
+    }
+    else
+        values.push_back(requireString(node.at("groups"), "groups"));
+
+    for (const std::string& value : values)
+    {
+        std::size_t begin = 0;
+        while (begin <= value.size())
+        {
+            const std::size_t comma = value.find(',', begin);
+            const std::string group = trim(value.substr(
+                begin, comma == std::string::npos ? std::string::npos
+                                                  : comma - begin));
+            if (group == "first")
+                program.groups |= ReturnFirst;
+            else if (group == "intermediate")
+                program.groups |= ReturnIntermediate;
+            else if (group == "last")
+                program.groups |= ReturnLast;
+            else if (group == "only")
+                program.groups |= ReturnOnly;
+            else
+                throw PlanError("filters.returns invalid group: " + group);
+            if (comma == std::string::npos)
+                break;
+            begin = comma + 1U;
+        }
+    }
+    descriptor.reads = {DimensionId(StandardDimension::ReturnNumber),
+                        DimensionId(StandardDimension::NumberOfReturns)};
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+DividerProgram compileDividerStage(const Json& node,
+                                   StageDescriptor& descriptor)
+{
+    DividerProgram program;
+    const std::string mode =
+        lowercase(node.contains("mode") ? requireString(node.at("mode"), "mode")
+                                        : std::string("partition"));
+    if (mode == "partition")
+        program.mode = DividerMode::Partition;
+    else if (mode == "round_robin")
+        program.mode = DividerMode::RoundRobin;
+    else
+        throw PlanError("filters.divider unsupported mode: " + mode);
+
+    const std::uint64_t count = unsignedOption(node, "count", 0U);
+    if (count < 2U || count > 1000U)
+        throw PlanError("filters.divider count must be in [2, 1000]");
+    program.count = static_cast<std::uint32_t>(count);
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+SplitterProgram compileSplitterStage(const Json& node,
+                                     StageDescriptor& descriptor)
+{
+    SplitterProgram program;
+    if (node.contains("length"))
+        program.length = node.at("length").get<double>();
+    if (node.contains("origin_x"))
+        program.originX = node.at("origin_x").get<double>();
+    if (node.contains("origin_y"))
+        program.originY = node.at("origin_y").get<double>();
+    if (node.contains("buffer"))
+        program.buffer = node.at("buffer").get<double>();
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y)};
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+ColorinterpProgram compileColorinterpStage(const Json& node,
+                                           DimensionRegistry& dimensions,
+                                           StageDescriptor& descriptor)
+{
+    ColorinterpProgram program;
+    const std::string dimensionName =
+        node.contains("dimension")
+            ? requireString(node.at("dimension"), "dimension")
+            : std::string("Z");
+    const DimensionDefinition* definition = dimensions.find(dimensionName);
+    if (!definition)
+        throw PlanError("filters.colorinterp dimension does not exist: " +
+                        dimensionName);
+    program.dimension = definition->id;
+    if (node.contains("minimum"))
+        program.minimum = node.at("minimum").get<double>();
+    if (node.contains("maximum"))
+        program.maximum = node.at("maximum").get<double>();
+    if (node.contains("clamp"))
+        program.clamp = node.at("clamp").get<bool>();
+    if (node.contains("ramp"))
+        program.ramp = requireString(node.at("ramp"), "ramp");
+    if (node.contains("invert"))
+        program.invert = node.at("invert").get<bool>();
+    if (node.contains("mad"))
+        program.mad = node.at("mad").get<bool>();
+    if (node.contains("mad_multiplier"))
+        program.madMultiplier = node.at("mad_multiplier").get<double>();
+    if (node.contains("k"))
+        program.k = node.at("k").get<double>();
+
+    const DimensionId red(StandardDimension::Red);
+    const DimensionId green(StandardDimension::Green);
+    const DimensionId blue(StandardDimension::Blue);
+    descriptor.reads = {program.dimension, red, green, blue};
+    descriptor.writes = {red, green, blue};
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+std::vector<std::string> statsNames(const Json& node, std::string_view option)
+{
+    const auto position = node.find(std::string(option));
+    if (position == node.end())
+        return {};
+    std::vector<std::string> names;
+    const auto append = [&](const Json& value)
+    {
+        const std::string text = requireString(value, option);
+        std::size_t begin = 0;
+        while (begin <= text.size())
+        {
+            const std::size_t comma = text.find(',', begin);
+            const std::size_t end =
+                comma == std::string::npos ? text.size() : comma;
+            const std::string name =
+                trim(std::string_view(text).substr(begin, end - begin));
+            if (!name.empty())
+                names.push_back(name);
+            if (comma == std::string::npos)
+                break;
+            begin = comma + 1U;
+        }
+    };
+    if (position->is_array())
+        for (const Json& value : *position)
+            append(value);
+    else
+        append(*position);
+    return names;
+}
+
+StatsProgram compileStatsStage(const Json& node, DimensionRegistry& dimensions,
+                               StageDescriptor& descriptor)
+{
+    StatsProgram program;
+    program.advanced = booleanOption(node, "advanced", false);
+    if (node.contains("commonsrs"))
+        program.commonSrs = requireString(node.at("commonsrs"), "commonsrs");
+
+    std::map<DimensionId, SummaryMode> selected;
+    for (const std::string& name : statsNames(node, "dimensions"))
+        if (const DimensionDefinition* definition = dimensions.find(name))
+            selected[definition->id] = SummaryMode::None;
+
+    const auto setModes = [&](std::string_view option, SummaryMode mode)
+    {
+        for (const std::string& name : statsNames(node, option))
+            if (const DimensionDefinition* definition = dimensions.find(name);
+                definition && selected.contains(definition->id))
+                selected[definition->id] = mode;
+    };
+    setModes("enumerate", SummaryMode::Enumerate);
+    setModes("count", SummaryMode::Count);
+    setModes("global", SummaryMode::Global);
+
+    for (const auto& [dimension, mode] : selected)
+    {
+        program.dimensions.push_back(dimension);
+        program.modes.push_back(mode);
+        descriptor.reads.push_back(dimension);
+    }
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+InfoProgram compileInfoStage(const Json& node, StageDescriptor& descriptor)
+{
+    InfoProgram program;
+    if (node.contains("point"))
+        program.pointSpec = requireString(node.at("point"), "point");
+    if (node.contains("query"))
+        program.querySpec = requireString(node.at("query"), "query");
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.preservesOrder = true;
+    return program;
+}
+
+ExpressionStatsProgram
+compileExpressionStatsStage(const Json& node, DimensionRegistry& dimensions,
+                            StageDescriptor& descriptor)
+{
+    const std::string dimensionName =
+        requireString(node.at("dimension"), "dimension");
+    const DimensionDefinition* definition = dimensions.find(dimensionName);
+    if (!definition)
+        throw PlanError("filters.expressionstats dimension does not exist: " +
+                        dimensionName);
+
+    ExpressionStatsProgram program;
+    program.dimension = definition->id;
+    const Json& configured = node.at("expressions");
+    const auto append = [&](const Json& value)
+    {
+        CompiledExpression expression;
+        try
+        {
+            expression = compileConditionalExpression(
+                requireString(value, "expressions"), dimensions);
+        }
+        catch (const std::exception& error)
+        {
+            throw PlanError(
+                std::string("invalid filters.expressionstats expression: ") +
+                error.what());
+        }
+        for (DimensionId read : expression.reads)
+            appendUnique(descriptor.reads, read);
+        program.expressions.push_back(std::move(expression));
+    };
+    if (configured.is_array())
+        for (const Json& expression : configured)
+            append(expression);
+    else
+        append(configured);
+    appendUnique(descriptor.reads, program.dimension);
+    descriptor.preservesOrder = true;
+    return program;
+}
+
 std::vector<std::size_t>
 specifiedInputs(const Json& node,
                 const std::unordered_map<std::string, std::size_t>& tags)
@@ -428,12 +1161,57 @@ std::size_t physicalBytes(const DimensionDefinition& definition)
 void finishPlan(std::vector<PlannedStage>& stages,
                 DimensionRegistry& dimensions, PlanSummary& summary)
 {
+    constexpr std::size_t UniformGridPersistentBytesPerPoint =
+        2U * sizeof(std::uint64_t) + 3U * sizeof(std::uint32_t);
+    // The implicit BVH has fewer than two internal nodes per capacity point;
+    // each stores an outward-rounded min/max float bound for three axes.
+    constexpr std::size_t MortonBvhBoundsBytesPerPoint =
+        2U * 6U * sizeof(float);
     for (const PlannedStage& stage : stages)
     {
         appendUnique(summary.touchedDimensions, stage.descriptor.reads);
         appendUnique(summary.touchedDimensions, stage.descriptor.writes);
         summary.maximumRadius =
             std::max(summary.maximumRadius, stage.descriptor.maximumRadius);
+        if (stage.descriptor.index.kind != IndexKind::None &&
+            stage.preferredResidency == MemoryKind::Device)
+        {
+            const std::size_t bytes =
+                stage.descriptor.index.kind == IndexKind::Knn
+                    ? UniformGridPersistentBytesPerPoint +
+                          MortonBvhBoundsBytesPerPoint
+                    : UniformGridPersistentBytesPerPoint;
+            summary.indexBytesPerPoint =
+                (std::max)(summary.indexBytesPerPoint, bytes);
+        }
+    }
+
+    // Track the shared index as a property of each stage's output point set.
+    // A first neighborhood consumer builds on its input and makes that cache
+    // available to sibling consumers. Coordinate mutation, point selection,
+    // view splitting/merging, or reordering invalidates the inherited table.
+    std::vector<bool> indexAvailable(stages.size(), false);
+    for (const PlannedStage& stage : stages)
+    {
+        bool available = stage.inputs.size() == 1U &&
+                         indexAvailable.at(stage.inputs.front());
+        if (stage.descriptor.index.kind != IndexKind::None && !available)
+        {
+            ++summary.indexBuilds;
+            available = true;
+            if (stage.inputs.size() == 1U)
+                indexAvailable.at(stage.inputs.front()) = true;
+        }
+        const std::string_view type(stage.descriptor.type);
+        const bool changesPointSet =
+            stage.descriptor.kind == StageKind::Split ||
+            type == "filters.merge" || type == "filters.iqr" ||
+            type == "filters.mad";
+        const bool invalidates = stage.role == StageRole::Reader ||
+                                 stage.descriptor.mutatesCoordinates ||
+                                 changesPointSet ||
+                                 !stage.descriptor.preservesOrder;
+        indexAvailable.at(stage.id) = available && !invalidates;
     }
 
     for (PlannedStage& stage : stages)
@@ -486,11 +1264,15 @@ const PlanSummary& Plan::summary() const noexcept
 
 std::size_t Plan::estimatedDeviceBytes(std::size_t pointCapacity) const
 {
-    if (m_summary.bytesPerPoint &&
-        pointCapacity >
-            std::numeric_limits<std::size_t>::max() / m_summary.bytesPerPoint)
+    if (m_summary.bytesPerPoint >
+        std::numeric_limits<std::size_t>::max() - m_summary.indexBytesPerPoint)
         throw std::overflow_error("pipeline device-memory estimate overflows");
-    return pointCapacity * m_summary.bytesPerPoint;
+    const std::size_t bytesPerPoint =
+        m_summary.bytesPerPoint + m_summary.indexBytesPerPoint;
+    if (bytesPerPoint &&
+        pointCapacity > std::numeric_limits<std::size_t>::max() / bytesPerPoint)
+        throw std::overflow_error("pipeline device-memory estimate overflows");
+    return pointCapacity * bytesPerPoint;
 }
 
 Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
@@ -691,6 +1473,675 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                         std::get<PredicateProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.decimation" || type == "filters.head" ||
+                 type == "filters.tail")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const bool decimation = type == "filters.decimation";
+            const bool supportedOptions =
+                decimation
+                    ? hasOnlyOptions(node, {"type", "tag", "inputs", "step",
+                                            "offset", "limit"}) &&
+                          (!node.contains("step") ||
+                           isExactDecimationStep(node.at("step"))) &&
+                          (!node.contains("offset") ||
+                           isUnsignedInteger(node.at("offset"))) &&
+                          (!node.contains("limit") ||
+                           isUnsignedInteger(node.at("limit")))
+                    : hasOnlyOptions(
+                          node, {"type", "tag", "inputs", "count", "invert"}) &&
+                          (!node.contains("count") ||
+                           isUnsignedInteger(node.at("count"))) &&
+                          (!node.contains("invert") ||
+                           node.at("invert").is_boolean());
+            if (supportedOptions)
+            {
+                stage.payload = compileOrdinal(node, type);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.locate")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const bool supportedOptions =
+                hasOnlyOptions(
+                    node, {"type", "tag", "inputs", "dimension", "minmax"}) &&
+                node.contains("dimension") &&
+                node.at("dimension").is_string() &&
+                (!node.contains("minmax") || node.at("minmax").is_string());
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileLocate(node, dimensions, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.transformation")
+        {
+            stage.descriptor.kind = StageKind::Pointwise;
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "matrix", "invert"}) &&
+                node.contains("matrix") && node.at("matrix").is_string() &&
+                (!node.contains("invert") || (node.at("invert").is_boolean() &&
+                                              !node.at("invert").get<bool>()));
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileTransformationStage(node, stage.descriptor);
+                stage.preferredResidency =
+                    transformationSupportsExactDevice(
+                        std::get<TransformationProgram>(stage.payload))
+                        ? MemoryKind::Device
+                        : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.iqr" || type == "filters.mad")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const bool mad = type == "filters.mad";
+            const bool supportedOptions =
+                hasOnlyOptions(
+                    node,
+                    mad ? std::initializer_list<
+                              std::string_view>{"type", "tag", "inputs",
+                                                "dimension", "k",
+                                                "mad_multiplier"}
+                        : std::initializer_list<std::string_view>{"type", "tag",
+                                                                  "inputs",
+                                                                  "dimension",
+                                                                  "k"}) &&
+                node.contains("dimension") &&
+                node.at("dimension").is_string() &&
+                (!node.contains("k") || node.at("k").is_number()) &&
+                (!mad || !node.contains("mad_multiplier") ||
+                 node.at("mad_multiplier").is_number());
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileRobustStage(node, dimensions, stage.descriptor,
+                                       mad ? RobustKind::Mad : RobustKind::Iqr);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.outlier")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("method") || node.at("method").is_string()) &&
+                (!node.contains("min_k") ||
+                 isSigned32Integer(node.at("min_k"))) &&
+                (!node.contains("radius") || node.at("radius").is_number()) &&
+                (!node.contains("mean_k") ||
+                 isSigned32Integer(node.at("mean_k"))) &&
+                (!node.contains("multiplier") ||
+                 node.at("multiplier").is_number()) &&
+                (!node.contains("class") ||
+                 (isUnsignedInteger(node.at("class")) &&
+                  node.at("class").get<std::uint64_t>() <= 255U));
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "method", "min_k",
+                                "radius", "mean_k", "multiplier", "class"}) &&
+                optionTypes;
+            if (supportedOptions)
+            {
+                stage.payload = compileOutlierStage(node, stage.descriptor);
+                const OutlierProgram& program =
+                    std::get<OutlierProgram>(stage.payload);
+                const bool radiusDevice =
+                    program.method == OutlierMethod::Radius &&
+                    std::isfinite(program.radius) && program.radius > 0.0;
+                const bool statisticalDevice =
+                    program.method == OutlierMethod::Statistical &&
+                    program.meanNeighbors >= 0 && program.meanNeighbors < 64;
+                stage.preferredResidency = radiusDevice || statisticalDevice
+                                               ? MemoryKind::Device
+                                               : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.radialdensity")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "radius"}) &&
+                (!node.contains("radius") || node.at("radius").is_number());
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileRadialDensityStage(node, stage.descriptor);
+                const RadialDensityProgram& program =
+                    std::get<RadialDensityProgram>(stage.payload);
+                stage.preferredResidency =
+                    std::isfinite(program.radius) && program.radius > 0.0
+                        ? MemoryKind::Device
+                        : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.sort")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const bool hasDimension = node.contains("dimension");
+            const bool hasDimensions = node.contains("dimensions");
+            const auto validDimensionValue = [](const Json& value)
+            {
+                return value.is_string() ||
+                       (value.is_array() &&
+                        std::all_of(value.begin(), value.end(),
+                                    [](const Json& item)
+                                    { return item.is_string(); }));
+            };
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "dimension",
+                                      "dimensions", "order", "algorithm"}) &&
+                (hasDimension != hasDimensions) &&
+                validDimensionValue(
+                    node.at(hasDimension ? "dimension" : "dimensions")) &&
+                (!node.contains("order") || node.at("order").is_string()) &&
+                (!node.contains("algorithm") ||
+                 node.at("algorithm").is_string());
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileOrderingStage(node, dimensions, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.mortonorder")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "reverse"}) &&
+                (!node.contains("reverse") || node.at("reverse").is_boolean());
+            if (supportedOptions)
+            {
+                stage.payload = compileMortonStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.groupby")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "dimension"}) &&
+                node.contains("dimension") && node.at("dimension").is_string();
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileGroupByStage(node, dimensions, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.returns")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const auto validGroups = [](const Json& value)
+            {
+                return value.is_string() ||
+                       (value.is_array() &&
+                        std::all_of(value.begin(), value.end(),
+                                    [](const Json& item)
+                                    { return item.is_string(); }));
+            };
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "groups"}) &&
+                (!node.contains("groups") || validGroups(node.at("groups")));
+            if (supportedOptions)
+            {
+                stage.payload = compileReturnsStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.divider")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const std::string mode =
+                node.contains("mode") && node.at("mode").is_string()
+                    ? lowercase(node.at("mode").get<std::string>())
+                    : std::string("partition");
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "mode", "count"}) &&
+                node.contains("count") && isUnsignedInteger(node.at("count")) &&
+                node.at("count").get<std::uint64_t>() >= 2U &&
+                node.at("count").get<std::uint64_t>() <= 1000U &&
+                (!node.contains("mode") || node.at("mode").is_string()) &&
+                (mode == "partition" || mode == "round_robin");
+            if (supportedOptions)
+            {
+                stage.payload = compileDividerStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.splitter")
+        {
+            stage.descriptor.kind = StageKind::Split;
+            const auto finiteNumber = [](const Json& value)
+            { return value.is_number() && std::isfinite(value.get<double>()); };
+            const bool numericOptions =
+                (!node.contains("length") || finiteNumber(node.at("length"))) &&
+                (!node.contains("origin_x") ||
+                 finiteNumber(node.at("origin_x"))) &&
+                (!node.contains("origin_y") ||
+                 finiteNumber(node.at("origin_y"))) &&
+                (!node.contains("buffer") || finiteNumber(node.at("buffer")));
+            const double length =
+                node.contains("length") && node.at("length").is_number()
+                    ? node.at("length").get<double>()
+                    : 1000.0;
+            const double buffer =
+                node.contains("buffer") && node.at("buffer").is_number()
+                    ? node.at("buffer").get<double>()
+                    : 0.0;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "length",
+                                      "origin_x", "origin_y", "buffer"}) &&
+                numericOptions && length > 0.0 && buffer < length / 2.0;
+            if (supportedOptions)
+            {
+                stage.payload = compileSplitterStage(node, stage.descriptor);
+                stage.preferredResidency =
+                    buffer <= 0.0 ? MemoryKind::Device : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.colorinterp")
+        {
+            stage.descriptor.kind = StageKind::Pointwise;
+            const auto numeric = [](const Json& value)
+            { return value.is_number(); };
+            const bool optionTypes =
+                (!node.contains("dimension") ||
+                 node.at("dimension").is_string()) &&
+                (!node.contains("minimum") || numeric(node.at("minimum"))) &&
+                (!node.contains("maximum") || numeric(node.at("maximum"))) &&
+                (!node.contains("clamp") || node.at("clamp").is_boolean()) &&
+                (!node.contains("ramp") || node.at("ramp").is_string()) &&
+                (!node.contains("invert") || node.at("invert").is_boolean()) &&
+                (!node.contains("mad") || node.at("mad").is_boolean()) &&
+                (!node.contains("mad_multiplier") ||
+                 numeric(node.at("mad_multiplier"))) &&
+                (!node.contains("k") || numeric(node.at("k")));
+            const bool rangeValid =
+                !node.contains("minimum") || !node.contains("maximum") ||
+                !numeric(node.at("minimum")) || !numeric(node.at("maximum")) ||
+                node.at("maximum").get<double>() >
+                    node.at("minimum").get<double>();
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "dimension", "minimum",
+                                "maximum", "clamp", "ramp", "invert", "mad",
+                                "mad_multiplier", "k"}) &&
+                optionTypes && rangeValid;
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileColorinterpStage(node, dimensions, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.nndistance")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("mode") || node.at("mode").is_string()) &&
+                (!node.contains("k") || isUnsignedInteger(node.at("k")));
+            const std::uint64_t neighbors =
+                node.contains("k") && isUnsignedInteger(node.at("k"))
+                    ? node.at("k").get<std::uint64_t>()
+                    : 10U;
+            const std::string mode =
+                node.contains("mode") && node.at("mode").is_string()
+                    ? lowercase(node.at("mode").get<std::string>())
+                    : "kth";
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "mode", "k"}) &&
+                optionTypes && neighbors >= 1U && neighbors < 64U &&
+                (mode == "kth" || mode == "avg");
+            if (supportedOptions)
+            {
+                stage.payload = compileNnDistanceStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.normal")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("knn") || isSigned32Integer(node.at("knn"))) &&
+                (!node.contains("always_up") ||
+                 node.at("always_up").is_boolean()) &&
+                (!node.contains("refine") || node.at("refine").is_boolean());
+            const std::int64_t neighbors =
+                node.contains("knn") && isSigned32Integer(node.at("knn"))
+                    ? node.at("knn").get<std::int64_t>()
+                    : 8;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "knn",
+                                      "always_up", "refine"}) &&
+                optionTypes && neighbors >= 2 && neighbors < 64 &&
+                (!node.contains("refine") || !node.at("refine").get<bool>());
+            if (supportedOptions)
+            {
+                stage.payload = compileNormalStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.eigenvalues")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("knn") || isSigned32Integer(node.at("knn"))) &&
+                (!node.contains("normalize") ||
+                 node.at("normalize").is_boolean()) &&
+                (!node.contains("stride") ||
+                 isUnsignedInteger(node.at("stride"))) &&
+                (!node.contains("min_k") ||
+                 isSigned32Integer(node.at("min_k")));
+            const std::int64_t neighbors =
+                node.contains("knn") && isSigned32Integer(node.at("knn"))
+                    ? node.at("knn").get<std::int64_t>()
+                    : 8;
+            const std::uint64_t stride =
+                node.contains("stride") && isUnsignedInteger(node.at("stride"))
+                    ? node.at("stride").get<std::uint64_t>()
+                    : 1U;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "knn",
+                                      "normalize", "stride", "min_k"}) &&
+                optionTypes && neighbors >= 2 && neighbors < 64 && stride == 1U;
+            if (supportedOptions)
+            {
+                stage.payload = compileEigenvaluesStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.covariancefeatures")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("knn") || isSigned32Integer(node.at("knn"))) &&
+                (!node.contains("threads") ||
+                 isSigned32Integer(node.at("threads"))) &&
+                (!node.contains("stride") ||
+                 isUnsignedInteger(node.at("stride"))) &&
+                (!node.contains("min_k") ||
+                 isSigned32Integer(node.at("min_k"))) &&
+                (!node.contains("mode") || node.at("mode").is_string()) &&
+                (!node.contains("optimized") ||
+                 node.at("optimized").is_boolean());
+            const std::int64_t neighbors =
+                node.contains("knn") && isSigned32Integer(node.at("knn"))
+                    ? node.at("knn").get<std::int64_t>()
+                    : 10;
+            const std::int64_t threads =
+                node.contains("threads") &&
+                        isSigned32Integer(node.at("threads"))
+                    ? node.at("threads").get<std::int64_t>()
+                    : 1;
+            const std::uint64_t stride =
+                node.contains("stride") && isUnsignedInteger(node.at("stride"))
+                    ? node.at("stride").get<std::uint64_t>()
+                    : 1U;
+            const std::string mode =
+                node.contains("mode") && node.at("mode").is_string()
+                    ? lowercase(node.at("mode").get<std::string>())
+                    : "sqrt";
+            std::uint32_t featureMask = 0U;
+            std::vector<DimensionId> featureDimensions;
+            const bool featureSetSupported =
+                parseCovarianceFeatureSet(node, featureMask, featureDimensions);
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "knn", "threads",
+                                      "feature_set", "stride", "min_k", "mode",
+                                      "optimized"}) &&
+                optionTypes && neighbors >= 2 && neighbors < 64 &&
+                threads == 1 && stride == 1U && featureSetSupported &&
+                (mode == "raw" || mode == "sqrt" || mode == "normalized") &&
+                (!node.contains("optimized") ||
+                 !node.at("optimized").get<bool>());
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileCovarianceFeaturesStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.stats")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const auto validNames = [](const Json& value)
+            {
+                return value.is_string() ||
+                       (value.is_array() &&
+                        std::all_of(value.begin(), value.end(),
+                                    [](const Json& item)
+                                    { return item.is_string(); }));
+            };
+            bool optionTypes = true;
+            for (const char* option :
+                 {"dimensions", "enumerate", "global", "count"})
+                optionTypes = optionTypes && (!node.contains(option) ||
+                                              validNames(node.at(option)));
+            optionTypes = optionTypes &&
+                          (!node.contains("advanced") ||
+                           node.at("advanced").is_boolean()) &&
+                          (!node.contains("commonsrs") ||
+                           node.at("commonsrs").is_string());
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "dimensions",
+                                      "enumerate", "global", "count",
+                                      "advanced", "commonsrs"}) &&
+                optionTypes;
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileStatsStage(node, dimensions, stage.descriptor);
+                const StatsProgram& program =
+                    std::get<StatsProgram>(stage.payload);
+                const bool deviceModes = std::all_of(
+                    program.modes.begin(), program.modes.end(),
+                    [](SummaryMode mode) { return mode == SummaryMode::None; });
+                stage.preferredResidency = !program.advanced && deviceModes
+                                               ? MemoryKind::Device
+                                               : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.info")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const bool optionTypes =
+                (!node.contains("point") || node.at("point").is_string()) &&
+                (!node.contains("query") || node.at("query").is_string());
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "point", "query"}) &&
+                optionTypes;
+            if (supportedOptions)
+            {
+                stage.payload = compileInfoStage(node, stage.descriptor);
+                const InfoProgram& program =
+                    std::get<InfoProgram>(stage.payload);
+                stage.preferredResidency =
+                    program.pointSpec.empty() && program.querySpec.empty()
+                        ? MemoryKind::Device
+                        : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.expressionstats")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const auto validExpressions = [](const Json& value)
+            {
+                return value.is_string() ||
+                       (value.is_array() &&
+                        std::all_of(value.begin(), value.end(),
+                                    [](const Json& item)
+                                    { return item.is_string(); }));
+            };
+            const bool optionTypes = node.contains("dimension") &&
+                                     node.at("dimension").is_string() &&
+                                     node.contains("expressions") &&
+                                     validExpressions(node.at("expressions"));
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "dimension",
+                                      "expressions"}) &&
+                optionTypes;
+            if (supportedOptions)
+            {
+                stage.payload = compileExpressionStatsStage(node, dimensions,
+                                                            stage.descriptor);
+                const ExpressionStatsProgram& program =
+                    std::get<ExpressionStatsProgram>(stage.payload);
+                const bool deviceExpressions =
+                    !program.expressions.empty() &&
+                    std::all_of(
+                        program.expressions.begin(), program.expressions.end(),
+                        [](const CompiledExpression& expression)
+                        {
+                            return predicateSupportsExactDevice(
+                                PredicateProgram{expression, expression.reads});
+                        });
+                stage.preferredResidency =
+                    deviceExpressions ? MemoryKind::Device : MemoryKind::Host;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.merge")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs"});
+            if (supportedOptions)
+            {
+                stage.payload = MergeProgram{};
+                stage.preferredResidency = MemoryKind::Host;
                 stage.native = true;
             }
             else

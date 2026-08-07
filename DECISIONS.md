@@ -365,3 +365,1187 @@ their historical text.
   and add multi-view/process differentials rather than broadening this parser
   speculatively. Functional coverage and native coverage remain separately
   reported.
+
+## D0014 — Preserve source identity in global selection reductions
+
+- Date: 2026-08-06
+- Status: accepted; extends D0011's P1 reduction wave
+- Context: `filters.decimation`, `filters.head`, `filters.tail`, and
+  `filters.locate` are small stages syntactically, but their observable result
+  depends on global source order, execution mode, chunk boundaries, strict tie
+  comparisons, and—in locate's case—PDAL's initial double sentinels. Replacing
+  them with unordered atomics or independent per-batch filters can return the
+  right numeric extreme and still select the wrong source point or output
+  sequence. Standalone launches may also lose to PDAL after transfer and
+  startup costs.
+- Decision: Maintain global 64-bit ordinal/index state across chunks. Lower
+  decimation/head/tail to exact ordered masks and stable compaction. Implement
+  locate as a reusable typed candidate reduction carrying value, original
+  index, input-presence, and comparability state; merge ties by the lowest
+  original index. Only rewrite locate when reader order and a linear graph are
+  proven. Keep all four CUDA paths force/require-only until their device
+  differentials, four Compute Sanitizer tools, and same-machine break-even
+  matrices pass. Unsupported options and graph/order semantics remain on
+  unchanged PDAL.
+- Evidence: The 23-case ordinal and 15-case locate process matrices match
+  complete oracle artifacts. Host Debug and Release pass 126 of 127 registered
+  tests with only the intentional local-corpus opt-in skip; the 77-test
+  ASan/UBSan lane has the same single skip, and the locate matrix passes with
+  libasan preloaded for both oracle and candidate. A read-only 21,970,934-point
+  locate run crosses 168 chunks and emits the same 2,301-byte LAS (SHA-256
+  `44e4bf505c7f304ddba014a29f3b5480dce1ea04a2ccf918d2e8a1cd650d3095`). CUDA
+  Debug and Release compile the typed multi-block reductions, but managed
+  execution has not supplied device access for the new runtime gates.
+- Consequences: Global selections can expand on reusable exact primitives
+  without being mislabeled GPU-qualified. Functional users retain every PDAL
+  variant immediately, while automatic CUDA thresholds will be evidence-based
+  rather than inferred from kernel compilation or theoretical parallelism.
+
+## D0015 — Preserve simultaneous XYZ semantics in fused transformation maps
+
+- Date: 2026-08-06
+- Status: accepted; extends D0011's P1 point-map wave
+- Context: `filters.transformation` is point-local, but a naive sequence of
+  three assignments reads already-mutated coordinates and differs from PDAL.
+  The stage also includes projective homogeneous division, matrix-file input,
+  Eigen inversion, spatial-reference override behavior, coordinate-product
+  invalidation, and floating-point contraction hazards. Treating a translation
+  demo as the whole stage would therefore be neither functionally complete nor
+  exact.
+- Decision: Add a first-class fused transformation operation that snapshots
+  original X/Y/Z and computes all outputs in PDAL's row-major arithmetic order.
+  Implement the full non-inverted inline 4x4 projective form on host. Initially
+  admit only an exact affine last row and double XYZ to CUDA, using explicit
+  round-to-nearest double operations; keep automatic device selection off
+  pending measurement. Delegate matrix files, inversion, SRS override, and all
+  unsupported graph/layout forms to unchanged PDAL before point execution.
+- Evidence: A nine-case complete-process matrix matches the pinned oracle for
+  identity, affine, projective, fused-chain, empty, 198,975-point multi-batch,
+  inverse fallback, SRS fallback, and file-matrix fallback cases. Host units
+  cover parser and projective semantics. CUDA Debug compiles the 131,103-point
+  bitwise host/device test, but the managed namespace does not expose the
+  installed GPU driver, so device runtime and sanitizer evidence remain
+  pending.
+- Consequences: Every configured transformation form remains usable through
+  `pdg`; the common inline form now participates in fusion, while only the
+  proven affine subset can be forced onto CUDA. Promotion to automatic CUDA
+  requires exact hardware results and a positive end-to-end break-even matrix.
+
+## D0016 — Reproduce robust selection algorithms before accelerating them
+
+- Date: 2026-08-06
+- Status: accepted; extends D0014's P1 global-selection primitives
+- Context: `filters.iqr` and `filters.mad` appear reducible to percentile
+  formulas, but PDAL observes specific upper indices, independent
+  `std::nth_element` copies, strict inequalities, deviation division, and
+  physical-to-double conversion. NaNs, signed zero, zero MAD, negative
+  multipliers, and survivor order make algebraic substitutions or a generic
+  unordered percentile kernel incompatible.
+- Decision: Implement the upstream host algorithms literally and keep their
+  stable output order. Use CUB radix order statistics only for at most
+  `INT_MAX` finite logical values without negative zero, with explicit
+  deviation arithmetic and the original mask predicates. Route every other
+  value/option/graph envelope to the exact host implementation or unchanged
+  PDAL. Keep automatic CUDA selection disabled until device and performance
+  gates pass.
+- Evidence: A 16-case complete-process matrix matches the pinned oracle across
+  defaults, edge multipliers, integer/floating/NaN/custom dimensions, empty
+  views, fallbacks, and preparation failure. Host units pin quartile, median,
+  encoded-coordinate, and device-eligibility behavior. Host Debug and Release
+  each pass 139 of 140 registered tests with only the opt-in local-corpus skip;
+  the 88-test sanitizer lane has the same skip, and all 16 process cases pass
+  with libasan preloaded into both executables. IQR and MAD each scan a
+  read-only 21,970,934-point LAS and exactly match the oracle's 2,265-byte
+  empty output (SHA-256
+  `24fd80a8db0b248e9b86e83560679fce458af8b12a4cd24cf4dcaa1d633b583b`).
+  CUDA Debug and Release compile a 131,103-point result-bit and mask-byte
+  comparison for both algorithms, and the fork accounts for all 142 published
+  PDAL tests. The managed namespace still masks the installed driver, so
+  device runtime and Compute Sanitizer results are pending.
+- Consequences: IQR and MAD are functionally exact native host stages with a
+  conservative device implementation, not generic approximate percentile
+  demos. Future sort/order/statistics stages can reuse the typed logical-value
+  materialization and CUB ordering path while retaining stage-specific
+  compatibility predicates.
+
+## D0017 — Treat PDAL sort tie behavior as part of compatibility
+
+- Date: 2026-08-06
+- Status: accepted; extends D0016 into the P1 ordering wave
+- Context: `filters.sort` does not define one ordinary lexicographic operation.
+  It uses `std::sort` for its first pass and `std::stable_sort` for later
+  passes, making the last listed dimension primary. Normal-sort ties and NaNs
+  are sensitive to the standard-library implementation and source order. A
+  stable GPU radix permutation can therefore be numerically sorted and still
+  differ byte-for-byte from PDAL.
+- Decision: Reproduce the exact typed host pass sequence. Use stable CUB
+  key/index radix passes on CUDA, but publish a single-key `STABLE` result only
+  when keys contain no NaNs. For `NORMAL` or multi-key programs, additionally
+  require the final key to be tie-free; detect ties on device before applying
+  the permutation and fall back to host when found. Keep typed 64-bit integer
+  keys, decode canonical int32 coordinates with explicit double arithmetic,
+  preserve the original `PointView`, and leave automatic CUDA selection off
+  until hardware gates pass.
+- Evidence: Host and planner units pin stable ties, direction, multi-pass
+  priority, coordinate decoding, eligibility, and fallback boundaries. A
+  20-case complete-process matrix matches every oracle artifact across both
+  algorithms, duplicate and NaN keys, dimension aliases and arrays, custom
+  chains, empty and 198,975-point inputs, unsupported options, and failures.
+  The complete matrix is also clean with libasan preloaded into both
+  processes. CUDA Debug and Release compile three 131,103-point
+  full-permutation comparisons and a data-dependent normal-tie rejection test.
+  A stable Classification sort over the 21,970,934-point local corpus followed
+  by a 100-point head emits the oracle's exact 5,865 bytes (SHA-256
+  `f0961728c852e64d6d9e1106525913aa2361ea3348ca87f897d3a92f1f020885`).
+  Device runtime and Compute Sanitizer evidence remain pending in the managed
+  namespace.
+- Consequences: The new radix-ordering primitive is reusable by Morton order,
+  partitioning, and spatial-index construction without weakening strict sort
+  compatibility. Device results with unproved tie semantics are never
+  published merely because they are deterministically ordered.
+
+## D0018 — Reproduce Morton traversal exactly and reuse it as spatial infrastructure
+
+- Date: 2026-08-06
+- Status: accepted; extends D0017 into the shared-index ordering path
+- Context: `filters.mortonorder` is not equivalent to any convenient Morton
+  encoder. Ordinary mode normalizes X/Y, casts to signed `INT_MAX` coordinates,
+  and compares the most-significant differing axis. Reverse mode instead uses a
+  `sqrt(point_count)` grid, 16-bit interleave, and full 32-bit reversal. Both
+  modes traverse a `std::multimap`, so duplicate-code insertion order and the
+  ordinary/reverse empty-view difference are observable. Degenerate bounds and
+  nonfinite casts also retain upstream implementation behavior.
+- Decision: Reproduce the pinned upstream host algorithms, with attribution in
+  `NOTICE`, for every value domain. Inside a finite, nondegenerate logical-double
+  envelope, encode ordinary order as an equivalent 62-bit key and reverse order
+  as the exact 32-bit reversed code. Reuse the stable CUB key/index primitive so
+  equal codes preserve source order. Reject device publication for out-of-bounds
+  values, more than `INT_MAX` points, unsupported graph/options, or any domain
+  whose exact key equivalence is unproved. Keep automatic CUDA selection off
+  until hardware correctness, sanitizer, and break-even gates pass.
+- Evidence: Comparator properties and the pinned reverse 4-by-4 permutation
+  pass. A 15-case complete-process matrix matches every oracle artifact and is
+  clean under ASan/UBSan with libasan loaded into both processes. Host Debug and
+  Release account for all 153 registered tests (152 pass plus the intentional
+  local-corpus skip); the 99-test sanitizer lane has the same single skip. CUDA
+  Debug and Release compile all 219 registered tests and 134 `pdg` tests,
+  including a 131,103-point bitwise key/permutation comparison in both modes,
+  but managed device runtime remains pending. Ordinary Morton order followed by
+  a 100-point head over the read-only 21,970,934-point Snow Road Twin LAS emits
+  the oracle's exact 5,865 bytes (SHA-256
+  `61638be4f61d806608c4ac6df4da0e0715915d0347b1dcf68b57afe1bf898c6e`).
+- Consequences: Morton order is a complete exact host replacement with a
+  conservative device implementation awaiting qualification, not a generic
+  locality approximation. Its key-generation and stable-permutation pieces now
+  feed partitioning and the shared spatial index without weakening the public
+  filter's semantics.
+
+## D0019 — Define completion as catalog-wide acceleration, not selected fast paths
+
+- Date: 2026-08-06
+- Status: accepted; extends D0011 and supersedes any interpretation of
+  `spec.md` §7 or the P5 fallback language as a reduced final product boundary
+- Context: Preserving all configured PDAL functionality through the fork solves
+  immediate usability, but a tool with five qualified CUDA filters and a broad
+  upstream fallback is not a fully implemented GPU-accelerated PDAL. A few
+  unusually favorable LAS pipelines and large speedup numbers cannot substitute
+  for native coverage of mixed real-world pipelines, optional plugins, global
+  algorithms, spatial stages, and I/O. Conversely, forcing a GPU launch for tiny
+  jobs or inherently external work would make the product slower rather than
+  more accelerated.
+- Decision: Treat every application, stage, option surface, graph form, and
+  configured plugin present in an equivalently built upstream PDAL as the
+  functional product surface. The §7 catalog determines delivery order only.
+  Every stage containing meaningful data-parallel work must gain a composable
+  native CUDA backend across its supported option envelopes. Inherently
+  external, irreducibly serial, or end-to-end GPU-negative operations require a
+  separate evidence-backed GPU-inapplicability decision and an optimized host
+  or bridge implementation that preserves adjacent device residency. A
+  temporary call to unchanged upstream PDAL keeps users working during the
+  port, but never closes native coverage.
+- Decision: Generate release coverage from the complete configured driver and
+  plugin manifests, recording functional parity, option/error tests, backend,
+  residency, exactness, device runtime, sanitizer status, and break-even
+  evidence per row. Automatic backend selection uses CUDA only where a
+  same-machine end-to-end confidence interval proves it faster; otherwise it
+  chooses the fastest exact host path. Representative complete-pipeline gates
+  reject material regressions. The project may not claim “fully
+  GPU-accelerated PDAL” while any temporary fallback remains or any applicable
+  row lacks device qualification.
+- Evidence: The fork currently exposes all 122 drivers in its configured build
+  and accounts for all 142 published upstream tests, so functional scaffolding
+  is sound. Native status is nevertheless only five GPU-qualified filters plus
+  ten implemented-device filters awaiting qualification, one direct I/O
+  family, and a large remaining catalog. That gap is now an explicit workload,
+  not something hidden by the successful fallback or the 18.835x benchmark.
+- Consequences: Full completion expands beyond the initial v1 delivery catalog
+  and includes optional-plugin build matrices. Phase reports must state the
+  remaining native count and may celebrate vertical slices without presenting
+  them as the product. Small inputs can deliberately run on CPU because the
+  product objective is faster exact PDAL end to end, not maximal GPU launch
+  count.
+
+## D0020 — Preserve PointView identity while partitioning categorical keys
+
+- Date: 2026-08-06
+- Status: accepted; extends D0018 into the P1 partition and multi-view wave
+- Context: `filters.groupby` is not just a key sort. PDAL converts every value
+  through `getFieldAs<int64_t>`, creates a view when a key first appears,
+  retains the map across multiple input views, and appends points in source
+  order. Although the map is key-sorted, `PointViewSet` is id-sorted, so
+  first-occurrence view creation controls templated writer numbering. A GPU
+  implementation that emits sorted-key view order would contain identical
+  points but produce differently named files and therefore violate exactness.
+- Decision: Gather keys through PDAL's conversion path. The exact host path
+  follows the upstream first-encounter append loop. The device path sorts
+  canonical signed-64 keys and source indices with the stable CUB ordering
+  primitive, but creates views in an independent source-order scan before
+  appending the stable permutation. Accumulate those views across every input
+  view. Limit CUDA to at most `INT_MAX` points and keep it force/require-only
+  until hardware and performance gates pass. After grouping, close native
+  downstream rewriting until per-view stage semantics are explicitly proved;
+  an ordering barrier does not collapse views and therefore cannot reopen the
+  envelope by itself. Treat every unchanged filter as potentially multi-view
+  unless its single-view behavior has both a source audit and an exact mixed-
+  pipeline regression; `filters.stats` is the sole current exception.
+- Evidence: Planner/rewrite units cover descriptor state, custom dimensions,
+  unstable readers, option fallbacks, and the downstream multi-view guard. A
+  16-case complete-process matrix matches all filenames, bytes, streams,
+  failures, and empty artifacts for standard/custom/negative keys, stable-sort
+  and splitter predecessors, consecutive groupings, unsafe downstream-stage
+  fallback, multiple input views, 198,975 points, and runtime conversion
+  failure. The matrix is clean under ASan/UBSan. Host Debug and
+  Release account for all 156 tests (155 pass plus the local-corpus skip); the
+  101-test sanitizer `pdg` lane has the same skip. CUDA Debug and Release
+  compile 223 tests and 136 `pdg` tests; device runtime remains pending because
+  this namespace exposes the loaded 610.43.03 driver and RTX 4090 PCI device
+  but no `/dev/nvidia*` nodes. A 21,970,934-point Snow Road Twin run emits four
+  exact files totaling 790,962,684 bytes.
+- Consequences: The hybrid executor now has an exact multi-view partitioning
+  stage and a reusable stable categorical-key path. `filters.divider`,
+  `filters.returns`, splitter binning, and merge can build on the view-identity
+  tests instead of treating partitions as unordered sets. Groupby is not
+  GPU-qualified until the forced process and Compute Sanitizer gates run and a
+  positive end-to-end break-even includes host PointView assembly and writes.
+
+## D0021 — Make exact catalog parity a single, non-conflicting specification
+
+- Date: 2026-08-06
+- Status: accepted; applies D0002 and D0019 directly to `spec.md` v0.2 and
+  supersedes the remaining v0.1 compatibility, validation-tier, and P5 exit
+  language
+- Context: The mission and implementation plan required byte-exact,
+  catalog-wide acceleration, but stale clauses still called point order and
+  bit parity non-goals, allowed nondeterministic defaults and best-effort
+  metadata, treated numeric/statistical agreement as sufficient, and closed
+  the catalog with a documented CPU fallback. Those contradictions could
+  recreate the narrow demonstration product rejected in D0019.
+- Decision: Exact complete-process equivalence is mandatory for the default
+  path of every catalog row. Numeric, statistical, and qualitative tiers are
+  supplemental invariant or explicit `--fast` tests only. Automatic CUDA
+  selection requires a measured end-to-end win over the fastest exact host
+  route. The full-product exit permits an optimized host/bridge backend only
+  for an evidence-backed GPU-inapplicable external or irreducibly serial
+  operation; temporary upstream fallback does not count.
+- Evidence: The reconciled specification now names bytes, filenames,
+  point/view order, metadata, diagnostics, exit status, warnings, and failure
+  boundaries as observable. It requires all four Compute Sanitizer tools,
+  ASan/UBSan, complete published upstream testing, option/error matrices, and
+  real-pipeline artifacts. The current checkpoint remains 122/122 configured
+  drivers functional, five filters GPU-qualified, and ten more device-
+  implemented but awaiting qualification, so this decision does not inflate
+  present coverage.
+- Consequences: No tolerance, set equality, deterministic-but-different order,
+  or successful upstream delegation can close a default compatibility row.
+  Exact host execution may still win small or serial work, but it must be the
+  optimized measured product path rather than unexamined migration scaffolding.
+
+## D0022 — Make return partitioning and merge an exact multi-view composition boundary
+
+- Date: 2026-08-06
+- Status: accepted; extends D0019, D0020, and D0021
+- Context: A native categorical partition could produce multiple views, but
+  subsequent stages remained conservatively closed because sorting views does
+  not combine them. `filters.returns` has four observable view identities,
+  non-obvious malformed-record behavior, and warning/file-numbering semantics;
+  `filters.merge` owns persistent state and is the upstream operation that
+  deliberately collapses those views. Treating either as a single-output mask
+  would change valid PDAL pipelines.
+- Decision: Implement a reusable stable return-partition primitive over the
+  exact upstream first/intermediate/last/only predicates. The host path uses a
+  two-pass count and stable scatter. The force/require-only CUDA path classifies
+  to fixed three-bit keys and performs a stable CUB radix sort of group/source
+  pairs, returning four integer counts. The in-process stage creates all four
+  views before classification, publishes requested nonempty views in fixed
+  identity order, preserves source order, and reproduces warning attribution.
+  Implement no-option `filters.merge` as an exact host-native persistent view,
+  including SRS choice and warning behavior, and use it as the sole audited
+  planner boundary that reopens single-view native stages after arbitrary
+  upstream partitions. Keep automatic CUDA selection disabled until runtime
+  exactness, all sanitizers, and end-to-end break-even pass.
+- Evidence: Unit properties pin every return predicate, malformed `only`
+  records, subsets, zero/invalid programs, missing columns, fixed boundaries,
+  and stable permutation order. A compiled 131,103-point CUDA/host property
+  covers four masks. A 29-case complete-process matrix matches status, stdout,
+  stderr, filenames, missing/extra outputs, and bytes in Debug, Release, and
+  ASan/UBSan builds. Host Debug and Release account for 162 tests each (161
+  pass plus the opt-in local-corpus skip); the sanitizer `pdg` lane accounts
+  for 106 (105 pass plus that skip). CUDA Debug and Release compile cleanly;
+  the CUDA Release `pdg` lane accounts for all 142 registered tests with
+  device cases explicitly skipped because this namespace has no CUDA device
+  node. The complete published PDAL suite passes 142/142: 140 local
+  executables plus the STAC and remote COPC executables with fixture-network
+  access. A read-only 21,970,934-point `returns -> merge -> head` case emits
+  the same 5,865-byte LAS as the oracle, SHA-256
+  `64432d20259eaabbe5c3c93e6be1243f07f9ec0160de90af38f17e2162b853a1`.
+- Consequences: Multi-view output is no longer a permanent native dead end:
+  an exact merge can feed later point programs and partitions without
+  delegating the whole process. Return partitioning becomes the second
+  reusable partition consumer after groupby. Neither stage is called
+  GPU-qualified yet; the forced CUDA process, memcheck, initcheck, racecheck,
+  synccheck, and same-machine performance matrix remain mandatory on the RTX
+  4090 before promotion.
+
+## D0023 — Preserve count and spatial partition identities across input views
+
+- Date: 2026-08-06
+- Status: accepted; extends D0020 and D0022
+- Context: `filters.divider` and `filters.splitter` expose more than point
+  membership. Count division creates requested empty views; round-robin order
+  is stable within every view. Splitter origins and its cell map persist across
+  incoming views, first encounter determines PointView ids and writer
+  filenames, exact negative grid boundaries fall into the next lower cell, and
+  a buffered point can be appended to four views in a fixed test order.
+  Treating either filter as an unordered partition changes valid PDAL output.
+- Decision: Implement count-based divider partition and round-robin modes as a
+  stable count/permutation primitive with exact empty ranges. Use identity
+  indices for sequential partition and stable CUB radix ordering of
+  `(view-key, source-index)` for round robin. Retain capacity and expression
+  forms in unchanged PDAL until their mutable multi-input state and split-event
+  contracts receive a separate native implementation.
+- Decision: Mirror splitter's persistent origin/map and buffered append loop on
+  host. Add a force/require-only CUDA primary-cell kernel for finite,
+  representable coordinates and nonpositive buffers, using explicit binary64
+  operation rounding and the pinned truncate-then-decrement rule. Keep positive
+  buffer assembly on the exact host backend until a device implementation
+  proves the same multi-view creation order and an end-to-end win. Both stages
+  are explicitly multi-view aware, but downstream single-view operations remain
+  closed until an audited merge.
+- Evidence: Unit properties cover uneven, round-robin, empty, invalid, exact
+  negative-boundary, reversed-axis, nonfinite, missing-column, and unsafe-domain
+  cases. Compiled CUDA properties compare 131,103 points for both divider modes
+  and splitter cells. A 35-case complete-process matrix matches exit status,
+  streams, filenames, absent/extra artifacts, and every byte in Debug, Release,
+  and ASan/UBSan builds. Host Debug registers 169 tests (168 pass plus the
+  opt-in local-corpus skip). CUDA Debug and Release compile 242 registered
+  tests; the Release `pdg` lane accounts for 150 tests, and the two new device
+  properties skip honestly in this namespace because it exposes no CUDA device
+  node. A read-only 21,970,934-point round-robin divider, splitter,
+  merge, and head composition produces the oracle's exact 5,865-byte LAS,
+  SHA-256
+  `e13d95da3dcc4a39309b5f38dbe4914adaa02af41208c820e56d586876e213c3`.
+- Consequences: The fork now has native exact count and spatial partition
+  stages that compose with groupby, returns, and merge without treating
+  PointView sets as unordered. They increase implemented-device filter coverage
+  from eleven to thirteen but do not increase the five automatically
+  GPU-qualified filters. Forced CUDA process tests and memcheck, initcheck,
+  racecheck, and synccheck are registered for the RTX 4090 runner; automatic
+  selection still requires those runtime gates and a same-machine break-even
+  matrix including PointView assembly and numbered output writes.
+
+## D0024 — Preserve color-ramp bytes, execution mode, and per-view range state
+
+- Date: 2026-08-06
+- Status: accepted; extends D0019, D0021, and D0023
+- Context: `filters.colorinterp` is not just a pointwise scalar-to-RGB map. Its
+  observable behavior includes embedded PNG bytes or arbitrary GDAL raster
+  bands, upper-median and ordered sample-deviation calculations, stream versus
+  standard execution, an explicit `k` that is ignored only by the streaming
+  callback, bounds that may persist or recompute across input views, and
+  preservation of existing colors outside an unclamped interval. Even the
+  upstream constructor's initial zero bounds affect the pre-prepare
+  streamability probe. Replacing only the bin calculation would change valid
+  pipelines and empty-output metadata.
+- Decision: Implement an internal `BatchStreamable` PDAL stage that mirrors the
+  complete option/default and range-state contract, uses the same embedded
+  ramp data and GDAL loading route, and delegates every unaudited form before
+  execution. Use a reusable exact host map for all supported inputs. Provide a
+  force/require-only CUDA map for finite source values, finite increasing
+  bounds, equal nonempty RGB bands, and representable ramp sizes, with explicit
+  round-to-nearest binary64 subtraction, division, and multiplication before
+  `floor`. Keep statistics and unproved numeric domains on the exact host path;
+  keep automatic CUDA selection disabled until device correctness, all four
+  Compute Sanitizer tools, and end-to-end break-even are established.
+- Evidence: Host unit tests pin exact bin edges, clamp/invert, outside-color
+  preservation, and rejection boundaries. A compiled CUDA property compares
+  131,103 points across chunk and ramp edges. The 39-case complete-process
+  matrix matches exit status, streams, files, and every byte in Debug, Release,
+  and ASan/UBSan builds. Host Debug and Release account for all 176 registered
+  tests (175 pass plus the opt-in local-corpus skip); the sanitizer `pdg` lane
+  accounts for all 117 (116 pass plus that skip). CUDA Debug and Release compile
+  all 253 registered tests; the Release `pdg` lane accounts for 156, with device
+  cases explicitly skipped because this namespace has no CUDA device node. A
+  read-only 21,970,934-point explicit-range streaming differential produces
+  the oracle's exact 790,955,889-byte LAS, SHA-256
+  `43fead56eade3ffa503311d9f47328d2fbd6888b913b5c7d92dfa12c8881dc23`.
+- Consequences: Implemented-device filter coverage increases from thirteen to
+  fourteen without inflating the five automatically GPU-qualified filters.
+  The stage composes across point programs and multi-view partitions with its
+  range state intact. Promotion requires the three forced CUDA process
+  differentials, memcheck, initcheck, racecheck, synccheck, and a same-machine
+  matrix that includes ramp loading, transfer, PointView mutation, and output
+  writes. Fusion with adjacent pointwise work is expected to matter more than
+  the standalone map kernel.
+
+## D0025 — Keep exact randomization on the host without closing device regions
+
+- Date: 2026-08-06
+- Status: accepted; extends D0019, D0020, and D0021
+- Context: Pinned `filters.randomize` constructs `std::mt19937` from an
+  explicit seed, or obtains a fresh seed from `std::random_device`, then calls
+  libstdc++ `std::shuffle` directly on the `PointView` index vector. The seeded
+  permutation depends on the library's paired-small-range optimization and
+  `uniform_int_distribution`; Fisher-Yates swaps are serially dependent. The
+  stage moves eight-byte point ids rather than full records. Treating every
+  unchanged filter as a possible view split nevertheless closed all later
+  native regions, wasting accelerable work after an otherwise cheap exact host
+  barrier.
+- Decision: Retain the original PDAL stage for every randomization so seeded,
+  unseeded, and diagnostic behavior cannot drift. Audit the no-`where`,
+  type-correct option shape as a single-view ordering bridge: it preserves the
+  existing proof of input order and the existing single/multi-view state, and
+  it permits later native regions only when those properties were already
+  established. Do not call this a CUDA implementation. A future resident
+  scheduler may generate the exact mapping on the host, upload it once, and
+  let downstream device kernels consume indirection without physically
+  shuffling records.
+- Evidence: A 14-case complete-process matrix matches exit status, streams,
+  filenames, and every byte in Debug, Release, and ASan/UBSan builds. It covers
+  seeds zero, one, and `UINT32_MAX`, regions before and after the barrier,
+  stable ordering, empty/multi-batch inputs, per-view randomize plus merge, and
+  invalid/option-rich delegation. Host Debug and Release account for all 178
+  registered tests (177 pass plus the opt-in local-corpus skip); the sanitizer
+  `pdg` lane accounts for all 118 (117 pass plus that skip). CUDA Debug and
+  Release compile all 255 registered tests, and the Release `pdg` lane accounts
+  for all 157 with unavailable-device cases skipped explicitly. A read-only
+  21,970,934-point randomize plus native-assignment composition produces the
+  oracle's exact 790,955,889-byte LAS, SHA-256
+  `e66521fc478722f27b5d782410b8ec32b3e8774ffe426d4380b8a260eb98b347`.
+  An exploratory three-sample alternating Release benchmark records 20.443 s
+  versus 20.767 s (1.016x); its dirty-tree status and small margin make it
+  composition evidence only, not an accepted performance claim.
+- Consequences: Randomize no longer causes unrelated downstream GPU-capable
+  work to delegate, but it does not increase the five GPU-qualified or fourteen
+  pending-device filter counts. Closing the P1 randomize row requires a
+  resident mapping consumer, GPU-runner exactness, and a same-machine result
+  that beats this host bridge end to end. A one-thread CUDA shuffle or a
+  round-trip of the index vector is explicitly insufficient.
+
+## D0026 — Preserve ordered summary bits and reject a slower default stats path
+
+- Date: 2026-08-06
+- Status: accepted; extends D0014, D0019, and D0025
+- Context: Pinned `filters.stats` updates online moments one point at a time and
+  exposes their exact binary64 recurrence through metadata. A parallel tree
+  reduction changes average, variance, skewness, or kurtosis bits. The stage
+  also carries state across batches and views, emits enumeration/count/global
+  structures and transformed bounding boxes, and is otherwise transparent to
+  point order and view topology. A standalone wrapper must repay column
+  gathering, pinned allocation, transfer, and metadata costs before becoming a
+  default path.
+- Decision: Implement the full exact host stage and an exact CUDA primitive
+  that runs dimensions concurrently while applying each dimension's recurrence
+  in strict point order with explicit round-to-nearest operations. Limit the
+  current device envelope to finite basic summaries; retain advanced moments,
+  enumerate, count, and global forms on the exact host backend. Treat eligible
+  unchanged upstream stats as an audited order/view-preserving bridge. Enable
+  native replacement only for internal differential or CUDA require gates
+  until hardware correctness and end-to-end performance qualify it.
+- Evidence: Direct units compare state and derived values bit-for-bit with the
+  pinned `pdal::stats::Summary`. A compiled 131,103-point, three-dimension CUDA
+  property crosses tile boundaries with persistent prefix state. The 22-case
+  complete-process matrix matches output files, metadata JSON, status, stdout,
+  and stderr in Debug, Release, and ASan/UBSan builds. A 21,970,934-point
+  six-dimension run emits the oracle's exact 790,955,889-byte LAS, SHA-256
+  `ff14463744dbe9ddd2f1d10271d278a7e41478e254d96a0780bda9d7aa1da2fe`.
+  Its dirty-tree three-sample host diagnostic is negative: 6.363435 s versus
+  5.785434 s, or 0.909x. After disabling default replacement, an option-free
+  follow-up measures 5.848450 s versus 5.823799 s, or 0.996x. CUDA Debug and
+  Release compile all 263 registered
+  tests; the 225-test non-device Release lane is green with 189 passes and 36
+  explicit unavailable-device/local-corpus skips. All 142 published PDAL test
+  executables pass in one network-enabled run.
+- Consequences: Pending device-filter coverage increases from fourteen to
+  fifteen, while automatic GPU-qualified coverage remains five. Option-free
+  stats-only pipelines retain the faster pinned implementation, and mixed
+  pipelines can accelerate regions on either side without replacing stats.
+  Promotion requires RTX 4090 process differentials, memcheck, initcheck,
+  racecheck, synccheck, and a same-machine break-even matrix including gather,
+  transfers, recurrence, metadata, and surrounding I/O. No CUDA speedup or
+  completed-catalog claim is made from compilation or this host diagnostic.
+
+## D0027 — Build metadata acceleration from exact reusable reductions
+
+- Date: 2026-08-06
+- Status: accepted; extends D0014, D0019, and D0026
+- Context: `filters.info` and `filters.expressionstats` are transparent to
+  point records but expose ordered global state through metadata. Info uses
+  strict BOX3D growth, sentinel values, selected packed records, and a
+  historically quirky nearest-query parser. Expressionstats exposes canonical
+  parser output and `std::map<double>` equivalence, including the key bit
+  pattern chosen for signed-zero ties. Copying every selected value back to the
+  host would be compatible but would not constitute useful GPU acceleration.
+- Decision: Implement the complete pinned host behavior first. For option-free
+  info, fuse count and all six XYZ extrema into one device reduction whose
+  merge carries first global indices. For expressionstats, evaluate the exact
+  device predicate, stably select values and original indices, radix-sort on
+  device, and reduce equal runs to compact count/first-index bins; restore each
+  key from its earliest source value before the small result transfer. Limit
+  the current histogram envelope to finite binary64 targets and exact-VM
+  predicates. Retain info point/query forms, nonfinite target maps, and
+  unsupported expression functions on the exact host implementation. Keep
+  automatic replacement disabled pending hardware qualification.
+- Evidence: Host units cover NaNs, infinities, sentinels, signed zero, first
+  ties, encoded-coordinate decode, chunk merges, numeric map order, duplicate
+  counts, empty selection, and device-envelope rejection. CUDA Debug and
+  Release compile 131,103-point host/device properties for both primitives.
+  Complete-process matrices match the pinned oracle in Debug, Release, and
+  ASan/UBSan: 20 info cases and 19 expressionstats cases, including streaming,
+  standard mode, multi-view composition, custom dimensions, historical parser
+  behavior, nonfinite targets, valid failures, metadata JSON, status, stdout,
+  stderr, and every output byte. Runtime CUDA tests skip explicitly because the
+  current sandbox has no GPU device node. On the read-only 21,970,934-point
+  local LAS corpus, both host pipelines emit the oracle's exact
+  790,955,889-byte LAS (SHA-256
+  `ff14463744dbe9ddd2f1d10271d278a7e41478e254d96a0780bda9d7aa1da2fe`).
+  Info metadata is 25,937 bytes, SHA-256
+  `5c7bd64c2c329f2ac770526bf931c55aba10b98cae7701459d02040ee61a56d4`;
+  expressionstats metadata is 15,242 bytes, SHA-256
+  `795209c4dc3e679dc83a56f28dee0ea46a12a4086bd16e090d8d59608741c84b`.
+- Consequences: Pending device-filter coverage increases from fifteen to
+  seventeen while automatic GPU-qualified coverage remains five. This is an
+  implemented but unqualified slice, not completion of either full option
+  surface or the PDAL catalog. Promotion requires RTX 4090 runtime
+  differentials, memcheck, initcheck, racecheck, synccheck, a read-only large
+  local-corpus run, and a same-machine break-even matrix. Info nearest selection
+  and the persistent spatial index remain active implementation work.
+
+## D0028 — Make radius outlier the first client of one persistent spatial index
+
+- Date: 2026-08-06
+- Status: accepted; extends D0018, D0019, and D0027
+- Context: Neighborhood stages are a large fraction of the PDAL catalog. A
+  private outlier kernel would repeat coordinate framing, Morton ordering,
+  allocation, and query logic in every later filter and would not satisfy the
+  catalog-wide product goal. PDAL radius search also has observable strict
+  semantics: it includes the query point and duplicates, accepts only squared
+  distances strictly below `r²`, and consumers may depend on exact counts at
+  the boundary. Index construction and invalidation must be planned across
+  stages rather than hidden inside each filter.
+- Decision: Introduce a tile/planner-owned compact uniform-grid index shared by
+  all radius consumers. Build 63-bit 3D Morton cell keys, stable point ids,
+  unique cell keys, counts, and exclusive offsets; on CUDA use CUB stable radix
+  sort, run-length encoding, and scan. Tie the cell edge to the largest planned
+  radius so a query visits at most 27 cells, then perform the final strict
+  predicate in binary64. Track availability through the DAG, share a built
+  index across adjacent and sibling consumers, and invalidate it after XYZ
+  mutation, point-set changes, or ordering changes. Account for the persistent
+  worst case as 28 bytes per point. Make positive finite radius-mode
+  `filters.outlier` the first consumer; preserve the entire statistical mode on
+  pinned nanoflann until the common kNN/LBVH API is implemented. Keep CUDA
+  selection force/require-only until the hardware gates pass.
+- Evidence: Six host units cover 2D/3D, self/duplicate inclusion, exact-radius
+  exclusion, cross-cell candidates, empty input, invalid geometry/radii, and
+  rebuild accounting. Planner units prove one build across consecutive radius
+  stages and a rebuild after XYZ transformation. A 131,103-point host/device
+  property compiles in CUDA Debug and Release and is registered in memcheck,
+  initcheck, racecheck, and synccheck. The 14-case complete-process outlier
+  matrix matches output bytes, status, stdout, stderr, warnings, statistical
+  behavior, and fallback behavior in Debug, Release, and ASan/UBSan. Full host
+  Debug/Release, the PDG sanitizer lane, and CUDA-configured non-device tests
+  remain green. Device execution skips because this sandbox exposes no NVIDIA
+  device node, so no runtime or speed claim is made.
+- Consequences: Pending device-filter coverage increases from seventeen to
+  eighteen while automatic GPU-qualified coverage remains five. This closes
+  neither P2 nor `filters.outlier`: the radius device path still needs an RTX
+  4090 exact differential, all four Compute Sanitizer results, a density-
+  stratified break-even matrix, and default-selection threshold; statistical
+  mode needs the shared exact kNN/LBVH path. The next implementation slice is
+  that kNN query and its reuse by normal/covariance/outlier consumers, not a
+  second stage-private index.
+
+## D0029 — Extend the shared cell table with conservative exact kNN
+
+- Date: 2026-08-06
+- Status: accepted; extends D0028
+- Context: Statistical outlier, normal/covariance, LOF, classifiers, and many
+  feature stages need k-nearest queries. A second private tree would defeat
+  shared index residency. PDAL's nanoflann traversal makes equal-distance point
+  ids observable for id-consuming filters, while statistical outlier observes
+  only the ordered distance values. A finite grid walk also needs a proof that
+  no unvisited cell can contain a closer point; silently stopping at a tuning
+  limit is incompatible with the exact lane.
+- Decision: Add a one-to-64-neighbor query to the same compact Morton cell
+  table. Expand Chebyshev cell shells, retain k+1 candidates in exact binary64
+  distance/id order, and stop only after visiting every point or proving the
+  kth distance is strictly below a conservatively rounded lower bound to all
+  unvisited cells. Cap the walk at 4,096 shells and publish an incomplete bit,
+  never a guessed exact result. Publish a separate tie bit whenever equal
+  distances could expose nanoflann traversal order. Fuse PDAL outlier's
+  neighbor-1-through-k-1 `sqrt`/online-mean recurrence after the query; this
+  distance-only consumer may accept ties but must reject incomplete searches.
+  Keep the current statistical device envelope to `0 <= mean_k < 64` and at
+  least `mean_k + 1` points. Preserve pinned nanoflann outside the envelope and
+  keep automatic CUDA selection disabled pending hardware qualification.
+- Evidence: Thirteen host units cover brute-force equality at k=1/8/32/64,
+  exact id and squared-distance order, 2D semantics, duplicates and symmetric
+  ties, fixed rows when k exceeds the point count, empty/invalid requests,
+  explicit sparse-frame incompleteness, radius behavior, and index lifecycle.
+  The ordered means match the reference recurrence bit-for-bit. CUDA Debug and
+  Release compile a 4,099-point host/device property comparing every status,
+  id, squared distance, and mean, alongside the existing 131,103-point radius
+  property. Host Debug and Release each pass 208 of 209 registered tests with
+  only the opt-in local-corpus case skipped. All 145 sanitizer unit tests have
+  the same single skip, and the 14-case outlier process matrix passes under
+  ASan/UBSan. Statistical and radius complete-process CUDA differentials and
+  all four Compute Sanitizer integration lanes are registered. This sandbox
+  has no NVIDIA device node, so none of those device-runtime gates or
+  performance claims is recorded as passed.
+- Consequences: Both `filters.outlier` methods now have shared-index CUDA
+  implementations, but the filter remains in the pending-qualified count and
+  option-free execution remains pinned. The uniform grid is expected to serve
+  reasonably uniform ALS data; clustered and mixed-density inputs still need
+  the planned LBVH backend behind the same API. Next consumers should reuse
+  this query/status contract, starting with covariance/normal, rather than
+  owning another index.
+
+## D0030 — Reuse the exact kNN rows for covariance, Eigen, and normals
+
+- Date: 2026-08-06
+- Status: accepted; extends D0028 and D0029
+- Context: Normal, eigenvalue, covariance-feature, optimal-neighborhood, and
+  several classification stages share the expensive operation "find a
+  neighborhood, form a 3-by-3 covariance matrix, and decompose it." Upstream
+  PDAL exposes more than the geometric answer: its centroid follows neighbor
+  order, demeaned coordinates narrow to float, covariance is the sample form,
+  and Eigen's fixed-size self-adjoint QR solver determines the final binary64
+  coefficients. A stage-private analytic CUDA eigensolver could be faster but
+  would violate both exact output and the one-index/many-consumers architecture.
+- Decision: Extend `SpatialIndex` with fused covariance and eigensystem outputs
+  over its bounded exact kNN query. Preserve upstream's ordered online centroid,
+  float demeaning, product order, and sample divisor. Compile the same vendored
+  Eigen 3-by-3 self-adjoint solver for the device by adding only Eigen's
+  existing `EIGEN_DEVICE_FUNC` annotation to its specialized
+  tridiagonalization entry point; disable contraction in this CUDA source so a
+  different FMA expression is not introduced. Publish zero-covariance and
+  solver-failure status alongside tie and incomplete-search status. Make
+  default kNN `filters.normal` with `2 <= knn < 64`, Boolean `always_up`, and
+  no refinement the first consumer. Reject an entire device result before
+  view mutation when selected point identities are ambiguous or the bounded
+  grid cannot prove completeness. Leave radius, viewpoint, refinement,
+  conditional execution, and other option envelopes on unchanged PDAL until
+  their native algorithms are complete. Keep automatic selection disabled.
+- Evidence: Five direct covariance/eigensystem tests compare every coefficient
+  and status bit with the pinned PDAL/Eigen arithmetic. Planner tests cover the
+  shared query request and conservative rewrite boundary. A 12-case complete-
+  process normal matrix matches status, streams, diagnostics, artifact sets,
+  and every output byte in Host Debug, Host Release, and ASan/UBSan. CUDA Debug
+  and Release compile a 4,099-point property comparing kNN rows, means, all six
+  covariance coefficients, eigenvalues, eigenvectors, and status. Both CUDA-
+  configured non-device lanes pass 221 of 261 tests and explicitly skip 40
+  unavailable-device/local-corpus cases. After rebuilding the modified Eigen
+  consumers, all 142 published upstream PDAL test executables pass; the public
+  STAC fixture required a retry after transient failures moved between S3
+  objects. The managed workspace still masks the RTX 4090 device node, so the
+  new kernels have not executed there.
+- Consequences: Pending implemented-device filter coverage increases from
+  eighteen to nineteen while automatic GPU-qualified coverage remains five.
+  This is a reusable feature-family primitive and one incremental consumer,
+  not completion of `filters.normal`, P2, or the catalog. Promotion requires
+  device exactness, memcheck, initcheck, racecheck, synccheck, adversarial
+  conditioning fixtures, deterministic repeats, and a same-machine end-to-end
+  break-even matrix. The next consumers should be `filters.eigenvalues` and
+  `filters.covariancefeatures`; adaptive LBVH selection, tiled ghost ownership,
+  and cross-stage device residency remain parallel P2 architecture work.
+
+## D0031 — Add eigenvalue and covariance-feature consumers without claiming residency
+
+- Date: 2026-08-06
+- Status: accepted; extends D0019, D0029, and D0030
+- Context: The normal checkpoint proved the common exact kNN, ordered sample
+  covariance, and fixed Eigen eigensystem, but one consumer did not establish
+  a feature-family architecture. `filters.eigenvalues` observes ascending
+  eigenvalues and normalization order. `filters.covariancefeatures` reverses
+  and clamps those values, applies raw/square-root/normalized modes, expands
+  ordered feature lists, and has density and per-point optimal-neighborhood
+  dependencies. Calling either stage complete merely because its eigensolver
+  ran on CUDA would conceal a remaining host `PointView` publication boundary.
+- Decision: Reuse the D0030 eigensystem without a stage-private index or
+  solver. Add an exact `filters.eigenvalues` client for `2 <= knn < 64` and
+  unit stride. Add an exact `filters.covariancefeatures` client for the same
+  bounded kNN family, one host thread, all three eigenvalue modes, and every
+  non-density feature. Preserve feature-list expansion, descending
+  nonnegative eigenvalues, formula operation order, zero-covariance messages,
+  and solver errors. Keep radius, strided, conditional, density, optimal, and
+  parallel forms on unchanged PDAL. Run kNN/covariance/eigen on CUDA only under
+  the force/experimental gate, return eigensystems before publishing fields,
+  and explicitly leave selected device SoA feature emission and cross-stage
+  residency open rather than treating this wrapper boundary as final.
+- Evidence: The 13-case eigenvalues and 18-case covariancefeatures process
+  matrices match exit status, streams, diagnostics, artifact sets, and every
+  output byte in Host Debug, Host Release, and ASan/UBSan. Planner and hybrid
+  tests pin the shared `knn + 1` requests, ordered output dimensions, feature
+  mask, and conservative fallback edges. Host Debug and Release each pass 222
+  of 223 registered tests with the opt-in local corpus skipped. The sanitizer
+  lane passes 155 of 156 with the same skip; the managed environment requires
+  leak detection to be disabled because LeakSanitizer reports its documented
+  ptrace incompatibility, while AddressSanitizer and UndefinedBehaviorSanitizer
+  report no code error. CUDA Debug and Release compile both clients and
+  register forced process differentials plus all four Compute Sanitizer lanes.
+  Their 267-test non-device suites pass 227 tests and explicitly skip 40
+  no-device/local-corpus cases. The sandbox still masks the RTX 4090 device
+  node, so no device-runtime or performance result is claimed.
+- Consequences: CUDA-backed pending filter coverage increases from nineteen to
+  twenty-one while automatic GPU-qualified coverage remains five. These are
+  additional clients of one reusable primitive, not completion of the feature
+  family or P2. The immediate architecture work is selected-feature device SoA
+  output, resident reuse across consecutive neighborhood stages, adaptive
+  LBVH selection for clustered density, and tiled ghost ownership. Promotion
+  still requires exact device differentials, deterministic repeats, memcheck,
+  initcheck, racecheck, synccheck, adversarial conditioning, and same-machine
+  break-even measurements.
+
+## D0032 — Retain one neighborhood context across compatible PDAL stages
+
+- Date: 2026-08-06
+- Status: accepted; extends D0019, D0028, D0029, D0030, and D0031
+- Context: The planner counted one spatial-index build across adjacent
+  neighborhood consumers, but each PDAL compatibility wrapper still gathered
+  XYZ, allocated a device batch, built the uniform grid, launched the same
+  eigensystem work, and copied it back independently. That was a planning
+  fiction rather than actual device residency, and a normal/eigenvalues/
+  covariancefeatures pipeline paid three complete setup costs when `knn` was
+  identical. A process-global cache would introduce lifetime, aliasing, and
+  concurrent-pipeline hazards; silently retaining a cache across an XYZ or
+  point-set mutation would be incorrect.
+- Decision: Mark each maximal consecutive run of eligible `filters.normal`,
+  `filters.eigenvalues`, and `filters.covariancefeatures` stages with a
+  deterministic internal region id, the maximum `knn + 1` envelope, explicit
+  reuse markers, and a final-stage marker. Attach one opaque resident product
+  to the run's actual `PointView`: pinned XYZ, device XYZ, the shared
+  `SpatialIndex`, and device/host eigensystem results keyed by requested k.
+  Build the grid using the run-wide maximum request, reuse it for smaller
+  requests, and reuse the eigensystem without another launch or copy when k is
+  equal. Release the product after the final consumer and clear it whenever
+  PDAL invalidates spatial products. Keep output publication on the exact host
+  path for now. Add `PDG_REQUIRE_NEIGHBORHOOD_REUSE` as an internal test gate
+  that makes any planned reuse miss fatal; do not expose these planner options
+  as user-facing stage semantics.
+- Evidence: A rewrite unit proves one region, maximum-neighbor propagation,
+  two reuse markers, one final marker, and separate region ids across an
+  intervening point program. The composed normal/eigenvalues/
+  covariancefeatures process differential is byte-identical to upstream on
+  the host path. The complete Host Debug registry passes 224 of 225 tests with
+  only the opt-in local-corpus skip. The CUDA Debug build compiles the resident
+  implementation and its 313-test registry; its 269-test non-device lane
+  passes 228 with 41 explicit device/local-corpus skips. The rebuilt published
+  PDAL procedure passes 142/142 sequentially, including its network STAC, EPT,
+  and COPC tests. Host Release also passes 224 of 225 with the same opt-in
+  skip; CUDA Release passes its 269-test non-device lane with the same 41
+  explicit skips. ASan/UBSan passes 156 of 157 unit registrations plus all 57
+  neighborhood matrix cases and the composed resident differential, with only
+  the opt-in local-corpus unit skipped. The forced CUDA resident differential and all four Compute
+  Sanitizer tools are registered, but the managed process still reports
+  `cudaErrorNoDevice` and cannot reach `nvidia-smi`, so device execution and a
+  speedup are not claimed.
+- Consequences: Cross-stage XYZ/index/eigensystem ownership is now real for
+  this compatible whole-view feature run rather than merely represented in the
+  plan. This does not complete P2 or any of the three filters: feature and
+  normal output columns still publish through host `PointView`, the context is
+  not tiled, outlier and other neighborhood consumers are not yet composed
+  into the same ownership region, and clustered/mixed-density data still need
+  the adaptive LBVH backend. Automatic selection remains disabled until the
+  RTX 4090 exact, sanitizer, determinism, and break-even gates pass.
+
+## D0033 — Add an exact adaptive Morton-BVH behind the shared query API
+
+- Date: 2026-08-06
+- Status: accepted; extends D0019, D0028, D0029, D0030, D0031, and D0032
+- Context: The compact uniform grid is efficient for ordinary airborne-lidar
+  density, but bounded shell expansion must reject sparse frames after 4,096
+  shells and a globally sized cell can contain a pathological fraction of a
+  clustered TLS cloud. Returning such inputs to a private stage index would
+  violate the one-index architecture, while publishing an unproven bounded
+  result would violate exact compatibility. A full explicit binary topology
+  would also add child/parent arrays and a host-to-device topology transfer.
+- Decision: Add `MortonBvh` as a second backend of `SpatialIndex`, reusing the
+  same stable 63-bit Morton point order. Use an implicit complete binary tree
+  whose leaves are Morton positions; only internal bounds are stored. Each
+  bound is a three-axis binary32 min/max in coordinates local to the index
+  origin, rounded outward on construction. Bounds select and prune candidates
+  only. Final radius predicates, kNN distances, point-id tie order, ordered
+  means, covariance, and eigensystems retain their existing exact binary64
+  operation order. The tree therefore completes sparse and mixed-density
+  queries without a shell cap. Its internal-node allocation is less than two
+  24-byte bounds per capacity point, so adaptive kNN plans conservatively
+  budget 76 persistent bytes per point including the 28-byte Morton/cell
+  table. Select it when an evenly spaced, deterministic probe of at most 8,192
+  points finds a cell run larger than `max(32, 2*k)` or fewer than one occupied
+  cell per eight probes; retain the grid otherwise. Internal force-grid and
+  force-BVH switches exist only for differential and tuning gates. The initial
+  topology is balanced and implicit, not the Karras radix topology named in
+  the original design; Karras remains a G1 benchmark candidate if its tighter
+  hierarchy repays added construction/topology cost.
+- Evidence: Three new host contracts cover exact completion across a
+  5,001-cell gap, strict radius traversal beyond the grid cell edge,
+  two/three-dimensional mixed density at k=1/8/64, and deterministic grid/BVH
+  selection. The covariance and eigensystem oracle tests now run through both
+  backends and remain coefficient-for-coefficient identical. CUDA Debug and
+  Release compile bottom-up hierarchy construction plus radius, kNN, ordered
+  mean, covariance, and eigen traversal; the existing 131,103-point radius and
+  4,099-point kNN properties now execute both backends when a device is
+  available. Host Debug and Release pass 227 of 228 tests with only the opt-in
+  local-corpus skip. Both CUDA-configured non-device suites pass 231 of 272
+  with 41 explicit skips, and ASan/UBSan passes 159 of 160 with the same opt-in
+  skip. The composed resident CUDA differential and the shared spatial
+  Compute Sanitizer lane force the BVH. The managed process still reports
+  `cudaErrorNoDevice`, so none of those physical-device executions or a G1
+  performance result is claimed.
+- Consequences: Clustered/sparse exactness no longer requires a different
+  stage-private query implementation, and every current or future shared-index
+  consumer can inherit the adaptive backend without changing its math. This is
+  an implemented CUDA backend, not an automatically qualified product path:
+  RTX 4090 exact differentials, determinism repeats, all four Compute
+  Sanitizer tools, uniform-ALS/clustered-TLS/mixed-density profiles, and the G1
+  memory/build/query break-even matrix remain mandatory. The 76-byte planning
+  bound is deliberately conservative and materially above the long-term index
+  target; profiling must decide whether Karras topology, compressed bounds, or
+  a different selection threshold reduces it safely. Tiled ghost ownership
+  and device-resident feature publication remain the next P2 architecture
+  boundaries.
+
+## D0034 — Qualify physical adaptive-index correctness and reject premature BVH selection
+
+- Date: 2026-08-07
+- Status: accepted; extends D0033
+- Context: The first physical RTX 4090 G1 shakedown showed that D0033's evenly
+  spaced occupancy sample could choose Morton BVH at 65,536 points even when
+  the uniform grid was between 1.5 and 5 times faster. Periodically ordered
+  sources could also alias the sample. Exactness alone was therefore not
+  enough to make the selector safe, and treating this primitive result as a
+  stage or product speedup would overstate the current implementation.
+- Decision: Add a first-class, deterministic spatial benchmark that runs both
+  backends in alternating order and refuses a result unless their complete
+  output and status buffers are byte-identical. Replace evenly spaced probes
+  with deterministic hashed point positions. Select BVH only when the sample
+  indicates both broad clustering (fewer than one occupied cell per eight
+  probes) and an estimated hot-cell population of at least 2,048 points;
+  otherwise retain the grid. Keep both force switches internal. Do not enable
+  automatic CUDA selection for the neighborhood stages until complete-process
+  PDAL break-even, option-envelope, and real-corpus gates pass.
+- Evidence: With `k=16`, two warmups, and seven alternating samples at
+  1,048,576 points, the exact grid won uniform ALS by 20.573x and mixed density
+  by 2.027x for ordered mean distance, while BVH won clustered TLS by 1.390x;
+  covariance showed the same choices. On clustered TLS, grid won at 262,144
+  points by 1.263x and BVH won at 524,288 by 1.508x. The corrected selector
+  chose the measured winner in every row, and all backend result/status bytes
+  matched. Host Debug passes 228 of 229 registrations with the one opt-in
+  local-corpus skip. CUDA Release on the physical RTX 4090 passes 316 of 317
+  with the same skip, including every current forced neighborhood process
+  differential. The shared grid/BVH spatial suite reports zero errors under
+  Compute Sanitizer memcheck, initcheck, racecheck, and synccheck. ASan/UBSan
+  passes 160 of 161 unit registrations plus the four neighborhood process
+  matrices and composed resident differential. The current published PDAL
+  procedure passes 142/142 executables: 140 locally and both official network
+  cases on a network-enabled rerun.
+- Consequences: Physical correctness and sanitizer qualification are complete
+  for the current exact shared-index envelope, and the adaptive rule now has a
+  provisional same-machine crossover basis. The G1 report remains an
+  unaccepted dirty-tree synthetic diagnostic with no end-to-end PDAL baseline;
+  it is not a catalog, stage, or product speed claim. Selected device feature
+  columns, tiled ghost ownership, complete option/client coverage, clean
+  real-corpus G1 runs, and the remaining PDAL catalog are still open.
+
+## D0035 — Project exact neighborhood columns on device and extend residency into point programs
+
+- Date: 2026-08-06
+- Status: accepted; extends D0032, D0033, and D0034
+- Context: Retaining XYZ, the shared index, and eigensystems removed repeated
+  neighborhood construction, but D0032 still returned a 96-byte eigensystem
+  record per point to host and calculated every published feature there. A
+  following GPU point program then gathered those host results into a new
+  device batch. That boundary was correct but did not establish a useful
+  resident pipeline. Moving formulas blindly was also unsafe: an observed CUDA
+  `cbrt` result differed from the pinned host result by one ULP.
+- Decision: Project normal/curvature, eigenvalue, and algebraic covariance
+  feature columns directly into the existing resident device SoA batch using
+  the pinned operation order and no contraction. Keep query/eigensystem status
+  immutable and copy it into a stage-local status buffer before projection, so
+  a feature error cannot contaminate a later consumer of the same cached
+  eigensystem. Preserve `Omnivariance` and `Eigenentropy` with an explicit
+  compatibility bridge: copy only the three eigenvalues (24 bytes/point), run
+  the original host `std::cbrt`/`std::log` sequence, and upload the exact result
+  columns. Continue publishing each stage's selected columns through the host
+  PointView because unchanged PDAL consumers and failure semantics require
+  that boundary. If the immediately adjacent fused region contains only exact
+  assign/ferry operations over standard dimensions, execute it in the retained
+  batch, gather only missing columns, copy only writes back, and then close the
+  region. Unsupported/custom programs retain the existing exact fallback.
+  Keep `PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE` internal as a differential gate.
+- Evidence: Two physical CUDA properties compare every projected output bit,
+  stage status, invalid-row sentinel, three eigenvalue modes, and launch-block
+  boundary with host formulas. Eight forced neighborhood CUDA process
+  differentials pass, including three all-feature/transcendental cases, the
+  three-stage resident case, and a direct normal/eigen/covariance-feature to
+  assign consumer with both reuse gates enabled. The direct consumer's LAS
+  artifact, diagnostics, and status are byte-identical to upstream. Projection
+  kernels and the complete consumer pipeline report zero memcheck, initcheck,
+  and synccheck errors and zero racecheck hazards. Host Debug records 229
+  executed passes plus one opt-in corpus skip in 230 registrations; physical
+  CUDA Release records 323 passes plus the same skip in 324; ASan/UBSan with
+  leak detection records 161 passes plus the skip in 162. The published PDAL
+  procedure passes 142/142, including the network STAC/EPT/COPC coverage.
+- Consequences: The current feature family now owns real output columns on
+  device and proves one direct downstream consumer instead of merely caching
+  an index. The transcendental bridge is deliberately visible and does not
+  count as a native CUDA implementation. Stage outputs still cross to the host
+  once, whole-view residency is not tiled, most neighborhood clients/options
+  remain unimplemented, and no end-to-end speed claim follows from this
+  correctness slice. Automatic selection remains disabled until clean
+  real-corpus break-even and determinism gates pass.
+
+## D0036 — Add exact nearest-neighbor distance to the resident spatial region
+
+- Date: 2026-08-06
+- Status: accepted; extends D0033, D0034, and D0035
+- Context: `filters.nndistance` was still rebuilding a private host KD-tree and
+  forcing a host boundary even when an adjacent neighborhood stage already
+  owned exact XYZ and a compatible device index. Its `avg` mode is also not
+  interchangeable with the shared ordered-mean primitive: upstream takes the
+  square root of each of the first `k` neighbor distances, accumulates them in
+  row order, and performs one final division. Replacing that sequence with an
+  online mean or averaging squared distances would violate the bit gate.
+- Decision: Extend the shared exact query with two stage-ordered distance
+  projections: the square root of row `k` for `kth`, and the upstream serial
+  square-root/add/divide sequence for `avg`. Compile the exact native envelope
+  only for `1 <= k < 64`, a valid case-insensitive mode, enough input points,
+  and no unsupported options. Accept tied neighbor identities because both
+  projections are value-invariant across equal-distance ties, but reject any
+  incomplete search status. Publish `NNDistance` through the existing
+  PointView contract and retain its device SoA column for an immediately
+  adjacent exact assign/ferry program. Preserve upstream execution everywhere
+  outside the envelope, and keep automatic CUDA selection disabled until an
+  end-to-end break-even gate is recorded.
+- Evidence: Host and physical-device properties compare both modes bit for bit
+  across the uniform grid and adaptive Morton BVH on 4,099 points. A 13-case
+  process matrix covers defaults, case-insensitive modes, ties, duplicates,
+  empty and insufficient views, boundary `k` values, invalid modes, string
+  options, and `where` fallback. The composed
+  `normal -> nndistance(kth) -> ferry -> nndistance(avg)` differential forces
+  index and device-column reuse and matches upstream output, diagnostics, and
+  status exactly. That complete composition reports zero errors under Compute
+  Sanitizer memcheck, initcheck, racecheck, and synccheck. Host Debug passes
+  235 tests plus one opt-in corpus skip in 236 registrations; physical CUDA
+  Release passes 330 plus the same skip in 331; ASan/UBSan with leak detection
+  passes 165 plus the skip in 166 unit registrations. The published PDAL
+  procedure passes 142/142, including its upstream `filters.nndistance` test
+  and network STAC/EPT/COPC coverage.
+- Consequences: A distance-only stage can now join the same resident spatial
+  region as outlier, normal, eigenvalue, and covariance-feature clients, and a
+  direct downstream point program no longer requires a host gather/upload
+  cycle. This is a correctness and composition qualification, not a speed
+  claim: tiling, additional options and spatial clients, clean real-corpus
+  break-even, and automatic selection remain open. Twenty-two implemented
+  filters still await their required performance qualification, and the
+  catalog-wide port remains incomplete.
+
+## D0037 — Make radius-bounded spatial work capacity-safe and add exact radial density
+
+- Date: 2026-08-06
+- Status: accepted; extends D0033 through D0036
+- Context: The shared radius implementation required the complete PointView to
+  fit one device allocation. Fixed-size point chunks are not exact for a
+  neighborhood stage because a query near a chunk seam can observe points from
+  another chunk. `filters.radialdensity` was also still a private host KD-tree
+  client even though it needs the same strict radius count as radius outlier,
+  followed by one literal binary64 scaling operation.
+- Decision: Partition radius-bounded work into deterministic half-open XY core
+  tiles and conservative closed halos equal to the largest query radius. Give
+  every source point exactly one core owner, retain source order in every tile,
+  carry a device ghost mask, and scatter only owner rows into a complete
+  source-order mosaic. Permit 2D tiling for 3D queries because it can add but
+  cannot omit candidates; reject the unsafe reverse. Reject nonfinite frames,
+  insufficient halos, incomplete mosaics, and tiles that exceed capacity after
+  ghosts rather than publishing partial results. Choose whole-view or tiled
+  execution from the lesser of 20 GiB, 75% of free VRAM, and 75% of total VRAM
+  using a conservative 128-byte-per-point estimate; keep tile-edge and
+  require-tiling switches internal. Add exact count-scaled radius output and
+  implement `filters.radialdensity` with upstream's `3.14159` factor and
+  operation order. Keep automatic CUDA selection disabled. The first executor
+  is synchronous per tile; overlap and plan-wide tiled residency require a
+  later qualification rather than being implied by this decision.
+- Evidence: Three host tile contracts cover negative and exact-face ownership,
+  one owner per point, source ordering, ghost transfer, owner-only scatter,
+  three tile edges, empty input, invalid frames, nonfinite input, and capacity
+  rejection. A physical 8,323-point CUDA property reproduces whole-view counts
+  and scaled binary64 values across seams. The ten-case radialdensity process
+  matrix, forced whole/tiled radialdensity differentials, and forced whole/tiled
+  radius-outlier differentials are byte-identical to upstream. The tiled
+  primitive and both complete forced-tiled pipelines report zero errors under
+  Compute Sanitizer memcheck, initcheck, racecheck, and synccheck. Host Debug
+  passes 242 executions plus one opt-in corpus skip in 243 registrations;
+  physical CUDA Release passes 341 plus the same skip in 342; ASan/UBSan with
+  leak detection passes 171 plus the skip in 172 unit registrations, and the
+  ten-case matrix separately passes with the sanitizer runtime loaded into both
+  processes. A fresh network-enabled run of PDAL's published testing
+  procedure passes all 142 registered executables, including STAC, EPT, and
+  COPC coverage.
+- Consequences: Radius outlier and radialdensity now have an exact bounded-VRAM
+  execution foundation instead of a whole-view-only demonstration. This does
+  not establish an out-of-core kNN proof, overlapped tile performance, shared
+  tiled residency across stages, or a stage speedup. Those gates and the
+  remaining PDAL catalog stay open, and no benchmark entry or automatic
+  selector change follows from this correctness checkpoint.
+
+## D0038 — Reuse and overlap exact radius tiles with two event-governed lanes
+
+- Date: 2026-08-07
+- Status: accepted; extends D0037
+- Context: D0037 allocated pinned columns, device columns, index storage, and
+  output storage independently for every tile, then synchronized the complete
+  stream before owner publication. That preserved exactness and bounded VRAM,
+  but serialized host gathering, transfers, index/query work, and copy-back;
+  allocator/startup cost dominated the seam-heavy property. Adding overlap
+  without explicit ownership would risk recycling pinned memory while DMA was
+  still in flight or publishing a partially completed owner region.
+- Decision: Add a reusable gather contract whose caller-owned host batch keeps
+  stable column and ghost-mask allocations across tiles. For pinned staging
+  with multiple tiles, execute on two independent pinned/device allocation
+  pools and nonblocking streams. Record a completion event after each device
+  output copy, scatter only after that event, and drain a lane before reusing
+  it. Keep pageable staging on one reusable lane. On exceptional submission,
+  synchronize any stream that has accepted work before its pinned allocations
+  can be destroyed. Divide the existing conservative tiled VRAM budget across
+  both resident lanes; do not broaden the exact stage envelope or enable
+  automatic CUDA selection.
+- Evidence: The 8,323-point seam property reports two lanes and repeated lane
+  reuse, reproduces every whole-view count and scaled binary64 value, covers a
+  pageable one-lane execution, injects a later nonfinite tile while the other
+  lane is in flight, and then proves exact recovery through the caller-owned
+  pool. All four Compute Sanitizer tools report zero errors or hazards for that
+  property and for the complete forced-tiled outlier and radialdensity
+  pipelines. The two complete process differentials remain byte-identical to
+  pinned PDAL. Host Debug passes 242 executions plus one opt-in skip in 243
+  registrations; physical CUDA Release passes 341 plus that skip in 342;
+  ASan/UBSan passes 171 executions plus the skip in 172 registrations when the
+  generator test is included; and PDAL's published procedure passes 142/142,
+  including its network STAC/EPT/COPC tests. In a same-binary engineering
+  probe, twenty repetitions of the unchanged pinned two-query property fell from a
+  91–93 ms steady range before reuse to 17–21 ms after warm-up. This is not a
+  complete-process PDAL comparison and is not recorded as a product benchmark.
+- Diagnostic real-corpus evidence: The complete forced CUDA
+  `filters.radialdensity` pipeline produced byte-identical LAS output on a
+  21,970,934-point ADKLR ALS tile for every warm-up and five alternating
+  measured runs. Forced 16-tile execution had an 8.164x median speedup over
+  pinned PDAL (8.855 s versus 72.292 s); whole-view execution, when it fit,
+  took 6.386 s in a one-shot trial. A ten-sample 250,000-point prefix was
+  exact at 2.104x (0.387 s versus 0.813 s). Independent one-shot exact trials
+  covered a 260,438-point RMIT TLS cloud at 24.134x, a 5,114,283-point
+  snow-road-twin RGB/NIR LAS at 7.335x, and a 36,772,046-point VEIL LAZ tile at
+  20.228x. These reports are retained under `build/benchmarks`; because they
+  were collected from a dirty development tree and three are single-sample
+  corpus probes, they are diagnostic evidence only. They do not enter
+  `BENCHMARKS.md`, qualify an automatic threshold, or establish a catalog-wide
+  claim.
+- Consequences: Exact radius tiling now has bounded double-buffered overlap and
+  explicit lifetime/cancellation coverage rather than a sequential proof of
+  concept. Radius density now also has representative exact ALS/TLS and LAS/LAZ
+  diagnostic evidence, but clean-tree acceptance, density-stratified thresholds,
+  plan-wide tiled residency, adaptive exact kNN tiling, option/client completion,
+  and catalog-wide automatic selection remain open. No release benchmark or
+  catalog-completion claim follows from this decision.
+
+## D0039 — Physically qualify exact expression histograms; keep losing reductions on host
+
+- Date: 2026-08-07
+- Status: accepted; extends D0029
+- Context: `filters.stats`, option-free `filters.info`, and
+  `filters.expressionstats` already had exact host replacements and compiled
+  CUDA primitives, but compilation did not establish useful device execution.
+  Treating the family as one generic “GPU reduction” would hide materially
+  different arithmetic and transfer costs: exact stats preserves a serial
+  recurrence, info performs little work per transferred point, while
+  expressionstats replaces predicate-driven ordered host maps with stable
+  selection, radix sort, and reduce-by-key.
+- Decision: Add a ten-case process lane that requires the exact
+  expressionstats CUDA path across standard/streaming execution, overlapping
+  and empty selections, custom intermediates, native regions on both sides,
+  and post-partition multi-view accumulation. Keep finite binary64 targets and
+  exact-VM predicates as the device envelope. Do not automatically select any
+  member of the family from dirty-tree evidence. Retain standalone stats and
+  info on their faster exact host/upstream paths; optimize them through
+  resident-plan fusion rather than an isolated transfer/launch.
+- Evidence: The physical 131,103-point histogram property and all ten forced
+  process cases match pinned PDAL exactly. The property reports zero errors
+  under memcheck, initcheck, and synccheck and zero racecheck hazards. The full
+  process lane is clean under memcheck and racecheck and returns success under
+  initcheck and synccheck. On a dirty-tree real ALS prefix, two warm-ups and
+  ten alternating measured samples at 1,000,000 points are exact; medians are
+  0.797752 s pinned PDAL, 0.779113 s PDG host, and 0.633355 s forced CUDA.
+  One-shot exact expressionstats trials reach 2.346x on 21,970,934 ADKLR LAS
+  points, 1.911x on 5,114,283 snow-road-twin points, and 2.375x on a
+  36,772,046-point VEIL LAZ tile. At 250,000 points CUDA is only 0.702x. In
+  contrast, forced CUDA stats and info at 21,970,934 points are 0.468x and
+  0.859x pinned PDAL. The unaccepted diagnostic and raw report names are
+  recorded in `BENCHMARKS.md`.
+- Consequences: Expressionstats is physically qualified for explicit forced
+  use and has a measured large-input crossover, but automatic selection still
+  needs a clean-tree repeated benchmark and profile. Stats and info remain
+  correct, fully usable host stages and explicit CUDA test targets, but are not
+  mislabeled as accelerations. A shared resident column/reduction region is the
+  next architecture step for all three, and the broader PDAL catalog remains
+  open.
+
+## D0040 — Qualify global radix primitives and compare complete artifact sets
+
+- Date: 2026-08-07
+- Status: accepted; extends D0018, D0020, D0021, D0022, and D0023
+- Context: Sort, Morton order, categorical/return partitions, divider, and
+  splitter shared exact CUDA key/permutation primitives, but prior evidence
+  stopped at compilation or a single small process differential. The benchmark
+  runner also assumed one output file, so it could not measure PDAL stages
+  whose numbered writers expose view identity, count, and publication order.
+  Timing a radix kernel alone would systematically overstate the value of GPU
+  partitioning when PointView assembly and multiple writes dominate.
+- Decision: Treat a numbered writer as one exact artifact set. Isolate its
+  `#` target per invocation; compare every logical filename, byte size, and
+  SHA-256; reject missing, extra, renumbered, or byte-different files; and
+  record a canonical manifest hash. Physically qualify the shared ordering,
+  Morton, return/divider, and splitter properties plus their forced process
+  clients. Select standalone execution by complete-process performance against
+  both pinned PDAL and PDG host. Keep sort, groupby, returns, divider, and
+  splitter host-selected; preserve their exact device primitives for resident
+  plans. Treat ordinary and reverse Morton as the sole positive standalone
+  device candidate, but do not enable its automatic threshold until a clean
+  repeated release checkpoint and profile are recorded.
+- Evidence: Six physical properties and the forced stable-sort, ordinary/
+  reverse Morton, groupby, returns, divider, and splitter processes match the
+  oracle. Memcheck, initcheck, and synccheck report zero errors for the shared
+  suite and racecheck reports zero hazards. The runner contract passes, and
+  real artifact manifests cover four groupby, 17 divider, and 49 splitter
+  outputs at 21,970,934 points. At that size, dirty-tree forced CUDA results
+  versus PDAL are 1.808x sort, 1.936x Morton, 0.913x groupby, 0.982x returns,
+  0.952x divider, and 0.932x splitter. Five-sample sort trials show PDG host at
+  1.796x PDAL, making CUDA only about 0.7% faster; at 4,000,000 points host
+  beats CUDA. Five-sample ordinary Morton trials at 4,000,000 points show
+  1.481x PDAL for CUDA and 1.022x for PDG host. Independent exact one-shot
+  Morton trials are 1.578x on 5,114,283 snow-road-twin points and 2.032x on a
+  36,772,046-point VEIL LAZ tile; reverse Morton is 1.682x PDAL at 4,000,000
+  points versus 0.997x for host.
+- Consequences: Multi-view performance claims now include the complete
+  publication surface rather than a conveniently chosen output or kernel.
+  Morton has a physically proven, materially faster device envelope ready for
+  clean-tree selector qualification. The other global primitives are not
+  failures: they are exact resident building blocks, but an isolated GPU round
+  trip is not called acceleration. Plan-owned resident permutations and
+  device-side multi-view publication remain the next shared optimization.

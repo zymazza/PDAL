@@ -701,7 +701,10 @@ bool tryNativePipeline(int argc, char** argv)
                   stages[index].descriptor.type != "filters.assign" &&
                   stages[index].descriptor.type != "filters.expression" &&
                   stages[index].descriptor.type != "filters.range" &&
-                  stages[index].descriptor.type != "filters.crop")))
+                  stages[index].descriptor.type != "filters.crop" &&
+                  stages[index].descriptor.type != "filters.decimation" &&
+                  stages[index].descriptor.type != "filters.head" &&
+                  stages[index].descriptor.type != "filters.tail")))
                 return false;
         }
         const auto* reader =
@@ -722,6 +725,8 @@ bool tryNativePipeline(int argc, char** argv)
         pdg::AssignProgram fusedProgram;
         pdg::AssignProgram pendingAssignments;
         pdg::las::OrderedPointProgram orderedProgram;
+        bool hasOrdinal = false;
+        bool hasTail = false;
         const auto flushAssignments = [&]
         {
             if (!pendingAssignments.assignments.empty())
@@ -754,10 +759,50 @@ bool tryNativePipeline(int argc, char** argv)
                 orderedProgram.operations.emplace_back(*predicate);
                 orderedProgram.filtersPoints = true;
             }
+            else if (const auto* ordinal = std::get_if<pdg::OrdinalProgram>(
+                         &stages[index].payload))
+            {
+                flushAssignments();
+                orderedProgram.operations.emplace_back(*ordinal);
+                orderedProgram.filtersPoints = true;
+                hasOrdinal = true;
+                hasTail = hasTail || ordinal->kind == pdg::OrdinalKind::Tail;
+            }
             else
                 return false;
         }
         flushAssignments();
+        orderedProgram.ordinalMode =
+            hasTail ? pdg::OrdinalMode::Standard : pdg::OrdinalMode::Streaming;
+
+        std::uint64_t ordinalInputCount = input.header().pointCount;
+        bool dataDependentCount = false;
+        for (const pdg::las::PointOperation& operation :
+             orderedProgram.operations)
+        {
+            if (std::holds_alternative<pdg::PredicateProgram>(operation))
+            {
+                dataDependentCount = true;
+                continue;
+            }
+            const auto* ordinal = std::get_if<pdg::OrdinalProgram>(&operation);
+            if (!ordinal)
+                continue;
+            if (orderedProgram.ordinalMode == pdg::OrdinalMode::Standard)
+            {
+                if (dataDependentCount ||
+                    (ordinal->kind == pdg::OrdinalKind::Tail &&
+                     ordinal->count > ordinalInputCount))
+                    return false;
+                static_cast<void>(pdg::makeOrdinalState(
+                    *ordinal, orderedProgram.ordinalMode, ordinalInputCount));
+                ordinalInputCount = pdg::ordinalStandardOutputCount(
+                    *ordinal, ordinalInputCount);
+            }
+            else if (!pdg::ordinalSupportsMode(*ordinal,
+                                               orderedProgram.ordinalMode))
+                return false;
+        }
         const auto appendUniqueDimension =
             [](std::vector<pdg::DimensionId>& ids, pdg::DimensionId id)
         {
@@ -775,9 +820,9 @@ bool tryNativePipeline(int argc, char** argv)
                 for (pdg::DimensionId id : assignments->writes)
                     appendUniqueDimension(orderedProgram.writes, id);
             }
-            else
-                for (pdg::DimensionId id :
-                     std::get<pdg::PredicateProgram>(operation).reads)
+            else if (const auto* predicate =
+                         std::get_if<pdg::PredicateProgram>(&operation))
+                for (pdg::DimensionId id : predicate->reads)
                     appendUniqueDimension(orderedProgram.reads, id);
         }
         if (!pdg::las::supportsDefaultPointProgram(input, orderedProgram,
@@ -796,7 +841,7 @@ bool tryNativePipeline(int argc, char** argv)
         const bool forceCuda =
             std::getenv("PDG_EXPERIMENTAL_CUDA_POINT_PROGRAM") || requireCuda;
         const bool automaticCuda =
-            !std::getenv("PDG_DISABLE_CUDA_POINT_PROGRAM") &&
+            !hasOrdinal && !std::getenv("PDG_DISABLE_CUDA_POINT_PROGRAM") &&
             pdg::las::preferDefaultCudaPointProgram(input.header().pointCount,
                                                     fusedProgram);
         if ((forceCuda || automaticCuda) &&

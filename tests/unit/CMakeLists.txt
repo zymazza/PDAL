@@ -1,4 +1,5 @@
 add_executable(pdg_unit_tests
+    color_map_test.cpp
     compaction_test.cpp
     coordinate_test.cpp
     crop_test.cpp
@@ -6,24 +7,52 @@ add_executable(pdg_unit_tests
     expression_test.cpp
     ferry_test.cpp
     hybrid_test.cpp
+    histogram_test.cpp
+    information_test.cpp
     las_ferry_test.cpp
     las_test.cpp
+    locate_test.cpp
     memory_test.cpp
+    morton_test.cpp
+    neighborhood_test.cpp
+    ordering_test.cpp
+    ordinal_test.cpp
+    partition_test.cpp
     plan_test.cpp
-    point_batch_test.cpp)
+    point_batch_test.cpp
+    spatial_tile_test.cpp
+    spatial_index_test.cpp
+    summary_test.cpp)
+target_sources(pdg_unit_tests PRIVATE transformation_test.cpp)
+target_sources(pdg_unit_tests PRIVATE robust_test.cpp)
 target_compile_features(pdg_unit_tests PRIVATE cxx_std_20)
-target_link_libraries(pdg_unit_tests PRIVATE PDG::core GTest::gtest_main)
-target_include_directories(pdg_unit_tests PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pdg_unit_tests PRIVATE
+    PDG::core PDAL::PDAL GTest::gtest_main)
+target_include_directories(pdg_unit_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PDAL_VENDOR_EIGEN_DIR})
 target_compile_definitions(pdg_unit_tests PRIVATE
     PDG_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/test/data")
 
 if(PDG_ENABLE_CUDA)
     target_sources(pdg_unit_tests PRIVATE
+        color_map_cuda_test.cu
         compaction_cuda_test.cu
         expression_cuda_test.cu
         ferry_cuda_test.cu
+        histogram_cuda_test.cu
+        information_cuda_test.cu
         las_cuda_test.cu
-        packed_point_batch_cuda_test.cu)
+        locate_cuda_test.cu
+        morton_cuda_test.cu
+        ordering_cuda_test.cu
+        ordinal_cuda_test.cu
+        partition_cuda_test.cu
+        packed_point_batch_cuda_test.cu
+        robust_cuda_test.cu
+        spatial_index_cuda_test.cu
+        summary_cuda_test.cu
+        transformation_cuda_test.cu)
     set_target_properties(pdg_unit_tests PROPERTIES
         CUDA_STANDARD 20
         CUDA_STANDARD_REQUIRED ON

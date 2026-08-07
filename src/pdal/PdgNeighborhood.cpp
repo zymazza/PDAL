@@ -1,0 +1,1168 @@
+#include "PdgNeighborhood.hpp"
+
+#include <pdg/Cuda.hpp>
+#include <pdg/Memory.hpp>
+#include <pdg/PointBatch.hpp>
+#include <pdg/index/SpatialTile.hpp>
+
+#include <Eigen/Eigenvalues>
+
+#if PDG_HAS_CUDA
+#include <cuda_runtime_api.h>
+#endif
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace pdal::pdg_detail
+{
+namespace
+{
+constexpr pdg::DimensionId X(pdg::StandardDimension::X);
+constexpr pdg::DimensionId Y(pdg::StandardDimension::Y);
+constexpr pdg::DimensionId Z(pdg::StandardDimension::Z);
+
+pdg::PointBatch gather(PointView& view, pdg::DimensionRegistry& dimensions,
+                       pdg::MemoryResource& memory)
+{
+    const std::size_t size = static_cast<std::size_t>(view.size());
+    pdg::PointBatch batch(
+        size, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
+        dimensions, memory);
+    for (pdg::DimensionId dimension : {X, Y, Z})
+        batch.materialize(dimension, pdg::DimensionType::Double);
+    batch.setSize(size);
+    for (PointId point = 0; point < view.size(); ++point)
+    {
+        const std::size_t offset = static_cast<std::size_t>(point);
+        batch.data<double>(X)[offset] =
+            view.getFieldAs<double>(Dimension::Id::X, point);
+        batch.data<double>(Y)[offset] =
+            view.getFieldAs<double>(Dimension::Id::Y, point);
+        batch.data<double>(Z)[offset] =
+            view.getFieldAs<double>(Dimension::Id::Z, point);
+    }
+    return batch;
+}
+
+std::optional<double> requestedTileEdge()
+{
+    const char* text = std::getenv("PDG_SPATIAL_TILE_EDGE");
+    if (!text)
+        return std::nullopt;
+    errno = 0;
+    char* end = nullptr;
+    const double value = std::strtod(text, &end);
+    if (errno || end == text || *end != '\0' || !std::isfinite(value) ||
+        value <= 0.0)
+        throw std::invalid_argument(
+            "PDG_SPATIAL_TILE_EDGE must be finite and positive");
+    return value;
+}
+
+std::array<double, 3> minimumCoordinates(const pdg::PointBatch& batch)
+{
+    std::array<double, 3> minimum{(std::numeric_limits<double>::infinity)(),
+                                  (std::numeric_limits<double>::infinity)(),
+                                  (std::numeric_limits<double>::infinity)()};
+    for (std::size_t point = 0; point < batch.size(); ++point)
+    {
+        minimum[0] = (std::min)(minimum[0], batch.data<double>(X)[point]);
+        minimum[1] = (std::min)(minimum[1], batch.data<double>(Y)[point]);
+        minimum[2] = (std::min)(minimum[2], batch.data<double>(Z)[point]);
+    }
+    return minimum;
+}
+
+double automaticTileEdge(const pdg::PointBatch& batch, double radius,
+                         std::size_t targetCorePoints,
+                         const std::array<double, 3>& minimum)
+{
+    std::array<double, 2> maximum{minimum[0], minimum[1]};
+    for (std::size_t point = 0; point < batch.size(); ++point)
+    {
+        maximum[0] = (std::max)(maximum[0], batch.data<double>(X)[point]);
+        maximum[1] = (std::max)(maximum[1], batch.data<double>(Y)[point]);
+    }
+    const double width = maximum[0] - minimum[0];
+    const double height = maximum[1] - minimum[1];
+    const std::size_t desiredTiles =
+        (batch.size() - 1U) / (std::max)(targetCorePoints, std::size_t{1}) + 1U;
+    double edge = 0.0;
+    if (width > 0.0 && height > 0.0)
+        edge = std::sqrt(width * height / static_cast<double>(desiredTiles));
+    else
+        edge = (std::max)(width, height) / static_cast<double>(desiredTiles);
+    if (!std::isfinite(edge) || edge <= 0.0)
+        edge = radius;
+    return (std::max)(edge, radius);
+}
+} // unnamed namespace
+
+std::shared_ptr<void> ResidentPointViewAccess::get(const PointView& view)
+{
+    return view.m_pdgResidentProduct;
+}
+
+void ResidentPointViewAccess::set(PointView& view,
+                                  std::shared_ptr<void> product)
+{
+    view.m_pdgResidentProduct = std::move(product);
+}
+
+void ResidentPointViewAccess::clear(PointView& view)
+{
+    view.m_pdgResidentProduct.reset();
+}
+
+void clearCudaNeighborhood(PointView& view)
+{
+    ResidentPointViewAccess::clear(view);
+}
+
+pdg::UniformGridConfig selectCudaKnnConfig(const pdg::PointBatch& hostBatch,
+                                           std::uint8_t dimensions,
+                                           std::uint32_t neighbors)
+{
+    const bool forceBvh = std::getenv("PDG_FORCE_MORTON_BVH") != nullptr;
+    const bool forceGrid = std::getenv("PDG_FORCE_UNIFORM_GRID") != nullptr;
+    if (forceBvh && forceGrid)
+        throw std::invalid_argument(
+            "conflicting forced CUDA spatial-index backends");
+    if (forceBvh)
+        return pdg::makeMortonBvhConfig(hostBatch, dimensions);
+    if (forceGrid)
+        return pdg::makeKnnGridConfig(hostBatch, dimensions, neighbors);
+    return pdg::makeAdaptiveKnnConfig(hostBatch, dimensions, neighbors);
+}
+
+EigenResult computeEigenSystem(const PointView& view,
+                               const PointIdList& neighbors)
+{
+    EigenResult result;
+    Eigen::Vector3d centroid = Eigen::Vector3d::Zero();
+    point_count_t count = 0;
+    for (PointId point : neighbors)
+    {
+        ++count;
+        centroid[0] +=
+            (view.getFieldAs<double>(Dimension::Id::X, point) - centroid[0]) /
+            static_cast<double>(count);
+        centroid[1] +=
+            (view.getFieldAs<double>(Dimension::Id::Y, point) - centroid[1]) /
+            static_cast<double>(count);
+        centroid[2] +=
+            (view.getFieldAs<double>(Dimension::Id::Z, point) - centroid[2]) /
+            static_cast<double>(count);
+    }
+
+    Eigen::MatrixXd demeaned(3, static_cast<Eigen::Index>(neighbors.size()));
+    std::size_t column = 0;
+    for (PointId point : neighbors)
+    {
+        demeaned(0, static_cast<Eigen::Index>(column)) = static_cast<float>(
+            view.getFieldAs<double>(Dimension::Id::X, point) - centroid[0]);
+        demeaned(1, static_cast<Eigen::Index>(column)) = static_cast<float>(
+            view.getFieldAs<double>(Dimension::Id::Y, point) - centroid[1]);
+        demeaned(2, static_cast<Eigen::Index>(column)) = static_cast<float>(
+            view.getFieldAs<double>(Dimension::Id::Z, point) - centroid[2]);
+        ++column;
+    }
+    const Eigen::Matrix3d covariance =
+        demeaned * demeaned.transpose() /
+        static_cast<double>(neighbors.size() - 1U);
+    if (covariance.isZero())
+    {
+        result.status = EigenStatus::CovarianceZero;
+        return result;
+    }
+
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(covariance);
+    if (solver.info() != Eigen::Success)
+    {
+        result.status = EigenStatus::SolverFailure;
+        return result;
+    }
+    for (std::size_t eigen = 0; eigen < 3; ++eigen)
+    {
+        result.system.values[eigen] =
+            solver.eigenvalues()[static_cast<Eigen::Index>(eigen)];
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            result.system.vectors[axis * 3U + eigen] =
+                solver.eigenvectors()(static_cast<Eigen::Index>(axis),
+                                      static_cast<Eigen::Index>(eigen));
+    }
+    return result;
+}
+
+#if PDG_HAS_CUDA
+namespace
+{
+template <typename Output, typename WholeQuery, typename TiledQuery>
+bool tryCudaRadiusOutput(PointView& view, double radius,
+                         std::vector<Output>& output, bool requireCuda,
+                         WholeQuery&& wholeQuery, TiledQuery&& tiledQuery)
+{
+    if (!std::isfinite(radius) || radius <= 0.0)
+        return false;
+    output.resize(static_cast<std::size_t>(view.size()));
+    const bool requireTiling =
+        std::getenv("PDG_REQUIRE_SPATIAL_TILING") != nullptr;
+    try
+    {
+        if (view.empty())
+        {
+            if (requireTiling)
+                throw std::runtime_error(
+                    "required spatial tiling cannot partition an empty view");
+            return true;
+        }
+        if (pdg::cudaDevices().empty())
+            return false;
+
+        pdg::DimensionRegistry dimensions;
+        std::unique_ptr<pdg::MemoryResource> pinnedMemory =
+            pdg::makeCudaPinnedMemoryResource();
+        pdg::PointBatch host = gather(view, dimensions, *pinnedMemory);
+        std::size_t freeBytes = 0;
+        std::size_t totalBytes = 0;
+        PDG_CUDA_CHECK(cudaMemGetInfo(&freeBytes, &totalBytes));
+        constexpr std::size_t MaximumWorkingSet =
+            20ULL * 1024ULL * 1024ULL * 1024ULL;
+        constexpr std::size_t ConservativeBytesPerPoint = 128U;
+        const std::size_t freeBudget = freeBytes - freeBytes / 4U;
+        const std::size_t totalBudget = totalBytes - totalBytes / 4U;
+        const std::size_t workingBytes =
+            (std::min)(MaximumWorkingSet, (std::min)(freeBudget, totalBudget));
+        const std::size_t maximumWholePoints =
+            (std::min)(static_cast<std::size_t>(
+                           (std::numeric_limits<int>::max)()),
+                       (std::max)(std::size_t{1},
+                                  workingBytes / ConservativeBytesPerPoint));
+        // Each tiled query keeps two independent lanes resident. Divide the
+        // same conservative device budget between them; the second lane must
+        // never turn a bounded fallback into an overcommit.
+        const std::size_t maximumTilePoints =
+            (std::min)(static_cast<std::size_t>(
+                           (std::numeric_limits<int>::max)()),
+                       (std::max)(std::size_t{1},
+                                  workingBytes /
+                                      (2U * ConservativeBytesPerPoint)));
+        const std::optional<double> forcedEdge = requestedTileEdge();
+        const bool needsTiling = host.size() > maximumWholePoints;
+        if (forcedEdge || requireTiling || needsTiling)
+        {
+            const std::array<double, 3> origin = minimumCoordinates(host);
+            const std::size_t targetCorePoints =
+                requireTiling && !needsTiling
+                    ? (std::max)(std::size_t{1}, host.size() / 4U)
+                    : (std::max)(std::size_t{1}, maximumTilePoints / 2U);
+            double edge = forcedEdge.value_or(
+                automaticTileEdge(host, radius, targetCorePoints, origin));
+            pdg::SpatialTileSet tiles;
+            for (;;)
+            {
+                try
+                {
+                    tiles = pdg::makeSpatialTiles(
+                        host, {2, edge, radius, origin, maximumTilePoints});
+                    break;
+                }
+                catch (const std::length_error&)
+                {
+                    if (forcedEdge || edge <= radius)
+                        throw;
+                    edge = (std::max)(radius, edge / 2.0);
+                }
+            }
+            if (requireTiling && tiles.tiles().size() < 2U)
+                throw std::runtime_error(
+                    "required spatial tiling produced fewer than two core "
+                    "tiles");
+            std::unique_ptr<pdg::MemoryResource> deviceMemory =
+                pdg::makeCudaMemoryResource(workingBytes / 2U);
+            const pdg::SpatialTileExecutionStats stats = tiledQuery(
+                host, tiles, dimensions, *pinnedMemory, *deviceMemory, output);
+            if (requireTiling && stats.tileCount < 2U)
+                throw std::runtime_error(
+                    "required spatial tiled radius execution did not occur");
+            return true;
+        }
+
+        const pdg::UniformGridConfig config =
+            pdg::makeUniformGridConfig(host, 3, radius);
+        std::unique_ptr<pdg::MemoryResource> deviceMemory =
+            pdg::makeCudaMemoryResource(workingBytes);
+        pdg::PointBatch device(host.size(), host.coordinateEncoding(),
+                               dimensions, *deviceMemory);
+        for (pdg::DimensionId dimension : {X, Y, Z})
+            device.materialize(dimension, pdg::DimensionType::Double);
+        device.setSize(host.size());
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(device.nativeStreamHandle());
+        for (pdg::DimensionId dimension : {X, Y, Z})
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                device.rawData(dimension), host.rawData(dimension),
+                host.size() * sizeof(double), cudaMemcpyHostToDevice, stream));
+        if (!pdg::uniformGridMaySupportExactDevice(device, config))
+            return false;
+
+        pdg::SpatialIndex index(device, config);
+        index.build();
+        std::unique_ptr<pdg::Allocation> deviceOutput = deviceMemory->allocate(
+            host.size() * sizeof(Output), alignof(Output));
+        wholeQuery(index, static_cast<Output*>(deviceOutput->data()));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(output.data(), deviceOutput->data(),
+                                       host.size() * sizeof(Output),
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        return true;
+    }
+    catch (const pdg::CudaError&)
+    {
+        if (requireCuda)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        if (requireCuda || requireTiling)
+            throw;
+        return false;
+    }
+}
+
+struct CachedCudaEigenSystems
+{
+    std::shared_ptr<CudaNeighborhoodResults> host;
+    std::unique_ptr<pdg::Allocation> hostEigenvalues;
+    std::unique_ptr<pdg::Allocation> deviceSystems;
+    std::unique_ptr<pdg::Allocation> deviceStatus;
+    std::unique_ptr<pdg::Allocation> deviceProjectionStatus;
+    bool statusKnown = false;
+    bool exact = false;
+};
+
+struct ResidentNeighborhood
+{
+    std::uint64_t region = 0;
+    std::uint32_t maximumNeighbors = 0;
+    std::size_t pointCount = 0;
+    pdg::DimensionRegistry dimensions;
+    std::unique_ptr<pdg::MemoryResource> pinnedMemory;
+    std::unique_ptr<pdg::PointBatch> host;
+    std::unique_ptr<pdg::MemoryResource> deviceMemory;
+    std::unique_ptr<pdg::PointBatch> device;
+    std::unique_ptr<pdg::SpatialIndex> index;
+    std::map<std::uint32_t, std::unique_ptr<CachedCudaEigenSystems>>
+        eigenSystems;
+};
+
+class UnsupportedResidentAssignments final : public std::runtime_error
+{
+public:
+    UnsupportedResidentAssignments()
+        : std::runtime_error(
+              "point program cannot consume the resident neighborhood batch")
+    {
+    }
+};
+
+std::shared_ptr<ResidentNeighborhood>
+makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
+                         std::uint32_t neighbors)
+{
+    auto resident = std::make_shared<ResidentNeighborhood>();
+    resident->region = region.id;
+    resident->maximumNeighbors =
+        region.maximumNeighbors ? region.maximumNeighbors : neighbors;
+    if (resident->maximumNeighbors < neighbors ||
+        resident->maximumNeighbors > 64U)
+        throw std::invalid_argument(
+            "invalid resident neighborhood neighbor envelope");
+    resident->pointCount = static_cast<std::size_t>(view.size());
+    resident->pinnedMemory = pdg::makeCudaPinnedMemoryResource();
+    resident->host = std::make_unique<pdg::PointBatch>(
+        gather(view, resident->dimensions, *resident->pinnedMemory));
+    const pdg::UniformGridConfig config =
+        selectCudaKnnConfig(*resident->host, 3, resident->maximumNeighbors);
+    if (!pdg::uniformGridMaySupportExactDevice(*resident->host, config))
+        return {};
+
+    resident->deviceMemory = pdg::makeCudaMemoryResource();
+    resident->device = std::make_unique<pdg::PointBatch>(
+        resident->host->size(), resident->host->coordinateEncoding(),
+        resident->dimensions, *resident->deviceMemory);
+    for (pdg::DimensionId dimension : {X, Y, Z})
+        resident->device->materialize(dimension, pdg::DimensionType::Double);
+    resident->device->setSize(resident->host->size());
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+    for (pdg::DimensionId dimension : {X, Y, Z})
+        PDG_CUDA_CHECK(cudaMemcpyAsync(resident->device->rawData(dimension),
+                                       resident->host->rawData(dimension),
+                                       resident->host->size() * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+
+    resident->index =
+        std::make_unique<pdg::SpatialIndex>(*resident->device, config);
+    resident->index->build();
+    return resident;
+}
+
+bool matches(const ResidentNeighborhood& resident, const PointView& view,
+             CudaNeighborhoodRegion region, std::uint32_t neighbors)
+{
+    const std::uint32_t maximumNeighbors =
+        region.maximumNeighbors ? region.maximumNeighbors : neighbors;
+    return region.id != 0 && resident.region == region.id &&
+           resident.maximumNeighbors == maximumNeighbors &&
+           resident.pointCount == static_cast<std::size_t>(view.size()) &&
+           neighbors <= resident.maximumNeighbors;
+}
+
+struct OutputColumn
+{
+    pdg::DimensionId device;
+    Dimension::Id pointView;
+};
+
+constexpr OutputColumn NormalColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::NormalX), Dimension::Id::NormalX},
+    {pdg::DimensionId(pdg::StandardDimension::NormalY), Dimension::Id::NormalY},
+    {pdg::DimensionId(pdg::StandardDimension::NormalZ), Dimension::Id::NormalZ},
+    {pdg::DimensionId(pdg::StandardDimension::Curvature),
+     Dimension::Id::Curvature}};
+
+constexpr OutputColumn EigenvalueColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::Eigenvalue0),
+     Dimension::Id::Eigenvalue0},
+    {pdg::DimensionId(pdg::StandardDimension::Eigenvalue1),
+     Dimension::Id::Eigenvalue1},
+    {pdg::DimensionId(pdg::StandardDimension::Eigenvalue2),
+     Dimension::Id::Eigenvalue2}};
+
+constexpr OutputColumn NnDistanceColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::NNDistance),
+     Dimension::Id::NNDistance}};
+
+void prepareOutputColumns(ResidentNeighborhood& resident, PointView& view,
+                          std::span<const OutputColumn> columns)
+{
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
+    for (const OutputColumn& column : columns)
+    {
+        if (resident.device->has(column.device))
+            continue;
+        resident.host->materialize(column.device, pdg::DimensionType::Double);
+        resident.device->materialize(column.device, pdg::DimensionType::Double);
+        double* host = resident.host->data<double>(column.device);
+        for (PointId point = 0; point < view.size(); ++point)
+            host[static_cast<std::size_t>(point)] =
+                view.getFieldAs<double>(column.pointView, point);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(resident.device->rawData(column.device),
+                                       host,
+                                       resident.pointCount * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    }
+}
+
+void copyOutputColumnsToHost(ResidentNeighborhood& resident,
+                             CachedCudaEigenSystems& cached,
+                             std::span<const OutputColumn> columns,
+                             bool copyEigenvalues)
+{
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
+    for (const OutputColumn& column : columns)
+        PDG_CUDA_CHECK(cudaMemcpyAsync(resident.host->rawData(column.device),
+                                       resident.device->rawData(column.device),
+                                       resident.pointCount * sizeof(double),
+                                       cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(
+        cached.host->status.data(), cached.deviceProjectionStatus->data(),
+        resident.pointCount, cudaMemcpyDeviceToHost, stream));
+    if (copyEigenvalues)
+    {
+        if (!cached.hostEigenvalues)
+            cached.hostEigenvalues = resident.pinnedMemory->allocate(
+                resident.pointCount * 3U * sizeof(double), alignof(double));
+        PDG_CUDA_CHECK(cudaMemcpy2DAsync(
+            cached.hostEigenvalues->data(), 3U * sizeof(double),
+            cached.deviceSystems->data(), sizeof(pdg::EigenSystem3d),
+            3U * sizeof(double), resident.pointCount, cudaMemcpyDeviceToHost,
+            stream));
+    }
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
+void publishOutputColumns(const ResidentNeighborhood& resident, PointView& view,
+                          std::span<const OutputColumn> columns)
+{
+    for (const OutputColumn& column : columns)
+    {
+        const double* values = resident.host->data<double>(column.device);
+        for (PointId point = 0; point < view.size(); ++point)
+            view.setField(column.pointView, point,
+                          values[static_cast<std::size_t>(point)]);
+    }
+}
+
+std::vector<OutputColumn> covarianceColumns(std::uint32_t features)
+{
+    std::vector<OutputColumn> columns;
+    const auto add = [&](std::uint32_t feature, pdg::StandardDimension device,
+                         Dimension::Id pointView)
+    {
+        if ((features & feature) != 0U)
+            columns.push_back({pdg::DimensionId(device), pointView});
+    };
+    add(pdg::CovarianceLinearity, pdg::StandardDimension::Linearity,
+        Dimension::Id::Linearity);
+    add(pdg::CovariancePlanarity, pdg::StandardDimension::Planarity,
+        Dimension::Id::Planarity);
+    add(pdg::CovarianceScattering, pdg::StandardDimension::Scattering,
+        Dimension::Id::Scattering);
+    add(pdg::CovarianceVerticality, pdg::StandardDimension::Verticality,
+        Dimension::Id::Verticality);
+    add(pdg::CovarianceOmnivariance, pdg::StandardDimension::Omnivariance,
+        Dimension::Id::Omnivariance);
+    add(pdg::CovarianceAnisotropy, pdg::StandardDimension::Anisotropy,
+        Dimension::Id::Anisotropy);
+    add(pdg::CovarianceEigenentropy, pdg::StandardDimension::Eigenentropy,
+        Dimension::Id::Eigenentropy);
+    add(pdg::CovarianceEigenvalueSum, pdg::StandardDimension::EigenvalueSum,
+        Dimension::Id::EigenvalueSum);
+    add(pdg::CovarianceSurfaceVariation,
+        pdg::StandardDimension::SurfaceVariation,
+        Dimension::Id::SurfaceVariation);
+    add(pdg::CovarianceDemantkeVerticality,
+        pdg::StandardDimension::DemantkeVerticality,
+        Dimension::Id::DemantkeVerticality);
+    return columns;
+}
+
+void computeHostTranscendentalFeatures(ResidentNeighborhood& resident,
+                                       const CachedCudaEigenSystems& cached,
+                                       pdg::EigenvalueMode mode,
+                                       std::uint32_t features)
+{
+    if (!features)
+        return;
+    const double* systems =
+        static_cast<const double*>(cached.hostEigenvalues->data());
+    double* omnivariance = (features & pdg::CovarianceOmnivariance) != 0U
+                               ? resident.host->data<double>(pdg::DimensionId(
+                                     pdg::StandardDimension::Omnivariance))
+                               : nullptr;
+    double* eigenentropy = (features & pdg::CovarianceEigenentropy) != 0U
+                               ? resident.host->data<double>(pdg::DimensionId(
+                                     pdg::StandardDimension::Eigenentropy))
+                               : nullptr;
+    for (std::size_t point = 0; point < resident.pointCount; ++point)
+    {
+        if (cached.host->status[point] != pdg::KnnExact)
+            continue;
+        const double* values = systems + point * 3U;
+        std::array<double, 3> lambda{(std::max)(values[2], 0.0),
+                                     (std::max)(values[1], 0.0),
+                                     (std::max)(values[0], 0.0)};
+        const double sum = lambda[0] + lambda[1] + lambda[2];
+        if (lambda[0] == 0.0)
+            continue;
+        if (mode == pdg::EigenvalueMode::Sqrt)
+            for (double& value : lambda)
+                value = std::sqrt(value);
+        else if (mode == pdg::EigenvalueMode::Normalized)
+            for (double& value : lambda)
+                value /= sum;
+        if (omnivariance)
+            omnivariance[point] = std::cbrt(lambda[2] * lambda[1] * lambda[0]);
+        if (eigenentropy)
+            eigenentropy[point] = -(lambda[2] * std::log(lambda[2]) +
+                                    lambda[1] * std::log(lambda[1]) +
+                                    lambda[0] * std::log(lambda[0]));
+    }
+}
+
+void uploadHostColumns(ResidentNeighborhood& resident,
+                       std::span<const OutputColumn> columns,
+                       std::uint32_t hostFeatures)
+{
+    if (!hostFeatures)
+        return;
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
+    for (const OutputColumn& column : columns)
+    {
+        const bool omnivariance =
+            column.device ==
+            pdg::DimensionId(pdg::StandardDimension::Omnivariance);
+        const bool eigenentropy =
+            column.device ==
+            pdg::DimensionId(pdg::StandardDimension::Eigenentropy);
+        if ((!omnivariance ||
+             (hostFeatures & pdg::CovarianceOmnivariance) == 0U) &&
+            (!eigenentropy ||
+             (hostFeatures & pdg::CovarianceEigenentropy) == 0U))
+            continue;
+        PDG_CUDA_CHECK(cudaMemcpyAsync(resident.device->rawData(column.device),
+                                       resident.host->rawData(column.device),
+                                       resident.pointCount * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    }
+}
+
+template <typename Projection>
+bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
+                        CudaNeighborhoodRegion region,
+                        std::span<const OutputColumn> columns,
+                        Projection&& projection, pdg::EigenvalueMode hostMode,
+                        std::uint32_t hostFeatures,
+                        std::shared_ptr<const CudaNeighborhoodResults>& result,
+                        bool requireCuda)
+{
+    result.reset();
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0 && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (neighbors < 3U || neighbors > 64U ||
+        static_cast<std::size_t>(view.size()) < neighbors)
+    {
+        closeRegion();
+        return false;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matches(*resident, view, region, neighbors))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident neighborhood index reuse did not occur");
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                closeRegion();
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, neighbors);
+            if (!resident)
+            {
+                closeRegion();
+                return false;
+            }
+            if (region.id != 0)
+                ResidentPointViewAccess::set(view, resident);
+        }
+
+        auto cached = resident->eigenSystems.find(neighbors);
+        if (cached == resident->eigenSystems.end())
+        {
+            auto entry = std::make_unique<CachedCudaEigenSystems>();
+            entry->host = std::make_shared<CudaNeighborhoodResults>();
+            entry->host->status.resize(resident->pointCount);
+            entry->deviceSystems = resident->deviceMemory->allocate(
+                resident->pointCount * sizeof(pdg::EigenSystem3d),
+                alignof(pdg::EigenSystem3d));
+            entry->deviceStatus = resident->deviceMemory->allocate(
+                resident->pointCount, alignof(std::uint8_t));
+            entry->deviceProjectionStatus = resident->deviceMemory->allocate(
+                resident->pointCount, alignof(std::uint8_t));
+            pdg::knnEigenSystems(
+                *resident->index, neighbors,
+                static_cast<pdg::EigenSystem3d*>(entry->deviceSystems->data()),
+                static_cast<std::uint8_t*>(entry->deviceStatus->data()));
+            cached = resident->eigenSystems.emplace(neighbors, std::move(entry))
+                         .first;
+        }
+        CachedCudaEigenSystems& entry = *cached->second;
+        prepareOutputColumns(*resident, view, columns);
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            entry.deviceProjectionStatus->data(), entry.deviceStatus->data(),
+            resident->pointCount, cudaMemcpyDeviceToDevice, stream));
+        projection(
+            *resident->device,
+            static_cast<const pdg::EigenSystem3d*>(entry.deviceSystems->data()),
+            static_cast<std::uint8_t*>(entry.deviceProjectionStatus->data()));
+        copyOutputColumnsToHost(*resident, entry, columns, hostFeatures != 0U);
+        if (!entry.statusKnown)
+        {
+            entry.exact = true;
+            for (std::uint8_t pointStatus : entry.host->status)
+                if ((pointStatus &
+                     (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) != 0U)
+                {
+                    entry.exact = false;
+                    break;
+                }
+            entry.statusKnown = true;
+        }
+        if (entry.exact)
+        {
+            computeHostTranscendentalFeatures(*resident, entry, hostMode,
+                                              hostFeatures);
+            publishOutputColumns(*resident, view, columns);
+            uploadHostColumns(*resident, columns, hostFeatures);
+        }
+        result = entry.host;
+        const bool exact = entry.exact;
+        closeRegion();
+        return exact;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda)
+            throw;
+        return false;
+    }
+}
+} // unnamed namespace
+
+bool tryCudaRadiusCounts(PointView& view, double radius,
+                         std::vector<std::uint32_t>& counts, bool requireCuda)
+{
+    return tryCudaRadiusOutput(
+        view, radius, counts, requireCuda,
+        [radius](const pdg::SpatialIndex& index, std::uint32_t* output)
+        { pdg::radiusCounts(index, radius, output); },
+        [radius](const pdg::PointBatch& host, const pdg::SpatialTileSet& tiles,
+                 pdg::DimensionRegistry& dimensions,
+                 pdg::MemoryResource& staging, pdg::MemoryResource& device,
+                 std::vector<std::uint32_t>& output)
+        {
+            return pdg::tiledRadiusCounts(host, tiles, 3, radius, dimensions,
+                                          staging, device, output);
+        });
+}
+
+bool tryCudaRadiusScaledValues(PointView& view, double radius, double factor,
+                               std::vector<double>& values, bool requireCuda)
+{
+    return tryCudaRadiusOutput(
+        view, radius, values, requireCuda,
+        [radius, factor](const pdg::SpatialIndex& index, double* output)
+        { pdg::radiusScaledValues(index, radius, factor, output); },
+        [radius, factor](
+            const pdg::PointBatch& host, const pdg::SpatialTileSet& tiles,
+            pdg::DimensionRegistry& dimensions, pdg::MemoryResource& staging,
+            pdg::MemoryResource& device, std::vector<double>& output)
+        {
+            return pdg::tiledRadiusScaledValues(host, tiles, 3, radius, factor,
+                                                dimensions, staging, device,
+                                                output);
+        });
+}
+
+bool tryCudaNormalColumns(
+    PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
+    bool alwaysUp, std::shared_ptr<const CudaNeighborhoodResults>& result,
+    bool requireCuda)
+{
+    const pdg::NormalProgram program{static_cast<std::int32_t>(neighbors - 1U),
+                                     alwaysUp};
+    return tryCudaColumnsImpl(
+        view, neighbors, region, NormalColumns,
+        [&program](pdg::PointBatch& batch, const pdg::EigenSystem3d* systems,
+                   std::uint8_t* status)
+        { pdg::projectNormalColumns(batch, systems, status, program); },
+        pdg::EigenvalueMode::Raw, 0U, result, requireCuda);
+}
+
+bool tryCudaEigenvalueColumns(
+    PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
+    bool normalize, std::shared_ptr<const CudaNeighborhoodResults>& result,
+    bool requireCuda)
+{
+    const pdg::EigenvaluesProgram program{
+        static_cast<std::int32_t>(neighbors - 1U), normalize};
+    return tryCudaColumnsImpl(
+        view, neighbors, region, EigenvalueColumns,
+        [&program](pdg::PointBatch& batch, const pdg::EigenSystem3d* systems,
+                   std::uint8_t* status)
+        { pdg::projectEigenvalueColumns(batch, systems, status, program); },
+        pdg::EigenvalueMode::Raw, 0U, result, requireCuda);
+}
+
+bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
+                              CudaNeighborhoodRegion region,
+                              pdg::KnnDistanceMode mode, bool requireCuda)
+{
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0 && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (neighbors < 2U || neighbors > 64U ||
+        static_cast<std::size_t>(view.size()) < neighbors)
+    {
+        closeRegion();
+        return false;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matches(*resident, view, region, neighbors))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident neighborhood index reuse did not occur");
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                closeRegion();
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, neighbors);
+            if (!resident)
+            {
+                closeRegion();
+                return false;
+            }
+            if (region.id != 0)
+                ResidentPointViewAccess::set(view, resident);
+        }
+
+        prepareOutputColumns(*resident, view, NnDistanceColumns);
+        std::unique_ptr<pdg::Allocation> deviceStatus =
+            resident->deviceMemory->allocate(resident->pointCount,
+                                             alignof(std::uint8_t));
+        pdg::knnDistanceValues(
+            *resident->index, neighbors, mode,
+            resident->device->data<double>(
+                pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+            static_cast<std::uint8_t*>(deviceStatus->data()));
+
+        std::vector<std::uint8_t> status(resident->pointCount);
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            resident->host->rawData(
+                pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+            resident->device->rawData(
+                pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+            resident->pointCount * sizeof(double), cudaMemcpyDeviceToHost,
+            stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
+                                       resident->pointCount,
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        const bool exact =
+            std::none_of(status.begin(), status.end(), [](std::uint8_t value)
+                         { return (value & pdg::KnnSearchIncomplete) != 0U; });
+        if (!exact)
+        {
+            ResidentPointViewAccess::clear(view);
+            return false;
+        }
+        publishOutputColumns(*resident, view, NnDistanceColumns);
+        closeRegion();
+        return true;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda)
+            throw;
+        return false;
+    }
+}
+
+bool tryCudaCovarianceFeatureColumns(
+    PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
+    pdg::EigenvalueMode mode, std::uint32_t features,
+    std::shared_ptr<const CudaNeighborhoodResults>& result, bool requireCuda)
+{
+    const std::vector<OutputColumn> columns = covarianceColumns(features);
+    constexpr std::uint32_t HostFeatures =
+        pdg::CovarianceOmnivariance | pdg::CovarianceEigenentropy;
+    const std::uint32_t hostFeatures = features & HostFeatures;
+    const pdg::CovarianceFeaturesProgram program{
+        static_cast<std::int32_t>(neighbors - 1U), mode,
+        features & ~HostFeatures};
+    return tryCudaColumnsImpl(
+        view, neighbors, region, columns,
+        [&program](pdg::PointBatch& batch, const pdg::EigenSystem3d* systems,
+                   std::uint8_t* status)
+        {
+            pdg::projectCovarianceFeatureColumns(batch, systems, status,
+                                                 program);
+        },
+        mode, hostFeatures, result, requireCuda);
+}
+
+bool tryCudaResidentAssignments(PointView& view, std::uint64_t region,
+                                const pdg::AssignProgram& program,
+                                bool requireCuda)
+{
+    const std::shared_ptr<void> product = ResidentPointViewAccess::get(view);
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (product)
+    {
+        resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+        if (!region || resident->region != region ||
+            resident->pointCount != static_cast<std::size_t>(view.size()))
+            resident.reset();
+    }
+    if (!resident)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE"))
+            throw std::runtime_error(
+                "required resident neighborhood column reuse did not occur");
+        return false;
+    }
+
+    const auto physicalType = [](Dimension::Type type)
+    {
+        switch (type)
+        {
+        case Dimension::Type::Signed8:
+            return pdg::DimensionType::Signed8;
+        case Dimension::Type::Signed16:
+            return pdg::DimensionType::Signed16;
+        case Dimension::Type::Signed32:
+            return pdg::DimensionType::Signed32;
+        case Dimension::Type::Signed64:
+            return pdg::DimensionType::Signed64;
+        case Dimension::Type::Unsigned8:
+            return pdg::DimensionType::Unsigned8;
+        case Dimension::Type::Unsigned16:
+            return pdg::DimensionType::Unsigned16;
+        case Dimension::Type::Unsigned32:
+            return pdg::DimensionType::Unsigned32;
+        case Dimension::Type::Unsigned64:
+            return pdg::DimensionType::Unsigned64;
+        case Dimension::Type::Float:
+            return pdg::DimensionType::Float;
+        case Dimension::Type::Double:
+            return pdg::DimensionType::Double;
+        case Dimension::Type::None:
+            return pdg::DimensionType::None;
+        }
+        return pdg::DimensionType::None;
+    };
+    struct AssignmentColumn
+    {
+        pdg::DimensionId device;
+        Dimension::Id pointView = Dimension::Id::Unknown;
+        Dimension::Type pointViewType = Dimension::Type::None;
+        pdg::DimensionType physical = pdg::DimensionType::None;
+    };
+
+    try
+    {
+        std::vector<pdg::DimensionId> dimensions = program.reads;
+        for (pdg::DimensionId write : program.writes)
+            if (std::find(dimensions.begin(), dimensions.end(), write) ==
+                dimensions.end())
+                dimensions.push_back(write);
+        std::vector<AssignmentColumn> columns;
+        columns.reserve(dimensions.size());
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        for (pdg::DimensionId dimension : dimensions)
+        {
+            if (dimension.value() >= pdg::CustomDimensionBase)
+                throw UnsupportedResidentAssignments();
+            const pdg::DimensionDefinition& definition =
+                resident->dimensions.require(dimension);
+            const Dimension::Id pointView =
+                view.layout()->findDim(definition.name);
+            if (pointView == Dimension::Id::Unknown)
+                throw UnsupportedResidentAssignments();
+            const Dimension::Type pointViewType =
+                view.layout()->dimType(pointView);
+            const pdg::DimensionType physical = physicalType(pointViewType);
+            if (physical == pdg::DimensionType::None)
+                throw UnsupportedResidentAssignments();
+            if (resident->device->has(dimension))
+            {
+                if (resident->device->columnInfo(dimension).physicalType !=
+                    physical)
+                    throw UnsupportedResidentAssignments();
+            }
+            else
+            {
+                resident->host->materialize(dimension, physical);
+                resident->device->materialize(dimension, physical);
+                std::byte* destination =
+                    static_cast<std::byte*>(resident->host->rawData(dimension));
+                const std::size_t stride = pdg::dimensionTypeSize(physical);
+                for (PointId point = 0; point < view.size(); ++point)
+                    view.getField(reinterpret_cast<char*>(
+                                      destination +
+                                      static_cast<std::size_t>(point) * stride),
+                                  pointView, pointViewType, point);
+                PDG_CUDA_CHECK(
+                    cudaMemcpyAsync(resident->device->rawData(dimension),
+                                    destination, resident->pointCount * stride,
+                                    cudaMemcpyHostToDevice, stream));
+            }
+            columns.push_back({dimension, pointView, pointViewType, physical});
+        }
+        if (!pdg::assignSupportsExactDevice(*resident->device, program))
+            throw UnsupportedResidentAssignments();
+        pdg::executeAssign(*resident->device, program);
+        for (pdg::DimensionId write : program.writes)
+        {
+            const auto column =
+                std::find_if(columns.begin(), columns.end(),
+                             [&](const AssignmentColumn& candidate)
+                             { return candidate.device == write; });
+            if (column == columns.end())
+                throw std::logic_error(
+                    "resident assignment output binding is missing");
+            const std::size_t bytes =
+                resident->pointCount * pdg::dimensionTypeSize(column->physical);
+            PDG_CUDA_CHECK(cudaMemcpyAsync(resident->host->rawData(write),
+                                           resident->device->rawData(write),
+                                           bytes, cudaMemcpyDeviceToHost,
+                                           stream));
+        }
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        for (pdg::DimensionId write : program.writes)
+        {
+            const auto column =
+                std::find_if(columns.begin(), columns.end(),
+                             [&](const AssignmentColumn& candidate)
+                             { return candidate.device == write; });
+            const std::size_t stride = pdg::dimensionTypeSize(column->physical);
+            const std::byte* source =
+                static_cast<const std::byte*>(resident->host->rawData(write));
+            for (PointId point = 0; point < view.size(); ++point)
+                view.setField(column->pointView, column->pointViewType, point,
+                              source +
+                                  static_cast<std::size_t>(point) * stride);
+        }
+        ResidentPointViewAccess::clear(view);
+        return true;
+    }
+    catch (const UnsupportedResidentAssignments&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE"))
+            throw;
+        return false;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda)
+            throw;
+        return false;
+    }
+}
+#else
+bool tryCudaRadiusCounts(PointView&, double, std::vector<std::uint32_t>&, bool)
+{
+    return false;
+}
+
+bool tryCudaRadiusScaledValues(PointView&, double, double, std::vector<double>&,
+                               bool)
+{
+    return false;
+}
+
+bool tryCudaNormalColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
+                          bool, std::shared_ptr<const CudaNeighborhoodResults>&,
+                          bool)
+{
+    return false;
+}
+
+bool tryCudaEigenvalueColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
+                              bool,
+                              std::shared_ptr<const CudaNeighborhoodResults>&,
+                              bool)
+{
+    return false;
+}
+
+bool tryCudaNnDistanceColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
+                              pdg::KnnDistanceMode, bool)
+{
+    return false;
+}
+
+bool tryCudaCovarianceFeatureColumns(
+    PointView&, std::uint32_t, CudaNeighborhoodRegion, pdg::EigenvalueMode,
+    std::uint32_t, std::shared_ptr<const CudaNeighborhoodResults>&, bool)
+{
+    return false;
+}
+
+bool tryCudaResidentAssignments(PointView&, std::uint64_t,
+                                const pdg::AssignProgram&, bool)
+{
+    return false;
+}
+#endif
+
+} // namespace pdal::pdg_detail

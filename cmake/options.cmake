@@ -106,6 +106,8 @@ option(PDG_ENABLE_CUDA
     "Compile CUDA backends for PDG" TRUE)
 option(PDG_BUILD_TESTS
     "Build PDG unit and differential tests" TRUE)
+option(PDG_BUILD_BENCHMARKS
+    "Build PDG benchmark executables" FALSE)
 option(PDG_WARNINGS_AS_ERRORS
     "Treat compiler warnings in PDG-owned targets as errors" FALSE)
 

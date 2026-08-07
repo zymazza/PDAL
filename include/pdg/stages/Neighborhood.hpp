@@ -1,0 +1,102 @@
+#pragma once
+
+#include <pdg/index/SpatialIndex.hpp>
+
+#include <cstdint>
+
+namespace pdg
+{
+
+enum class OutlierMethod
+{
+    Statistical,
+    Radius,
+    Unknown
+};
+
+struct OutlierProgram
+{
+    OutlierMethod method = OutlierMethod::Statistical;
+    std::int32_t minimumNeighbors = 2;
+    double radius = 1.0;
+    std::int32_t meanNeighbors = 8;
+    double multiplier = 2.0;
+    std::uint8_t classification = 7;
+};
+
+struct RadialDensityProgram
+{
+    double radius = 1.0;
+};
+
+struct NnDistanceProgram
+{
+    std::uint32_t k = 10;
+    KnnDistanceMode mode = KnnDistanceMode::Kth;
+};
+
+struct NormalProgram
+{
+    std::int32_t neighbors = 8;
+    bool alwaysUp = true;
+};
+
+struct EigenvaluesProgram
+{
+    std::int32_t neighbors = 8;
+    bool normalize = false;
+};
+
+enum class EigenvalueMode : std::uint8_t
+{
+    Raw,
+    Sqrt,
+    Normalized
+};
+
+enum CovarianceFeature : std::uint32_t
+{
+    CovarianceLinearity = 1U << 0U,
+    CovariancePlanarity = 1U << 1U,
+    CovarianceScattering = 1U << 2U,
+    CovarianceVerticality = 1U << 3U,
+    CovarianceOmnivariance = 1U << 4U,
+    CovarianceAnisotropy = 1U << 5U,
+    CovarianceEigenentropy = 1U << 6U,
+    CovarianceEigenvalueSum = 1U << 7U,
+    CovarianceSurfaceVariation = 1U << 8U,
+    CovarianceDemantkeVerticality = 1U << 9U
+};
+
+inline constexpr std::uint32_t CovarianceDimensionality =
+    CovarianceLinearity | CovariancePlanarity | CovarianceScattering |
+    CovarianceVerticality;
+
+struct CovarianceFeaturesProgram
+{
+    std::int32_t neighbors = 10;
+    EigenvalueMode mode = EigenvalueMode::Sqrt;
+    std::uint32_t features = CovarianceDimensionality;
+};
+
+class PointBatch;
+
+// Project exact device-resident eigensystems into the output columns written
+// by the corresponding PDAL stages. Required columns are materialized in the
+// supplied device batch. Entries with a non-exact/failed status retain their
+// prior column values, matching the stages' skip behavior. Covariance feature
+// projection may add KnnFeatureInvalid to its caller-owned, stage-local status
+// buffer. Omnivariance and Eigenentropy are intentionally rejected here because
+// CUDA cbrt/log did not pass the binary64 compatibility gate.
+void projectNormalColumns(PointBatch& batch, const EigenSystem3d* systems,
+                          const std::uint8_t* status,
+                          const NormalProgram& program);
+void projectEigenvalueColumns(PointBatch& batch, const EigenSystem3d* systems,
+                              const std::uint8_t* status,
+                              const EigenvaluesProgram& program);
+void projectCovarianceFeatureColumns(PointBatch& batch,
+                                     const EigenSystem3d* systems,
+                                     std::uint8_t* status,
+                                     const CovarianceFeaturesProgram& program);
+
+} // namespace pdg
