@@ -5,6 +5,7 @@ add_executable(pdg_unit_tests
     crop_test.cpp
     dispatcher_test.cpp
     dimension_test.cpp
+    execution_stats_test.cpp
     expression_test.cpp
     ferry_test.cpp
     hybrid_test.cpp

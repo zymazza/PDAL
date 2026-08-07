@@ -7,6 +7,7 @@ set(PDG_CORE_SOURCES
     core/compaction.cpp
     core/coordinate.cpp
     core/dimension.cpp
+    core/ExecutionStats.cpp
     core/memory.cpp
     core/point_batch.cpp
     core/scheduler.cpp
