@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -46,6 +48,10 @@ struct HybridPipelineRewrite
     bool hasUnstableInputOrderRegion = false;
     bool standardModeRewriteIsExact = false;
     bool standardModeRequiresPointCountValidation = false;
+    bool hasPointCountDependentCudaCandidate = false;
+    std::string automaticPointCountFilename;
+    std::uint64_t automaticPointCountLimit =
+        (std::numeric_limits<std::uint64_t>::max)();
 };
 
 // Replaces conservative, linear point-program regions and exact global
@@ -56,6 +62,7 @@ struct HybridPipelineRewrite
 [[nodiscard]] HybridPipelineRewrite
 rewriteHybridPipeline(std::string_view pipelineJson,
                       bool preserveStageBoundaries = false,
-                      bool enableExperimentalReplacements = false);
+                      bool enableExperimentalReplacements = false,
+                      std::uint64_t automaticPointCount = 0);
 
 } // namespace pdg

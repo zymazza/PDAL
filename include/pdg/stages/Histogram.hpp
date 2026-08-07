@@ -19,6 +19,14 @@ struct HistogramBin
     std::uint64_t firstIndex = 0;
 };
 
+// Clean RTX 4090 process benchmarks show that three expressions have a 30%
+// margin over pinned PDAL at one million points, while one and two expressions
+// remain slower at that size.  Keep automatic execution inside the measured
+// amount of work; exact device-envelope checks still run before launch.
+[[nodiscard]] bool
+preferDefaultCudaExpressionStats(std::size_t points,
+                                 std::size_t expressions) noexcept;
+
 // The exact device envelope requires a finite materialized Double target and
 // an expression supported by the exact predicate VM. Predicate inputs may
 // still contain non-finite values.

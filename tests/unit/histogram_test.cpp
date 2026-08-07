@@ -11,6 +11,14 @@
 
 namespace
 {
+TEST(Histogram, DefaultCudaSelectionRequiresMeasuredWork)
+{
+    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(999'999, 3));
+    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(1'000'000, 2));
+    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(1'000'000, 3));
+    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(22'000'000, 8));
+}
+
 TEST(Histogram, PreservesMapOrderCountsAndFirstEquivalentBits)
 {
     pdg::DimensionRegistry dimensions;

@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <limits>
 #include <string>
 
 namespace
@@ -655,6 +657,60 @@ TEST(HybridPipeline, GatesMetadataReplacementsAndPreservesHostBridges)
         false, true);
     EXPECT_EQ(occurrences(unsupported.json, "filters.pdg_info"), 0U);
     EXPECT_EQ(occurrences(unsupported.json, "filters.pdg_expressionstats"), 0U);
+}
+
+TEST(HybridPipeline, SelectsExpressionStatsOnlyForMeasuredExactCardinality)
+{
+    constexpr std::string_view Pipeline = R"([
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.expressionstats","dimension":"Classification",
+       "expressions":["Classification == 2","Intensity < 100",
+                      "ReturnNumber >= 1"]},
+      {"type":"writers.las","filename":"out.las"}])";
+
+    const pdg::HybridPipelineRewrite unknown =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_TRUE(unknown.hasPointCountDependentCudaCandidate);
+    EXPECT_EQ(unknown.automaticPointCountFilename, "in.las");
+    EXPECT_EQ(unknown.automaticPointCountLimit,
+              (std::numeric_limits<std::uint64_t>::max)());
+    EXPECT_EQ(occurrences(unknown.json, "filters.pdg_expressionstats"), 0U);
+
+    const pdg::HybridPipelineRewrite below =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 999'999);
+    EXPECT_EQ(occurrences(below.json, "filters.pdg_expressionstats"), 0U);
+
+    const pdg::HybridPipelineRewrite selected =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 1'000'000);
+    EXPECT_EQ(occurrences(selected.json, "filters.pdg_expressionstats"), 1U);
+    EXPECT_EQ(occurrences(selected.json, "\"pdg_auto_cuda\":true"), 1U);
+
+    const pdg::HybridPipelineRewrite tooLittleExpressionWork =
+        pdg::rewriteHybridPipeline(
+            R"(["in.las",
+              {"type":"filters.expressionstats","dimension":"Z",
+               "expressions":["Z > 0","Z < 10"]}, "out.las"])",
+            false, false, 22'000'000);
+    EXPECT_FALSE(tooLittleExpressionWork.hasPointCountDependentCudaCandidate);
+    EXPECT_EQ(occurrences(tooLittleExpressionWork.json,
+                          "filters.pdg_expressionstats"),
+              0U);
+
+    const pdg::HybridPipelineRewrite filtered = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.expression","expression":"Z > 0"},
+          {"type":"filters.expressionstats","dimension":"Z",
+           "expressions":["Z > 0","Z < 10","X != Y"]}, "out.las"])",
+        false, false, 22'000'000);
+    EXPECT_FALSE(filtered.hasPointCountDependentCudaCandidate);
+    EXPECT_EQ(occurrences(filtered.json, "filters.pdg_expressionstats"), 0U);
+
+    const pdg::HybridPipelineRewrite limited = pdg::rewriteHybridPipeline(
+        R"([{"type":"readers.las","filename":"limited.laz","count":500000},
+          {"type":"filters.expressionstats","dimension":"Z",
+           "expressions":["Z > 0","Z < 10","X != Y"]}, "out.las"])");
+    EXPECT_TRUE(limited.hasPointCountDependentCudaCandidate);
+    EXPECT_EQ(limited.automaticPointCountFilename, "limited.laz");
+    EXPECT_EQ(limited.automaticPointCountLimit, 500'000U);
 }
 
 TEST(HybridPipeline, RewritesMortonOrderingAsGlobalBarrier)

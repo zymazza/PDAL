@@ -1,4 +1,5 @@
 #include <pdg/Hybrid.hpp>
+#include <pdg/stages/Histogram.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -393,6 +394,38 @@ bool eligibleExpressionStatsStage(const Json& stage)
            expressions != stage.end() && stringOrStringArray(*expressions);
 }
 
+std::size_t expressionStatsWork(const Json& stage)
+{
+    const Json& expressions = stage.at("expressions");
+    return expressions.is_string() ? 1U : expressions.size();
+}
+
+bool eligibleAutomaticPointCountReader(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "filename", "count", "override_srs",
+                             "spatialreference", "default_srs", "extra_dims",
+                             "compression", "use_eb_vlr", "ignore_vlr",
+                             "ignore_missing_vlrs", "fix_dims", "nosrs",
+                             "threads", "srs_vlr_order"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto filename = stage.find("filename");
+    return type != stage.end() && type->is_string() &&
+           type->get<std::string>() == "readers.las" &&
+           filename != stage.end() && filename->is_string() &&
+           (!stage.contains("count") || isUnsignedInteger(stage.at("count")));
+}
+
+bool pointStagePreservesCardinality(const Json& stage)
+{
+    if (!eligiblePointStage(stage))
+        return false;
+    const std::string type = stage.at("type").get<std::string>();
+    return type == "filters.assign" || type == "filters.ferry" ||
+           type == "filters.transformation";
+}
+
 bool eligibleOutlierStage(const Json& stage)
 {
     if (!stage.is_object() ||
@@ -692,7 +725,8 @@ bool exactModeWriterFilename(std::string filename)
 
 HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                                             bool preserveStageBoundaries,
-                                            bool enableExperimentalReplacements)
+                                            bool enableExperimentalReplacements,
+                                            std::uint64_t automaticPointCount)
 {
     Json root;
     try
@@ -725,6 +759,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
     bool exactWriter = false;
     bool linear = true;
     bool multipleViewsPossible = false;
+    bool automaticInputCardinalityKnown = false;
     std::size_t readerCount = 0;
     std::size_t writerCount = 0;
     std::uint64_t pendingNeighborhoodRegion = 0;
@@ -755,16 +790,31 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             continue;
         }
 
-        if (enableExperimentalReplacements &&
-            eligibleExpressionStatsStage(pipeline->at(index)))
+        if (eligibleExpressionStatsStage(pipeline->at(index)))
         {
-            Json replacement = pipeline->at(index);
-            replacement["type"] = HybridExpressionStatsStage;
-            rewritten.push_back(std::move(replacement));
-            ++result.replacementRegions;
-            ++result.fusedStages;
-            ++index;
-            continue;
+            const std::size_t expressions =
+                expressionStatsWork(pipeline->at(index));
+            const bool countDependentCandidate =
+                automaticInputCardinalityKnown && expressions >= std::size_t(3);
+            result.hasPointCountDependentCudaCandidate =
+                result.hasPointCountDependentCudaCandidate ||
+                countDependentCandidate;
+            const bool automaticCuda =
+                countDependentCandidate &&
+                preferDefaultCudaExpressionStats(
+                    static_cast<std::size_t>(automaticPointCount), expressions);
+            if (enableExperimentalReplacements || automaticCuda)
+            {
+                Json replacement = pipeline->at(index);
+                replacement["type"] = HybridExpressionStatsStage;
+                if (automaticCuda && !enableExperimentalReplacements)
+                    replacement["pdg_auto_cuda"] = true;
+                rewritten.push_back(std::move(replacement));
+                ++result.replacementRegions;
+                ++result.fusedStages;
+                ++index;
+                continue;
+            }
         }
 
         if (enableExperimentalReplacements &&
@@ -776,6 +826,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.replacementRegions;
             ++result.fusedStages;
             ++index;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -788,6 +839,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.replacementRegions;
             ++result.fusedStages;
             ++index;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -827,6 +879,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             }
             pendingNeighborhoodRegion =
                 retainForPointProgram ? region : std::uint64_t(0);
+            automaticInputCardinalityKnown = false;
             index = end;
             continue;
         }
@@ -856,6 +909,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++index;
             inputOrderProven = true;
             multipleViewsPossible = true;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -871,6 +925,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++index;
             inputOrderProven = true;
             multipleViewsPossible = true;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -889,6 +944,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             // implementation is explicitly multi-view aware.
             inputOrderProven = true;
             multipleViewsPossible = true;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -906,6 +962,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             // Upstream merge emits its one persistent PointView after
             // appending each incoming view in execution order.
             multipleViewsPossible = false;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -925,6 +982,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             // closed after this boundary until independently proved.
             inputOrderProven = true;
             multipleViewsPossible = true;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -988,6 +1046,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.replacementRegions;
             ++result.fusedStages;
             ++index;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -1001,6 +1060,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.replacementRegions;
             ++result.fusedStages;
             ++index;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 
@@ -1021,6 +1081,19 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                         const bool stable = knownStableReader(name);
                         singleKnownStableReader = stable && readerCount == 1U;
                         inputOrderProven = singleKnownStableReader;
+                        automaticInputCardinalityKnown =
+                            readerCount == 1U &&
+                            eligibleAutomaticPointCountReader(stage);
+                        if (automaticInputCardinalityKnown)
+                        {
+                            result.automaticPointCountFilename =
+                                stage.at("filename").get<std::string>();
+                            if (stage.contains("count"))
+                                result.automaticPointCountLimit =
+                                    stage.at("count").get<std::uint64_t>();
+                        }
+                        else
+                            result.automaticPointCountFilename.clear();
                     }
                     else if (eligibleRandomizeBridge(stage))
                     {
@@ -1050,7 +1123,10 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                     // stages above establish point order but do not collapse
                     // existing views.
                     else if (startsWith(name, "filters."))
+                    {
                         multipleViewsPossible = true;
+                        automaticInputCardinalityKnown = false;
+                    }
                     else if (startsWith(name, "writers."))
                     {
                         ++writerCount;
@@ -1069,6 +1145,16 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                     singleKnownStableReader =
                         knownStableReaderFilename(stage.get<std::string>());
                     inputOrderProven = singleKnownStableReader;
+                    const std::string filename = stage.get<std::string>();
+                    const std::string normalized = lowercase(filename);
+                    automaticInputCardinalityKnown =
+                        singleKnownStableReader &&
+                        (endsWith(normalized, ".las") ||
+                         endsWith(normalized, ".laz"));
+                    if (automaticInputCardinalityKnown)
+                        result.automaticPointCountFilename = filename;
+                    else
+                        result.automaticPointCountFilename.clear();
                 }
                 else if (index + 1U == pipeline->size())
                 {
@@ -1099,6 +1185,9 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             if (preserveStageBoundaries && !region.empty())
                 break;
             const Json& candidate = pipeline->at(index);
+            automaticInputCardinalityKnown =
+                automaticInputCardinalityKnown &&
+                pointStagePreservesCardinality(candidate);
             if (!region.empty() && regionHasValuePredicate &&
                 stageIsOrdinal(candidate))
                 break;

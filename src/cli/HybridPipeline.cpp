@@ -1,13 +1,17 @@
 #include "HybridPipeline.hpp"
 
 #include <pdg/Hybrid.hpp>
+#include <pdg/Memory.hpp>
 
 #include <pdal/Log.hpp>
 #include <pdal/PDALUtils.hpp>
 #include <pdal/PipelineManager.hpp>
 #include <pdal/util/FileUtils.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -18,6 +22,58 @@
 
 namespace pdg::cli
 {
+
+namespace
+{
+std::optional<std::uint64_t> lasPointCount(const HybridPipelineRewrite& rewrite)
+{
+    if (rewrite.automaticPointCountFilename.empty())
+        return std::nullopt;
+    std::ifstream input(rewrite.automaticPointCountFilename, std::ios::binary);
+    if (!input)
+        return std::nullopt;
+    constexpr std::size_t Las12HeaderBytes = 227;
+    constexpr std::size_t Las14HeaderBytes = 375;
+    std::array<char, Las14HeaderBytes> bytes{};
+    input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    const std::streamsize count = input.gcount();
+    if (count < static_cast<std::streamsize>(Las12HeaderBytes) ||
+        std::memcmp(bytes.data(), "LASF", 4) != 0)
+        return std::nullopt;
+    const auto read = [&]<typename T>(std::size_t offset)
+    {
+        T value{};
+        std::memcpy(&value, bytes.data() + offset, sizeof(T));
+        return value;
+    };
+    const std::uint8_t versionMajor = read.operator()<std::uint8_t>(24);
+    const std::uint8_t versionMinor = read.operator()<std::uint8_t>(25);
+    if (versionMajor != 1U || versionMinor > 4U)
+        return std::nullopt;
+    std::uint64_t points = read.operator()<std::uint32_t>(107);
+    if (versionMinor >= 4U)
+    {
+        if (count < static_cast<std::streamsize>(Las14HeaderBytes))
+            return std::nullopt;
+        points = read.operator()<std::uint64_t>(247);
+    }
+    return (std::min)(points, rewrite.automaticPointCountLimit);
+}
+
+bool automaticCudaAvailable() noexcept
+{
+    if (std::getenv("PDG_DISABLE_CUDA_HYBRID") || !pdg::cudaBackendCompiled())
+        return false;
+    try
+    {
+        return !pdg::cudaDevices().empty();
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+} // unnamed namespace
 
 std::optional<int> tryHybridPipeline(int argc, char** argv)
 {
@@ -66,9 +122,10 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
         return std::nullopt;
 
     HybridPipelineRewrite rewritten;
+    bool enableExperimentalReplacements = false;
     try
     {
-        const bool enableExperimentalReplacements =
+        enableExperimentalReplacements =
             std::getenv("PDG_REQUIRE_HYBRID") ||
             std::getenv("PDG_REQUIRE_STREAMING_HYBRID") ||
             std::getenv("PDG_REQUIRE_CUDA_HYBRID") ||
@@ -83,8 +140,37 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
                       << '\n';
         return std::nullopt;
     }
-    if (!rewritten.replacementRegions || !rewritten.linearPipeline ||
-        rewritten.hasUnstableInputOrderRegion)
+    if (!rewritten.linearPipeline || rewritten.hasUnstableInputOrderRegion)
+        return std::nullopt;
+
+    // Read only the fixed LAS header for count-aware metadata selection. Small
+    // jobs delegate without initializing CUDA or preparing the pipeline.
+    if (!enableExperimentalReplacements &&
+        rewritten.hasPointCountDependentCudaCandidate)
+    {
+        try
+        {
+            const std::optional<std::uint64_t> points =
+                lasPointCount(rewritten);
+            if (points)
+            {
+                HybridPipelineRewrite candidate = rewriteHybridPipeline(
+                    text, !metadataFile.empty(), false, *points);
+                if (candidate.replacementRegions >
+                        rewritten.replacementRegions &&
+                    automaticCudaAvailable())
+                    rewritten = std::move(candidate);
+            }
+        }
+        catch (const std::exception& exception)
+        {
+            if (std::getenv("PDG_DEBUG_HYBRID"))
+                std::cerr << "pdg: automatic CUDA count probe failed: "
+                          << exception.what() << '\n';
+            return std::nullopt;
+        }
+    }
+    if (!rewritten.replacementRegions)
         return std::nullopt;
 
     bool originalStreamable = false;

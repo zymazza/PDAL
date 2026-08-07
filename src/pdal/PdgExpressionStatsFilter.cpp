@@ -76,6 +76,8 @@ private:
                  "statistics",
                  m_dimensionName)
             .setPositional();
+        args.add("pdg_auto_cuda", "Internal automatic CUDA selection marker",
+                 m_autoCuda, false);
     }
 
     void prepared(PointTableRef table) override
@@ -97,7 +99,14 @@ private:
             if (!status)
                 throwError("Invalid expression: " + status.what());
         }
-        prepareDevice(table);
+        // Avoid device-planning work on the exact host fallback. Compilation
+        // walks every registered dimension and recompiles every expression,
+        // so do it only for an explicitly requested lane or the planner's
+        // count-qualified automatic marker.
+        if (!std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
+            (std::getenv("PDG_REQUIRE_CUDA_HYBRID") ||
+             std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") || m_autoCuda))
+            prepareDevice(table);
     }
 
     void prepareDevice(PointTableRef table) noexcept
@@ -298,7 +307,9 @@ private:
             throwError("required streaming hybrid path was not used");
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
-            requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+            !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+             m_autoCuda);
         const bool usedCuda =
             requestCuda && !view.empty() &&
             tryCuda([&](pdg::MemoryResource& memory)
@@ -322,33 +333,52 @@ private:
     void processBatch(StreamPointTable& table,
                       point_count_t pointLimit) override
     {
-        std::vector<PointId> points;
-        points.reserve(static_cast<std::size_t>(pointLimit));
-        for (PointId point = 0; point < pointLimit; ++point)
-            if (!table.skip(point))
-                points.push_back(point);
-
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
-            requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
-        const bool usedCuda =
-            requestCuda && !points.empty() &&
-            tryCuda([&](pdg::MemoryResource& memory)
-                    { return gather(table, points, memory); }, requireCuda);
-        if (requireCuda && !usedCuda)
-            throwError(
-                "required exact CUDA hybrid expressionstats path was not "
-                "used");
-        if (usedCuda)
+            !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+             m_autoCuda);
+
+        if (requestCuda)
+        {
+            std::vector<PointId> points;
+            points.reserve(static_cast<std::size_t>(pointLimit));
+            for (PointId point = 0; point < pointLimit; ++point)
+                if (!table.skip(point))
+                    points.push_back(point);
+
+            const bool usedCuda =
+                !points.empty() &&
+                tryCuda([&](pdg::MemoryResource& memory)
+                        { return gather(table, points, memory); }, requireCuda);
+            if (requireCuda && !usedCuda)
+                throwError(
+                    "required exact CUDA hybrid expressionstats path was not "
+                    "used");
+            if (usedCuda)
+                return;
+
+            PointRef point(table, 0);
+            for (PointId id : points)
+            {
+                point.setPointId(id);
+                processPoint(point);
+            }
+            m_processedPoints += static_cast<PointId>(points.size());
             return;
+        }
 
         PointRef point(table, 0);
-        for (PointId id : points)
+        PointId processed = 0;
+        for (PointId id = 0; id < pointLimit; ++id)
         {
+            if (table.skip(id))
+                continue;
             point.setPointId(id);
             processPoint(point);
+            ++processed;
         }
-        m_processedPoints += static_cast<PointId>(points.size());
+        m_processedPoints += processed;
     }
 
     void done(PointTableRef table) override
@@ -379,6 +409,7 @@ private:
     std::vector<DeviceExpression> m_deviceExpressions;
     PointId m_processedPoints = 0;
     bool m_deviceProgramsValid = false;
+    bool m_autoCuda = false;
 };
 
 static StaticPluginInfo const s_info{
