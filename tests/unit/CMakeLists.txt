@@ -22,6 +22,7 @@ add_executable(pdg_unit_tests
     partition_test.cpp
     plan_test.cpp
     point_batch_test.cpp
+    runtime_placement_test.cpp
     spatial_tile_test.cpp
     spatial_index_test.cpp
     summary_test.cpp)

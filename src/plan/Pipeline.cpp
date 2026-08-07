@@ -1965,6 +1965,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload =
                     compileFerry(node, dimensions, stage.descriptor);
+                stage.descriptor.placementModel = "fused-point-program";
                 stage.native = true;
             }
             else
@@ -1984,6 +1985,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                         std::get<AssignProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;
+                stage.descriptor.placementModel = "fused-point-program";
                 stage.native = true;
             }
             else
@@ -2008,6 +2010,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                         std::get<PredicateProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;
+                stage.descriptor.placementModel = "fused-point-program";
                 stage.native = true;
             }
             else
@@ -2546,6 +2549,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.payload =
                     compileApproximateCoplanarStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "approximatecoplanar";
                 stage.native = true;
             }
             else

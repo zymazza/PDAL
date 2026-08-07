@@ -104,6 +104,12 @@ struct FusionSemantics
 struct StageDescriptor
 {
     std::string type;
+    // Name of the measured D4 residual model to use when this stage is the
+    // first device stage of a resident region.  This is deliberately
+    // descriptor data, rather than a runtime placement stage-name switch.
+    // An empty name means the stage has no measured residual and must make a
+    // runtime placement request fail closed.
+    std::string placementModel;
     StageKind kind = StageKind::Cpu;
     std::vector<DimensionId> reads;
     std::vector<DimensionId> writes;

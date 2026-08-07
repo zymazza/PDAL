@@ -21,6 +21,7 @@ set(PDG_CORE_SOURCES
     plan/Hybrid.cpp
     plan/Placement.cpp
     plan/PlacementProfile.cpp
+    plan/RuntimePlacement.cpp
     plan/Pipeline.cpp
     stages/Assign.cpp
     stages/ColorMap.cpp

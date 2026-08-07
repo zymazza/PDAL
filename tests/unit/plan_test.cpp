@@ -46,6 +46,7 @@ TEST(PipelinePlan, CompilesNativeFerryDagAndResourceSummary)
     EXPECT_EQ(stages[2].inputs, std::vector<std::size_t>({1}));
     EXPECT_EQ(stages[1].descriptor.kind, pdg::StageKind::Pointwise);
     EXPECT_EQ(stages[1].preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_EQ(stages[1].descriptor.placementModel, "fused-point-program");
 
     const auto& ferry = std::get<pdg::FerryProgram>(stages[1].payload);
     ASSERT_EQ(ferry.copies.size(), 2U);
@@ -121,6 +122,10 @@ TEST(PipelinePlan, DeclaresAndAssemblesDescriptorOwnedFusion)
     const pdg::FusionSemantics& assign = plan.stages()[1].descriptor.fusion;
     const pdg::FusionSemantics& ferry = plan.stages()[2].descriptor.fusion;
     const pdg::FusionSemantics& writer = plan.stages()[3].descriptor.fusion;
+    EXPECT_EQ(plan.stages()[1].descriptor.placementModel,
+              "fused-point-program");
+    EXPECT_EQ(plan.stages()[2].descriptor.placementModel,
+              "fused-point-program");
     EXPECT_TRUE(reader.acceptsFusedEpilogue);
     EXPECT_FALSE(reader.acceptsFusedPrologue);
     EXPECT_TRUE(writer.acceptsFusedPrologue);
