@@ -486,9 +486,12 @@ assign/transformation/predicate chain, empty input, and untouched-PDAL fallback
 for inversion, SRS override, and matrix files. Unit tests independently pin
 matrix length and the original-XYZ dependency; the CUDA unit compares all bits
 for a 131,103-point multi-block affine launch. The process matrix runs again
-with ASan/UBSan. CUDA promotion additionally requires both forced affine
-process differentials, all four Compute Sanitizer tools, and a same-machine
-break-even matrix on the RTX 4090.
+with ASan/UBSan. Both forced affine process differentials, the physical unit,
+and memcheck/initcheck/racecheck/synccheck now pass on the RTX 4090. Clean
+complete-process measurements reject an automatic standalone selector: CUDA
+is 0.357x pinned PDAL at 250,000 points, 0.851x at 4,000,000, and only 1.008x
+in a one-shot 21,970,934-point run. The kernel remains a resident-fusion
+primitive; D0042 records the negative standalone gate.
 
 Color-interpolation coverage treats GDAL ramp bytes, execution mode, and
 mutable per-view bounds as observable. `tests/differential/colorinterp_matrix.py`
@@ -504,11 +507,13 @@ green in Debug, Release, and ASan/UBSan builds. A read-only 21,970,934-point
 explicit-range streaming case also matches the oracle's 790,955,889-byte LAS
 exactly (SHA-256
 `43fead56eade3ffa503311d9f47328d2fbd6888b913b5c7d92dfa12c8881dc23`).
-Device promotion still requires the forced explicit-stream,
-inferred-standard, and divided multi-view CUDA process tests, memcheck,
-initcheck, racecheck, synccheck, and a same-machine end-to-end break-even result
-that includes GDAL load, transfers, and output writes; a fast kernel alone is
-not a qualification.
+The forced explicit-stream, inferred-standard, and divided multi-view CUDA
+process tests, physical property, and all four Compute Sanitizer tools now
+pass. The same-machine end-to-end gate that includes GDAL load, transfers, and
+output writes is negative: explicit-range CUDA reaches only 0.345x PDAL at
+250,000 points and 0.787x at 21,970,934; auto-range reaches 0.756x at
+4,000,000 and 0.873x at full scale. Default standalone execution therefore
+remains host-selected, with resident fusion as the next gate (D0042).
 
 Stats coverage treats ordered reduction state and complete metadata as
 observable. Direct units feed identical values, including special binary64
@@ -565,9 +570,17 @@ properties cross a 131,103-point reduction boundary. The histogram property
 also checks stable predicate selection and the first source bit pattern for
 equivalent `+0`/`-0` keys. Expressionstats is no longer compile-only: its
 physical property, forced process matrix, sanitizer lane, and dirty-tree
-real-corpus break-even diagnostics pass. Info remains unpromoted, and both
-stages still need resident-plan coverage plus an accepted clean-tree selector
-benchmark before automatic device use.
+real-corpus break-even diagnostics pass. B0007/D0043 additionally accept a
+clean option-free work curve: CUDA is 1.407x PDAL at 2,000,000 points for
+three cheap predicates, 1.374x at 4,000,000 for two, and 1.263x at 16,000,000
+for one. Matching below-threshold controls stay on host at 0.978x, 0.986x,
+and 0.997x. The selector reads only a fixed LAS header and requires known
+cardinality; its exact runtime envelope, disable/device fallbacks, and final
+automatic-path memcheck were exercised separately. The clean Nsight trace records
+3.688035 ms of kernels, 3.166497 ms of device memory operations, and
+113.558469 ms in 64 pinned allocations, making persistent pools and resident
+columns the next optimization. Info remains unpromoted and resident-plan
+coverage remains open for both stages.
 
 Randomize coverage distinguishes exact serial permutation generation from
 composition. `tests/differential/randomize_matrix.py` runs 14 complete
@@ -593,8 +606,12 @@ ASan/UBSan with `libasan` explicitly preloaded into both oracle and candidate.
 Two read-only large-corpus cases run IQR with `k=-1` and MAD with `k=0` over
 21,970,934 points; each matches the oracle's empty 2,265-byte LAS with SHA-256
 `24fd80a8db0b248e9b86e83560679fce458af8b12a4cd24cf4dcaa1d633b583b`.
-GPU promotion additionally requires forced process differentials, all four
-Compute Sanitizer tools, and a same-machine break-even matrix.
+Forced IQR/MAD process differentials and all four Compute Sanitizer tools now
+pass. The clean complete-process gate rejects standalone automatic CUDA: IQR
+is 0.349x PDAL at 250,000 points, 0.799x at 4,000,000, and 0.951x at
+21,970,934; MAD is 0.801x at 4,000,000 and 0.949x at 21,970,934. D0042 keeps
+the exact device selections for resident plans and the faster host path for
+ordinary standalone execution.
 
 Ordering coverage treats the permutation itself as observable. Host tests
 reproduce the exact `std::sort` first pass and later stable passes over each

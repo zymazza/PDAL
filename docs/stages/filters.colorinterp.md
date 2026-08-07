@@ -38,30 +38,36 @@ map is transferred to the device.
 
 CUDA execution is force/require-only through
 `PDG_EXPERIMENTAL_CUDA_HYBRID` or `PDG_REQUIRE_CUDA_HYBRID`. Nonfinite values
-and other unproved numeric domains use the exact host implementation. Automatic
-selection remains disabled until RTX 4090 runtime differentials, all four
-Compute Sanitizer tools, and an end-to-end break-even matrix pass. A standalone
-color map is expected to be transfer-sensitive, so fusion with adjacent
-pointwise operations is part of that performance gate.
+and other unproved numeric domains use the exact host implementation. Physical
+runtime differentials and all four Compute Sanitizer tools now pass. Automatic
+standalone selection remains disabled because the clean end-to-end matrix is
+negative: transfers, allocation, GDAL/range work, PointView publication, and
+writing outweigh the exact map kernel. The device primitive is retained for a
+resident region that can fuse it with adjacent pointwise operations.
 
 ## Verification
 
 Host unit tests pin exact bin boundaries, maximum handling, clamp/invert,
 outside-color preservation, invalid layouts, and the finite CUDA envelope. A
-CUDA unit compares every RGB value with the host over 131,103 points, including
-range and chunk boundaries. The 39-case process matrix covers all seven
+physical CUDA unit compares every RGB value with the host over 131,103 points,
+including range and chunk boundaries. The 39-case process matrix covers all seven
 embedded ramps, an external TIFF, auto/partial ranges, stddev/MAD, negative and
 explicit `k`, NaN and one-point inputs, stream and standard modes, existing
 colors, expression/sort/divider composition, consecutive stages, empty and
 large-batch inputs, fallbacks, failures, and multi-view state. Forced CUDA
 process tests cover explicit streaming bounds, auto-range standard mode, and
 auto-range after a round-robin divider. The complete matrix passes in Debug,
-Release, and ASan/UBSan builds. Host Debug and Release each account for all 176
-registered tests (175 pass plus the opt-in local-corpus skip), and the
-sanitizer `pdg` lane accounts for all 117 tests (116 pass plus that skip).
-CUDA Debug and Release both compile all 253 registered tests, and the Release
-`pdg` lane accounts for all 156 tests; device cases skip explicitly in the
-managed namespace because no CUDA device node is exposed.
+Release, and ASan/UBSan builds. The direct property and forced process forms
+report zero errors or hazards under memcheck, initcheck, racecheck, and
+synccheck. Final aggregate gates record 246 passes plus one opt-in skip in 247
+Host Debug and ASan/UBSan registrations, and 347 plus the skip in 348 physical
+CUDA Release registrations.
+
+Clean commit `bd5841356` rejects an automatic standalone threshold. Explicit-
+range CUDA is exact but only 0.345x pinned PDAL at 250,000 points and 0.787x at
+21,970,934. Automatic-range CUDA is 0.756x at 4,000,000 and 0.873x at
+21,970,934. D0042 records this as an accepted negative performance gate, not
+as missing implementation work.
 
 A read-only 21,970,934-point LAS differential exercises explicit-bound
 streaming over the entire source. Both the pinned PDAL oracle and native host

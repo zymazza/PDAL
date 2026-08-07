@@ -50,7 +50,10 @@ and remaining-native counts separately until the remaining count is zero.
   graph uses the sibling pinned PDAL implementation with its original argv.
   Functional availability therefore no longer depends on native CUDA stage
   count. `docs/stage-coverage.md` reports functional and accelerator coverage
-  separately, as required by D0011.
+  separately, as required by D0011. Seven filters now have accepted automatic
+  CUDA selection and 21 additional implemented CUDA filter envelopes await a
+  positive automatic or resident-plan gate; neither count is catalog
+  completion.
 - Exactness: the default LAS path maps input/output and converts formats 0–3
   and 6–8 to exact PDAL 2.10 default format-7 bytes. Canonical format-7/8
   records use an exact 36-byte copy-and-summary path. The hybrid executor fuses
@@ -83,8 +86,10 @@ and remaining-native counts separately until the remaining count is zero.
   arithmetic, with an affine double-XYZ CUDA envelope. `filters.iqr` and
   `filters.mad` reproduce PDAL's exact order-statistics, strict selection, and
   stable survivor order, with a finite/no-negative-zero CUB device envelope.
-  Automatic CUDA selection remains off for all three pending their hardware
-  and break-even gates.
+  Their physical process and all-four-sanitizer gates pass. Automatic
+  standalone CUDA remains off because clean complete-process trials are
+  negative or effectively tied; D0042 retains the exact kernels for resident
+  fusion and the faster host path for ordinary use.
 - Exact global ordering: `filters.sort` now preserves typed normal/stable pass
   semantics, directions, duplicate/NaN behavior, and PDAL's last-dimension
   priority while permuting the original point view. Its stable CUB key/index
@@ -104,24 +109,25 @@ and remaining-native counts separately until the remaining count is zero.
   views. CUDA uses stable CUB key/index permutations for both. Exact no-option
   `filters.merge` retains its persistent upstream output view and is the
   audited boundary that reopens later single-view native stages.
-- Validation: Host Debug registers 245 tests (244 pass and the
+- Validation: Host Debug registers 247 tests (246 pass and the
   opt-in local LAS corpus case skips). The 23-case ordinal, 15-case
   locate, nine-case transformation, 16-case robust-statistics, 20-case
   ordering, 15-case Morton, 16-case groupby, 29-case returns/merge, 35-case
   divider/splitter, 39-case color-interpolation, 14-case randomize-composition,
   22-case stats, 14-case outlier, 10-case radialdensity, 13-case nndistance,
-  12-case normal, 13-case eigenvalues, and 18-case covariancefeatures process
-  matrices, three extended
+  12-case normal, 13-case eigenvalues, 18-case covariancefeatures, and 19-case
+  expressionstats process matrices, three extended
   all-feature differentials, two composed resident-region differentials, and
   two direct neighborhood-column consumer differentials pass. The
   newer matrices, including divider/splitter and color interpolation, also pass
   with libasan preloaded into both oracle and candidate; stats, outlier,
   radialdensity, normal, eigenvalues, covariancefeatures, and nndistance do as
   well. The
-  ASan/UBSan PDG lane passes 173 of 174 registrations with the opt-in corpus
-  case skipped; the complete 245-test sanitizer preset is also green with the
-  managed-runner leak check disabled as prescribed by the preset. CUDA Release
-  on the physical RTX 4090 registers 346 tests and passes 345 with that same
+  ASan/UBSan leak lane passes 175 of 176 PDG-labelled registrations with the
+  opt-in corpus case skipped; the complete 247-test sanitizer tree is also
+  green with the managed-runner leak check disabled as prescribed by the
+  preset. CUDA Release
+  on the physical RTX 4090 registers 348 tests and passes 347 with that same
   skip, including all 54 CUDA-labelled cases and all
   current forced neighborhood process differentials. The CUDA build includes process
   differential entries across LAS/LAZ,
@@ -138,17 +144,21 @@ and remaining-native counts separately until the remaining count is zero.
   crop, with zero errors or hazards. The current grid/BVH `CudaSpatialIndex`
   suite, device-column projectors, and complete resident consumer separately
   report zero errors under memcheck, initcheck, and synccheck and zero hazards
-  under racecheck. Ordinal, locate, transformation, IQR, MAD,
-  color-interpolation, stats, and info promotion remain pending their complete
-  hardware, sanitizer, and break-even gates; compilation is not counted as
-  runtime validation. Sort, Morton, groupby, returns, divider, and splitter now
+  under racecheck. Ordinal, locate, stats, and info promotion remain pending
+  their complete hardware, sanitizer, and break-even gates; compilation is not
+  counted as runtime validation. Transformation, IQR, MAD, and color
+  interpolation pass physical/sanitizer gates but retain host standalone
+  selection after the negative clean matrix in D0042. Sort, Morton, groupby,
+  returns, divider, and splitter now
   pass their physical properties, forced process differentials, and all four
   direct Compute Sanitizer tools. Complete-process diagnostics select host for
   standalone sort and partition stages. Morton additionally passes the clean
   option-free threshold/profile gate and automatic-path memcheck at B0006.
-  Expressionstats now passes its physical property, ten-case forced-device
-  matrix, all four direct Compute Sanitizer tools, and real LAS/LAZ crossover
-  diagnostics; clean-tree acceptance and resident-plan reuse remain pending.
+  Expressionstats passes its physical property, ten-case forced-device matrix,
+  all four direct Compute Sanitizer tools, and real LAS/LAZ crossover
+  diagnostics. B0007/D0043 accept automatic CUDA at the conservative
+  16M/4M/2M one/two/three-expression work curve; persistent pinned allocation
+  and resident-column reuse remain pending.
   The neighborhood slice has passed its current physical
   exactness and shared-index sanitizer gates. Deterministic tiled radius
   execution is also exact through both outlier and radialdensity, but automatic
@@ -194,7 +204,11 @@ and remaining-native counts separately until the remaining count is zero.
   records option-free exact Morton medians of 1.248x pinned PDAL for ordinary
   mode and 1.487x for reverse at the 2,000,000-point automatic threshold, and
   1.528x ordinary at 4,000,000 points. A 1,000,000-point run remains
-  host-selected at 0.983x. A separate dirty-tree stats host diagnostic is
+  host-selected at 0.983x. Clean B0007 at commit `4c0ecd490` adds a work-aware
+  automatic expressionstats gate: 1.407x at 2M points for three expressions,
+  1.374x at 4M for two, and 1.263x at 16M for one. Matching controls below
+  each boundary remain host-selected at 0.978x, 0.986x, and 0.997x. A separate
+  dirty-tree stats host diagnostic is
   deliberately negative: 6.363435 s versus 5.785434 s for pinned PDAL, or
   0.909x. It disables automatic stats replacement; a follow-up option-free
   trial measures 5.848450 s versus 5.823799 s (0.996x), confirming delegation
@@ -331,9 +345,11 @@ pipelines through a bounded batch-stream interface, while the direct LAS route
 uses two-lane overlap, exact filtered output, and profile-guided selection. The
 remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   hardware-counter access was unavailable, so no roofline percentage is
-  claimed. Ordinal, locate, transformation, IQR, MAD, and sort Host gates are
-  green; the robust-statistics, sort, Morton, groupby, and returns/merge ASan
-  matrices are green. Sort, Morton, groupby, returns, divider, and splitter
+  claimed. Ordinal, locate, transformation, IQR, MAD, and sort host gates are
+  green; their ASan matrices are green. Transformation, IQR, and MAD now also
+  pass physical process and all-four-sanitizer gates, but clean end-to-end
+  measurements keep them host-selected standalone. Sort, Morton, groupby,
+  returns, divider, and splitter
   also pass their physical device properties, forced complete-process
   differentials, and memcheck/initcheck/racecheck/synccheck primitive gates.
   Exact artifact-set benchmarking now covers numbered multi-view writers.
@@ -345,8 +361,10 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   tile. B0006 supersedes that Morton diagnostic with a clean option-free gate:
   1.248x ordinary and 1.487x reverse at the 2,000,000-point threshold, and
   1.528x ordinary at 4,000,000 points, with exact artifacts and profile proof.
-  The 39-case color-interpolation host matrix is also
-  green. The 14-case randomize composition and 22-case stats matrices pass in
+  The 39-case color-interpolation matrix, its physical forced-CUDA lane, and
+  all four device sanitizers are also green; a negative clean end-to-end gate
+  keeps standalone selection on host. The 14-case randomize composition and
+  22-case stats matrices pass in
   Debug, Release, and ASan/UBSan. Locate, robust-statistics, sort, Morton,
   groupby, returns/merge, divider/splitter, color interpolation, randomize
   composition, and stats
@@ -360,8 +378,10 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   the physical 131,103-point property, and all four direct Compute Sanitizer
   tools. Exact dirty-tree complete-process diagnostics measure 1.260x pinned
   PDAL at 1,000,000 points over ten samples and 2.346x at 21,970,934 points;
-  a 36,772,046-point LAZ trial is exact at 2.375x. Its clean-tree selector gate
-  remains pending. Standalone forced CUDA stats and info lose to pinned PDAL at
+  a 36,772,046-point LAZ trial is exact at 2.375x. Clean B0007 supersedes the
+  selector diagnostic with option-free exact medians of 1.407x at 2M/three,
+  1.374x at 4M/two, and 1.263x at 16M/one, while all three below-threshold
+  controls remain on host. Standalone forced CUDA stats and info lose to pinned PDAL at
   21,970,934 points (0.468x and 0.859x), so they remain host-selected and are
   plan-residency/fusion targets rather than false GPU promotions.
   P2 has started with a planner-owned compact 2D/3D Morton cell table, exact
@@ -397,14 +417,14 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   Debug and Release. Two physical device-column properties, three extended
   all-feature process differentials, and a forced
   neighborhood-column-to-point-program differential are exact. Under
-  ASan/UBSan, 173 of 174 registered PDG tests pass and only the opt-in
-  local-corpus case is skipped; the complete 245-test sanitizer preset is
+  ASan/UBSan, 175 of 176 registered PDG tests pass and only the opt-in
+  local-corpus case is skipped; the complete 247-test sanitizer tree is
   green. The current neighborhood process matrices and
   both composed resident-region differentials pass with the sanitizer runtime
   loaded into oracle and candidate. CUDA Debug and Release compile the
   131,103-point radius, 8,323-point tiled-radius seam, and 4,099-point
   kNN/mean/distance/covariance/eigen properties plus forced process
-  differentials. CUDA Release passes 345 of 346 registrations on the physical
+  differentials. CUDA Release passes 347 of 348 registrations on the physical
   RTX 4090, including whole/tiled outlier and radialdensity, composed resident
   reuse, and direct-column-consumer differentials. All four Compute Sanitizer
   tools are clean for the shared grid/BVH spatial suite, scaled-radius and

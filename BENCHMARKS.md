@@ -526,3 +526,83 @@ D0041 accepts the threshold while preserving exact-envelope, disable,
 device-availability, and recoverable host fallbacks. This benchmark qualifies
 one additional catalog stage; it is not a claim that the remaining PDAL
 catalog is complete.
+
+## B0007 — Exact work-aware automatic CUDA expression statistics
+
+- Recorded: 2026-08-07 11:27:31 UTC
+- Commit: `4c0ecd490dd7536eed37432e0def72827b5babf5`; clean
+  `gpu-main`, pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090, driver 610.43.03,
+  CUDA 13.3, NVMe/ext4, CPU governor `powersave`
+- Mode/build: exact, option-free default selection, Release, GCC 16.1.1,
+  `-O3 -DNDEBUG`
+- Pipeline: LAS reader, `filters.expressionstats`, LAS writer
+- Protocol: two warmups followed by alternating oracle/candidate order,
+  frozen wall clock, and complete status/stdout/stderr/artifact comparison on
+  every invocation
+
+The selector is calibrated by both point count and expression count. The
+accepted boundary uses the cheapest supported predicates so that a favorable
+expression cannot hide CUDA startup, transfer, selection, radix, or
+publication costs. One expression selects CUDA from 16,000,000 points, two
+from 4,000,000, and three or more from 2,000,000. The corresponding
+just-below-boundary cases remain on the host without initializing CUDA.
+
+| Expressions | Points | Pinned PDAL median | PDG median | PDG/PDAL | Selection | Samples |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 3 | 1,000,000 | 0.644396 s | 0.658962 s | 0.978x | host control | 5 |
+| 3 | 2,000,000 | 1.224534 s | 0.870345 s | **1.407x** | automatic CUDA | 10 |
+| 2 | 2,000,000 | 1.005395 s | 1.020060 s | 0.986x | host control | 5 |
+| 2 | 4,000,000 | 1.931845 s | 1.406169 s | **1.374x** | automatic CUDA | 10 |
+| 1 | 8,000,000 | 2.937602 s | 2.947843 s | 0.997x | host control | 5 |
+| 1 | 16,000,000 | 5.782203 s | 4.576892 s | **1.263x** | automatic CUDA | 10 |
+
+All 114 warmup and measured process artifacts across the six reports match
+their paired oracle exactly. Output SHA-256 values are
+`6b686f2dc515e68b97610f41e579e5cb6e7cd2fd586d2d563ea6f7fc91b8bf57`
+at 1,000,000 points,
+`c727389a48b6a3f45dc0b1ec2ee84885913b6d43addb3f2be168b933701f9455`
+at 2,000,000,
+`894e6dc36d4d0bdcd621eb1c2a720f5506acf6162c86c8ceea7902cbcc7cf7ce`
+at 4,000,000,
+`5c5e121eb4d2fab38b9b8095c1775f8ddb1a5ed6f5708226e617fae6842e844e`
+at 8,000,000, and
+`a8781892e7b9336f4d1a7a5b51f9ac8ace26375302f48290d41595464fc56910`
+at 16,000,000.
+
+An option-free Nsight Systems 2026.1.3 trace at the 2,000,000-point,
+three-expression boundary proves that normal selection executes 16 batches
+and 48 predicate/histogram launches. All 1,008 recorded kernels total
+3.688035 ms. GPU memory operations total 3.166497 ms: H2D copies take
+2.478240 ms, memset takes 0.484385 ms, and D2H copies take 0.203872 ms. The
+profile also exposes the next residency target: 64 `cudaHostAlloc` calls take
+113.558469 ms and their matching frees take 17.702245 ms. Persistent pinned
+and device allocation pools, plus reuse of already-resident columns, therefore
+have more leverage than another predicate specialization. The same automatic
+boundary reports zero errors under Compute Sanitizer memcheck; the forced
+property and process lanes remain clean under all four Compute Sanitizer
+tools.
+
+Raw report SHA-256 values are:
+
+- `63202781550cbb6cb8d3e70f7c15fccfee009ca80b60952147886f09d244009d`
+  — `expressionstats-triple-simple-adklr-2m-auto-clean-4c0ecd490-10x.json`
+- `fbe590615b2c89732afd454c5e5f73138c467624e8db76bf63f45d1a50c51611`
+  — `expressionstats-double-simple-adklr-4m-auto-clean-4c0ecd490-10x.json`
+- `11f03504d1e40b11bca4ff48c991c946e9917de9eb6aef29baf93b124f8ba7c1`
+  — `expressionstats-single-adklr-16m-auto-clean-4c0ecd490-10x.json`
+- `0111953dca88ade79cc8712b4302b1344ff8c5ec1a5e6ef29067f6630a0b79c9`
+  — `expressionstats-triple-simple-adklr-1m-host-control-clean-4c0ecd490-5x.json`
+- `01ffd5d331e8e1700b59e9b7ac9758ee3f65525dafc6ac544cd7db11a24fd479`
+  — `expressionstats-double-simple-adklr-2m-host-control-clean-4c0ecd490-5x.json`
+- `16859624009c7c37c83b067e487b82e13a9bfae161d38b9db61d6837548924cf`
+  — `expressionstats-single-adklr-8m-host-control-clean-4c0ecd490-5x.json`
+
+The retained profile is
+`build/profiles/expressionstats-auto-2m-clean-4c0ecd490.nsys-rep` at SHA-256
+`a2ffd2b30aa601631381e97e0c9832fa3e3a017580ef79f8c1f1e4785d91c5f4`.
+D0043 accepts the work curve while preserving the exact runtime envelope,
+cardinality guards, explicit disable, unavailable-device, and transactional
+host fallbacks. This is the seventh automatically GPU-qualified filter, not a
+catalog-completion claim.

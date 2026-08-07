@@ -33,9 +33,11 @@ against the reference compiler and GPU.
 
 CUDA execution is force/require-only through
 `PDG_EXPERIMENTAL_CUDA_HYBRID` or `PDG_REQUIRE_CUDA_HYBRID`. A transformation
-region is excluded from automatic CUDA selection until its RTX 4090 process
-differentials, all four Compute Sanitizer tools, and a same-machine break-even
-matrix pass.
+region remains excluded from automatic standalone selection. Its RTX 4090
+process differentials and all four Compute Sanitizer tools now pass, but the
+clean complete-process break-even matrix is negative or effectively tied.
+The exact affine kernel is retained for a resident/fused coordinate region
+that can amortize allocation, transfer, and PointView publication.
 
 ## Verification
 
@@ -46,4 +48,11 @@ multi-block affine launch. A nine-case complete-process matrix covers identity,
 mixed affine coefficients, a 198,975-point multi-stream-batch input, full
 projective division, an assign/predicate chain, empty input, inverse fallback,
 SRS override fallback, and matrix-file fallback. The same matrix is in the
-ASan/UBSan workflow.
+ASan/UBSan workflow. Forced affine process forms and the direct property report
+zero errors or hazards under memcheck, initcheck, racecheck, and synccheck.
+
+Clean commit `bd5841356` records exact CUDA at 0.357x pinned PDAL for 250,000
+points and 0.851x for 4,000,000. A one-shot 21,970,934-point run reaches only
+1.008x, below the automatic-selection margin, while the native host path is
+0.883x there. D0042 therefore accepts the implementation and its negative
+standalone gate without presenting the near tie as a product acceleration.

@@ -1596,3 +1596,82 @@ their historical text.
   catalog-wide completion contract: 22 implemented CUDA filter envelopes still
   await qualification, and the remaining stage/I/O families still require
   native implementations or accepted GPU-inapplicability decisions.
+
+## D0042 — Qualify exact map/selection kernels but reject losing standalone round trips
+
+- Date: 2026-08-07
+- Status: accepted; extends D0015, D0016, and D0024
+- Context: Transformation, IQR, MAD, and color interpolation had exact host
+  stages and compiled CUDA kernels, but describing them as pending hardware
+  work understated their implementation and describing them as accelerated
+  would have ignored transfer, allocation, PointView, GDAL, and writer costs.
+  Their value must be decided by complete PDAL processes, including automatic
+  color-range calculation and output publication, rather than isolated kernel
+  time.
+- Decision: Physically qualify the existing exact device envelopes and retain
+  their force/require gates for differential and resident-plan work. Keep all
+  four stages host-selected in standalone default pipelines because clean
+  complete-process trials do not establish a material CUDA win. Preserve their
+  device implementations as composable operations for a future resident region
+  that amortizes allocations and avoids host round trips. Reopen automatic
+  selection only after such a region has its own clean break-even matrix.
+- Evidence: On the RTX 4090, the 131,103-point color-map, affine-transform,
+  and robust-statistics properties match host bits/bytes, and each relevant
+  unit plus forced complete-process lane reports zero errors or hazards under
+  memcheck, initcheck, racecheck, and synccheck. Clean commit `bd5841356`
+  records exact color interpolation at 0.345x pinned PDAL for 250,000 explicit-
+  range points and 0.787x for 21,970,934; automatic range is 0.756x at
+  4,000,000 and 0.873x at 21,970,934. Affine transformation is 0.357x at
+  250,000, 0.851x at 4,000,000, and only 1.008x in a one-shot 21,970,934-point
+  trial; its exact native host path is 0.883x there. IQR is 0.349x at 250,000,
+  0.799x at 4,000,000, and 0.951x at 21,970,934. MAD is 0.801x at 4,000,000
+  and 0.949x at 21,970,934. Every recorded output is byte-identical to its
+  paired oracle.
+- Consequences: These are implemented, physically validated CUDA building
+  blocks, not missing kernels and not product speedups. Default users retain
+  the faster exact host path. The immediate optimization target is persistent
+  allocation and cross-stage device residency; no threshold is inferred from
+  a one-shot near tie.
+
+## D0043 — Automatically select expression statistics by measured work
+
+- Date: 2026-08-07
+- Status: accepted; extends D0039 and D0042
+- Context: D0039 established exact physical expression histograms and a
+  positive large-input signal, but its original one-million-point,
+  three-expression diagnostic did not bound cheaper supported programs. A
+  point-count-only threshold would select CUDA for a single cheap predicate
+  while startup, pinned allocation, transfer, radix, and publication still
+  cost more than the host implementation. Conversely, keeping the path
+  force-only would withhold repeatable exact wins from ordinary pipelines.
+- Decision: For a linear local LAS/LAZ reader, exact LAS writer, known
+  cardinality, and cardinality-preserving stages before the histogram, select
+  the exact CUDA expressionstats stage at 16,000,000 points for one expression,
+  4,000,000 for two, and 2,000,000 for three or more. Read only the fixed LAS
+  header to obtain the count, cap it by the reader `count` option, and do not
+  infer cardinality across `start`, filters, partitions, or unproved stages.
+  Unknown counts, zero expressions, unsupported predicates/targets, explicit
+  disable, absent devices, or recoverable CUDA failure retain the host or
+  unchanged-PDAL path. Avoid device-program compilation and point-id staging
+  when CUDA is not requested.
+- Evidence: Clean benchmark B0007 at commit `4c0ecd490` uses option-free
+  selection and the cheapest supported predicates. Ten-sample medians are
+  1.407x pinned PDAL at 2,000,000 points for three predicates, 1.374x at
+  4,000,000 for two, and 1.263x at 16,000,000 for one. Matching controls below
+  each boundary stay on host and are 0.978x at 1,000,000/three, 0.986x at
+  2,000,000/two, and 0.997x at 8,000,000/one. All 114 process artifacts are
+  byte-identical. An option-free trace records 3.688035 ms of kernels and
+  3.166497 ms of device memory operations at the two-million-point boundary;
+  64 pinned allocations consume 113.558469 ms, identifying allocation reuse
+  and resident columns as the next target. The automatic path reports zero
+  memcheck errors, while the direct/forced suite remains clean under all four
+  Compute Sanitizer tools. Final aggregate gates pass 246 executions plus one
+  opt-in skip in 247 Host Debug registrations, 347 plus the skip in 348 CUDA
+  Release registrations, and 246 plus the skip under ASan/UBSan. The separate
+  leak lane passes 175 plus the skip in 176 PDG-labelled registrations, and
+  PDAL's published network-enabled procedure passes 142/142.
+- Consequences: `filters.expressionstats` becomes the seventh automatically
+  GPU-qualified filter in the configured catalog. Twenty-one implemented CUDA
+  filter envelopes still await a positive automatic/resident gate, and the
+  unimplemented catalog remains open. The result is a measured product path,
+  not permission to call the broader PDAL port complete.

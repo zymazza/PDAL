@@ -50,9 +50,9 @@ artifact is byte-identical to upstream on the RTX 4090. That pipeline is clean
 under memcheck, initcheck, racecheck, and synccheck, and its matrix/composition
 are clean under ASan/UBSan with leak detection.
 
-The complete current gates pass 244 executions plus one opt-in corpus skip in
-245 Host Debug registrations, 345 plus the same skip in 346 physical CUDA
-Release registrations, a green 245-test ASan/UBSan preset (244 executions plus
+The complete current gates pass 246 executions plus one opt-in corpus skip in
+247 Host Debug registrations, 347 plus the same skip in 348 physical CUDA
+Release registrations, a green 247-test ASan/UBSan tree (246 executions plus
 the skip), and all 142 published PDAL tests. This is correctness and residency evidence,
 not a speed claim. Automatic selection remains disabled until a same-machine,
 complete-process break-even matrix passes on real ALS, TLS, and mixed-density
