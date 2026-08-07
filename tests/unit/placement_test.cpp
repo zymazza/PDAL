@@ -625,6 +625,10 @@ TEST(PlanPlacementModel,
     EXPECT_EQ(placement.configuredDeviceLaneCount, 2U);
     EXPECT_EQ(placement.activeDeviceLaneCount, 2U);
     EXPECT_EQ(placement.peakDeviceBytes, schedule.peakLaneBytes);
+    const std::size_t untiledDeviceBytes =
+        Points * (PhysicalRecordBytes + plan.summary().peakDeviceBytesPerPoint);
+    EXPECT_EQ(placement.untiledDeviceBytes, untiledDeviceBytes);
+    EXPECT_GT(placement.untiledDeviceBytes, placement.peakDeviceBytes);
     ASSERT_EQ(placement.boundaries.size(), 4U);
     for (const pdg::PlacementBoundaryEstimate& boundary : placement.boundaries)
     {
@@ -657,6 +661,19 @@ TEST(PlanPlacementModel,
                   constrained.deviceMemoryBudgetBytes);
     }
 
+    pdg::PlacementRequest naturallyTiled = request;
+    naturallyTiled.deviceMemoryBudgetBytes = schedule.peakLaneBytes;
+    const pdg::PlanPlacementEstimate tiled =
+        pdg::evaluatePlanPlacement(plan, naturallyTiled,
+                                   {.hostToDeviceNanosecondsPerByte = 1.0,
+                                    .deviceToHostNanosecondsPerByte = 1.0,
+                                    .packingNanosecondsPerByte = 1.0});
+    EXPECT_EQ(tiled.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(tiled.selectedRegionCount, 2U);
+    EXPECT_EQ(tiled.peakDeviceBytes, schedule.peakLaneBytes);
+    EXPECT_EQ(tiled.untiledDeviceBytes, untiledDeviceBytes);
+    EXPECT_GT(tiled.untiledDeviceBytes, naturallyTiled.deviceMemoryBudgetBytes);
+
     constexpr std::size_t SmallPoints = 64U;
     pdg::PlacementRequest oneTile = request;
     oneTile.stageInputPointCounts.assign(plan.stages().size(), SmallPoints);
@@ -673,6 +690,8 @@ TEST(PlanPlacementModel,
     EXPECT_EQ(oneTilePlacement.peakDeviceBytes,
               PhysicalRecordBytes * SmallPoints +
                   plan.estimatedDeviceBytes(SmallPoints));
+    EXPECT_EQ(oneTilePlacement.untiledDeviceBytes,
+              oneTilePlacement.peakDeviceBytes);
 }
 
 TEST(PlanPlacementModel, KeepsMemoryInfeasibleRegionOnHost)

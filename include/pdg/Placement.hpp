@@ -187,6 +187,10 @@ struct PlacementEstimate
     std::size_t stageResultBytes = 0;
     std::size_t synchronizationCount = 0;
     std::size_t peakDeviceBytes = 0;
+    // One-lane whole-view allocation for the concrete executor. This remains
+    // zero for the calibration-default model and is diagnostic evidence that
+    // a selected bounded schedule is genuinely required by its VRAM budget.
+    std::size_t untiledDeviceBytes = 0;
     std::size_t configuredDeviceLaneCount = 0;
     std::size_t activeDeviceLaneCount = 0;
     std::vector<PlacementBoundaryEstimate> boundaries;
@@ -222,6 +226,7 @@ struct PlanPlacementEstimate
     std::size_t stageResultBytes = 0;
     std::size_t synchronizationCount = 0;
     std::size_t peakDeviceBytes = 0;
+    std::size_t untiledDeviceBytes = 0;
     std::size_t configuredDeviceLaneCount = 0;
     std::size_t activeDeviceLaneCount = 0;
     std::vector<PlacementBoundaryEstimate> boundaries;

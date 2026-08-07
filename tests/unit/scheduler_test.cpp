@@ -26,6 +26,8 @@ TEST(TiledScheduler, UsesFixedBoundedDefaultsWithoutAutotuning)
                                     .tileItems = 100U});
         EXPECT_EQ(schedule.configuredLaneCount, lanes);
         EXPECT_EQ(schedule.activeLaneCount, lanes);
+        EXPECT_EQ(schedule.itemCount, 1000U);
+        EXPECT_EQ(schedule.tileItemCapacity, 100U);
         EXPECT_EQ(schedule.tileCount, 10U);
         EXPECT_EQ(schedule.laneReuseCount, 10U - lanes);
     }
@@ -64,11 +66,15 @@ TEST(TiledScheduler, BoundsExplicitSweepAndSmallInputs)
     const pdg::TiledSchedule empty = pdg::makeTiledSchedule(
         {.itemCount = 0U, .tileItems = 100U, .requestedLanes = 6U});
     EXPECT_EQ(empty.tileCount, 0U);
+    EXPECT_EQ(empty.itemCount, 0U);
+    EXPECT_EQ(empty.tileItemCapacity, 100U);
     EXPECT_EQ(empty.activeLaneCount, 0U);
     EXPECT_EQ(empty.configuredLaneCount, 6U);
     const pdg::TiledSchedule one = pdg::makeTiledSchedule(
         {.itemCount = 99U, .tileItems = 100U, .requestedLanes = 6U});
     EXPECT_EQ(one.tileCount, 1U);
+    EXPECT_EQ(one.itemCount, 99U);
+    EXPECT_EQ(one.tileItemCapacity, 100U);
     EXPECT_EQ(one.activeLaneCount, 1U);
 }
 

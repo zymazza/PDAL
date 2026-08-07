@@ -1035,9 +1035,17 @@ overrides outside `[2, 6]`, arithmetic overflow, and a budget unable to hold
 one lane fail before launch.
 
 B0010/D0053 fix the current default at two lanes for every implemented class.
-This does not satisfy V5/E3: closure still requires a natural corpus whose
-working set exceeds the planner budget and a tiled-versus-untiled Tier-N
-comparison. Forced tiling is only scheduler validation.
+Compact forced tiling is only scheduler validation. D0060 supplies the natural
+V5/E3 gate for the generic resident point-program executor: the hash-pinned
+21,970,934-point working set is 1,757,674,720 bytes, exceeds a lower-only
+268,435,456-byte planner budget, and executes in 168 fixed 131,072-point tiles
+with a 20,971,520-byte two-lane peak. Stats must report the input cardinality,
+tile capacity, full-view bytes, budget, planned/observed peak, and lane reuse.
+The complete artifact, streams, diagnostics, and exit status match pinned PDAL
+standard-mode whole-view execution exactly. An oversized internal validation
+budget must fail before writer execution. This satisfies V5/E3 for the generic
+resident load only; neighborhood and adaptive-kNN tiled residency remain part
+of V2/V3 and their own stage-family gates.
 
 ## P1.5 placement-model lane
 

@@ -2528,3 +2528,60 @@ their historical text.
   the unchanged 52/52 frozen-matrix result. The next bounded load is natural
   over-budget V5 tiling through the same resident interface; no stage port or
   coefficient change follows from this decision.
+
+## D0060 — Qualify natural over-budget resident tiling
+
+- Date: 2026-08-07
+- Status: accepted generic-resident V5 checkpoint; V5 and E3 are satisfied;
+  neighborhood tiling, D4, and P1.5 remain open
+- Context: D0058 executed a large mixed pipeline in fixed 131,072-point tiles,
+  but its normal 75%-of-free-VRAM budget could also hold the hypothetical
+  whole-view working set. That proved reuse and exact host boundaries, not
+  V5's required condition that tiling is necessary under the selected planner
+  budget. Running an additional whole-view CUDA lane would require a
+  1.76-GB pinned/device allocation merely to duplicate the pinned PDAL
+  whole-view oracle, increasing machine risk without strengthening default
+  compatibility.
+- Decision: Report the scheduler's input cardinality and tile capacity, and
+  report `untiled_device_bytes` as one hypothetical whole-view PointView lane:
+  point count times the sum of physical record stride and the planner's
+  plan-wide resident liveness/index high-water mark. This is diagnostic only;
+  selected placement continues to use the bounded active-lane peak.
+- Decision: Add the internal
+  `PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES` validation control. It is consulted
+  only after the calibrated direct executor declines and every candidate
+  region passes the generic resident rewrite envelope. The value must be a
+  positive integer no greater than the normal free-VRAM-derived budget. It
+  changes the generic placement request and the same planner budget passed to
+  preflight/execution; it never changes production defaults, coefficients,
+  tile size, lane policy, or the direct path. Invalid values fail before writer
+  execution.
+- Decision: Use pinned PDAL standard-mode execution as V5's untiled reference.
+  This chain is deterministic and exact, so the process gate requires complete
+  byte, stdout, stderr, and exit-status identity, which is stronger than E3's
+  Tier-N tolerance. This closes V5/E3 for the generic resident point-program
+  machinery only; it does not qualify shared-index neighborhood or kNN tiling.
+- Evidence: The hash-pinned 790,953,999-byte, 21,970,934-point LAS from D0057
+  runs two assign/ferry regions around seeded `filters.randomize` with a
+  268,435,456-byte planner budget. The reported one-lane untiled working set is
+  1,757,674,720 bytes. The selected schedule uses 168 tiles of 131,072 points,
+  two configured/active lanes, 166 lane reuses, and a 20,971,520-byte
+  predicted and observed peak. All four boundary predictions match execution,
+  preflight is accepted, and the output hash
+  `d1788a838a2518147534fc4d89419b555f0e719e9eebdf73ce66496ab7431870`
+  matches pinned PDAL. Two clean runs take 79.11 and 79.40 seconds; these are
+  validation timings, not B1/B2 evidence. An oversized validation budget is
+  rejected without replacing a sentinel output, while the direct calibrated
+  control ignores that generic-only variable and remains exact in 10.55
+  seconds. V7 remains the host negative control in 0.67 seconds. The focused
+  placement/scheduler lane passes 29/29 in Host Debug, 32/32 with the three
+  resident CUDA context tests on the physical RTX 4090, and 40/40 under the
+  leak-disabled ASan/UBSan build. The three context tests are clean under
+  Compute Sanitizer memcheck, initcheck, racecheck, and synccheck; the frozen
+  calibration audit remains 52/52.
+- Consequences: The natural budget inequality is explicit:
+  `peak_device_bytes <= budget < untiled_device_bytes`, and E3 is closed with
+  an exact untiled oracle. No benchmark, coefficient, public coverage, or
+  automatic-selection claim follows. The next bounded slice completes V1's
+  cardinality-changing expression case through resident machinery; V2/V3
+  still require the resident shared-index interfaces.

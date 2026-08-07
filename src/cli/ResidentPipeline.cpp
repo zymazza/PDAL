@@ -19,8 +19,10 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -43,12 +45,34 @@ using Json = nlohmann::json;
 constexpr std::size_t ResidentTilePoints = 131072U;
 constexpr std::size_t DefaultLasOutputRecordBytes = 36U;
 constexpr std::uintmax_t MaximumPipelineBytes = 16U * 1024U * 1024U;
+constexpr std::string_view ResidentValidationBudgetEnvironment =
+    "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES";
 
 struct LasHeaderFacts
 {
     std::size_t pointCount = 0;
     std::size_t recordBytes = 0;
 };
+
+std::optional<std::size_t>
+residentValidationBudgetOverride(std::size_t defaultBudgetBytes)
+{
+    const char* configured =
+        std::getenv(ResidentValidationBudgetEnvironment.data());
+    if (!configured)
+        return std::nullopt;
+    const std::string_view text(configured);
+    std::size_t value = 0U;
+    const auto [end, error] =
+        std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() || !value ||
+        value > defaultBudgetBytes)
+        throw std::invalid_argument(
+            std::string(ResidentValidationBudgetEnvironment) +
+            " must be a positive integer no greater than the default "
+            "resident VRAM budget");
+    return value;
+}
 
 template <typename T>
 T readLittleEndian(const std::array<char, 375>& bytes, std::size_t offset)
@@ -327,7 +351,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const ResidentPipelineRewrite& rewrite,
                const ExecutionStatsSnapshot& actual,
                const DirectResidentLasResult* direct,
-               const TiledSchedule* residentSchedule)
+               const TiledSchedule* residentSchedule,
+               std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
                    {"unavailable_reason",
@@ -340,6 +365,9 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             runtime.request.boundaryExecutionFacts.empty()
                 ? "calibration_default"
                 : "executor_declared";
+        placement["validation_budget_override_bytes"] =
+            validationBudgetOverride ? Json(*validationBudgetOverride)
+                                     : Json(nullptr);
         placement["choice"] = placementChoiceName(estimate.choice);
         placement["reason"] = placementReasonName(estimate.reason);
         placement["selected_region_count"] = estimate.selectedRegionCount;
@@ -355,6 +383,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"stage_result_bytes", estimate.stageResultBytes},
             {"synchronization_count", estimate.synchronizationCount},
             {"peak_device_bytes", estimate.peakDeviceBytes},
+            {"untiled_device_bytes", estimate.untiledDeviceBytes},
             {"configured_device_lane_count",
              estimate.configuredDeviceLaneCount},
             {"active_device_lane_count", estimate.activeDeviceLaneCount},
@@ -587,6 +616,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"schedule",
              {{"pipeline_class", "fused_point_program"},
               {"tile_count", schedule.tileCount},
+              {"item_count", schedule.itemCount},
+              {"tile_item_capacity", schedule.tileItemCapacity},
               {"configured_lane_count", schedule.configuredLaneCount},
               {"active_lane_count", schedule.activeLaneCount},
               {"lane_reuse_count", schedule.laneReuseCount},
@@ -616,6 +647,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"schedule",
              {{"pipeline_class", "fused_point_program"},
               {"tile_count", residentSchedule->tileCount},
+              {"item_count", residentSchedule->itemCount},
+              {"tile_item_capacity", residentSchedule->tileItemCapacity},
               {"configured_lane_count", residentSchedule->configuredLaneCount},
               {"active_lane_count", residentSchedule->activeLaneCount},
               {"lane_reuse_count", residentSchedule->laneReuseCount},
@@ -844,6 +877,7 @@ int runResidentPipeline(int argc, char** argv)
         }
 
         ExecutionObservationScope observation;
+        std::optional<std::size_t> validationBudgetOverride;
         std::optional<DirectResidentLasResult> direct;
         if (runtime.available())
             direct =
@@ -852,6 +886,11 @@ int runResidentPipeline(int argc, char** argv)
         if (!direct && runtime.available() && runtimeFacts && profile &&
             residentPointViewExecutorSupports(*pipelineText, plan))
         {
+            validationBudgetOverride = residentValidationBudgetOverride(
+                runtimeFacts->deviceMemoryBudgetBytes);
+            if (validationBudgetOverride)
+                runtimeFacts->deviceMemoryBudgetBytes =
+                    *validationBudgetOverride;
             runtimeFacts->boundaryExecutionFacts =
                 residentPointViewBoundaryFacts(plan, pointRecordBytes);
             runtimeFacts->executorLaneCount =
@@ -957,7 +996,8 @@ int runResidentPipeline(int argc, char** argv)
                 statsDestination,
                 statsJson(plan, runtime, profile, rewrite, actual,
                           direct ? &*direct : nullptr,
-                          residentSchedule ? &*residentSchedule : nullptr)))
+                          residentSchedule ? &*residentSchedule : nullptr,
+                          validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;
     }

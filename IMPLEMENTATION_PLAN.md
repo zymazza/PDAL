@@ -604,14 +604,18 @@ Immediate next slice, test first:
    observed crossings, lane count, and peak VRAM now agree and E2 is satisfied;
    the generic compute residual remains explicitly uncalibrated, so D4 stays
    open.
-4. Next, force natural over-budget V5 tiling through the same resumable
-   interface and compare it with the untiled reference under E3. Retain V7 as
-   the host negative control and the direct terminal bridge as the calibrated
-   no-host-boundary control.
+4. D0060 forces natural over-budget V5 tiling through the same resumable
+   interface. The 21,970,934-point full working set exceeds a lower-only
+   256-MiB validation budget while the fixed two-lane tiled peak fits; its
+   exact output matches the pinned PDAL standard-mode untiled reference. V5
+   and E3 are satisfied without changing production defaults or neighborhood
+   coverage.
+5. Next, complete V1's cardinality-changing expression case through the
+   resident interface, retaining V7 as the host negative control and the
+   direct terminal bridge as the calibrated no-host-boundary control.
 
-After that, complete V1's cardinality-changing expression case, V2, V3, V5,
-V6, E1–E4, E6, E7, and B1/B2. No catalog-wide stage port may bypass this
-interface.
+After that, complete V2, V3, V6, E1, E4, E6, E7, and B1/B2. No catalog-wide
+stage port may bypass this interface.
 
 ## P2 — Shared spatial engine and feature family
 

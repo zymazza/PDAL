@@ -157,6 +157,7 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
     estimate.layoutComplete = true;
     std::vector<std::size_t> packingStagingBytes(stageCount, 0U);
     std::size_t executorStagingBytes = 0U;
+    std::size_t executorStagingBytesPerPoint = 0U;
     std::size_t executorItemCount = 0U;
     std::size_t executorTileItems = 0U;
     bool hasDeviceStage = false;
@@ -253,6 +254,9 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                     "placement executor tile capacities must match");
             executorTileItems = capacity;
             executorItemCount = (std::max)(executorItemCount, points);
+            executorStagingBytesPerPoint =
+                (std::max)(executorStagingBytesPerPoint,
+                           executionFact->deviceStagingBytesPerPoint);
             executorStagingBytes =
                 (std::max)(executorStagingBytes,
                            checkedProduct(
@@ -420,6 +424,11 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
         estimate.configuredDeviceLaneCount = schedule.configuredLaneCount;
         estimate.activeDeviceLaneCount = schedule.activeLaneCount;
         estimate.peakDeviceBytes = schedule.peakLaneBytes;
+        estimate.untiledDeviceBytes = checkedProduct(
+            checkedAdd(plan.summary().peakDeviceBytesPerPoint,
+                       executorStagingBytesPerPoint,
+                       "placement untiled byte estimate overflows"),
+            executorItemCount, "placement untiled byte estimate overflows");
     }
     estimate.deviceMemoryFeasible =
         hasDeviceStage &&
@@ -596,6 +605,9 @@ evaluatePlanPlacement(const Plan& plan, const PlacementRequest& request,
             result.peakDeviceBytes =
                 (std::max)(result.peakDeviceBytes,
                            selectedRegion.estimate.peakDeviceBytes);
+            result.untiledDeviceBytes =
+                (std::max)(result.untiledDeviceBytes,
+                           selectedRegion.estimate.untiledDeviceBytes);
             result.configuredDeviceLaneCount =
                 (std::max)(result.configuredDeviceLaneCount,
                            selectedRegion.estimate.configuredDeviceLaneCount);

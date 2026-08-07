@@ -17,6 +17,7 @@ import tempfile
 SKIP = 77
 GIB = 1024 * 1024 * 1024
 MAX_V4_SOURCE_BYTES = GIB
+V5_VALIDATION_BUDGET_BYTES = 256 * 1024 * 1024
 
 
 def fused_chain():
@@ -300,7 +301,7 @@ def fixed_direct_scheduler_environment():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("direct", "v4", "v7"))
+    parser.add_argument("mode", choices=("direct", "v4", "v5", "v7"))
     parser.add_argument("pdg", type=pathlib.Path)
     parser.add_argument("oracle", type=pathlib.Path)
     parser.add_argument("small_input", type=pathlib.Path)
@@ -371,18 +372,132 @@ def main():
             large_input, actual_hash, expected_hash)
         swap_used_before = preflight_large_case(large_input, root)
 
+        if args.mode == "v5":
+            tiled = root / "tiled"
+            tiled.mkdir()
+            environment = os.environ.copy()
+            environment.pop("PDG_CUDA_SCHEDULER_LANES", None)
+            environment.pop("PDG_CUDA_CHUNK_POINTS", None)
+            environment["PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES"] = str(
+                V5_VALIDATION_BUDGET_BYTES)
+            candidate, stats, candidate_output, oracle_output, oracle_pipeline = (
+                run_case(args.pdg, args.oracle, large_input, tiled, True,
+                         environment))
+            placement = stats["placement"]
+            assert placement["available"] is True, placement
+            assert placement["choice"] == "device", placement
+            assert placement["boundary_accounting_model"] == (
+                "executor_declared"), placement
+            assert placement["validation_budget_override_bytes"] == (
+                V5_VALIDATION_BUDGET_BYTES), placement
+            assert placement["selected_region_count"] == 2, placement
+            predicted = placement["predicted"]
+            assert predicted["untiled_device_bytes"] > (
+                V5_VALIDATION_BUDGET_BYTES), predicted
+            assert predicted["peak_device_bytes"] <= (
+                V5_VALIDATION_BUDGET_BYTES), predicted
+
+            execution = stats["execution"]
+            assert execution["executor"] == (
+                "planner_resident_boundary_batch"), execution
+            assert (
+                execution["selected_device_calibration_matches_executor"]
+                is False
+            ), execution
+            assert execution["rewrite_executable"] is True, execution
+            assert execution["resident_preflight"]["attempted"] is True
+            assert execution["resident_preflight"]["accepted"] is True
+            assert execution["selected_regions"] == [0, 1], execution
+            assert_boundary_accounting(placement, execution)
+            schedule = execution["schedule"]
+            point_count = las_point_count(large_input)
+            expected_tiles = (
+                point_count + schedule["tile_item_capacity"] - 1
+            ) // schedule["tile_item_capacity"]
+            assert schedule["item_count"] == point_count, schedule
+            assert schedule["tile_item_capacity"] == 131_072, schedule
+            assert schedule["tile_count"] == expected_tiles == 168, schedule
+            assert schedule["configured_lane_count"] == 2, schedule
+            assert schedule["active_lane_count"] == 2, schedule
+            assert schedule["lane_reuse_count"] == 166, schedule
+            assert schedule["memory_limited"] is False, schedule
+            assert schedule["memory_budget_bytes"] == (
+                V5_VALIDATION_BUDGET_BYTES), schedule
+            assert 0 < schedule["observed_peak_lane_bytes"] <= schedule[
+                "peak_lane_bytes"], schedule
+            assert schedule["peak_lane_bytes"] == predicted[
+                "peak_device_bytes"], (schedule, predicted)
+            assert predicted["configured_device_lane_count"] == schedule[
+                "configured_lane_count"], (schedule, predicted)
+            assert predicted["active_device_lane_count"] == schedule[
+                "active_lane_count"], (schedule, predicted)
+
+            reference = run([
+                str(args.oracle), "pipeline", str(oracle_pipeline),
+            ])
+            assert_exact(candidate, reference, candidate_output, oracle_output)
+
+            protected = tiled / "invalid-budget.las"
+            protected.write_bytes(b"pdg v5 invalid-budget sentinel\n")
+            protected_digest = sha256(protected)
+            invalid_pipeline = write_pipeline(
+                tiled / "invalid-budget.json", large_input, protected, True)
+            invalid_environment = os.environ.copy()
+            invalid_environment.pop("PDG_CUDA_SCHEDULER_LANES", None)
+            invalid_environment.pop("PDG_CUDA_CHUNK_POINTS", None)
+            invalid_environment["PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES"] = str(
+                (1 << 64) - 1)
+            rejected = run([
+                str(args.pdg), "resident", str(invalid_pipeline),
+            ], invalid_environment)
+            assert rejected.returncode != 0, rejected
+            assert "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES" in rejected.stderr, (
+                rejected)
+            assert sha256(protected) == protected_digest
+
+            print(json.dumps({
+                "v5": {
+                    "point_count": point_count,
+                    "tile_count": schedule["tile_count"],
+                    "tile_item_capacity": schedule["tile_item_capacity"],
+                    "configured_lane_count": schedule[
+                        "configured_lane_count"],
+                    "active_lane_count": schedule["active_lane_count"],
+                    "lane_reuse_count": schedule["lane_reuse_count"],
+                    "memory_budget_bytes": schedule["memory_budget_bytes"],
+                    "peak_lane_bytes": schedule["peak_lane_bytes"],
+                    "observed_peak_lane_bytes": schedule[
+                        "observed_peak_lane_bytes"],
+                    "untiled_device_bytes": predicted[
+                        "untiled_device_bytes"],
+                    "output_sha256": sha256(candidate_output),
+                }
+            }, sort_keys=True))
+
+            memory_after = linux_memory_bytes()
+            swap_used_after = (
+                memory_after["SwapTotal"] - memory_after["SwapFree"])
+            assert swap_used_after <= swap_used_before + 256 * 1024 * 1024, (
+                swap_used_before, swap_used_after)
+            return 0
+
         if args.mode == "direct":
             direct = root / "direct"
             direct.mkdir()
+            direct_environment = fixed_direct_scheduler_environment()
+            direct_environment[
+                "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES"] = str((1 << 64) - 1)
             candidate, stats, candidate_output, oracle_output, oracle_pipeline = (
                 run_case(args.pdg, args.oracle, large_input, direct, False,
-                         fixed_direct_scheduler_environment()))
+                         direct_environment))
             placement = stats["placement"]
             assert placement["available"] is True, placement
             assert placement["choice"] == "device", placement
             assert placement["selected_region_count"] == 1, placement
             assert placement["boundary_accounting_model"] == (
                 "calibration_default"), placement
+            assert placement["validation_budget_override_bytes"] is None, (
+                placement)
             assert [region["selected"] for region in placement["regions"]] == [
                 True]
 

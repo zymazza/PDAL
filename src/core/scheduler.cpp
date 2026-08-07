@@ -47,6 +47,8 @@ TiledSchedule makeTiledSchedule(const TiledScheduleRequest& request)
             "scheduler lane count must be zero or in [2, 6]");
 
     TiledSchedule result;
+    result.itemCount = request.itemCount;
+    result.tileItemCapacity = request.tileItems;
     result.configuredLaneCount = request.requestedLanes
                                      ? request.requestedLanes
                                      : fixedLaneCount(request.pipelineClass);

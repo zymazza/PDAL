@@ -99,7 +99,7 @@ set_tests_properties(pdg_resident_pipeline_process
     PROPERTIES LABELS "pdg;unit;resident;process")
 
 if(PDG_ENABLE_CUDA)
-    foreach(validation IN ITEMS v7 v4 direct)
+    foreach(validation IN ITEMS v7 v4 v5 direct)
         add_test(NAME pdg_resident_placement_${validation}_gpu
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/resident_placement_gpu_test.py

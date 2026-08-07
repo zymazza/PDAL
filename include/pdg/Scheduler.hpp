@@ -34,6 +34,8 @@ struct TiledScheduleRequest
 
 struct TiledSchedule
 {
+    std::size_t itemCount = 0;
+    std::size_t tileItemCapacity = 0;
     std::size_t tileCount = 0;
     std::size_t configuredLaneCount = 0;
     std::size_t activeLaneCount = 0;
