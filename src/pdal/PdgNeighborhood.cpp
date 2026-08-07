@@ -325,6 +325,10 @@ bool tryCudaRadiusOutput(PointView& view, double radius,
             if (requireTiling && stats.tileCount < 2U)
                 throw std::runtime_error(
                     "required spatial tiled radius execution did not occur");
+            if (schedulerOverride &&
+                stats.executionLaneCount != schedulerOverride)
+                throw std::runtime_error(
+                    "requested CUDA scheduler lane count was not active");
             return true;
         }
 
