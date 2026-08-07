@@ -596,13 +596,18 @@ Immediate next slice, test first:
 2. D0058 preflights the exact graph/layout/schedule, allocates both packed
    lanes, and probes their planned column high-water sequence before writer
    execution; rejection runs the untouched host JSON.
-3. The V4 `filters.randomize` load is exact and reports four stable-ID physical
-   crossings. Its generic full-record executor remains explicitly mismatched
-   with the frozen D4 boundary terms, so E2 remains open.
-4. Next, align the D4 terms with the executor and require predicted and observed
-   crossings to agree before calling E2 closed; retain the direct terminal
-   bridge as the no-boundary control, then proceed to natural over-budget V5
-   tiling.
+3. D0059 gives the generic full-record executor a complete stable-ID fact table
+   for transfer, pack/repack, staging bytes, and the D3-fixed lane width without
+   changing the frozen direct-LAS formula. Its VRAM estimate uses the shared
+   scheduler's active-width rule and the planner's plan-wide liveness peak;
+   unsupported rewrite envelopes never receive its facts. V4's predicted and
+   observed crossings, lane count, and peak VRAM now agree and E2 is satisfied;
+   the generic compute residual remains explicitly uncalibrated, so D4 stays
+   open.
+4. Next, force natural over-budget V5 tiling through the same resumable
+   interface and compare it with the untiled reference under E3. Retain V7 as
+   the host negative control and the direct terminal bridge as the calibrated
+   no-host-boundary control.
 
 After that, complete V1's cardinality-changing expression case, V2, V3, V5,
 V6, E1–E4, E6, E7, and B1/B2. No catalog-wide stage port may bypass this

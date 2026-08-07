@@ -1148,10 +1148,18 @@ predicted transfer bytes, predicted packing bytes, observed transfer bytes, and
 observed bytes processed by explicit pack/repack operations. Packing bytes must
 not be copied or inferred from transfer volume. Aggregate directional sums must
 reproduce the planner and executor totals. Until
-`boundary_accounting_matches_prediction` is true for
-the selected executor, the test may establish the V4 validation load but must
-not close E2 or D4. The 21,970,934-point exact differential is serialized and
-retains the RAM, VRAM, disk, source-size, and swap-growth guards.
+`boundary_accounting_matches_prediction` is true for the selected executor,
+the test may establish the V4 validation load but must not close E2 or D4.
+D0059 supplies a complete executor-declared fact table; V4 now requires that
+flag to be true while separately retaining
+`selected_device_calibration_matches_executor=false`. This closes E2 but not
+D4. The same gate requires predicted configured/active lanes and peak VRAM to
+equal the resident schedule. A budget that holds one lane but not the
+calibrated multi-lane width must select host rather than borrow unmeasured
+one-lane throughput. V7 additionally proves that a native region unsupported
+by the PointView rewrite retains `calibration_default` accounting. The
+21,970,934-point exact differential is serialized and retains the RAM, VRAM,
+disk, source-size, and swap-growth guards.
 
 ## NVIDIA architecture qualification
 

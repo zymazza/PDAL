@@ -55,6 +55,16 @@ def write_pipeline(path, source, destination, mixed=False):
     return path
 
 
+def write_unsupported_resident_pipeline(path, source, destination):
+    stages = [
+        {"type": "readers.las", "filename": str(source)},
+        {"type": "filters.approximatecoplanar", "knn": 8},
+        {"type": "writers.las", "filename": str(destination)},
+    ]
+    path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
+    return path
+
+
 def run(command, environment=None):
     return subprocess.run(command, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=environment)
@@ -88,6 +98,7 @@ def assert_boundary_accounting(placement, execution):
         "full_record_bytes",
         "predicted_transfer_bytes",
         "predicted_packing_bytes",
+        "repack_bytes_per_point",
     )
     observed_fields = ("transfer_bytes", "packing_bytes",
                        "packing_observed")
@@ -111,6 +122,13 @@ def assert_boundary_accounting(placement, execution):
         assert boundary["full_record_bytes"] > 0, boundary
         assert boundary["full_record_bytes"] % boundary["point_count"] == 0, (
             boundary)
+        if boundary["kind"] == "upload":
+            assert boundary["predicted_packing_bytes"] == (
+                boundary["full_record_bytes"]), boundary
+        else:
+            assert boundary["predicted_packing_bytes"] == (
+                boundary["repack_bytes_per_point"] *
+                boundary["point_count"]), boundary
         planned_by_id[boundary_id] = boundary
 
     observed_by_id = {}
@@ -168,24 +186,18 @@ def assert_boundary_accounting(placement, execution):
             planned_boundary["full_record_bytes"]), (
                 planned_boundary, observed_boundary)
 
-    calibrated_executor = execution[
-        "selected_device_calibration_matches_executor"]
     predicted_matches_observed = execution[
         "boundary_accounting_matches_prediction"]
     assert isinstance(predicted_matches_observed, bool), execution
-    if calibrated_executor is True:
-        assert predicted_matches_observed is True, execution
-        for boundary_id, planned_boundary in planned_by_id.items():
-            observed_boundary = observed_by_id[boundary_id]
-            assert planned_boundary["predicted_transfer_bytes"] == (
-                observed_boundary["transfer_bytes"]), (
-                    planned_boundary, observed_boundary)
-            assert planned_boundary["predicted_packing_bytes"] == (
-                observed_boundary["packing_bytes"]), (
-                    planned_boundary, observed_boundary)
-    else:
-        assert calibrated_executor is False, execution
-        assert predicted_matches_observed is False, execution
+    assert predicted_matches_observed is True, execution
+    for boundary_id, planned_boundary in planned_by_id.items():
+        observed_boundary = observed_by_id[boundary_id]
+        assert planned_boundary["predicted_transfer_bytes"] == (
+            observed_boundary["transfer_bytes"]), (
+                planned_boundary, observed_boundary)
+        assert planned_boundary["predicted_packing_bytes"] == (
+            observed_boundary["packing_bytes"]), (
+                planned_boundary, observed_boundary)
 
 
 def run_case(pdg, oracle, source, root, mixed, candidate_environment=None):
@@ -216,6 +228,8 @@ def exact_profile_or_skip(pdg, oracle, small_input, root):
     assert_exact(candidate, reference, candidate_output, oracle_output)
     assert placement["choice"] == "host", placement
     assert placement["selected_region_count"] == 0, placement
+    assert placement["boundary_accounting_model"] == "executor_declared", (
+        placement)
     execution = stats["execution"]
     assert execution["executor"] == "pdal_standard_host", execution
     assert execution["selected_device_calibration_matches_executor"] is None
@@ -300,6 +314,35 @@ def main():
         exact_profile_or_skip(
             args.pdg, args.oracle, args.small_input.resolve(), probe)
         if args.mode == "v7":
+            unsupported = root / "unsupported-executor"
+            unsupported.mkdir()
+            candidate_output = unsupported / "candidate.las"
+            oracle_output = unsupported / "oracle.las"
+            stats_path = unsupported / "stats.json"
+            candidate_pipeline = write_unsupported_resident_pipeline(
+                unsupported / "candidate.json", args.small_input.resolve(),
+                candidate_output)
+            oracle_pipeline = write_unsupported_resident_pipeline(
+                unsupported / "oracle.json", args.small_input.resolve(),
+                oracle_output)
+            candidate = run([
+                str(args.pdg), "resident", str(candidate_pipeline),
+                "--stats", str(stats_path),
+            ])
+            reference = run([
+                str(args.oracle), "pipeline", str(oracle_pipeline),
+            ])
+            assert_exact(candidate, reference, candidate_output, oracle_output)
+            stats = json.loads(stats_path.read_text(encoding="utf-8"))
+            placement = stats["placement"]
+            assert placement["available"] is True, placement
+            assert placement["choice"] == "host", placement
+            assert placement["boundary_accounting_model"] == (
+                "calibration_default"), placement
+            assert placement["selected_region_count"] == 0, placement
+            execution = stats["execution"]
+            assert execution["executor"] == "pdal_standard_host", execution
+            assert execution["selected_regions"] == [], execution
             return 0
 
         configured = os.environ.get("PDG_LOCAL_LAS_FILE")
@@ -338,6 +381,8 @@ def main():
             assert placement["available"] is True, placement
             assert placement["choice"] == "device", placement
             assert placement["selected_region_count"] == 1, placement
+            assert placement["boundary_accounting_model"] == (
+                "calibration_default"), placement
             assert [region["selected"] for region in placement["regions"]] == [
                 True]
 
@@ -409,6 +454,8 @@ def main():
         placement = stats["placement"]
         assert placement["available"] is True, placement
         assert placement["choice"] == "device", placement
+        assert placement["boundary_accounting_model"] == (
+            "executor_declared"), placement
         assert placement["selected_region_count"] == 2, placement
         assert [region["selected"] for region in placement["regions"]] == [
             True, True]
@@ -446,6 +493,12 @@ def main():
         assert schedule["pipeline_class"] == "fused_point_program", schedule
         assert schedule["configured_lane_count"] == 2, schedule
         assert schedule["active_lane_count"] == 2, schedule
+        assert placement["predicted"]["configured_device_lane_count"] == (
+            schedule["configured_lane_count"]), (placement, schedule)
+        assert placement["predicted"]["active_device_lane_count"] == (
+            schedule["active_lane_count"]), (placement, schedule)
+        assert placement["predicted"]["peak_device_bytes"] == schedule[
+            "peak_lane_bytes"], (placement, schedule)
         assert schedule["tile_count"] > schedule["active_lane_count"], schedule
         assert schedule["lane_reuse_count"] > 0, schedule
         assert 0 < schedule["observed_peak_lane_bytes"] <= schedule[

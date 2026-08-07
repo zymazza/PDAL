@@ -258,6 +258,9 @@ TEST(PipelinePlan, ResidentLivenessReusesTemporaryColumnStorage)
     ASSERT_NE(spill, plan.summary().residencyBoundaries.end());
     EXPECT_EQ(spill->releaseDimensions,
               std::vector<pdg::DimensionId>({classification}));
+    EXPECT_EQ(spill->repackDimensions,
+              std::vector<pdg::DimensionId>({classification}));
+    EXPECT_EQ(spill->repackBytesPerPoint, 1U);
 
     pdg::HostMemoryResource memory;
     pdg::PointBatch batch(10U, {{0.01, 0.01, 0.01}, {0.0, 0.0, 0.0}},
@@ -311,6 +314,22 @@ TEST(PipelinePlan, ReportsExplicitFallbackSpillAndUploadBoundaries)
         summary.residencyBoundaries.begin(), summary.residencyBoundaries.end(),
         [](const auto& boundary)
         { return boundary.fallback == boundary.requiresFullPointRecord; }));
+
+    const auto fallbackSpill = std::find_if(
+        summary.residencyBoundaries.begin(), summary.residencyBoundaries.end(),
+        [](const auto& boundary)
+        {
+            return boundary.kind == pdg::ResidencyBoundaryKind::Spill &&
+                   boundary.fallback;
+        });
+    ASSERT_NE(fallbackSpill, summary.residencyBoundaries.end());
+    const pdg::DimensionId intensity(pdg::StandardDimension::Intensity);
+    const pdg::DimensionId scratch = dimensions.require("Scratch").id;
+    EXPECT_TRUE(contains(fallbackSpill->releaseDimensions, intensity));
+    EXPECT_TRUE(contains(fallbackSpill->releaseDimensions, scratch));
+    EXPECT_EQ(fallbackSpill->repackDimensions,
+              std::vector<pdg::DimensionId>({scratch}));
+    EXPECT_EQ(fallbackSpill->repackBytesPerPoint, 8U);
 }
 
 TEST(PipelinePlan, SupportsStringShorthandAndConservativeFallback)

@@ -1,5 +1,6 @@
 #include <pdg/Placement.hpp>
 #include <pdg/Plan.hpp>
+#include <pdg/Scheduler.hpp>
 
 #include <gtest/gtest.h>
 
@@ -551,6 +552,127 @@ TEST(PlanPlacementModel, AggregatesOnlySelectedRegionBoundaryCosts)
     EXPECT_EQ(boundaryHostToDeviceBytes, placement.hostToDeviceBytes);
     EXPECT_EQ(boundaryDeviceToHostBytes, placement.deviceToHostBytes);
     EXPECT_EQ(boundaryPackingBytes, placement.packingBytes);
+}
+
+TEST(PlanPlacementModel,
+     UsesExecutorDeclaredPhysicalFactsWithoutLogicalDoubleCounting)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.ferry",
+              "dimensions":"Intensity=>PointSourceId"},
+             {"type":"filters.unimplemented"},
+             {"type":"filters.ferry",
+              "dimensions":"Classification=>UserData"},
+             "out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
+    ASSERT_EQ(plan.summary().residencyBoundaries.size(), 4U);
+
+    constexpr std::size_t Points = 1000U;
+    constexpr std::size_t TilePoints = 128U;
+    constexpr std::size_t PhysicalRecordBytes = 41U;
+    pdg::PlacementRequest request = uniformRequest(plan, Points);
+    request.stagePointCapacities.assign(plan.stages().size(), TilePoints);
+    request.inputRecordBytes = 30U;
+    request.outputRecordBytes = 36U;
+    request.fallbackRecordBytes = 34U;
+    request.cudaContextWarm = true;
+    request.executorLaneCount = 2U;
+    for (std::size_t stage : {1U, 3U})
+        request.stageCosts[stage] = {.hostNanosecondsPerPoint = 1000.0,
+                                     .deviceNanosecondsPerPoint = 1.0,
+                                     .calibrated = true};
+
+    std::size_t spill = 0U;
+    std::size_t expectedPackingBytes = 0U;
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const pdg::ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        const std::size_t packingBytesPerPoint =
+            boundary.kind == pdg::ResidencyBoundaryKind::Upload
+                ? PhysicalRecordBytes
+                : 3U + 2U * spill++;
+        expectedPackingBytes += packingBytesPerPoint * Points;
+        request.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = PhysicalRecordBytes,
+             .packingBytesPerPoint = packingBytesPerPoint,
+             .deviceStagingBytesPerPoint = PhysicalRecordBytes});
+    }
+
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, request,
+                                   {.hostToDeviceNanosecondsPerByte = 1.0,
+                                    .deviceToHostNanosecondsPerByte = 1.0,
+                                    .packingNanosecondsPerByte = 1.0});
+    ASSERT_EQ(placement.selectedRegionCount, 2U);
+    EXPECT_EQ(placement.hostToDeviceBytes, 2U * PhysicalRecordBytes * Points);
+    EXPECT_EQ(placement.deviceToHostBytes, 2U * PhysicalRecordBytes * Points);
+    EXPECT_EQ(placement.packingBytes, expectedPackingBytes);
+    const std::size_t bytesPerLane = PhysicalRecordBytes * TilePoints +
+                                     plan.estimatedDeviceBytes(TilePoints);
+    const pdg::TiledSchedule schedule = pdg::makeTiledSchedule(
+        {.pipelineClass = pdg::PipelineClass::FusedPointProgram,
+         .itemCount = Points,
+         .tileItems = TilePoints,
+         .bytesPerLane = bytesPerLane,
+         .requestedLanes = request.executorLaneCount});
+    ASSERT_EQ(schedule.activeLaneCount, 2U);
+    EXPECT_EQ(placement.configuredDeviceLaneCount, 2U);
+    EXPECT_EQ(placement.activeDeviceLaneCount, 2U);
+    EXPECT_EQ(placement.peakDeviceBytes, schedule.peakLaneBytes);
+    ASSERT_EQ(placement.boundaries.size(), 4U);
+    for (const pdg::PlacementBoundaryEstimate& boundary : placement.boundaries)
+    {
+        EXPECT_EQ(boundary.predictedTransferBytes,
+                  PhysicalRecordBytes * Points);
+        EXPECT_NE(boundary.predictedTransferBytes, boundary.logicalColumnBytes);
+        EXPECT_EQ(boundary.predictedPackingBytes,
+                  request.boundaryExecutionFacts[boundary.boundaryId]
+                          .packingBytesPerPoint *
+                      Points);
+    }
+
+    pdg::PlacementRequest constrained = request;
+    constrained.deviceMemoryBudgetBytes = bytesPerLane + bytesPerLane / 2U;
+    const pdg::PlanPlacementEstimate rejected =
+        pdg::evaluatePlanPlacement(plan, constrained,
+                                   {.hostToDeviceNanosecondsPerByte = 1.0,
+                                    .deviceToHostNanosecondsPerByte = 1.0,
+                                    .packingNanosecondsPerByte = 1.0});
+    EXPECT_EQ(rejected.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(rejected.reason,
+              pdg::PlacementReason::DeviceMemoryBudgetExceeded);
+    EXPECT_EQ(rejected.selectedRegionCount, 0U);
+    ASSERT_EQ(rejected.regions.size(), 2U);
+    for (const pdg::PlacementRegionEstimate& region : rejected.regions)
+    {
+        EXPECT_EQ(region.estimate.configuredDeviceLaneCount, 2U);
+        EXPECT_EQ(region.estimate.activeDeviceLaneCount, 2U);
+        EXPECT_GT(region.estimate.peakDeviceBytes,
+                  constrained.deviceMemoryBudgetBytes);
+    }
+
+    constexpr std::size_t SmallPoints = 64U;
+    pdg::PlacementRequest oneTile = request;
+    oneTile.stageInputPointCounts.assign(plan.stages().size(), SmallPoints);
+    oneTile.stageOutputPointCounts.assign(plan.stages().size(), SmallPoints);
+    oneTile.stagePointCapacities.assign(plan.stages().size(), SmallPoints);
+    const pdg::PlanPlacementEstimate oneTilePlacement =
+        pdg::evaluatePlanPlacement(plan, oneTile,
+                                   {.hostToDeviceNanosecondsPerByte = 1.0,
+                                    .deviceToHostNanosecondsPerByte = 1.0,
+                                    .packingNanosecondsPerByte = 1.0});
+    ASSERT_EQ(oneTilePlacement.selectedRegionCount, 2U);
+    EXPECT_EQ(oneTilePlacement.configuredDeviceLaneCount, 2U);
+    EXPECT_EQ(oneTilePlacement.activeDeviceLaneCount, 1U);
+    EXPECT_EQ(oneTilePlacement.peakDeviceBytes,
+              PhysicalRecordBytes * SmallPoints +
+                  plan.estimatedDeviceBytes(SmallPoints));
 }
 
 TEST(PlanPlacementModel, KeepsMemoryInfeasibleRegionOnHost)

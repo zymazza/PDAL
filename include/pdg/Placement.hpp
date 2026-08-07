@@ -76,6 +76,19 @@ struct PlacementStageCalibration
     StagePlacementCost cost;
 };
 
+// A concrete executor may replace the calibration-default boundary formulas
+// with measured physical work. One fact describes the per-point terms for a
+// stable planner boundary ID. An empty fact table preserves the frozen B3
+// calibration model; a nonempty table must cover every planner boundary
+// exactly once.
+struct PlacementBoundaryExecutionFact
+{
+    std::size_t boundaryId = 0;
+    std::size_t transferBytesPerPoint = 0;
+    std::size_t packingBytesPerPoint = 0;
+    std::size_t deviceStagingBytesPerPoint = 0;
+};
+
 struct PlacementCalibrationProfile
 {
     std::string_view id;
@@ -122,6 +135,12 @@ struct PlacementRequest
     // vector so costs remain attributable across host boundaries.
     std::vector<std::size_t> stageAdditionalSynchronizations;
     std::vector<StagePlacementCost> stageCosts;
+    std::vector<PlacementBoundaryExecutionFact> boundaryExecutionFacts;
+    // Configured width of the concrete executor represented by a nonempty
+    // boundary fact table. The model derives the active width from tile
+    // count, but never silently downshifts below that calibrated width merely
+    // to fit VRAM. Zero is valid only for the calibration-default model.
+    std::size_t executorLaneCount = 0;
     std::size_t inputRecordBytes = 0;
     std::size_t outputRecordBytes = 0;
     std::size_t fallbackRecordBytes = 0;
@@ -168,6 +187,8 @@ struct PlacementEstimate
     std::size_t stageResultBytes = 0;
     std::size_t synchronizationCount = 0;
     std::size_t peakDeviceBytes = 0;
+    std::size_t configuredDeviceLaneCount = 0;
+    std::size_t activeDeviceLaneCount = 0;
     std::vector<PlacementBoundaryEstimate> boundaries;
     bool calibrationComplete = false;
     bool calibrationEnvelopeSatisfied = false;
@@ -201,6 +222,8 @@ struct PlanPlacementEstimate
     std::size_t stageResultBytes = 0;
     std::size_t synchronizationCount = 0;
     std::size_t peakDeviceBytes = 0;
+    std::size_t configuredDeviceLaneCount = 0;
+    std::size_t activeDeviceLaneCount = 0;
     std::vector<PlacementBoundaryEstimate> boundaries;
 };
 

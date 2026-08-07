@@ -139,6 +139,124 @@ TEST(RuntimePlacement, SelectsRegionsAcrossKnownRandomizeHostBoundary)
     EXPECT_EQ(result.estimate.selectedRegionCount, 2U);
     EXPECT_TRUE(result.estimate.regions[0].selected);
     EXPECT_TRUE(result.estimate.regions[1].selected);
+
+    pdg::RuntimePlacementFacts residentFacts = factsFor(plan, 20'000'000U);
+    residentFacts.executorLaneCount = 2U;
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const pdg::ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        residentFacts.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = residentFacts.fallbackRecordBytes,
+             .packingBytesPerPoint =
+                 boundary.kind == pdg::ResidencyBoundaryKind::Upload
+                     ? residentFacts.fallbackRecordBytes
+                     : boundary.repackBytesPerPoint,
+             .deviceStagingBytesPerPoint = residentFacts.fallbackRecordBytes});
+    }
+    const pdg::RuntimePlacementResult resident =
+        pdg::buildRuntimePlacement(plan, residentFacts, sm89Profile());
+    ASSERT_TRUE(resident.available());
+    EXPECT_EQ(resident.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(resident.estimate.selectedRegionCount, 2U);
+    ASSERT_EQ(resident.estimate.boundaries.size(),
+              plan.summary().residencyBoundaries.size());
+    for (const pdg::PlacementBoundaryEstimate& boundary :
+         resident.estimate.boundaries)
+    {
+        EXPECT_EQ(boundary.predictedTransferBytes,
+                  36U * residentFacts.inputPointCount);
+        const pdg::ResidencyBoundary& planned =
+            plan.summary().residencyBoundaries[boundary.boundaryId];
+        const std::size_t expectedPacking =
+            planned.kind == pdg::ResidencyBoundaryKind::Upload
+                ? 36U
+                : planned.repackBytesPerPoint;
+        EXPECT_EQ(boundary.predictedPackingBytes,
+                  expectedPacking * residentFacts.inputPointCount);
+    }
+}
+
+TEST(RuntimePlacement, ValidatesExecutorBoundaryFactsAsACompleteIdTable)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry",
+               "dimensions":"Classification=>UserData"},
+             {"type":"filters.assign","value":[
+               "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+               "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+             "out.las"])",
+        dimensions);
+    pdg::RuntimePlacementFacts facts = factsFor(plan, 20'000'000U);
+    facts.executorLaneCount = 2U;
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+        facts.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = 36U,
+             .packingBytesPerPoint = boundaryId == 0U ? 36U : 5U,
+             .deviceStagingBytesPerPoint = 36U});
+
+    const pdg::RuntimePlacementResult accepted =
+        pdg::buildRuntimePlacement(plan, facts, sm89Profile());
+    ASSERT_TRUE(accepted.available());
+    EXPECT_EQ(accepted.request.executorLaneCount, 2U);
+    ASSERT_EQ(accepted.request.boundaryExecutionFacts.size(),
+              facts.boundaryExecutionFacts.size());
+    EXPECT_EQ(accepted.request.boundaryExecutionFacts.front().boundaryId, 0U);
+    EXPECT_EQ(
+        accepted.request.boundaryExecutionFacts.back().packingBytesPerPoint,
+        5U);
+
+    pdg::RuntimePlacementFacts missing = facts;
+    missing.boundaryExecutionFacts.pop_back();
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, missing, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts zeroLanes = facts;
+    zeroLanes.executorLaneCount = 0U;
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, zeroLanes, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts tooManyLanes = facts;
+    tooManyLanes.executorLaneCount = 7U;
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, tooManyLanes, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts duplicate = facts;
+    duplicate.boundaryExecutionFacts.back().boundaryId = 0U;
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, duplicate, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts outOfRange = facts;
+    outOfRange.boundaryExecutionFacts.back().boundaryId =
+        plan.summary().residencyBoundaries.size();
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, outOfRange, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts zeroWidth = facts;
+    zeroWidth.boundaryExecutionFacts.front().transferBytesPerPoint = 0U;
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, zeroWidth, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts zeroStaging = facts;
+    zeroStaging.boundaryExecutionFacts.front().deviceStagingBytesPerPoint = 0U;
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, zeroStaging, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
 }
 
 TEST(RuntimePlacement, UsesSimpleFerryModelAndRejectsUnmeasuredPointProgram)

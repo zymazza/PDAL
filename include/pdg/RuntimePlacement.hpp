@@ -42,6 +42,8 @@ struct RuntimePlacementFacts
     std::size_t tilePointCapacity = 0;
     std::vector<std::size_t> stageScratchBytes;
     std::vector<std::size_t> stageAdditionalSynchronizations;
+    std::vector<PlacementBoundaryExecutionFact> boundaryExecutionFacts;
+    std::size_t executorLaneCount = 0;
     std::size_t additionalSynchronizations = 0;
     std::size_t deviceMemoryBudgetBytes = 0;
     bool cudaContextWarm = false;

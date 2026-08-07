@@ -269,9 +269,14 @@ materializes explicit full-record spill/upload around an unsupported seeded
 `filters.randomize` stage. The hash-pinned
 21,970,934-point V4 load is byte-identical to pinned PDAL and all compact CUDA
 sanitizer lanes are clean. This is architecture coverage, not a new public
-stage port. The generic executor still reports that its physical boundary
-accounting differs from the frozen direct-LAS calibration, so D4/E2 and
-catalog-wide native coverage remain open.
+stage port. D0059 gives the generic executor an explicit physical boundary fact
+table. Its four V4 predictions now equal the observed full-record transfer and
+pack/repack totals, and its predicted two-lane peak equals the executor
+schedule, satisfying E2 without changing coverage. The fact table is admitted
+only after every candidate region passes the PointView rewrite envelope; an
+unsupported region retains calibration-default accounting. The executor still
+reports that its compute calibration differs from the frozen direct-LAS
+residual, so D4 and catalog-wide native coverage remain open.
 
 Unsupported expression functions, type-widening ferry mappings, unproven
 coordinate/layout semantics, multi-bounds or geometry/SRS crop variants,

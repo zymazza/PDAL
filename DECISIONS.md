@@ -2460,3 +2460,71 @@ their historical text.
   V/E gates must use this contract. The next bounded slice aligns D4's selected
   boundary terms with the executor and then closes V4/E2 only if prediction,
   observation, and exact process output all agree.
+
+## D0059 — Bind placement boundary bytes to the selected executor
+
+- Date: 2026-08-07
+- Status: accepted executor-accounting checkpoint; E2 is satisfied; D4 and
+  P1.5 remain open because the generic resident executor's compute residual is
+  not yet calibrated
+- Context: D0058 made V4's four physical crossings executable and observable,
+  but the D0054 calibration-default formula counted logical live columns plus
+  raw input/output/fallback record terms. The resumable `PointView` executor
+  instead transfers one complete runtime record in both directions, packs the
+  complete record before each upload, and repacks only surviving written
+  columns before each spill. Copying transfer volume into packing diagnostics
+  or changing the frozen default formula would either misstate execution or
+  invalidate the 52-case B3 audit.
+- Decision: Permit a concrete executor to supply one stable-ID boundary fact
+  per planner boundary: transfer bytes/point, explicit pack/repack bytes/point,
+  and device staging bytes/point. A nonempty table must cover every boundary
+  exactly once; missing, duplicate, out-of-range, zero-transfer, or zero-staging
+  facts fail closed. These facts replace, rather than augment, the
+  calibration-default transfer and packing formulas, so logical-column bytes
+  remain diagnostic and cannot be double-counted. They use the existing frozen
+  linear coefficients. The fact table also declares a D3-swept configured lane
+  count. Active width comes from the shared scheduler's tile-count rule, and
+  peak VRAM is that width times the sum of one full packed tile and the
+  planner's plan-wide liveness/index high-water mark. A budget that cannot
+  hold the full calibrated width selects host; placement never silently
+  inherits an unmeasured one-lane residual. An empty fact table preserves D0054
+  byte-for-byte.
+- Decision: Make spill repacking planner-owned. Each spill declares
+  `repackDimensions` as the intersection of its post-completion release set and
+  dimensions written by its resident region, plus the corresponding physical
+  bytes/point. Read-only carried columns remain live through the transfer but
+  do not become repack work; dead writes released before the boundary are also
+  excluded. The admitted linear assign/ferry executor builds its fact table
+  from the prepared physical `PointView` stride and these planner dimensions.
+  Direct terminal LAS placement is evaluated first with the unchanged B0005
+  formula. Only a declined direct path whose every candidate resident region
+  passes the side-effect-free point-program rewrite envelope is reevaluated
+  with executor-declared `PointView` facts; an unsupported region leaves the
+  calibration-default request and stats label intact.
+- Decision: Report `boundary_accounting_model=executor_declared` separately
+  from `selected_device_calibration_matches_executor`. V4 may therefore report
+  exact predicted/observed boundary bytes while continuing to state that its
+  generic compute residual was not measured by B0005. Boundary agreement closes
+  E2, not D4, E5, B1, or B2.
+- Evidence: The focused model/planner lane passes 27/27 in Host Debug, 30/30
+  with the three CUDA resident-context tests on the physical RTX 4090, and
+  40/40 under leak-disabled ASan/UBSan. All three context tests pass Compute
+  Sanitizer memcheck, initcheck, racecheck, and synccheck with zero errors or
+  hazards. The default calibration audit remains 52/52 without coefficient or
+  manifest changes. V7 still selects host and now also proves that an
+  unsupported approximate-coplanar region retains calibration-default
+  accounting; the combined gate passes in 0.72 seconds. The direct calibrated
+  control remains exact in 10.57
+  seconds. The guarded 21,970,934-point V4 process reports four ordered
+  boundary IDs whose predicted transfer and packing bytes equal the observed
+  executor totals. Its predicted configured/active lane counts and peak VRAM
+  also equal the executor schedule, while output bytes, stdout, stderr, and
+  exit status match pinned PDAL; its 78.10-second duration is validation
+  timing, not B1/B2 evidence.
+- Consequences: V4 now executes with explicit planned/reported host boundaries
+  and exact output, satisfying E2. The generic executor remains default-off and
+  must not be called calibrated or performance-qualified. D4 stays open until
+  its residual predicts meaningful measured placement calls, while E5 remains
+  the unchanged 52/52 frozen-matrix result. The next bounded load is natural
+  over-budget V5 tiling through the same resident interface; no stage port or
+  coefficient change follows from this decision.

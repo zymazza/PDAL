@@ -160,6 +160,11 @@ struct ResidencyBoundary
     // Columns whose final resident use is this spill. They remain allocated
     // until the asynchronous transfer associated with this boundary is done.
     std::vector<DimensionId> releaseDimensions;
+    // Subset of releaseDimensions whose resident value was written in this
+    // region and must be repacked into a physical record before the spill.
+    // Read-only carried columns remain in releaseDimensions but are excluded.
+    std::vector<DimensionId> repackDimensions;
+    std::size_t repackBytesPerPoint = 0;
     std::size_t bytesPerPoint = 0;
     bool fallback = false;
     // A non-native stage may inspect layout fields that cannot be discovered

@@ -1,6 +1,7 @@
 #include <pdg/Placement.hpp>
 
 #include <pdg/Plan.hpp>
+#include <pdg/Scheduler.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -118,6 +119,28 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
         throw std::invalid_argument(
             "placement request vectors must match the plan stage count");
 
+    std::vector<const PlacementBoundaryExecutionFact*> boundaryFacts(
+        plan.summary().residencyBoundaries.size(), nullptr);
+    if (!request.boundaryExecutionFacts.empty())
+    {
+        if (!request.executorLaneCount)
+            throw std::invalid_argument(
+                "placement executor lane count is zero");
+        if (request.boundaryExecutionFacts.size() != boundaryFacts.size())
+            throw std::invalid_argument(
+                "placement boundary facts must cover the plan exactly");
+        for (const PlacementBoundaryExecutionFact& fact :
+             request.boundaryExecutionFacts)
+        {
+            if (fact.boundaryId >= boundaryFacts.size() ||
+                boundaryFacts[fact.boundaryId] || !fact.transferBytesPerPoint ||
+                !fact.deviceStagingBytesPerPoint)
+                throw std::invalid_argument(
+                    "placement boundary facts are invalid or duplicated");
+            boundaryFacts[fact.boundaryId] = &fact;
+        }
+    }
+
     for (double value : {
              coefficients.cudaStartupNanoseconds,
              coefficients.hostToDeviceNanosecondsPerByte,
@@ -133,6 +156,9 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
     estimate.calibrationEnvelopeSatisfied = true;
     estimate.layoutComplete = true;
     std::vector<std::size_t> packingStagingBytes(stageCount, 0U);
+    std::size_t executorStagingBytes = 0U;
+    std::size_t executorItemCount = 0U;
+    std::size_t executorTileItems = 0U;
     bool hasDeviceStage = false;
 
     for (std::size_t index = 0; index < stageCount; ++index)
@@ -199,13 +225,43 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
         const std::size_t logicalColumnBytes =
             checkedProduct(boundary.bytesPerPoint, points,
                            "placement transfer byte estimate overflows");
-        std::size_t transferBytes = logicalColumnBytes;
+        const PlacementBoundaryExecutionFact* executionFact =
+            boundaryFacts[boundaryId];
+        std::size_t transferBytes =
+            executionFact
+                ? checkedProduct(executionFact->transferBytesPerPoint, points,
+                                 "placement executor transfer estimate "
+                                 "overflows")
+                : logicalColumnBytes;
         const std::size_t fullRecordBytes = checkedProduct(
-            request.fallbackRecordBytes, points,
-            "placement runtime full-record byte estimate overflows");
+            executionFact ? executionFact->deviceStagingBytesPerPoint
+                          : request.fallbackRecordBytes,
+            points, "placement runtime full-record byte estimate overflows");
         std::size_t recordBytes = 0U;
-        std::size_t stagingStage = boundary.producer;
-        if (boundary.requiresFullPointRecord)
+        std::size_t stagingStage =
+            boundary.kind == ResidencyBoundaryKind::Upload ? boundary.consumer
+                                                           : boundary.producer;
+        if (executionFact)
+        {
+            const std::size_t capacity =
+                request.stagePointCapacities.empty()
+                    ? (std::max)(request.stageInputPointCounts[stagingStage],
+                                 request.stageOutputPointCounts[stagingStage])
+                    : request.stagePointCapacities[stagingStage];
+            if (executorTileItems && executorTileItems != capacity)
+                throw std::invalid_argument(
+                    "placement executor tile capacities must match");
+            executorTileItems = capacity;
+            executorItemCount = (std::max)(executorItemCount, points);
+            executorStagingBytes =
+                (std::max)(executorStagingBytes,
+                           checkedProduct(
+                               executionFact->deviceStagingBytesPerPoint,
+                               capacity,
+                               "placement executor staging estimate "
+                               "overflows"));
+        }
+        else if (boundary.requiresFullPointRecord)
         {
             recordBytes = request.fallbackRecordBytes;
             estimate.layoutComplete =
@@ -216,8 +272,6 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                     recordBytes, points,
                     "placement fallback transfer estimate overflows"),
                 "placement fallback transfer estimate overflows");
-            if (boundary.kind == ResidencyBoundaryKind::Upload)
-                stagingStage = boundary.consumer;
         }
         else if (boundary.kind == ResidencyBoundaryKind::Upload &&
                  plan.stages()[boundary.producer].role == StageRole::Reader)
@@ -258,16 +312,26 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
             estimate.stageResultBytes =
                 checkedAdd(estimate.stageResultBytes, resultBytes,
                            "placement stage-result byte estimate overflows");
-            transferBytes =
-                checkedAdd(transferBytes, resultBytes,
-                           "placement device-to-host byte estimate overflows");
+            if (!executionFact)
+                transferBytes = checkedAdd(
+                    transferBytes, resultBytes,
+                    "placement device-to-host byte estimate overflows");
             estimate.deviceToHostBytes =
                 checkedAdd(estimate.deviceToHostBytes, transferBytes,
                            "placement device-to-host byte estimate overflows");
         }
 
-        std::size_t packingBytes = 0U;
-        if (recordBytes)
+        std::size_t packingBytes =
+            executionFact
+                ? checkedProduct(executionFact->packingBytesPerPoint, points,
+                                 "placement executor packing estimate "
+                                 "overflows")
+                : 0U;
+        if (executionFact)
+            estimate.packingBytes =
+                checkedAdd(estimate.packingBytes, packingBytes,
+                           "placement packing byte estimate overflows");
+        else if (recordBytes)
         {
             packingBytes =
                 checkedProduct(recordBytes, points,
@@ -309,9 +373,16 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                 ? (std::max)(request.stageInputPointCounts[index],
                              request.stageOutputPointCounts[index])
                 : request.stagePointCapacities[index];
-        const std::size_t residentBytesPerPoint = checkedAdd(
-            stage.deviceColumnBytesPerPoint, stage.deviceIndexBytesPerPoint,
-            "placement resident byte estimate overflows");
+        // The current multi-region PointView executor allocates one reusable
+        // lane pool at the plan-wide liveness/index high-water mark. Keep the
+        // executor-declared estimate identical to that allocation contract;
+        // calibration-default requests retain stage-local accounting.
+        const std::size_t residentBytesPerPoint =
+            request.boundaryExecutionFacts.empty()
+                ? checkedAdd(stage.deviceColumnBytesPerPoint,
+                             stage.deviceIndexBytesPerPoint,
+                             "placement resident byte estimate overflows")
+                : plan.summary().peakDeviceBytesPerPoint;
         std::size_t stageBytes =
             checkedProduct(residentBytesPerPoint, capacity,
                            "placement resident byte estimate overflows");
@@ -330,8 +401,25 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                            "placement scratch byte estimate overflows");
         stageBytes = checkedAdd(stageBytes, packingStagingBytes[index],
                                 "placement staging byte estimate overflows");
+        stageBytes = checkedAdd(stageBytes, executorStagingBytes,
+                                "placement executor staging estimate "
+                                "overflows");
         estimate.peakDeviceBytes =
             (std::max)(estimate.peakDeviceBytes, stageBytes);
+    }
+    if (!request.boundaryExecutionFacts.empty())
+    {
+        if (!executorTileItems)
+            throw std::invalid_argument(
+                "placement executor tile capacity is zero");
+        const TiledSchedule schedule =
+            makeTiledSchedule({.itemCount = executorItemCount,
+                               .tileItems = executorTileItems,
+                               .bytesPerLane = estimate.peakDeviceBytes,
+                               .requestedLanes = request.executorLaneCount});
+        estimate.configuredDeviceLaneCount = schedule.configuredLaneCount;
+        estimate.activeDeviceLaneCount = schedule.activeLaneCount;
+        estimate.peakDeviceBytes = schedule.peakLaneBytes;
     }
     estimate.deviceMemoryFeasible =
         hasDeviceStage &&
@@ -508,6 +596,12 @@ evaluatePlanPlacement(const Plan& plan, const PlacementRequest& request,
             result.peakDeviceBytes =
                 (std::max)(result.peakDeviceBytes,
                            selectedRegion.estimate.peakDeviceBytes);
+            result.configuredDeviceLaneCount =
+                (std::max)(result.configuredDeviceLaneCount,
+                           selectedRegion.estimate.configuredDeviceLaneCount);
+            result.activeDeviceLaneCount =
+                (std::max)(result.activeDeviceLaneCount,
+                           selectedRegion.estimate.activeDeviceLaneCount);
             result.boundaries.insert(result.boundaries.end(),
                                      selectedRegion.estimate.boundaries.begin(),
                                      selectedRegion.estimate.boundaries.end());

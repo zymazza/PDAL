@@ -1,6 +1,7 @@
 #include <pdg/RuntimePlacement.hpp>
 
 #include <pdg/Plan.hpp>
+#include <pdg/Scheduler.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -50,11 +51,34 @@ bool isLinearSingleReaderSingleWriter(const Plan& plan) noexcept
 bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
 {
     const std::size_t stageCount = plan.stages().size();
-    return facts.inputRecordBytes != 0U && facts.outputRecordBytes != 0U &&
-           facts.fallbackRecordBytes != 0U && facts.tilePointCapacity != 0U &&
-           facts.deviceMemoryBudgetBytes != 0U &&
-           facts.stageScratchBytes.size() == stageCount &&
-           facts.stageAdditionalSynchronizations.size() == stageCount;
+    if (facts.inputRecordBytes == 0U || facts.outputRecordBytes == 0U ||
+        facts.fallbackRecordBytes == 0U || facts.tilePointCapacity == 0U ||
+        facts.deviceMemoryBudgetBytes == 0U ||
+        facts.stageScratchBytes.size() != stageCount ||
+        facts.stageAdditionalSynchronizations.size() != stageCount)
+        return false;
+    if (facts.boundaryExecutionFacts.empty())
+        return true;
+    if (facts.executorLaneCount < MinimumSweptLaneCount ||
+        facts.executorLaneCount > MaximumSweptLaneCount)
+        return false;
+    if (facts.boundaryExecutionFacts.size() !=
+        plan.summary().residencyBoundaries.size())
+        return false;
+    for (std::size_t index = 0; index < facts.boundaryExecutionFacts.size();
+         ++index)
+    {
+        const PlacementBoundaryExecutionFact& fact =
+            facts.boundaryExecutionFacts[index];
+        if (fact.boundaryId >= facts.boundaryExecutionFacts.size() ||
+            !fact.transferBytesPerPoint || !fact.deviceStagingBytesPerPoint)
+            return false;
+        for (std::size_t previous = 0; previous < index; ++previous)
+            if (facts.boundaryExecutionFacts[previous].boundaryId ==
+                fact.boundaryId)
+                return false;
+    }
+    return true;
 }
 
 std::size_t instructionCount(const AssignProgram& program) noexcept
@@ -183,6 +207,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     result.request.stageScratchBytes = facts.stageScratchBytes;
     result.request.stageAdditionalSynchronizations =
         facts.stageAdditionalSynchronizations;
+    result.request.boundaryExecutionFacts = facts.boundaryExecutionFacts;
+    result.request.executorLaneCount = facts.executorLaneCount;
     result.request.inputRecordBytes = facts.inputRecordBytes;
     result.request.outputRecordBytes = facts.outputRecordBytes;
     result.request.fallbackRecordBytes = facts.fallbackRecordBytes;

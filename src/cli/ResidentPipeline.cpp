@@ -8,6 +8,7 @@
 #include <pdg/Plan.hpp>
 #include <pdg/ResidentPipeline.hpp>
 #include <pdg/RuntimePlacement.hpp>
+#include <pdg/Scheduler.hpp>
 
 #include <pdal/Log.hpp>
 #include <pdal/PDALUtils.hpp>
@@ -218,6 +219,52 @@ bool regionSelected(const PlanPlacementEstimate& estimate,
         { return region.residentRegion == regionId && region.selected; });
 }
 
+bool residentPointViewExecutorSupports(std::string_view pipelineJson,
+                                       const Plan& plan)
+{
+    PlanPlacementEstimate allRegions;
+    allRegions.choice = PlacementChoice::Device;
+    for (std::size_t regionId = 0; regionId < plan.summary().residentRegions;
+         ++regionId)
+    {
+        PlacementRegionEstimate region;
+        region.residentRegion = regionId;
+        region.selected = true;
+        for (const PlannedStage& stage : plan.stages())
+            if (stage.residentRegion == regionId)
+                region.stageIds.push_back(stage.id);
+        allRegions.regions.push_back(std::move(region));
+    }
+    allRegions.selectedRegionCount = allRegions.regions.size();
+    return !allRegions.regions.empty() &&
+           rewriteResidentPlacement(pipelineJson, plan, allRegions).executable;
+}
+
+std::vector<PlacementBoundaryExecutionFact>
+residentPointViewBoundaryFacts(const Plan& plan,
+                               std::size_t physicalRecordBytes)
+{
+    if (!physicalRecordBytes)
+        throw std::invalid_argument(
+            "resident PointView boundary has an empty physical record");
+    std::vector<PlacementBoundaryExecutionFact> facts;
+    facts.reserve(plan.summary().residencyBoundaries.size());
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        facts.push_back({.boundaryId = boundaryId,
+                         .transferBytesPerPoint = physicalRecordBytes,
+                         .packingBytesPerPoint =
+                             boundary.kind == ResidencyBoundaryKind::Upload
+                                 ? physicalRecordBytes
+                                 : boundary.repackBytesPerPoint,
+                         .deviceStagingBytesPerPoint = physicalRecordBytes});
+    }
+    return facts;
+}
+
 Json plannedBoundariesJson(const Plan& plan,
                            const PlanPlacementEstimate& estimate)
 {
@@ -250,6 +297,7 @@ Json plannedBoundariesJson(const Plan& plan,
              {"consumers", boundary.consumers},
              {"region", deviceStage.residentRegion},
              {"bytes_per_point", boundary.bytesPerPoint},
+             {"repack_bytes_per_point", boundary.repackBytesPerPoint},
              {"point_count", accounting->pointCount},
              {"logical_column_bytes", accounting->logicalColumnBytes},
              {"full_record_bytes", accounting->fullRecordBytes},
@@ -288,6 +336,10 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     if (runtime.available())
     {
         const PlanPlacementEstimate& estimate = runtime.estimate;
+        placement["boundary_accounting_model"] =
+            runtime.request.boundaryExecutionFacts.empty()
+                ? "calibration_default"
+                : "executor_declared";
         placement["choice"] = placementChoiceName(estimate.choice);
         placement["reason"] = placementReasonName(estimate.reason);
         placement["selected_region_count"] = estimate.selectedRegionCount;
@@ -303,6 +355,9 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"stage_result_bytes", estimate.stageResultBytes},
             {"synchronization_count", estimate.synchronizationCount},
             {"peak_device_bytes", estimate.peakDeviceBytes},
+            {"configured_device_lane_count",
+             estimate.configuredDeviceLaneCount},
+            {"active_device_lane_count", estimate.activeDeviceLaneCount},
             {"index_build_count", selectedIndexBuildCount(plan, estimate)}};
         placement["planned_boundaries"] = plannedBoundariesJson(plan, estimate);
         placement["regions"] = Json::array();
@@ -734,6 +789,7 @@ int runResidentPipeline(int argc, char** argv)
             validation.pointTable().layout()->pointSize();
 
         RuntimePlacementResult runtime;
+        std::optional<RuntimePlacementFacts> runtimeFacts;
         const PlacementCalibrationProfile* profile = nullptr;
         const std::optional<LasHeaderFacts> las = lasHeaderFacts(plan);
         if (!las)
@@ -771,18 +827,19 @@ int runResidentPipeline(int argc, char** argv)
             {
                 const std::size_t freeDeviceBytes =
                     cudaCurrentDeviceFreeMemoryBytes();
-                RuntimePlacementFacts facts;
-                facts.inputPointCount = las->pointCount;
-                facts.inputRecordBytes = las->recordBytes;
-                facts.outputRecordBytes = DefaultLasOutputRecordBytes;
-                facts.fallbackRecordBytes = pointRecordBytes;
-                facts.tilePointCapacity = ResidentTilePoints;
-                facts.stageScratchBytes.assign(plan.stages().size(), 0U);
-                facts.stageAdditionalSynchronizations.assign(
+                runtimeFacts.emplace();
+                runtimeFacts->inputPointCount = las->pointCount;
+                runtimeFacts->inputRecordBytes = las->recordBytes;
+                runtimeFacts->outputRecordBytes = DefaultLasOutputRecordBytes;
+                runtimeFacts->fallbackRecordBytes = pointRecordBytes;
+                runtimeFacts->tilePointCapacity = ResidentTilePoints;
+                runtimeFacts->stageScratchBytes.assign(plan.stages().size(),
+                                                       0U);
+                runtimeFacts->stageAdditionalSynchronizations.assign(
                     plan.stages().size(), 0U);
-                facts.deviceMemoryBudgetBytes =
+                runtimeFacts->deviceMemoryBudgetBytes =
                     freeDeviceBytes - freeDeviceBytes / 4U;
-                runtime = buildRuntimePlacement(plan, facts, *profile);
+                runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
             }
         }
 
@@ -792,6 +849,15 @@ int runResidentPipeline(int argc, char** argv)
             direct =
                 tryDirectResidentLas(plan, dimensions, runtime.estimate,
                                      runtime.request.deviceMemoryBudgetBytes);
+        if (!direct && runtime.available() && runtimeFacts && profile &&
+            residentPointViewExecutorSupports(*pipelineText, plan))
+        {
+            runtimeFacts->boundaryExecutionFacts =
+                residentPointViewBoundaryFacts(plan, pointRecordBytes);
+            runtimeFacts->executorLaneCount =
+                fixedLaneCount(PipelineClass::FusedPointProgram);
+            runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
+        }
 
         ResidentPipelineRewrite rewrite;
         ExecutionStatsSnapshot actual;

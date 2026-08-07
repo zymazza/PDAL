@@ -3,6 +3,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/ExecutionStats.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/Placement.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/stages/Assign.hpp>
 
@@ -277,6 +278,12 @@ TEST(ResidentExecutionContextCuda,
         packedColumnsForRegion(plan, dimensions, view, secondRegion);
     ASSERT_LT(firstColumns.size(), view.dimTypes().size());
     ASSERT_LT(secondColumns.size(), view.dimTypes().size());
+    EXPECT_EQ(boundaries.at(fallbackSpill).repackBytesPerPoint,
+              writtenPhysicalColumnBytes(firstColumns));
+    EXPECT_EQ(boundaries.at(finalSpill).repackBytesPerPoint,
+              writtenPhysicalColumnBytes(secondColumns));
+    EXPECT_GT(boundaries.at(fallbackSpill).bytesPerPoint,
+              boundaries.at(fallbackSpill).repackBytesPerPoint);
 
     const auto& firstProgram =
         std::get<pdg::AssignProgram>(plan.stages().at(1U).payload);
@@ -304,6 +311,43 @@ TEST(ResidentExecutionContextCuda,
     EXPECT_EQ(preflightSchedule.laneReuseCount, 1U);
     EXPECT_EQ(preflightSchedule.peakLaneBytes,
               preflightSchedule.activeLaneCount * expectedBytesPerLane);
+
+    pdg::PlacementRequest placementRequest;
+    placementRequest.stageInputPointCounts.assign(plan.stages().size(),
+                                                  PointCount);
+    placementRequest.stageOutputPointCounts.assign(plan.stages().size(),
+                                                   PointCount);
+    placementRequest.stagePointCapacities.assign(plan.stages().size(),
+                                                 TileCapacity);
+    placementRequest.stageCosts.resize(plan.stages().size());
+    for (std::size_t stageId : {1U, 3U})
+        placementRequest.stageCosts[stageId] = {
+            .hostNanosecondsPerPoint = 1000.0,
+            .deviceNanosecondsPerPoint = 1.0,
+            .calibrated = true};
+    placementRequest.executorLaneCount = 2U;
+    placementRequest.deviceMemoryBudgetBytes = ResidentBudgetBytes;
+    for (std::size_t boundaryId = 0; boundaryId < boundaries.size();
+         ++boundaryId)
+    {
+        const pdg::ResidencyBoundary& boundary = boundaries[boundaryId];
+        placementRequest.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = view.pointSize(),
+             .packingBytesPerPoint =
+                 boundary.kind == pdg::ResidencyBoundaryKind::Upload
+                     ? view.pointSize()
+                     : boundary.repackBytesPerPoint,
+             .deviceStagingBytesPerPoint = view.pointSize()});
+    }
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, placementRequest, {});
+    ASSERT_EQ(placement.selectedRegionCount, 2U);
+    EXPECT_EQ(placement.configuredDeviceLaneCount,
+              preflightSchedule.configuredLaneCount);
+    EXPECT_EQ(placement.activeDeviceLaneCount,
+              preflightSchedule.activeLaneCount);
+    EXPECT_EQ(placement.peakDeviceBytes, preflightSchedule.peakLaneBytes);
 
     const auto executeRegion =
         [&](std::size_t region, std::span<const pdg::PackedPointColumn> columns,

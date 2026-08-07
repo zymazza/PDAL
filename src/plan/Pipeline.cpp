@@ -1761,6 +1761,31 @@ void finishPlan(std::vector<PlannedStage>& stages,
         stage.deviceRelease = std::move(afterStage);
     }
 
+    for (ResidencyBoundary& boundary : summary.residencyBoundaries)
+    {
+        if (boundary.kind != ResidencyBoundaryKind::Spill ||
+            boundary.producer >= stages.size())
+            continue;
+        const std::size_t region = stages[boundary.producer].residentRegion;
+        for (DimensionId dimension : boundary.releaseDimensions)
+        {
+            const bool written = std::any_of(
+                stages.begin(), stages.end(),
+                [&](const PlannedStage& stage)
+                {
+                    return stage.residentRegion == region &&
+                           contains(stage.descriptor.writes, dimension);
+                });
+            if (!written)
+                continue;
+            appendUnique(boundary.repackDimensions, dimension);
+            boundary.repackBytesPerPoint =
+                checkedAdd(boundary.repackBytesPerPoint,
+                           physicalBytes(dimensions.require(dimension)),
+                           "resident spill repack byte estimate overflows");
+        }
+    }
+
     for (DimensionId id : summary.touchedDimensions)
         summary.bytesPerPoint = checkedAdd(
             summary.bytesPerPoint, physicalBytes(dimensions.require(id)),
