@@ -20,6 +20,7 @@
 #include <pdal/BatchStreamable.hpp>
 
 #include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -217,6 +218,10 @@ private:
         args.add("pdg_plan_cuda", "Internal plan-selected resident CUDA marker",
                  m_planCuda, false)
             .setHidden();
+        args.add("pdg_resident_context",
+                 "Internal planner-owned resident execution marker",
+                 m_residentContext, false)
+            .setHidden();
         args.add("pdg_execution_region",
                  "Internal planner-owned execution region identifier",
                  m_executionRegion, std::uint64_t(0))
@@ -287,6 +292,7 @@ private:
 
         m_program = {};
         m_operations.clear();
+        m_residentPrograms.clear();
         m_hasPredicate = false;
         m_hasTransformation = false;
         pdg::AssignProgram pendingAssignments;
@@ -304,6 +310,7 @@ private:
             if (const auto* assign =
                     std::get_if<pdg::AssignProgram>(&stages[index].payload))
             {
+                m_residentPrograms.push_back(*assign);
                 pdg::appendAssignments(pendingAssignments, *assign);
                 pdg::appendAssignments(m_program, *assign);
             }
@@ -312,6 +319,9 @@ private:
             {
                 if (!pdg::ferrySupportsExactPointProgram(*ferry, *m_dimensions))
                     throwError("ferry remains on the exact PDAL host path");
+                pdg::AssignProgram residentProgram;
+                pdg::appendFerry(residentProgram, *ferry);
+                m_residentPrograms.push_back(std::move(residentProgram));
                 pdg::appendFerry(pendingAssignments, *ferry);
                 pdg::appendFerry(m_program, *ferry);
             }
@@ -353,6 +363,8 @@ private:
     {
         compileProgram(table.layout());
         bindDimensions(table.layout());
+        if (m_residentContext)
+            preparePackedColumns(table.layout());
     }
 
     void bindDimensions(PointLayoutPtr layout)
@@ -733,6 +745,38 @@ private:
     }
 
 #if PDG_HAS_CUDA
+    void executeResident(PointView& view, OperationStates& states)
+    {
+        (void)states;
+        if (m_hasPredicate || m_hasTransformation || m_writesCoordinates)
+            throw UnsupportedDeviceProgram();
+        pdg_detail::ResidentExecutionContext& context =
+            pdg_detail::requireResidentExecutionContext();
+        const std::size_t region = static_cast<std::size_t>(m_executionRegion);
+        context.beginRegion(view, region, m_packedColumns);
+        if (m_residentPrograms.empty())
+            throw UnsupportedDeviceProgram();
+        bool checkedEnvelope = false;
+        for (std::size_t tile = 0; tile < context.tileCount(); ++tile)
+        {
+            pdg::PointBatch& batch = context.acquireTile(view, tile);
+            for (std::size_t stage = 0; stage < m_residentPrograms.size();
+                 ++stage)
+            {
+                context.beginStage(tile, stage);
+                const pdg::AssignProgram& program = m_residentPrograms[stage];
+                if (!checkedEnvelope &&
+                    !pdg::assignSupportsExactDevice(batch, program))
+                    throw UnsupportedDeviceProgram();
+                pdg::executeAssign(batch, program);
+                context.endStage(tile, stage);
+            }
+            checkedEnvelope = true;
+            context.submitTile(view, tile, batch);
+        }
+        context.endRegion(view, region);
+    }
+
     pdg::PointBatch* executeDeviceOperations(pdg::PointBatch& first,
                                              pdg::PointBatch* second,
                                              std::uint8_t* keep,
@@ -1184,6 +1228,9 @@ private:
         auto* streamTable = dynamic_cast<StreamPointTable*>(&table);
         if (!streamTable)
             return;
+        if (m_residentContext)
+            throwError(
+                "planner-owned resident execution does not support streaming");
         m_streamOrdinalStates =
             makeOrdinalStates(pdg::OrdinalMode::Streaming, 0);
         const std::size_t capacity =
@@ -1352,7 +1399,21 @@ private:
         PointViewPtr output = m_hasPredicate ? view->makeNew() : view;
         bool usedCuda = false;
 #if PDG_HAS_CUDA
-        if (m_neighborhoodRegion && !m_hasPredicate && !m_hasTransformation)
+        if (m_residentContext)
+        {
+            try
+            {
+                executeResident(*view, ordinalStates);
+                usedCuda = true;
+            }
+            catch (const UnsupportedDeviceProgram&)
+            {
+                throwError("planner-owned resident point program is outside "
+                           "the exact cardinality-preserving CUDA envelope");
+            }
+        }
+        if (!usedCuda && m_neighborhoodRegion && !m_hasPredicate &&
+            !m_hasTransformation)
             usedCuda = pdg_detail::tryCudaResidentAssignments(
                 *view,
                 {m_neighborhoodRegion, 0U, false, m_neighborhoodRegionLast},
@@ -1410,11 +1471,13 @@ private:
     std::uint64_t m_neighborhoodRegion = 0;
     bool m_neighborhoodRegionLast = true;
     bool m_planCuda = false;
+    bool m_residentContext = false;
     std::uint64_t m_executionRegion = 0;
     Json m_stageNodes;
     std::unique_ptr<pdg::DimensionRegistry> m_dimensions;
     pdg::AssignProgram m_program;
     std::vector<Operation> m_operations;
+    std::vector<pdg::AssignProgram> m_residentPrograms;
     std::vector<Binding> m_bindings;
     std::vector<pdg::DimensionId> m_compactionColumns;
     std::vector<pdg::PackedPointColumn> m_packedColumns;

@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 
 namespace
@@ -53,16 +55,25 @@ TEST(ResidentPipeline, MaterializesSelectedPointProgramRegion)
     EXPECT_EQ(rewritten.pointProgramRegions, 1U);
     EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
     const Json document = Json::parse(rewritten.json);
-    ASSERT_EQ(document.at("pipeline").size(), 3U);
-    const Json& replacement = document.at("pipeline").at(1U);
+    ASSERT_EQ(document.at("pipeline").size(), 5U);
+    const Json& upload = document.at("pipeline").at(1U);
+    EXPECT_EQ(upload.at("type"), pdg::HybridResidentBoundaryStage);
+    EXPECT_EQ(upload.at("pdg_boundary_kind"), "upload");
+    EXPECT_FALSE(upload.at("pdg_requires_full_point_record").get<bool>());
+    const Json& replacement = document.at("pipeline").at(2U);
     EXPECT_EQ(replacement.at("type"), pdg::HybridPointProgramStage);
     EXPECT_TRUE(replacement.at("pdg_plan_cuda").get<bool>());
+    EXPECT_TRUE(replacement.at("pdg_resident_context").get<bool>());
     EXPECT_EQ(replacement.at("pdg_execution_region"), 0U);
     EXPECT_EQ(Json::parse(replacement.at("program").get<std::string>()).size(),
               2U);
+    const Json& spill = document.at("pipeline").at(3U);
+    EXPECT_EQ(spill.at("type"), pdg::HybridResidentBoundaryStage);
+    EXPECT_EQ(spill.at("pdg_boundary_kind"), "spill");
+    EXPECT_FALSE(spill.at("pdg_requires_full_point_record").get<bool>());
 }
 
-TEST(ResidentPipeline, PreservesHostBoundaryBetweenSelectedRegions)
+TEST(ResidentPipeline, MaterializesFullRecordRandomizeBoundaryBetweenRegions)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
@@ -73,17 +84,81 @@ TEST(ResidentPipeline, PreservesHostBoundaryBetweenSelectedRegions)
     ]})";
     const pdg::Plan plan = compile(Pipeline);
     ASSERT_EQ(plan.summary().residentRegions, 2U);
+    const auto initialUpload = std::find_if(
+        plan.summary().residencyBoundaries.begin(),
+        plan.summary().residencyBoundaries.end(),
+        [](const pdg::ResidencyBoundary& boundary)
+        {
+            return boundary.kind == pdg::ResidencyBoundaryKind::Upload &&
+                   boundary.producer == 0U && boundary.consumer == 1U &&
+                   !boundary.fallback && !boundary.requiresFullPointRecord;
+        });
+    const auto fallbackSpill = std::find_if(
+        plan.summary().residencyBoundaries.begin(),
+        plan.summary().residencyBoundaries.end(),
+        [](const pdg::ResidencyBoundary& boundary)
+        {
+            return boundary.kind == pdg::ResidencyBoundaryKind::Spill &&
+                   boundary.producer == 1U && boundary.consumer == 2U &&
+                   boundary.fallback && boundary.requiresFullPointRecord;
+        });
+    const auto fallbackUpload = std::find_if(
+        plan.summary().residencyBoundaries.begin(),
+        plan.summary().residencyBoundaries.end(),
+        [](const pdg::ResidencyBoundary& boundary)
+        {
+            return boundary.kind == pdg::ResidencyBoundaryKind::Upload &&
+                   boundary.producer == 2U && boundary.consumer == 3U &&
+                   boundary.fallback && boundary.requiresFullPointRecord;
+        });
+    const auto finalSpill = std::find_if(
+        plan.summary().residencyBoundaries.begin(),
+        plan.summary().residencyBoundaries.end(),
+        [](const pdg::ResidencyBoundary& boundary)
+        {
+            return boundary.kind == pdg::ResidencyBoundaryKind::Spill &&
+                   boundary.producer == 3U && boundary.consumer == 4U &&
+                   !boundary.fallback && !boundary.requiresFullPointRecord;
+        });
+    ASSERT_NE(initialUpload, plan.summary().residencyBoundaries.end());
+    ASSERT_NE(fallbackSpill, plan.summary().residencyBoundaries.end());
+    ASSERT_NE(fallbackUpload, plan.summary().residencyBoundaries.end());
+    ASSERT_NE(finalSpill, plan.summary().residencyBoundaries.end());
+    const auto boundaryId = [&](const auto position)
+    {
+        return static_cast<std::size_t>(std::distance(
+            plan.summary().residencyBoundaries.begin(), position));
+    };
+
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
     ASSERT_TRUE(rewritten.executable) << rewritten.reason;
     EXPECT_EQ(rewritten.pointProgramRegions, 2U);
     const Json stages = Json::parse(rewritten.json).at("pipeline");
-    ASSERT_EQ(stages.size(), 5U);
-    EXPECT_EQ(stages.at(1U).at("type"), pdg::HybridPointProgramStage);
-    EXPECT_EQ(stages.at(2U).at("type"), "filters.randomize");
-    EXPECT_EQ(stages.at(3U).at("type"), pdg::HybridPointProgramStage);
-    EXPECT_EQ(stages.at(1U).at("pdg_execution_region"), 0U);
-    EXPECT_EQ(stages.at(3U).at("pdg_execution_region"), 1U);
+    ASSERT_EQ(stages.size(), 9U);
+    const auto expectBoundary = [&](std::size_t stageIndex,
+                                    std::string_view kind, std::size_t id,
+                                    bool fullRecord)
+    {
+        EXPECT_EQ(stages.at(stageIndex).at("type"),
+                  pdg::HybridResidentBoundaryStage);
+        EXPECT_EQ(stages.at(stageIndex).at("pdg_boundary_kind"), kind);
+        EXPECT_EQ(stages.at(stageIndex).at("pdg_boundary_id"), id);
+        EXPECT_EQ(stages.at(stageIndex)
+                      .at("pdg_requires_full_point_record")
+                      .get<bool>(),
+                  fullRecord);
+    };
+    expectBoundary(1U, "upload", boundaryId(initialUpload), false);
+    EXPECT_EQ(stages.at(2U).at("type"), pdg::HybridPointProgramStage);
+    expectBoundary(3U, "spill", boundaryId(fallbackSpill), true);
+    EXPECT_EQ(stages.at(4U).at("type"), "filters.randomize");
+    EXPECT_EQ(stages.at(4U).at("seed"), 17U);
+    expectBoundary(5U, "upload", boundaryId(fallbackUpload), true);
+    EXPECT_EQ(stages.at(6U).at("type"), pdg::HybridPointProgramStage);
+    expectBoundary(7U, "spill", boundaryId(finalSpill), false);
+    EXPECT_EQ(stages.at(2U).at("pdg_execution_region"), 0U);
+    EXPECT_EQ(stages.at(6U).at("pdg_execution_region"), 1U);
 }
 
 TEST(ResidentPipeline, LeavesHostDecisionUntouched)

@@ -172,6 +172,8 @@ add_executable(pdg_engine
     pdal/PdgOutlierFilter.cpp
     pdal/PdgPointProgramFilter.cpp
     pdal/PdgRadialDensityFilter.cpp
+    pdal/PdgResidentBoundaryFilter.cpp
+    pdal/PdgResidentContext.cpp
     pdal/PdgReturnsFilter.cpp
     pdal/PdgRobustFilter.cpp
     pdal/PdgStatsFilter.cpp

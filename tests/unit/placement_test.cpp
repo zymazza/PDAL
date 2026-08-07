@@ -139,8 +139,7 @@ TEST(PlacementModel, AccountsForDescriptorDeclaredTopologyResults)
     orderingRequest.stageCosts[1].calibrated = true;
     const pdg::PlacementEstimate orderingEstimate =
         pdg::evaluatePlacement(ordering, orderingRequest, {});
-    EXPECT_EQ(orderingEstimate.stageResultBytes,
-              1000U * sizeof(std::uint64_t));
+    EXPECT_EQ(orderingEstimate.stageResultBytes, 1000U * sizeof(std::uint64_t));
     EXPECT_GE(orderingEstimate.deviceToHostBytes,
               orderingEstimate.stageResultBytes);
 
@@ -169,8 +168,7 @@ TEST(PlacementModel, AccountsForDescriptorDeclaredTopologyResults)
     statsRequest.stageCosts[1].calibrated = true;
     const pdg::PlacementEstimate statsEstimate =
         pdg::evaluatePlacement(stats, statsRequest, {});
-    EXPECT_EQ(statsEstimate.stageResultBytes,
-              3U * sizeof(pdg::SummaryState));
+    EXPECT_EQ(statsEstimate.stageResultBytes, 3U * sizeof(pdg::SummaryState));
 }
 
 TEST(PlacementModel, SmallColdWorkloadSelectsHostAndLargeSelectsDevice)
@@ -526,6 +524,33 @@ TEST(PlanPlacementModel, AggregatesOnlySelectedRegionBoundaryCosts)
     EXPECT_EQ(placement.peakDeviceBytes, peakDeviceBytes);
     EXPECT_DOUBLE_EQ(placement.selectedPlacement.totalNanoseconds,
                      selectedNanoseconds);
+
+    // The selected mixed plan reports its crossings in immutable plan-boundary
+    // order.  Derive transfer direction from that stable boundary ID rather
+    // than relying on the order resident regions happened to be evaluated.
+    ASSERT_EQ(placement.boundaries.size(),
+              plan.summary().residencyBoundaries.size());
+    std::size_t boundaryHostToDeviceBytes = 0U;
+    std::size_t boundaryDeviceToHostBytes = 0U;
+    std::size_t boundaryPackingBytes = 0U;
+    for (std::size_t index = 0; index < placement.boundaries.size(); ++index)
+    {
+        const pdg::PlacementBoundaryEstimate& accounting =
+            placement.boundaries.at(index);
+        ASSERT_EQ(accounting.boundaryId, index);
+        const pdg::ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries.at(accounting.boundaryId);
+        EXPECT_EQ(accounting.fullRecordBytes,
+                  request.fallbackRecordBytes * accounting.pointCount);
+        boundaryPackingBytes += accounting.predictedPackingBytes;
+        if (boundary.kind == pdg::ResidencyBoundaryKind::Upload)
+            boundaryHostToDeviceBytes += accounting.predictedTransferBytes;
+        else
+            boundaryDeviceToHostBytes += accounting.predictedTransferBytes;
+    }
+    EXPECT_EQ(boundaryHostToDeviceBytes, placement.hostToDeviceBytes);
+    EXPECT_EQ(boundaryDeviceToHostBytes, placement.deviceToHostBytes);
+    EXPECT_EQ(boundaryPackingBytes, placement.packingBytes);
 }
 
 TEST(PlanPlacementModel, KeepsMemoryInfeasibleRegionOnHost)

@@ -80,6 +80,114 @@ def assert_exact(candidate, oracle, candidate_output, oracle_output):
     )
 
 
+def assert_boundary_accounting(placement, execution):
+    """Validate the D4 boundary-accounting contract without fixture math."""
+    planned_fields = (
+        "point_count",
+        "logical_column_bytes",
+        "full_record_bytes",
+        "predicted_transfer_bytes",
+        "predicted_packing_bytes",
+    )
+    observed_fields = ("transfer_bytes", "packing_bytes",
+                       "packing_observed")
+    planned = placement["planned_boundaries"]
+    observed = execution["observed_crossings"]
+    assert planned, placement
+    assert observed, execution
+
+    planned_by_id = {}
+    for boundary in planned:
+        for field in planned_fields:
+            assert field in boundary, ("planned boundary missing", field,
+                                      boundary)
+        boundary_id = boundary["id"]
+        assert boundary_id not in planned_by_id, planned
+        assert isinstance(boundary["point_count"], int)
+        assert boundary["point_count"] > 0, boundary
+        for field in planned_fields[1:]:
+            assert isinstance(boundary[field], int), (field, boundary)
+            assert boundary[field] >= 0, (field, boundary)
+        assert boundary["full_record_bytes"] > 0, boundary
+        assert boundary["full_record_bytes"] % boundary["point_count"] == 0, (
+            boundary)
+        planned_by_id[boundary_id] = boundary
+
+    observed_by_id = {}
+    for boundary in observed:
+        for field in observed_fields:
+            assert field in boundary, ("observed boundary missing", field,
+                                      boundary)
+        boundary_id = boundary["boundary_id"]
+        assert boundary_id not in observed_by_id, observed
+        for field in observed_fields[:2]:
+            assert isinstance(boundary[field], int), (field, boundary)
+            assert boundary[field] >= 0, (field, boundary)
+        assert boundary["packing_observed"] is True, boundary
+        observed_by_id[boundary_id] = boundary
+
+    assert list(observed_by_id) == [boundary["id"] for boundary in planned], (
+        planned, observed)
+    assert set(observed_by_id) == set(planned_by_id), (planned, observed)
+
+    predicted = placement["predicted"]
+    planned_h2d = sum(
+        boundary["predicted_transfer_bytes"] for boundary in planned
+        if boundary["kind"] == "upload")
+    planned_d2h = sum(
+        boundary["predicted_transfer_bytes"] for boundary in planned
+        if boundary["kind"] == "spill")
+    planned_packing = sum(
+        boundary["predicted_packing_bytes"] for boundary in planned)
+    assert predicted["host_to_device_bytes"] == planned_h2d, predicted
+    assert predicted["device_to_host_bytes"] == planned_d2h, predicted
+    assert predicted["packing_bytes"] == planned_packing, predicted
+
+    totals = execution["totals"]
+    observed_h2d = sum(
+        boundary["transfer_bytes"] for boundary in observed
+        if boundary["kind"] == "upload")
+    observed_d2h = sum(
+        boundary["transfer_bytes"] for boundary in observed
+        if boundary["kind"] == "spill")
+    observed_h2d_packing = sum(
+        boundary["packing_bytes"] for boundary in observed
+        if boundary["kind"] == "upload")
+    observed_d2h_packing = sum(
+        boundary["packing_bytes"] for boundary in observed
+        if boundary["kind"] == "spill")
+    assert totals["host_to_device"]["bytes"] == observed_h2d, totals
+    assert totals["device_to_host"]["bytes"] == observed_d2h, totals
+    assert totals["host_to_device"]["packing_bytes"] == (
+        observed_h2d_packing), totals
+    assert totals["device_to_host"]["packing_bytes"] == (
+        observed_d2h_packing), totals
+    for boundary_id, planned_boundary in planned_by_id.items():
+        observed_boundary = observed_by_id[boundary_id]
+        assert observed_boundary["transfer_bytes"] == (
+            planned_boundary["full_record_bytes"]), (
+                planned_boundary, observed_boundary)
+
+    calibrated_executor = execution[
+        "selected_device_calibration_matches_executor"]
+    predicted_matches_observed = execution[
+        "boundary_accounting_matches_prediction"]
+    assert isinstance(predicted_matches_observed, bool), execution
+    if calibrated_executor is True:
+        assert predicted_matches_observed is True, execution
+        for boundary_id, planned_boundary in planned_by_id.items():
+            observed_boundary = observed_by_id[boundary_id]
+            assert planned_boundary["predicted_transfer_bytes"] == (
+                observed_boundary["transfer_bytes"]), (
+                    planned_boundary, observed_boundary)
+            assert planned_boundary["predicted_packing_bytes"] == (
+                observed_boundary["packing_bytes"]), (
+                    planned_boundary, observed_boundary)
+    else:
+        assert calibrated_executor is False, execution
+        assert predicted_matches_observed is False, execution
+
+
 def run_case(pdg, oracle, source, root, mixed, candidate_environment=None):
     candidate_output = root / "candidate.las"
     oracle_output = root / "oracle.las"
@@ -310,26 +418,44 @@ def main():
             "spill", "upload"]
 
         execution = stats["execution"]
-        assert execution["executor"] == "pdal_point_program_wrapper", execution
+        assert execution["executor"] == "planner_resident_boundary_batch", execution
         assert (
             execution["selected_device_calibration_matches_executor"] is False
         ), execution
         assert execution["rewrite_executable"] is True, execution
         assert execution["selected_regions"] == [0, 1], execution
+        assert execution["resident_preflight"]["attempted"] is True, execution
+        assert execution["resident_preflight"]["accepted"] is True, execution
         assert [boundary["kind"] for boundary in
-                execution["observed_crossings"]] == ["spill", "upload"]
-        assert all(boundary["bytes"] > 0 for boundary in
+                execution["observed_crossings"]] == [
+                    "upload", "spill", "upload", "spill"]
+        assert_boundary_accounting(placement, execution)
+        assert all(boundary["transfer_bytes"] > 0 for boundary in
                    execution["observed_crossings"])
         assert all(
-            boundary["evidence"] == "inferred_from_region_transfers"
+            boundary["evidence"] == (
+                "materialized_full_record_with_observed_pack")
             for boundary in execution["observed_crossings"]
         )
+        assert [boundary["boundary_id"] for boundary in
+                execution["observed_crossings"]] == [
+                    boundary["id"]
+                    for boundary in placement["planned_boundaries"]
+                ]
+        schedule = execution["schedule"]
+        assert schedule["pipeline_class"] == "fused_point_program", schedule
+        assert schedule["configured_lane_count"] == 2, schedule
+        assert schedule["active_lane_count"] == 2, schedule
+        assert schedule["tile_count"] > schedule["active_lane_count"], schedule
+        assert schedule["lane_reuse_count"] > 0, schedule
+        assert 0 < schedule["observed_peak_lane_bytes"] <= schedule[
+            "peak_lane_bytes"], schedule
         totals = execution["totals"]
         assert totals["device_region_begin"]["count"] == 2, totals
         assert totals["device_region_end"]["count"] == 2, totals
-        assert totals["host_to_device"]["bytes"] > 0, totals
-        assert totals["device_to_host"]["bytes"] > 0, totals
-        assert totals["fallback_boundary"]["count"] == 0, totals
+        assert totals["boundary_upload"]["count"] == 2, totals
+        assert totals["boundary_spill"]["count"] == 2, totals
+        assert totals["fallback_boundary"]["count"] == 2, totals
 
         reference = run([str(args.oracle), "pipeline", str(oracle_pipeline)])
         assert_exact(candidate, reference, candidate_output, oracle_output)

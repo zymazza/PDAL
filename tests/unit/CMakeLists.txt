@@ -60,6 +60,8 @@ if(PDG_ENABLE_CUDA)
         partition_cuda_test.cu
         plan_cuda_test.cu
         packed_point_batch_cuda_test.cu
+        resident_context_cuda_test.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgResidentContext.cpp
         robust_cuda_test.cu
         spatial_index_cuda_test.cu
         summary_cuda_test.cu

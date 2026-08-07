@@ -142,6 +142,19 @@ struct PlacementCostBreakdown
     double totalNanoseconds = 0.0;
 };
 
+struct PlacementBoundaryEstimate
+{
+    std::size_t boundaryId = 0;
+    std::size_t pointCount = 0;
+    std::size_t logicalColumnBytes = 0;
+    // The complete runtime PointView record represented by this boundary.
+    // This is executor observability and may differ from the calibrated raw
+    // reader/writer record term included in predictedTransferBytes.
+    std::size_t fullRecordBytes = 0;
+    std::size_t predictedTransferBytes = 0;
+    std::size_t predictedPackingBytes = 0;
+};
+
 struct PlacementEstimate
 {
     PlacementChoice choice = PlacementChoice::Host;
@@ -155,6 +168,7 @@ struct PlacementEstimate
     std::size_t stageResultBytes = 0;
     std::size_t synchronizationCount = 0;
     std::size_t peakDeviceBytes = 0;
+    std::vector<PlacementBoundaryEstimate> boundaries;
     bool calibrationComplete = false;
     bool calibrationEnvelopeSatisfied = false;
     bool layoutComplete = false;
@@ -187,6 +201,7 @@ struct PlanPlacementEstimate
     std::size_t stageResultBytes = 0;
     std::size_t synchronizationCount = 0;
     std::size_t peakDeviceBytes = 0;
+    std::vector<PlacementBoundaryEstimate> boundaries;
 };
 
 [[nodiscard]] PlacementEstimate

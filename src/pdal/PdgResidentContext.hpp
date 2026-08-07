@@ -1,0 +1,96 @@
+#pragma once
+
+#include <pdg/Dimension.hpp>
+#include <pdg/PackedPointBatch.hpp>
+#include <pdg/Plan.hpp>
+#include <pdg/PointBatch.hpp>
+#include <pdg/Scheduler.hpp>
+
+#include <cstddef>
+#include <memory>
+#include <span>
+
+namespace pdal
+{
+class PointView;
+class PointLayout;
+
+namespace pdg_detail
+{
+
+enum class ResidentBoundaryDirection
+{
+    Upload,
+    Spill
+};
+
+// Planner-scoped execution state shared by private resident boundary filters
+// and the point-program executor. The implementation owns bounded pinned and
+// device tile lanes; no state is attached to PointView's neighborhood product.
+class ResidentExecutionContext
+{
+public:
+    ResidentExecutionContext(const pdg::Plan& plan,
+                             const pdg::DimensionRegistry& planDimensions,
+                             std::size_t deviceMemoryBudgetBytes,
+                             std::size_t tilePointCapacity);
+    ~ResidentExecutionContext();
+
+    ResidentExecutionContext(const ResidentExecutionContext&) = delete;
+    ResidentExecutionContext&
+    operator=(const ResidentExecutionContext&) = delete;
+
+    void preflight(PointLayout& layout, std::size_t pointCount,
+                   std::span<const std::size_t> selectedRegions);
+
+    void enterBoundary(PointView& view, std::size_t boundaryId,
+                       ResidentBoundaryDirection direction,
+                       std::size_t residentRegion,
+                       bool requiresFullPointRecord);
+
+    void beginRegion(PointView& view, std::size_t residentRegion,
+                     std::span<const pdg::PackedPointColumn> columns);
+    [[nodiscard]] std::size_t tileCount() const noexcept;
+    pdg::PointBatch& acquireTile(PointView& view, std::size_t tileIndex);
+    void beginStage(std::size_t tileIndex, std::size_t stageIndex);
+    void endStage(std::size_t tileIndex, std::size_t stageIndex);
+    void submitTile(PointView& view, std::size_t tileIndex,
+                    pdg::PointBatch& result);
+    void endRegion(PointView& view, std::size_t residentRegion);
+
+    [[nodiscard]] const pdg::TiledSchedule& schedule() const noexcept;
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
+// The standard PDAL executor is synchronous on one thread. A thread-local
+// scope prevents a private marker from accidentally binding to another
+// pipeline and guarantees cleanup on every exception path.
+class ResidentExecutionScope
+{
+public:
+    ResidentExecutionScope(const pdg::Plan& plan,
+                           const pdg::DimensionRegistry& planDimensions,
+                           std::size_t deviceMemoryBudgetBytes,
+                           std::size_t tilePointCapacity);
+    ~ResidentExecutionScope();
+
+    ResidentExecutionScope(const ResidentExecutionScope&) = delete;
+    ResidentExecutionScope& operator=(const ResidentExecutionScope&) = delete;
+
+    void preflight(PointLayout& layout, std::size_t pointCount,
+                   std::span<const std::size_t> selectedRegions);
+
+    [[nodiscard]] ResidentExecutionContext& context() noexcept;
+
+private:
+    ResidentExecutionContext m_context;
+    ResidentExecutionContext* m_previous = nullptr;
+};
+
+[[nodiscard]] ResidentExecutionContext& requireResidentExecutionContext();
+
+} // namespace pdg_detail
+} // namespace pdal

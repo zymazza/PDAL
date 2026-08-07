@@ -1,5 +1,6 @@
 #include "ResidentPipeline.hpp"
 
+#include "../pdal/PdgResidentContext.hpp"
 #include "DirectResidentLas.hpp"
 
 #include <pdg/ExecutionStats.hpp>
@@ -181,6 +182,10 @@ const char* eventKindName(ExecutionEventKind kind) noexcept
         return "host_to_device";
     case ExecutionEventKind::DeviceToHost:
         return "device_to_host";
+    case ExecutionEventKind::BoundaryUpload:
+        return "boundary_upload";
+    case ExecutionEventKind::BoundarySpill:
+        return "boundary_spill";
     case ExecutionEventKind::FallbackBoundary:
         return "fallback_boundary";
     case ExecutionEventKind::IndexBuild:
@@ -217,8 +222,11 @@ Json plannedBoundariesJson(const Plan& plan,
                            const PlanPlacementEstimate& estimate)
 {
     Json boundaries = Json::array();
-    for (const ResidencyBoundary& boundary : plan.summary().residencyBoundaries)
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
     {
+        const ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
         const PlannedStage& deviceStage =
             boundary.kind == ResidencyBoundaryKind::Upload
                 ? plan.stages()[boundary.consumer]
@@ -226,14 +234,27 @@ Json plannedBoundariesJson(const Plan& plan,
         if (deviceStage.residentRegion == NoResidentRegion ||
             !regionSelected(estimate, deviceStage.residentRegion))
             continue;
+        const auto accounting =
+            std::find_if(estimate.boundaries.begin(), estimate.boundaries.end(),
+                         [&](const PlacementBoundaryEstimate& candidate)
+                         { return candidate.boundaryId == boundaryId; });
+        if (accounting == estimate.boundaries.end())
+            throw std::logic_error(
+                "selected placement boundary has no byte accounting");
         boundaries.push_back(
-            {{"kind", boundary.kind == ResidencyBoundaryKind::Upload ? "upload"
+            {{"id", boundaryId},
+             {"kind", boundary.kind == ResidencyBoundaryKind::Upload ? "upload"
                                                                      : "spill"},
              {"producer", boundary.producer},
              {"consumer", boundary.consumer},
              {"consumers", boundary.consumers},
              {"region", deviceStage.residentRegion},
              {"bytes_per_point", boundary.bytesPerPoint},
+             {"point_count", accounting->pointCount},
+             {"logical_column_bytes", accounting->logicalColumnBytes},
+             {"full_record_bytes", accounting->fullRecordBytes},
+             {"predicted_transfer_bytes", accounting->predictedTransferBytes},
+             {"predicted_packing_bytes", accounting->predictedPackingBytes},
              {"fallback", boundary.fallback},
              {"requires_full_point_record", boundary.requiresFullPointRecord}});
     }
@@ -257,7 +278,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const PlacementCalibrationProfile* profile,
                const ResidentPipelineRewrite& rewrite,
                const ExecutionStatsSnapshot& actual,
-               const DirectResidentLasResult* direct)
+               const DirectResidentLasResult* direct,
+               const TiledSchedule* residentSchedule)
 {
     Json placement{{"available", runtime.available()},
                    {"unavailable_reason",
@@ -297,15 +319,28 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
 
     Json events = Json::array();
     for (const ExecutionEvent& event : actual.events)
-        events.push_back({{"kind", eventKindName(event.kind)},
-                          {"region", event.regionId},
-                          {"bytes", event.bytes}});
+    {
+        Json encoded{{"kind", eventKindName(event.kind)},
+                     {"bytes", event.bytes},
+                     {"packing_bytes", event.packingBytes}};
+        if (event.kind == ExecutionEventKind::BoundaryUpload ||
+            event.kind == ExecutionEventKind::BoundarySpill ||
+            event.kind == ExecutionEventKind::FallbackBoundary)
+            encoded["boundary_id"] = event.regionId;
+        else
+            encoded["region"] = event.regionId;
+        events.push_back(std::move(encoded));
+    }
 
     struct ObservedRegion
     {
         std::size_t id = 0;
         std::size_t hostToDeviceBytes = 0;
         std::size_t deviceToHostBytes = 0;
+        std::size_t hostToDevicePackingBytes = 0;
+        std::size_t deviceToHostPackingBytes = 0;
+        bool hostToDeviceObserved = false;
+        bool deviceToHostObserved = false;
     };
     std::vector<ObservedRegion> observedRegions;
     std::optional<ObservedRegion> activeRegion;
@@ -320,9 +355,17 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         else if (activeRegion && event.regionId == activeRegion->id)
         {
             if (event.kind == ExecutionEventKind::HostToDevice)
+            {
                 activeRegion->hostToDeviceBytes += event.bytes;
+                activeRegion->hostToDevicePackingBytes += event.packingBytes;
+                activeRegion->hostToDeviceObserved = true;
+            }
             else if (event.kind == ExecutionEventKind::DeviceToHost)
+            {
                 activeRegion->deviceToHostBytes += event.bytes;
+                activeRegion->deviceToHostPackingBytes += event.packingBytes;
+                activeRegion->deviceToHostObserved = true;
+            }
             else if (event.kind == ExecutionEventKind::DeviceRegionEnd)
             {
                 observedRegions.push_back(*activeRegion);
@@ -334,7 +377,57 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         observedRegions.push_back(*activeRegion);
 
     Json observedCrossings = Json::array();
-    for (std::size_t index = 1U; index < observedRegions.size(); ++index)
+    for (const ExecutionEvent& event : actual.events)
+        if (event.kind == ExecutionEventKind::BoundaryUpload ||
+            event.kind == ExecutionEventKind::BoundarySpill)
+        {
+            std::size_t packingBytes = 0U;
+            bool packingObserved = false;
+            if (event.regionId < plan.summary().residencyBoundaries.size())
+            {
+                const ResidencyBoundary& boundary =
+                    plan.summary().residencyBoundaries[event.regionId];
+                const std::size_t deviceStage =
+                    event.kind == ExecutionEventKind::BoundaryUpload
+                        ? boundary.consumer
+                        : boundary.producer;
+                if (deviceStage < plan.stages().size())
+                {
+                    const std::size_t residentRegion =
+                        plan.stages()[deviceStage].residentRegion;
+                    const auto region = std::find_if(
+                        observedRegions.begin(), observedRegions.end(),
+                        [&](const ObservedRegion& candidate)
+                        { return candidate.id == residentRegion; });
+                    if (region != observedRegions.end())
+                    {
+                        if (event.kind == ExecutionEventKind::BoundaryUpload)
+                        {
+                            packingBytes = region->hostToDevicePackingBytes;
+                            packingObserved = region->hostToDeviceObserved;
+                        }
+                        else
+                        {
+                            packingBytes = region->deviceToHostPackingBytes;
+                            packingObserved = region->deviceToHostObserved;
+                        }
+                    }
+                }
+            }
+            observedCrossings.push_back(
+                {{"kind", event.kind == ExecutionEventKind::BoundaryUpload
+                              ? "upload"
+                              : "spill"},
+                 {"boundary_id", event.regionId},
+                 {"bytes", event.bytes},
+                 {"transfer_bytes", event.bytes},
+                 {"packing_bytes", packingBytes},
+                 {"packing_observed", packingObserved},
+                 {"evidence", "materialized_full_record_with_observed_pack"}});
+        }
+    for (std::size_t index = observedCrossings.empty() ? 1U
+                                                       : observedRegions.size();
+         index < observedRegions.size(); ++index)
     {
         const ObservedRegion& previous = observedRegions[index - 1U];
         const ObservedRegion& current = observedRegions[index];
@@ -344,19 +437,78 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {{"kind", "spill"},
              {"region", previous.id},
              {"bytes", previous.deviceToHostBytes},
+             {"transfer_bytes", previous.deviceToHostBytes},
+             {"packing_bytes", previous.deviceToHostPackingBytes},
+             {"packing_observed", previous.deviceToHostObserved},
              {"evidence", "inferred_from_region_transfers"}});
         observedCrossings.push_back(
             {{"kind", "upload"},
              {"region", current.id},
              {"bytes", current.hostToDeviceBytes},
+             {"transfer_bytes", current.hostToDeviceBytes},
+             {"packing_bytes", current.hostToDevicePackingBytes},
+             {"packing_observed", current.hostToDeviceObserved},
              {"evidence", "inferred_from_region_transfers"}});
+    }
+    std::optional<bool> boundaryAccountingMatches;
+    if (runtime.available() && !observedCrossings.empty())
+    {
+        boundaryAccountingMatches =
+            observedCrossings.size() == runtime.estimate.boundaries.size();
+        std::vector<std::size_t> matchedBoundaryIds;
+        matchedBoundaryIds.reserve(observedCrossings.size());
+        for (const Json& crossing : observedCrossings)
+        {
+            if (!*boundaryAccountingMatches ||
+                !crossing.contains("boundary_id") ||
+                !crossing.value("packing_observed", false))
+            {
+                boundaryAccountingMatches = false;
+                break;
+            }
+            const std::size_t boundaryId =
+                crossing.at("boundary_id").get<std::size_t>();
+            if (std::find(matchedBoundaryIds.begin(), matchedBoundaryIds.end(),
+                          boundaryId) != matchedBoundaryIds.end())
+            {
+                boundaryAccountingMatches = false;
+                break;
+            }
+            matchedBoundaryIds.push_back(boundaryId);
+            const auto predicted =
+                std::find_if(runtime.estimate.boundaries.begin(),
+                             runtime.estimate.boundaries.end(),
+                             [&](const PlacementBoundaryEstimate& candidate)
+                             { return candidate.boundaryId == boundaryId; });
+            if (predicted == runtime.estimate.boundaries.end() ||
+                predicted->predictedTransferBytes !=
+                    crossing.at("transfer_bytes").get<std::size_t>() ||
+                predicted->predictedPackingBytes !=
+                    crossing.at("packing_bytes").get<std::size_t>())
+            {
+                boundaryAccountingMatches = false;
+                break;
+            }
+        }
+        if (*boundaryAccountingMatches)
+            for (const PlacementBoundaryEstimate& predicted :
+                 runtime.estimate.boundaries)
+                if (std::find(matchedBoundaryIds.begin(),
+                              matchedBoundaryIds.end(),
+                              predicted.boundaryId) == matchedBoundaryIds.end())
+                {
+                    boundaryAccountingMatches = false;
+                    break;
+                }
     }
     Json totals = Json::object();
     for (std::size_t index = 0; index < ExecutionEventKindCount; ++index)
     {
         const auto kind = static_cast<ExecutionEventKind>(index);
-        totals[eventKindName(kind)] = {{"count", actual.totals[index].count},
-                                       {"bytes", actual.totals[index].bytes}};
+        totals[eventKindName(kind)] = {
+            {"count", actual.totals[index].count},
+            {"bytes", actual.totals[index].bytes},
+            {"packing_bytes", actual.totals[index].packingBytes}};
     }
 
     Json execution;
@@ -366,8 +518,15 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         execution = {
             {"executor", "direct_fused_las"},
             {"selected_device_calibration_matches_executor", true},
+            {"boundary_accounting_matches_prediction",
+             boundaryAccountingMatches ? Json(*boundaryAccountingMatches)
+                                       : Json(nullptr)},
             {"rewrite_executable", true},
             {"rewrite_reason", "direct executor; no pipeline rewrite"},
+            {"resident_preflight",
+             {{"attempted", rewrite.preflightAttempted},
+              {"accepted", rewrite.preflightAccepted},
+              {"reason", rewrite.preflightReason}}},
             {"selected_regions", {direct->residentRegion}},
             {"selected_stage_ids", direct->stageIds},
             {"schedule",
@@ -384,6 +543,37 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"events", std::move(events)},
             {"totals", std::move(totals)}};
     }
+    else if (residentSchedule)
+    {
+        execution = {
+            {"executor", "planner_resident_boundary_batch"},
+            {"selected_device_calibration_matches_executor", false},
+            {"boundary_accounting_matches_prediction",
+             boundaryAccountingMatches.value_or(false)},
+            {"rewrite_executable", rewrite.executable},
+            {"rewrite_reason", rewrite.reason},
+            {"resident_preflight",
+             {{"attempted", rewrite.preflightAttempted},
+              {"accepted", rewrite.preflightAccepted},
+              {"reason", rewrite.preflightReason}}},
+            {"selected_regions", rewrite.selectedRegions},
+            {"selected_stage_ids", rewrite.selectedStageIds},
+            {"schedule",
+             {{"pipeline_class", "fused_point_program"},
+              {"tile_count", residentSchedule->tileCount},
+              {"configured_lane_count", residentSchedule->configuredLaneCount},
+              {"active_lane_count", residentSchedule->activeLaneCount},
+              {"lane_reuse_count", residentSchedule->laneReuseCount},
+              {"peak_lane_bytes", residentSchedule->peakLaneBytes},
+              {"observed_peak_lane_bytes",
+               residentSchedule->observedPeakLaneBytes},
+              {"memory_budget_bytes", runtime.request.deviceMemoryBudgetBytes},
+              {"memory_limited", residentSchedule->memoryLimited},
+              {"serial_dependency", residentSchedule->serialDependency}}},
+            {"observed_crossings", std::move(observedCrossings)},
+            {"events", std::move(events)},
+            {"totals", std::move(totals)}};
+    }
     else
     {
         execution = {
@@ -392,8 +582,15 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                              : "pdal_point_program_wrapper"},
             {"selected_device_calibration_matches_executor",
              rewrite.selectedRegions.empty() ? Json(nullptr) : Json(false)},
+            {"boundary_accounting_matches_prediction",
+             boundaryAccountingMatches ? Json(*boundaryAccountingMatches)
+                                       : Json(nullptr)},
             {"rewrite_executable", rewrite.executable},
             {"rewrite_reason", rewrite.reason},
+            {"resident_preflight",
+             {{"attempted", rewrite.preflightAttempted},
+              {"accepted", rewrite.preflightAccepted},
+              {"reason", rewrite.preflightReason}}},
             {"selected_regions", rewrite.selectedRegions},
             {"selected_stage_ids", rewrite.selectedStageIds},
             {"observed_crossings", std::move(observedCrossings)},
@@ -598,10 +795,13 @@ int runResidentPipeline(int argc, char** argv)
 
         ResidentPipelineRewrite rewrite;
         ExecutionStatsSnapshot actual;
+        std::optional<TiledSchedule> residentSchedule;
         if (direct)
         {
             rewrite.executable = true;
             rewrite.reason = "direct executor; no pipeline rewrite";
+            rewrite.preflightReason =
+                "direct executor uses its independent fail-closed envelope";
             actual = observation.snapshot();
         }
         else
@@ -623,6 +823,53 @@ int runResidentPipeline(int argc, char** argv)
                 rewrite.selectedStageIds.clear();
             }
 
+            std::optional<pdal::pdg_detail::ResidentExecutionScope>
+                residentScope;
+            if (!rewrite.selectedRegions.empty())
+            {
+                rewrite.preflightAttempted = true;
+                try
+                {
+                    pdal::PipelineManager preflight(ResidentTilePoints);
+                    preflight.setLog(pdal::Log::makeLog(
+                        "pdg resident preflight", "devnull"));
+                    std::istringstream candidatePipeline(rewrite.json);
+                    preflight.readPipeline(candidatePipeline);
+                    if (!preflight.hasReader())
+                        throw pdal::pdal_error(
+                            "Pipeline does not start with a reader.");
+                    preflight.prepare();
+                    if (!las)
+                        throw pdal::pdal_error(
+                            "resident preflight has no bounded point count");
+                    residentScope.emplace(
+                        plan, dimensions,
+                        runtime.request.deviceMemoryBudgetBytes,
+                        ResidentTilePoints);
+                    residentScope->preflight(*preflight.pointTable().layout(),
+                                             las->pointCount,
+                                             rewrite.selectedRegions);
+                    rewrite.preflightAccepted = true;
+                    rewrite.preflightReason =
+                        "rewritten graph, exact envelope, layout, schedule, "
+                        "and lane allocation probe accepted";
+                }
+                catch (const std::exception& exception)
+                {
+                    residentScope.reset();
+                    rewrite.preflightAccepted = false;
+                    rewrite.preflightReason = exception.what();
+                    rewrite.reason =
+                        "resident preflight rejected; original host pipeline";
+                    rewrite.json = *pipelineText;
+                    rewrite.selectedRegions.clear();
+                    rewrite.selectedStageIds.clear();
+                }
+            }
+            else
+                rewrite.preflightReason =
+                    "placement selected no executable resident region";
+
             pdal::PipelineManager manager(ResidentTilePoints);
             manager.setLog(pdal::Log::makeLog("pdg resident", "stderr"));
             std::istringstream executionPipeline(rewrite.json);
@@ -634,13 +881,17 @@ int runResidentPipeline(int argc, char** argv)
                 manager.execute(pdal::ExecMode::Standard);
             if (execution.m_mode == pdal::ExecMode::None)
                 throw pdal::pdal_error("Couldn't run resident pipeline.");
+            if (residentScope)
+                residentSchedule = residentScope->context().schedule();
             actual = observation.snapshot();
         }
 
         if (!statsDestination.empty() &&
-            !writeStats(statsDestination,
-                        statsJson(plan, runtime, profile, rewrite, actual,
-                                  direct ? &*direct : nullptr)))
+            !writeStats(
+                statsDestination,
+                statsJson(plan, runtime, profile, rewrite, actual,
+                          direct ? &*direct : nullptr,
+                          residentSchedule ? &*residentSchedule : nullptr)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;
     }

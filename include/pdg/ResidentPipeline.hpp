@@ -19,6 +19,9 @@ struct ResidentPipelineRewrite
     std::size_t pointProgramRegions = 0;
     bool executable = false;
     std::string reason;
+    bool preflightAttempted = false;
+    bool preflightAccepted = false;
+    std::string preflightReason;
 };
 
 // Materializes a placement decision into the diagnostic in-process point-

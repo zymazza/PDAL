@@ -1130,6 +1130,29 @@ calibrated bridge. The next process differential must materialize and resume a
 planner-owned device batch across the V4 unsupported-stage boundary; inferred
 wrapper transfers remain insufficient for E2.
 
+D0058 adds that resumable `v4` physical gate. Before executing the rewritten
+pipeline, the gate prepares its graph, validates descriptor and physical-layout
+semantics, computes the fixed two-lane schedule, allocates both packed lanes,
+and probes their planned column high-water sequence. A compact
+11-point/four-point-tile regression forces lane reuse around a
+seeded host permutation and checks an untouched signed custom dimension. The
+D0051 three-assignment regression separately proves that the enforced per-lane
+resident ceiling follows the 16-byte/point last-use peak rather than the
+19-byte/point region union; aggregate current allocations must also remain
+below the planner's multi-lane ceiling. Both regressions run under all four
+Compute Sanitizer tools.
+
+The V4 process stats must preserve stable planned boundary IDs and report, per
+boundary, point count, logical-column bytes, full runtime-record bytes,
+predicted transfer bytes, predicted packing bytes, observed transfer bytes, and
+observed bytes processed by explicit pack/repack operations. Packing bytes must
+not be copied or inferred from transfer volume. Aggregate directional sums must
+reproduce the planner and executor totals. Until
+`boundary_accounting_matches_prediction` is true for
+the selected executor, the test may establish the V4 validation load but must
+not close E2 or D4. The 21,970,934-point exact differential is serialized and
+retains the RAM, VRAM, disk, source-size, and swap-growth guards.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

@@ -37,11 +37,11 @@ bool ExecutionObservationScope::active() noexcept
 }
 
 void ExecutionObservationScope::record(ExecutionEventKind kind,
-                                       std::size_t regionId,
-                                       std::size_t bytes) noexcept
+                                       std::size_t regionId, std::size_t bytes,
+                                       std::size_t packingBytes) noexcept
 {
     if (ActiveScope)
-        ActiveScope->recordEvent(kind, regionId, bytes);
+        ActiveScope->recordEvent(kind, regionId, bytes, packingBytes);
 }
 
 ExecutionStatsSnapshot ExecutionObservationScope::snapshot() const
@@ -51,7 +51,8 @@ ExecutionStatsSnapshot ExecutionObservationScope::snapshot() const
 
 void ExecutionObservationScope::recordEvent(ExecutionEventKind kind,
                                             std::size_t regionId,
-                                            std::size_t bytes) noexcept
+                                            std::size_t bytes,
+                                            std::size_t packingBytes) noexcept
 {
     const std::size_t index = static_cast<std::size_t>(kind);
     if (index >= ExecutionEventKindCount)
@@ -59,7 +60,10 @@ void ExecutionObservationScope::recordEvent(ExecutionEventKind kind,
 
     try
     {
-        events_.push_back({.kind = kind, .regionId = regionId, .bytes = bytes});
+        events_.push_back({.kind = kind,
+                           .regionId = regionId,
+                           .bytes = bytes,
+                           .packingBytes = packingBytes});
     }
     catch (...)
     {
@@ -68,6 +72,7 @@ void ExecutionObservationScope::recordEvent(ExecutionEventKind kind,
 
     saturatingAdd(totals_[index].count, 1U);
     saturatingAdd(totals_[index].bytes, bytes);
+    saturatingAdd(totals_[index].packingBytes, packingBytes);
 }
 
 } // namespace pdg

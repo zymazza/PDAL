@@ -18,6 +18,11 @@ enum class ExecutionEventKind : std::uint8_t
     DeviceRegionEnd,
     HostToDevice,
     DeviceToHost,
+    // For these two kinds regionId carries the stable index into
+    // PlanSummary::residencyBoundaries. Transfer events continue to carry the
+    // planner-owned resident region.
+    BoundaryUpload,
+    BoundarySpill,
     FallbackBoundary,
     IndexBuild,
     IndexRebuild,
@@ -32,12 +37,16 @@ struct ExecutionEvent
     ExecutionEventKind kind = ExecutionEventKind::DeviceRegionBegin;
     std::size_t regionId = 0;
     std::size_t bytes = 0;
+    // Bytes processed by an explicit pack/repack operation at the execution
+    // site. This is not inferred from transfer volume.
+    std::size_t packingBytes = 0;
 };
 
 struct ExecutionEventTotals
 {
     std::size_t count = 0;
     std::size_t bytes = 0;
+    std::size_t packingBytes = 0;
 };
 
 // The event list preserves the caller's execution order.  Totals are indexed
@@ -66,13 +75,14 @@ public:
 
     [[nodiscard]] static bool active() noexcept;
     static void record(ExecutionEventKind kind, std::size_t regionId,
-                       std::size_t bytes = 0) noexcept;
+                       std::size_t bytes = 0,
+                       std::size_t packingBytes = 0) noexcept;
 
     [[nodiscard]] ExecutionStatsSnapshot snapshot() const;
 
 private:
     void recordEvent(ExecutionEventKind kind, std::size_t regionId,
-                     std::size_t bytes) noexcept;
+                     std::size_t bytes, std::size_t packingBytes) noexcept;
 
     ExecutionObservationScope* previous_ = nullptr;
     std::vector<ExecutionEvent> events_;

@@ -590,14 +590,19 @@ Completed terminal bridge:
 
 Immediate next slice, test first:
 
-1. Define a resumable planner-owned tiled device batch that can pause at an
-   unsupported stage without returning compatible adjacent stages to host.
-2. Materialize the D1 full-record spill and upload at that boundary, release
-   columns only after their transfer events complete, and report actual bytes.
-3. Route the existing V4 `filters.randomize` boundary through that contract and
-   require predicted and observed crossings to agree before calling E2 closed.
-4. Retain the current direct terminal bridge as the no-boundary control, then
-   proceed to natural over-budget V5 tiling.
+1. D0058 defines a resumable planner-owned tiled device batch that pauses at an
+   unsupported stage, executes per-stage `deviceMaterialize`/`deviceRelease`,
+   and retires spill-live columns only after tile completion events.
+2. D0058 preflights the exact graph/layout/schedule, allocates both packed
+   lanes, and probes their planned column high-water sequence before writer
+   execution; rejection runs the untouched host JSON.
+3. The V4 `filters.randomize` load is exact and reports four stable-ID physical
+   crossings. Its generic full-record executor remains explicitly mismatched
+   with the frozen D4 boundary terms, so E2 remains open.
+4. Next, align the D4 terms with the executor and require predicted and observed
+   crossings to agree before calling E2 closed; retain the direct terminal
+   bridge as the no-boundary control, then proceed to natural over-budget V5
+   tiling.
 
 After that, complete V1's cardinality-changing expression case, V2, V3, V5,
 V6, E1–E4, E6, E7, and B1/B2. No catalog-wide stage port may bypass this

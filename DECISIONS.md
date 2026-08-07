@@ -2390,3 +2390,73 @@ their historical text.
   tiling, add B1/B2 measurements, or close D1, D4, or P1.5. The next slice is
   the resumable planner-owned device batch and explicit unsupported-stage
   boundary; no catalog stage port may bypass it.
+
+## D0058 — Execute planned liveness across a preflighted host boundary
+
+- Date: 2026-08-07
+- Status: accepted resumable-boundary checkpoint; production defaults are
+  unchanged; the V4 validation load passes, while D1, D4, E2, and P1.5 remain
+  open
+- Context: D0057 could execute one terminal point-program region but could not
+  suspend a resident plan at an unsupported host stage. The diagnostic wrapper
+  also materialized the union of every region column before its first kernel
+  while its scheduler charged the planner's smaller last-use peak. The D0051
+  three-assignment pattern exposed the defect directly: two four-point lanes
+  claimed 280 bytes while eager materialization required at least 304 bytes.
+  Selection and CUDA allocation also occurred inside `PipelineManager::execute`,
+  too late to retry the untouched host pipeline safely if the exact envelope,
+  physical layout, or allocation failed.
+- Decision: Materialize every selected upload and spill as a private, stable-ID
+  pipeline marker bound to one planner-scoped resident context. Each lane owns
+  an independent stream, pinned packed tile, device packed tile, `PointBatch`,
+  and completion event. For each tile, apply the planned stages in declaration
+  order: unpack only `deviceMaterialize` columns at first use, launch the exact
+  operation, apply `deviceRelease` on that lane's stream after last use, repack
+  only spill-live written columns, and retire final spill allocations only
+  after the D2H completion event has been observed. The runtime records its
+  aggregate observed allocation high-water mark and requires it not to exceed
+  the planner/D3 schedule.
+- Decision: Treat resident execution as a two-phase transaction. Prepare the
+  rewritten graph, validate its descriptor envelope and physical layout with a
+  one-point host probe, compute the bounded schedule, allocate every packed
+  lane, and probe its planned column high-water sequence before executing a
+  writer. A preflight rejection destroys that
+  scope and runs the original pipeline JSON unchanged; a failure after accepted
+  preflight remains an execution error. The direct fused-LAS executor retains
+  D0057's independent fail-closed publication contract.
+- Decision: Make boundary accounting first-class D4 output. Every selected
+  placement boundary reports point count, logical-column bytes, complete
+  runtime-record bytes, predicted transfer bytes, and predicted packing bytes;
+  execution reports matched transfer bytes, bytes actually processed by its
+  explicit pack/repack operations, and whether prediction and observation
+  agree. Packing observations are never inferred from PCIe volume. The current
+  generic boundary executor copies complete
+  physical records, while the frozen calibration includes raw reader/writer
+  and logical-column terms, so it continues to report
+  `selected_device_calibration_matches_executor=false` and
+  `boundary_accounting_matches_prediction=false`. Do not call E2 or D4 closed
+  until those terms agree for the selected executor.
+- Evidence: The deterministic liveness regression enforces the planner's
+  140-byte per-lane and 280-byte aggregate ceilings; eager union materialization
+  would require 152 bytes per lane and at least 304 bytes across both lanes.
+  Its exact result passes on the physical RTX 4090. The compact mixed-boundary
+  test
+  preflights two lanes, forces reuse with 11 points in four-point tiles,
+  preserves a seeded host permutation and an untouched signed custom column,
+  and reports exact full-record transfers. A separate bad-layout case is
+  rejected before boundary execution. The focused placement/rewrite/stat lane
+  passes 36/36 in Host Debug and 36/36 under leak-disabled ASan/UBSan. All
+  three CUDA context tests pass under normal execution and Compute Sanitizer
+  memcheck, initcheck, racecheck, and synccheck; racecheck reports zero hazards.
+  The guarded V4 process gate uses the hash-pinned 21,970,934-point LAS from
+  D0057, executes two resident regions around seeded `filters.randomize`, and
+  matches pinned PDAL output bytes, stdout, stderr, and exit status in 77.59
+  seconds. That duration is validation timing, not B1/B2 evidence.
+- Consequences: V4 now runs under a real resumable planner-owned boundary
+  executor rather than inferred wrapper crossings. D1 liveness is executable
+  for the selected assign/ferry regions, and allocation failure is fail-closed
+  before writer side effects. Catalog breadth remains frozen: shared-index
+  neighborhood/kNN residency, natural over-budget V5 tiling, and the remaining
+  V/E gates must use this contract. The next bounded slice aligns D4's selected
+  boundary terms with the executor and then closes V4/E2 only if prediction,
+  observation, and exact process output all agree.

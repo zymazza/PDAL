@@ -178,8 +178,11 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                        "placement index-build byte estimate overflows");
     }
 
-    for (const ResidencyBoundary& boundary : plan.summary().residencyBoundaries)
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
     {
+        const ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
         const bool selectedBoundary =
             boundary.kind == ResidencyBoundaryKind::Upload
                 ? isDeviceStage(plan.stages()[boundary.consumer],
@@ -193,9 +196,13 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                        "placement synchronization count overflows");
         const std::size_t points =
             request.stageOutputPointCounts.at(boundary.producer);
-        std::size_t transferBytes =
+        const std::size_t logicalColumnBytes =
             checkedProduct(boundary.bytesPerPoint, points,
                            "placement transfer byte estimate overflows");
+        std::size_t transferBytes = logicalColumnBytes;
+        const std::size_t fullRecordBytes = checkedProduct(
+            request.fallbackRecordBytes, points,
+            "placement runtime full-record byte estimate overflows");
         std::size_t recordBytes = 0U;
         std::size_t stagingStage = boundary.producer;
         if (boundary.requiresFullPointRecord)
@@ -246,27 +253,28 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                 request.stageInputPointCounts[boundary.producer],
                 "placement stage-result byte estimate overflows");
             const std::size_t resultBytes = checkedAdd(
-                pointResultBytes,
-                producer.descriptor.deviceToHostFixedBytes,
+                pointResultBytes, producer.descriptor.deviceToHostFixedBytes,
                 "placement stage-result byte estimate overflows");
-            estimate.stageResultBytes = checkedAdd(
-                estimate.stageResultBytes, resultBytes,
-                "placement stage-result byte estimate overflows");
-            transferBytes = checkedAdd(
-                transferBytes, resultBytes,
-                "placement device-to-host byte estimate overflows");
+            estimate.stageResultBytes =
+                checkedAdd(estimate.stageResultBytes, resultBytes,
+                           "placement stage-result byte estimate overflows");
+            transferBytes =
+                checkedAdd(transferBytes, resultBytes,
+                           "placement device-to-host byte estimate overflows");
             estimate.deviceToHostBytes =
                 checkedAdd(estimate.deviceToHostBytes, transferBytes,
                            "placement device-to-host byte estimate overflows");
         }
 
+        std::size_t packingBytes = 0U;
         if (recordBytes)
         {
-            estimate.packingBytes = checkedAdd(
-                estimate.packingBytes,
+            packingBytes =
                 checkedProduct(recordBytes, points,
-                               "placement packing byte estimate overflows"),
-                "placement packing byte estimate overflows");
+                               "placement packing byte estimate overflows");
+            estimate.packingBytes =
+                checkedAdd(estimate.packingBytes, packingBytes,
+                           "placement packing byte estimate overflows");
             const std::size_t capacity =
                 request.stagePointCapacities.empty()
                     ? (std::max)(request.stageInputPointCounts[stagingStage],
@@ -278,6 +286,12 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                                "placement packing staging estimate overflows"),
                 "placement packing staging estimate overflows");
         }
+        estimate.boundaries.push_back({.boundaryId = boundaryId,
+                                       .pointCount = points,
+                                       .logicalColumnBytes = logicalColumnBytes,
+                                       .fullRecordBytes = fullRecordBytes,
+                                       .predictedTransferBytes = transferBytes,
+                                       .predictedPackingBytes = packingBytes});
     }
 
     for (std::size_t index = 0; index < stageCount; ++index)
@@ -303,13 +317,13 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                            "placement resident byte estimate overflows");
         stageBytes = checkedAdd(
             stageBytes,
-            checkedProduct(
-                stage.descriptor.deviceToHostBytesPerInputPoint, capacity,
-                "placement stage-result memory estimate overflows"),
+            checkedProduct(stage.descriptor.deviceToHostBytesPerInputPoint,
+                           capacity,
+                           "placement stage-result memory estimate overflows"),
             "placement stage-result memory estimate overflows");
-        stageBytes = checkedAdd(
-            stageBytes, stage.descriptor.deviceToHostFixedBytes,
-            "placement stage-result memory estimate overflows");
+        stageBytes =
+            checkedAdd(stageBytes, stage.descriptor.deviceToHostFixedBytes,
+                       "placement stage-result memory estimate overflows");
         if (!request.stageScratchBytes.empty())
             stageBytes =
                 checkedAdd(stageBytes, request.stageScratchBytes[index],
@@ -494,7 +508,14 @@ evaluatePlanPlacement(const Plan& plan, const PlacementRequest& request,
             result.peakDeviceBytes =
                 (std::max)(result.peakDeviceBytes,
                            selectedRegion.estimate.peakDeviceBytes);
+            result.boundaries.insert(result.boundaries.end(),
+                                     selectedRegion.estimate.boundaries.begin(),
+                                     selectedRegion.estimate.boundaries.end());
         }
+        std::sort(result.boundaries.begin(), result.boundaries.end(),
+                  [](const PlacementBoundaryEstimate& left,
+                     const PlacementBoundaryEstimate& right)
+                  { return left.boundaryId < right.boundaryId; });
         result.synchronizationCount = checkedAdd(
             result.synchronizationCount, request.additionalSynchronizations,
             "plan placement synchronization count overflows");

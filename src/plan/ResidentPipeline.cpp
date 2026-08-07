@@ -22,10 +22,7 @@ using Json = nlohmann::json;
 bool pointProgramPayload(const StagePayload& payload) noexcept
 {
     return std::holds_alternative<FerryProgram>(payload) ||
-           std::holds_alternative<AssignProgram>(payload) ||
-           std::holds_alternative<PredicateProgram>(payload) ||
-           std::holds_alternative<OrdinalProgram>(payload) ||
-           std::holds_alternative<TransformationProgram>(payload);
+           std::holds_alternative<AssignProgram>(payload);
 }
 
 Json* pipelineArray(Json& root)
@@ -44,6 +41,22 @@ ResidentPipelineRewrite unavailable(std::string reason)
     ResidentPipelineRewrite result;
     result.reason = std::move(reason);
     return result;
+}
+
+Json boundaryMarker(std::size_t id, const ResidencyBoundary& boundary,
+                    std::size_t residentRegion)
+{
+    if (id > (std::numeric_limits<std::uint64_t>::max)() ||
+        residentRegion > (std::numeric_limits<std::uint64_t>::max)())
+        throw std::overflow_error(
+            "resident boundary identifier exceeds uint64");
+    return {
+        {"type", HybridResidentBoundaryStage},
+        {"pdg_boundary_kind",
+         boundary.kind == ResidencyBoundaryKind::Upload ? "upload" : "spill"},
+        {"pdg_boundary_id", static_cast<std::uint64_t>(id)},
+        {"pdg_execution_region", static_cast<std::uint64_t>(residentRegion)},
+        {"pdg_requires_full_point_record", boundary.requiresFullPointRecord}};
 }
 } // unnamed namespace
 
@@ -115,6 +128,33 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
     result.selectedRegions = std::move(selectedRegionIds);
     for (std::size_t index = 0; index < plan.stages().size();)
     {
+        for (std::size_t boundaryId = 0;
+             boundaryId < plan.summary().residencyBoundaries.size();
+             ++boundaryId)
+        {
+            const ResidencyBoundary& boundary =
+                plan.summary().residencyBoundaries[boundaryId];
+            if (boundary.consumer != index)
+                continue;
+            const std::size_t deviceStage =
+                boundary.kind == ResidencyBoundaryKind::Upload
+                    ? boundary.consumer
+                    : boundary.producer;
+            if (deviceStage >= selectedStage.size() ||
+                !selectedStage[deviceStage])
+                continue;
+            const PlannedStage& stage = plan.stages()[deviceStage];
+            if (stage.residentRegion == NoResidentRegion)
+                return unavailable(
+                    "selected boundary has no resident execution region");
+            if (boundary.consumers.size() != 1U ||
+                boundary.consumers.front() != boundary.consumer)
+                return unavailable(
+                    "selected boundary has unsupported branching topology");
+            rewritten.push_back(
+                boundaryMarker(boundaryId, boundary, stage.residentRegion));
+        }
+
         if (!selectedStage[index])
         {
             rewritten.push_back(pipeline->at(index));
@@ -132,6 +172,13 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
             if (!pointProgramPayload(stage.payload))
                 return unavailable(
                     "selected resident region has no point-program executor");
+            if (!stage.descriptor.fusion.pure ||
+                !stage.descriptor.fusion.cardinalityPreserving ||
+                !stage.descriptor.fusion.deterministicSafe ||
+                stage.descriptor.mutatesCoordinates)
+                return unavailable(
+                    "selected resident point program is outside the exact "
+                    "cardinality-preserving context envelope");
             if (!pipeline->at(index).is_object())
                 return unavailable(
                     "selected point-program stage is not an object");
@@ -148,6 +195,7 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
             {{"type", HybridPointProgramStage},
              {"program", program.dump()},
              {"pdg_plan_cuda", true},
+             {"pdg_resident_context", true},
              {"pdg_execution_region", static_cast<std::uint64_t>(region)}});
         ++result.pointProgramRegions;
 

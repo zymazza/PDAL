@@ -39,6 +39,10 @@ struct TiledSchedule
     std::size_t activeLaneCount = 0;
     std::size_t laneReuseCount = 0;
     std::size_t peakLaneBytes = 0;
+    // Runtime executors may populate this with the greatest aggregate current
+    // device allocation sampled across their active lanes at planned
+    // materialize/release transitions. The pure scheduler leaves it at zero.
+    std::size_t observedPeakLaneBytes = 0;
     bool memoryLimited = false;
     bool serialDependency = false;
 };

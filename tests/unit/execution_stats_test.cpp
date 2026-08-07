@@ -35,7 +35,7 @@ TEST(ExecutionStats, PreservesEventsAndAggregatesBytesDeterministically)
     pdg::ExecutionObservationScope::record(
         pdg::ExecutionEventKind::DeviceRegionBegin, 3U);
     pdg::ExecutionObservationScope::record(
-        pdg::ExecutionEventKind::HostToDevice, 3U, 1024U);
+        pdg::ExecutionEventKind::HostToDevice, 3U, 1024U, 768U);
     pdg::ExecutionObservationScope::record(pdg::ExecutionEventKind::IndexBuild,
                                            3U, 4096U);
     pdg::ExecutionObservationScope::record(
@@ -53,6 +53,7 @@ TEST(ExecutionStats, PreservesEventsAndAggregatesBytesDeterministically)
               pdg::ExecutionEventKind::DeviceRegionBegin);
     EXPECT_EQ(snapshot.events[1].regionId, 3U);
     EXPECT_EQ(snapshot.events[1].bytes, 1024U);
+    EXPECT_EQ(snapshot.events[1].packingBytes, 768U);
     EXPECT_EQ(snapshot.events[4].kind, pdg::ExecutionEventKind::DeviceToHost);
     EXPECT_EQ(
         snapshot.totals[index(pdg::ExecutionEventKind::HostToDevice)].count,
@@ -60,6 +61,9 @@ TEST(ExecutionStats, PreservesEventsAndAggregatesBytesDeterministically)
     EXPECT_EQ(
         snapshot.totals[index(pdg::ExecutionEventKind::HostToDevice)].bytes,
         1088U);
+    EXPECT_EQ(snapshot.totals[index(pdg::ExecutionEventKind::HostToDevice)]
+                  .packingBytes,
+              768U);
     EXPECT_EQ(
         snapshot.totals[index(pdg::ExecutionEventKind::DeviceToHost)].count,
         1U);

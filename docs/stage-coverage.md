@@ -261,6 +261,18 @@ Normal `pdg pipeline` behavior remains unchanged. The next
 production-relevant slice is a resumable planner-owned device batch with a real
 materialized unsupported-stage spill/upload boundary.
 
+D0058 supplies that private, planner-scoped resumable boundary executor for
+selected assign/ferry regions. It executes planned first/last-use column
+lifetimes, preflights the bounded two-lane schedule, allocates its packed lanes,
+and probes their column high-water sequence before writer side effects. It
+materializes explicit full-record spill/upload around an unsupported seeded
+`filters.randomize` stage. The hash-pinned
+21,970,934-point V4 load is byte-identical to pinned PDAL and all compact CUDA
+sanitizer lanes are clean. This is architecture coverage, not a new public
+stage port. The generic executor still reports that its physical boundary
+accounting differs from the frozen direct-LAS calibration, so D4/E2 and
+catalog-wide native coverage remain open.
+
 Unsupported expression functions, type-widening ferry mappings, unproven
 coordinate/layout semantics, multi-bounds or geometry/SRS crop variants,
 the unsafe standard-decimation offset domain after an unknown-size stage,
