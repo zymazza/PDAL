@@ -55,9 +55,9 @@ envelopes.
 
 Current evidence includes 27 shared spatial/covariance/eigen/tile contract units, planner
 reuse/invalidation tests, and a 14-case complete-process matrix in Debug,
-Release, and ASan/UBSan. The current sanitizer PDG registry has 172 executed
-passes plus the opt-in local-corpus skip in 173 registrations. CUDA Release on
-the physical RTX 4090 has 344 passes plus the same skip in 345 registrations,
+Release, and ASan/UBSan. The current sanitizer PDG registry has 173 executed
+passes plus the opt-in local-corpus skip in 174 registrations. CUDA Release on
+the physical RTX 4090 has 345 passes plus the same skip in 346 registrations,
 including the 131,103-point radius property, the 4,099-point dual-backend
 kNN/ordered-mean
 property, the 8,323-point tiled seam property, and whole/tiled forced outlier

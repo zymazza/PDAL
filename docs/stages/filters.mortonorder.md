@@ -32,9 +32,10 @@ duplicate codes preserve input order.
 
 The device envelope requires finite, nondegenerate bounds, finite logical
 double X/Y values inside those bounds, and no more than `INT_MAX` points. It is
-physically qualified for explicit use in both ordinary and reverse modes.
-Automatic selection awaits a clean-tree repeated release benchmark and a
-conservative threshold; smaller inputs retain host execution.
+physically qualified in both ordinary and reverse modes. Automatic selection
+starts at 2,000,000 points after the clean B0006 crossover/profile gate;
+smaller, unsupported, explicitly disabled, device-less, or recoverably failed
+runs retain host execution.
 Host-selected execution now goes directly to the upstream-equivalent
 comparator and does not allocate or populate the CUDA staging batch.
 
@@ -56,12 +57,16 @@ LAS followed by `filters.head` produces the oracle's exact 5,865-byte output
 (SHA-256
 `61638be4f61d806608c4ac6df4da0e0715915d0347b1dcf68b57afe1bf898c6e`).
 
-Dirty-tree end-to-end diagnostics show the ordinary-mode crossover rather
-than assuming it: CUDA is 0.524x PDAL at 250,000 points and 1.052x at
-1,000,000. At 4,000,000 points, five measured samples are 1.481x PDAL while
-the exact PDG host path is 1.022x, making CUDA about 1.45x the fastest host
-choice. One-shot trials at 21,970,934 ADKLR points, 5,114,283 snow-road-twin
-points, and 36,772,046 VEIL LAZ points are exact at 1.936x, 1.578x, and
-2.032x. Reverse mode at 4,000,000 points is exact at 1.682x PDAL versus 0.997x
-for PDG host. These retained reports are positive diagnostics, not an accepted
-release selector while the tree is dirty.
+B0006 records the clean option-free selector at commit `7b27cb1fb`. Ten-sample
+ordinary medians are 0.983x PDAL at 1,000,000 points (host selected), 1.248x at
+the 2,000,000-point CUDA threshold, and 1.528x at 4,000,000 points. Reverse
+Morton is 1.487x at 2,000,000 points. Every warmup and measured artifact is
+byte-identical to the corresponding oracle. A clean option-free Nsight Systems
+trace contains the Morton key kernel and eight CUB radix passes; automatic-path
+Compute Sanitizer memcheck reports zero errors. D0041 records the selection
+decision and preserved fallback envelope.
+
+Earlier dirty-tree diagnostics independently cover 21,970,934 ADKLR points,
+5,114,283 snow-road-twin points, and 36,772,046 VEIL LAZ points at 1.936x,
+1.578x, and 2.032x PDAL respectively. They remain corroborating corpus breadth,
+not substitutes for B0006.

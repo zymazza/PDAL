@@ -34,7 +34,7 @@ as the sibling PDAL executable:
 
 | Driver family | Configured | Available through `pdg` | GPU-qualified now | Device implementation awaiting qualification |
 | --- | ---: | ---: | ---: | ---: |
-| Filters | 84 | 84 | 5 | 23 |
+| Filters | 84 | 84 | 6 | 22 |
 | Readers | 24 | 24 | 1 direct format family | 0 |
 | Writers | 14 | 14 | 1 direct format family | 0 |
 | Total | 122 | 122 | See execution paths below | See pending gate below |
@@ -55,7 +55,7 @@ dependency matrix remains an F0/P5 release task.
 | Pending coordinate-map CUDA region | Inline, non-inverted `filters.transformation`; full projective host execution and affine double-XYZ CUDA execution | Original XYZ values feed all three row-major outputs; homogeneous division, operation order, fallback matrix files/inversion/SRS semantics, and coordinate-product invalidation are preserved | Nine-case host process matrix, a 198,975-point stream-boundary case, and CUDA Debug compilation are green; device runtime, Compute Sanitizer, and break-even gates are pending |
 | Pending robust-statistics CUDA region | Exact `filters.iqr` and `filters.mad` global selections in linear, order-proven pipelines | Upstream percentile indices, upper medians, independent `nth_element` copies, strict fences/deviation division, physical conversion, NaNs, degenerate multipliers, and stable survivors are preserved | 16-case host and ASan process matrices, CUDA Debug/Release compilation, and two 21,970,934-point local differentials are green; finite/no-negative-zero device runtime, Compute Sanitizer, and break-even gates are pending |
 | Qualified forced ordering CUDA region; host-selected standalone | Exact `filters.sort` typed permutations in linear, order-proven pipelines | PDAL's normal/stable pass sequence, directions, last-dimension priority, duplicate/NaN/signed-zero behavior, custom keys, and the original point view are preserved | 20-case host/ASan matrix, physical 131,103-point properties, forced process differential, and all four direct Compute Sanitizer tools pass. Five-sample 21,970,934-point dirty diagnostics are exact at 1.808x PDAL for CUDA and 1.796x for PDG host; the 0.7% edge is below the automatic-selection margin, so device ordering is reserved for resident compositions |
-| Qualified forced Morton CUDA region | Exact ordinary and reverse `filters.mortonorder` permutations in linear, order-proven pipelines | The upstream most-significant-bit comparator, reverse grid/interleave/reversal, stable duplicate-code order, distinct empty behavior, and complete point views are preserved | 15-case host/ASan matrix, physical 131,103-point dual-mode property, ordinary/reverse forced process differentials, and all four direct Compute Sanitizer tools pass. Five-sample 4,000,000-point dirty diagnostics are exact at 1.481x PDAL versus 1.022x for PDG host; independent 21,970,934-point ALS, 5,114,283-point LAS, and 36,772,046-point LAZ trials are 1.936x, 1.578x, and 2.032x. Clean-tree threshold acceptance remains pending |
+| Qualified automatic Morton CUDA region | Exact ordinary and reverse `filters.mortonorder` permutations in linear, order-proven pipelines; finite, nondegenerate views with at least 2,000,000 points select CUDA automatically | The upstream most-significant-bit comparator, reverse grid/interleave/reversal, stable duplicate-code order, distinct empty behavior, and complete point views are preserved; smaller, unsupported, disabled, or device-less runs use host execution | 15-case host/ASan matrix, physical 131,103-point dual-mode property, ordinary/reverse forced process differentials, and all four direct Compute Sanitizer tools pass. Clean commit `7b27cb1fb` records option-free ten-sample medians of 1.248x PDAL for ordinary and 1.487x for reverse at 2,000,000 points, and 1.528x ordinary at 4,000,000. A clean option-free Nsight trace proves automatic kernel launch; automatic-path memcheck reports zero errors. B0006 and D0041 record the accepted gate |
 | Qualified forced categorical-partition CUDA region; host-selected standalone | Exact terminal `filters.groupby` chains over one or more input views | PDAL `int64` conversion, source-first output-view ids/file numbering, stable order within each group, empty input, and runtime conversion failures are preserved | 16-case host/ASan matrix, physical ordering property, forced groupby differential, and all four direct primitive sanitizer tools pass. The exact artifact-set benchmark covers four 21,970,934-point outputs but CUDA is 0.913x PDAL, so automatic standalone selection is rejected and resident partition publication remains open |
 | Qualified forced return-partition CUDA region plus native view merge; host-selected standalone | Exact `filters.returns` over one or more views and exact no-option `filters.merge` composition | Fixed first/intermediate/last/only identities, stable source order, malformed return semantics, empty warnings, persistent merge view, SRS warning, and downstream single-view reopening are preserved | 29-case host/ASan matrix, physical 131,103-point property, forced process differential, all four direct primitive sanitizer tools, and 21,970,934-point composition pass. Complete forced CUDA is exact but 0.982x PDAL at full scale, so standalone host selection remains correct |
 | Qualified forced count/cell partition CUDA region; host-selected standalone | Exact count-based `filters.divider` and finite positive-length `filters.splitter` across one or more input views; positive splitter buffers use the native host backend | Divider empty-view identities and stable partition/round-robin order; splitter persistent origins/map, first-encounter view ids, negative-boundary quirk, strict buffered membership, and up-to-four-view duplication are preserved | 35-case Debug/Release/ASan matrix, physical 131,103-point properties, forced process differentials, and all four direct primitive sanitizer tools pass. Exact artifact manifests cover 17 divider and 49 splitter outputs at 21,970,934 points; CUDA is 0.952x and 0.932x PDAL, so standalone host selection remains correct |
@@ -68,11 +68,11 @@ dependency matrix remains an F0/P5 release task.
 | Mapped-host LAS | Exact default translation and exact assign/ferry programs where the specialized host path wins | Byte-identical canonical writer output | Generated LAS matrix and large process differentials |
 | Unchanged PDAL | Every other configured stage, option, application, plugin, graph shape, I/O format, and failure path | Original PDAL implementation receives the original command or remains an untouched stage in the hybrid graph | 142/142 published upstream PDAL tests plus fallback process differentials |
 
-The current aggregate gate records 243 executed passes plus one opt-in corpus
-skip in 244 Host Debug registrations, 344 passes plus the same skip in 345
-physical CUDA Release registrations, and a green 244-test ASan/UBSan preset
-(243 executions plus the skip). The PDG-labelled sanitizer subset contains 172
-passes plus the skip in 173 registrations. These totals measure regression
+The current aggregate gate records 244 executed passes plus one opt-in corpus
+skip in 245 Host Debug registrations, 345 passes plus the same skip in 346
+physical CUDA Release registrations, and a green 245-test ASan/UBSan preset
+(244 executions plus the skip). The PDG-labelled sanitizer subset contains 173
+passes plus the skip in 174 registrations. These totals measure regression
 coverage, not catalog completion or performance qualification.
 
 The generic packed bridge exposes a `FixedPointTable` batch as one packed AoS
@@ -95,10 +95,14 @@ The following stages are GPU-native in their documented exact option envelope:
   and NaN behavior lowered to the same predicate primitive;
 - `filters.crop`: one 2D or 3D bounds string, optional Boolean `outside`,
   inclusive faces, stable compaction, and PDAL-compatible NaN behavior.
+- `filters.mortonorder`: exact ordinary most-significant-bit ordering and
+  reverse Morton traversal, with stable duplicate codes and a conservative
+  finite/nondegenerate CUDA envelope selected automatically from 2,000,000
+  points.
 
-Twenty-three additional filters have complete exact host implementations and
+Twenty-two additional filters have complete exact host implementations and
 CUDA implementations in the documented option envelopes, but are not yet
-counted in the five qualified filters:
+counted in the six qualified filters:
 
 - `filters.decimation`: finite `step >= 1`, nonnegative `offset` and `limit`,
   with PDAL's distinct standard and streaming candidate sequences;
@@ -118,9 +122,6 @@ counted in the five qualified filters:
 - `filters.sort`: exact typed normal/stable pass semantics, directions,
   multi-dimension priority, and point-view permutation, with a conservative
   stable/tie-free CUDA envelope.
-- `filters.mortonorder`: exact ordinary most-significant-bit ordering and
-  reverse Morton traversal, with stable duplicate codes and a conservative
-  finite/nondegenerate CUDA envelope.
 - `filters.groupby`: exact signed-64 categorical grouping across multiple input
   views, with source-first view creation and stable per-group order.
 - `filters.returns`: exact first/intermediate/last/only partitioning across
@@ -175,10 +176,10 @@ counted in the five qualified filters:
   on unchanged PDAL. Adjacent exact assign/ferry stages can consume all
   retained result columns without re-uploading them.
 
-These CUDA paths are force/require-only until device differentials, all four
-Compute Sanitizer tools, and a same-machine break-even matrix pass on the
-reference RTX 4090. Compilation or host exactness alone does not promote this
-five-filter automatic qualification count.
+These remaining CUDA paths are force/require-only until device differentials,
+all four Compute Sanitizer tools, and a same-machine break-even matrix pass on
+the reference RTX 4090. Compilation or host exactness alone does not promote
+the six-filter automatic qualification count.
 
 `filters.merge` is also native in its exact no-option envelope. It is a host
 view-composition operation rather than a useful standalone GPU kernel: the

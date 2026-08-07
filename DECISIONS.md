@@ -1549,3 +1549,50 @@ their historical text.
   failures: they are exact resident building blocks, but an isolated GPU round
   trip is not called acceleration. Plan-owned resident permutations and
   device-side multi-view publication remain the next shared optimization.
+
+## D0041 — Automatically select exact Morton CUDA above its clean crossover
+
+- Date: 2026-08-07
+- Status: accepted; extends D0018 and D0040
+- Context: D0040 established exact ordinary/reverse Morton kernels and a
+  positive dirty-tree signal, but correctly withheld a default selector. A
+  force-only implementation would still leave ordinary users on the slower
+  host path, while selecting CUDA at every size would regress small inputs and
+  CUDA startup is material in a fresh process. The selector also must not turn
+  degenerate/nonfinite coordinates, a missing device, or an explicit disable
+  request into a failure or unnecessary staging allocation.
+- Decision: For the already rewritten exact `filters.mortonorder` envelope,
+  automatically request CUDA at 2,000,000 points when XY bounds are finite and
+  nondegenerate. Before publication, retain the complete finite/in-bounds
+  value scan and stable-permutation exactness checks. Apply the same threshold
+  to ordinary and reverse mode. Honor `PDG_DISABLE_CUDA_HYBRID`; retain the
+  force/require switch for differential tests; avoid allocating/gathering CUDA
+  staging when execution is host-selected or no CUDA device is present; and
+  fall back transactionally on recoverable device failure. Keep all smaller or
+  unsupported forms on the upstream-equivalent host implementation.
+- Evidence: Clean benchmark B0006 at commit `7b27cb1fb` uses normal option-free
+  selection with two warmups and ten interleaved samples per executable.
+  Ordinary mode is host-selected at 1,000,000 points (0.983x pinned PDAL), then
+  reaches 1.248x at the 2,000,000-point CUDA threshold and 1.528x at
+  4,000,000. Reverse mode reaches 1.487x at 2,000,000. Every complete LAS
+  artifact, status, stdout, and stderr comparison passes. A clean option-free
+  Nsight Systems trace proves that automatic selection launches the Morton key
+  kernel and eight CUB radix passes; total kernel time is 0.429731 ms, memory
+  operations are 2.746905 ms, and the included lazy CUDA stream/context start
+  costs 87.156854 ms. The option-free threshold path reports zero memcheck
+  errors, while the shared primitives remain clean under all four Compute
+  Sanitizer tools. The selector boundary, degenerate/nonfinite program gate,
+  ordinary/reverse process differentials, host-disable path, and complete
+  stable permutation are covered independently. The post-selector aggregates
+  pass 244 executions plus one opt-in skip in 245 Host Debug registrations,
+  345 plus the skip in 346 physical CUDA Release registrations, and 244 plus
+  the skip in the 245-test ASan/UBSan preset. PDAL's published upstream preset
+  remains green at 142/142.
+- Consequences: `filters.mortonorder` becomes the sixth automatically
+  GPU-qualified filter in the configured catalog. This is an accepted product
+  speedup rather than a force-only demonstration, but it does not promote
+  standalone sort or multi-view partition stages whose complete-process GPU
+  paths did not beat the fastest host choice. It also does not reduce the
+  catalog-wide completion contract: 22 implemented CUDA filter envelopes still
+  await qualification, and the remaining stage/I/O families still require
+  native implementations or accepted GPU-inapplicability decisions.

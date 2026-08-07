@@ -457,3 +457,72 @@ plus `morton-{reverse-adklr-4m,snow-road-5m,veil-flatirons-36m}-cuda-dirty-trial
 This remains diagnostic evidence because the tree is dirty and no accepted
 profile accompanies it. Clean-tree repetition and profile evidence are still
 required before an automatic Morton threshold is enabled.
+
+## B0006 — Exact automatically selected CUDA Morton ordering
+
+- Recorded: 2026-08-07 10:28:58 UTC
+- Commit: `7b27cb1fbe5824d65f55700987e2dd35bf810c05`; clean
+  `gpu-main`, pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090, driver 610.43.03,
+  CUDA 13.3, NVMe/ext4, CPU governor `powersave`
+- Mode/build: exact, option-free default selection, Release, GCC 16.1.1,
+  `-O3 -DNDEBUG`
+- Pipeline: LAS reader, ordinary or reverse `filters.mortonorder`, LAS writer
+- Protocol: two warmups and ten measured samples per executable, alternating
+  oracle/candidate order, frozen wall clock, and complete status/stdout/stderr/
+  artifact comparison on every invocation
+
+The first three ordinary rows bracket the selector rather than reporting only
+its winning point. The 1,000,000-point case remains on host. Finite,
+nondegenerate views select CUDA automatically from 2,000,000 points; no force
+or experimental environment switch was present in these reports.
+
+| Mode | Points | Pinned PDAL median | PDG median | PDG/PDAL | Selection |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Ordinary | 1,000,000 | 0.594281 s | 0.604588 s | 0.983x | host |
+| Ordinary | 2,000,000 | 1.129085 s | 0.904557 s | **1.248x** | automatic CUDA |
+| Ordinary | 4,000,000 | 2.285770 s | 1.495717 s | **1.528x** | automatic CUDA |
+| Reverse | 2,000,000 | 2.477274 s | 1.665405 s | **1.487x** | automatic CUDA |
+
+All 96 warmup and measured process artifacts across these four reports match
+their paired oracle exactly. Output SHA-256 values are
+`63a37eb43a86519867d264697d08d4f4e427d7af1a8e13f3f61dbda5989d0062`
+at 1,000,000 ordinary points,
+`19b75c3d0fa816d839a92355d7998553962ad9cd082964de0a9c266a40b697de`
+at 2,000,000 ordinary points,
+`c05224b327f318d48882826d5bc781f9fd6b7687e34f727a1d4b2f7a1ad08deb`
+at 4,000,000 ordinary points, and
+`f9e50166860bf369dca8c89d3cdb4075e067a5fdb88b883cdfd4833e12cca4fa`
+at 2,000,000 reverse points.
+
+An option-free Nsight Systems 2026.1.3 trace at the 2,000,000-point threshold
+contains the Morton key kernel, permutation initialization/gather, and eight
+CUB radix passes. Their total GPU kernel time is 0.429731 ms. GPU memory
+operations total 2.746905 ms: two H2D copies take 1.866961 ms, one D2H copy
+takes 0.857320 ms, and D2D/memset operations take 0.022624 ms. Lazy CUDA
+stream/context creation takes 87.156854 ms, demonstrating that the accepted
+process result includes startup rather than hiding it. The remaining process
+time is host gather, PointView permutation/publication, LAS I/O, and framework
+overhead. The same clean option-free path reports zero errors under Compute
+Sanitizer memcheck; the shared Morton/ordering primitive remains clean under
+memcheck, initcheck, racecheck, and synccheck.
+
+Raw report SHA-256 values are:
+
+- `b5bfd614cae1a5ceab3f7ec751a065beefa5a675564f9bc4fcd40a0fd9900f6e`
+  — `morton-adklr-1m-default-clean-7b27cb1fb-10x.json`
+- `a1ae662429f75b4045f9d68ea6b4541e6f8f16234cb25ca116269ebfe59ab0c7`
+  — `morton-adklr-2m-default-clean-7b27cb1fb-10x.json`
+- `94050b97b4413440f38599e5d3780ccfc23c787842a03e386173ce0fb6f0348b`
+  — `morton-reverse-adklr-2m-default-clean-7b27cb1fb-10x.json`
+- `648b0eb875fe23b380928fa80ffa19c0cdb9ade5435d2a087451fbb5f7933b1c`
+  — `morton-adklr-4m-default-clean-7b27cb1fb-10x.json`
+
+The retained profile is
+`build/profiles/morton-2m-automatic-clean-7b27cb1fb.nsys-rep` at SHA-256
+`a55df505027a415abd1fe750377dd777d1c27ad6ede8421a080c80d626b7dc5d`.
+D0041 accepts the threshold while preserving exact-envelope, disable,
+device-availability, and recoverable host fallbacks. This benchmark qualifies
+one additional catalog stage; it is not a claim that the remaining PDAL
+catalog is complete.

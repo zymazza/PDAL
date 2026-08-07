@@ -93,7 +93,10 @@ and remaining-native counts separately until the remaining count is zero.
   view mutation. `filters.mortonorder` reuses that stable radix primitive while
   reproducing both the ordinary most-significant-bit comparator and reverse
   grid/interleave/bit-reversal traversal, including stable duplicate codes and
-  upstream's distinct empty-view behavior.
+  upstream's distinct empty-view behavior. B0006 qualifies automatic CUDA for
+  finite nondegenerate views from 2,000,000 points; smaller, unsupported,
+  disabled, device-less, or recoverably failed cases retain the exact host
+  path.
 - Exact categorical and return partitioning: `filters.groupby` converts keys
   through PDAL's `int64` contract and preserves source-first PointView ids.
   `filters.returns` preserves fixed first/intermediate/last/only view identity,
@@ -101,7 +104,7 @@ and remaining-native counts separately until the remaining count is zero.
   views. CUDA uses stable CUB key/index permutations for both. Exact no-option
   `filters.merge` retains its persistent upstream output view and is the
   audited boundary that reopens later single-view native stages.
-- Validation: Host Debug registers 244 tests (243 pass and the
+- Validation: Host Debug registers 245 tests (244 pass and the
   opt-in local LAS corpus case skips). The 23-case ordinal, 15-case
   locate, nine-case transformation, 16-case robust-statistics, 20-case
   ordering, 15-case Morton, 16-case groupby, 29-case returns/merge, 35-case
@@ -115,10 +118,10 @@ and remaining-native counts separately until the remaining count is zero.
   with libasan preloaded into both oracle and candidate; stats, outlier,
   radialdensity, normal, eigenvalues, covariancefeatures, and nndistance do as
   well. The
-  ASan/UBSan PDG lane passes 172 of 173 registrations with the opt-in corpus
-  case skipped; the complete 244-test sanitizer preset is also green with the
+  ASan/UBSan PDG lane passes 173 of 174 registrations with the opt-in corpus
+  case skipped; the complete 245-test sanitizer preset is also green with the
   managed-runner leak check disabled as prescribed by the preset. CUDA Release
-  on the physical RTX 4090 registers 345 tests and passes 344 with that same
+  on the physical RTX 4090 registers 346 tests and passes 345 with that same
   skip, including all 54 CUDA-labelled cases and all
   current forced neighborhood process differentials. The CUDA build includes process
   differential entries across LAS/LAZ,
@@ -141,8 +144,8 @@ and remaining-native counts separately until the remaining count is zero.
   runtime validation. Sort, Morton, groupby, returns, divider, and splitter now
   pass their physical properties, forced process differentials, and all four
   direct Compute Sanitizer tools. Complete-process diagnostics select host for
-  standalone sort and partition stages; Morton is the positive device winner
-  but still awaits clean-tree threshold acceptance.
+  standalone sort and partition stages. Morton additionally passes the clean
+  option-free threshold/profile gate and automatic-path memcheck at B0006.
   Expressionstats now passes its physical property, ten-case forced-device
   matrix, all four direct Compute Sanitizer tools, and real LAS/LAZ crossover
   diagnostics; clean-tree acceptance and resident-plan reuse remain pending.
@@ -187,7 +190,11 @@ and remaining-native counts separately until the remaining count is zero.
   a selective range retaining 3,045,832 points, with exact output hashes. The
   generic packed hybrid path measures 1.439x on the same five-assignment/range
   workload; the next clean benchmark record will promote these exploratory
-  reports into `BENCHMARKS.md`. A separate dirty-tree stats host diagnostic is
+  reports into `BENCHMARKS.md`. Clean benchmark B0006 at commit `7b27cb1fb`
+  records option-free exact Morton medians of 1.248x pinned PDAL for ordinary
+  mode and 1.487x for reverse at the 2,000,000-point automatic threshold, and
+  1.528x ordinary at 4,000,000 points. A 1,000,000-point run remains
+  host-selected at 0.983x. A separate dirty-tree stats host diagnostic is
   deliberately negative: 6.363435 s versus 5.785434 s for pinned PDAL, or
   0.909x. It disables automatic stats replacement; a follow-up option-free
   trial measures 5.848450 s versus 5.823799 s (0.996x), confirming delegation
@@ -330,12 +337,14 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   also pass their physical device properties, forced complete-process
   differentials, and memcheck/initcheck/racecheck/synccheck primitive gates.
   Exact artifact-set benchmarking now covers numbered multi-view writers.
-  Dirty-tree real-corpus diagnostics choose deliberately: standalone sort is
+  Complete-process diagnostics choose deliberately: standalone sort is
   effectively tied with the faster host path at 21,970,934 points; groupby,
   returns, divider, and splitter remain host winners; ordinary Morton is 1.481x
   pinned PDAL over five 4,000,000-point samples versus 1.022x for PDG host, and
   reaches 1.936x on 21,970,934 ALS points and 2.032x on a 36,772,046-point LAZ
-  tile. Clean-tree Morton threshold acceptance remains open.
+  tile. B0006 supersedes that Morton diagnostic with a clean option-free gate:
+  1.248x ordinary and 1.487x reverse at the 2,000,000-point threshold, and
+  1.528x ordinary at 4,000,000 points, with exact artifacts and profile proof.
   The 39-case color-interpolation host matrix is also
   green. The 14-case randomize composition and 22-case stats matrices pass in
   Debug, Release, and ASan/UBSan. Locate, robust-statistics, sort, Morton,
@@ -388,14 +397,14 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   Debug and Release. Two physical device-column properties, three extended
   all-feature process differentials, and a forced
   neighborhood-column-to-point-program differential are exact. Under
-  ASan/UBSan, 172 of 173 registered PDG tests pass and only the opt-in
-  local-corpus case is skipped; the complete 244-test sanitizer preset is
+  ASan/UBSan, 173 of 174 registered PDG tests pass and only the opt-in
+  local-corpus case is skipped; the complete 245-test sanitizer preset is
   green. The current neighborhood process matrices and
   both composed resident-region differentials pass with the sanitizer runtime
   loaded into oracle and candidate. CUDA Debug and Release compile the
   131,103-point radius, 8,323-point tiled-radius seam, and 4,099-point
   kNN/mean/distance/covariance/eigen properties plus forced process
-  differentials. CUDA Release passes 344 of 345 registrations on the physical
+  differentials. CUDA Release passes 345 of 346 registrations on the physical
   RTX 4090, including whole/tiled outlier and radialdensity, composed resident
   reuse, and direct-column-consumer differentials. All four Compute Sanitizer
   tools are clean for the shared grid/BVH spatial suite, scaled-radius and

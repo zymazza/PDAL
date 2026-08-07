@@ -632,10 +632,16 @@ by a 100-point head emits the same 5,865-byte artifact in both processes
 The physical CUDA regression compares every key bit and the complete stable
 permutation for 131,103 points in both modes. Forced ordinary and reverse
 process differentials and all four direct Compute Sanitizer tools pass.
-Dirty-tree measurements establish a positive 4,000,000-point crossover over
-both PDAL and the optimized host path, with exact corroborating LAS and LAZ
-corpora; clean-tree repetition and profile evidence remain mandatory before an
-automatic threshold is accepted.
+Clean checkpoint B0006 brackets automatic selection with ten-sample,
+option-free process runs: 1,000,000 points remain host-selected at 0.983x
+PDAL; ordinary CUDA is 1.248x at the 2,000,000-point threshold and 1.528x at
+4,000,000; reverse CUDA is 1.487x at 2,000,000. Every warmup and measured LAS
+artifact is byte-identical. A clean option-free Nsight Systems trace proves
+the selector launches the Morton key kernel and eight CUB radix passes, and an
+automatic-path memcheck run reports zero errors. The selector still requires
+finite nondegenerate bounds, passes the complete value envelope before
+publication, honors the disable switch, and returns to host below threshold or
+without a usable device.
 
 Categorical-partition coverage treats output view identity and file numbering
 as observable. `filters.groupby` creates views when a key first appears, even
