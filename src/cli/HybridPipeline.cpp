@@ -3,10 +3,13 @@
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
 
+#include <pdal/Kernel.hpp>
 #include <pdal/Log.hpp>
 #include <pdal/PDALUtils.hpp>
 #include <pdal/PipelineManager.hpp>
+#include <pdal/PluginManager.hpp>
 #include <pdal/PointLayout.hpp>
+#include <pdal/Stage.hpp>
 #include <pdal/util/FileUtils.hpp>
 
 #include <algorithm>
@@ -100,6 +103,18 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
     bool forceStream = false;
     bool forceStandard = false;
     std::string metadataFile;
+    std::optional<pdal::LogLevel> verbosity;
+    const auto parseVerbosity =
+        [](std::string_view text) -> std::optional<pdal::LogLevel>
+    {
+        std::istringstream input{std::string(text)};
+        pdal::LogLevel value = pdal::LogLevel::None;
+        input >> value;
+        std::string trailing;
+        if (!input || (input >> trailing))
+            return std::nullopt;
+        return value;
+    };
     for (int index = 3; index < argc; ++index)
     {
         const std::string_view option(argv[index]);
@@ -116,6 +131,21 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
         else if (option.starts_with("--metadata="))
             metadataFile =
                 option.substr(std::string_view("--metadata=").size());
+        else if (option == "--verbose" || option == "-v")
+        {
+            if (++index >= argc)
+                return std::nullopt;
+            verbosity = parseVerbosity(argv[index]);
+            if (!verbosity)
+                return std::nullopt;
+        }
+        else if (option.starts_with("--verbose="))
+        {
+            verbosity = parseVerbosity(
+                option.substr(std::string_view("--verbose=").size()));
+            if (!verbosity)
+                return std::nullopt;
+        }
         else
             return std::nullopt;
     }
@@ -189,6 +219,17 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
     if (!rewritten.replacementRegions)
         return std::nullopt;
 
+    // Pipeline validation may be the first operation that discovers a dynamic
+    // plugin. Capture those PluginManager diagnostics until the hybrid route is
+    // committed so a delegated pipeline emits no duplicate output, then replay
+    // them in the same position as the upstream application log.
+    std::ostringstream pluginDiagnostics;
+    pdal::LogPtr validationPluginLog =
+        pdal::Log::makeLog("PDAL", &pluginDiagnostics);
+    validationPluginLog->setLevel(verbosity.value_or(pdal::LogLevel::Warning));
+    pdal::PluginManager<pdal::Stage>::setLog(validationPluginLog);
+    pdal::PluginManager<pdal::Kernel>::setLog(validationPluginLog);
+
     bool originalStreamable = false;
     LayoutSignature originalLayout;
     try
@@ -261,7 +302,18 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
         constexpr pdal::point_count_t StreamBatchPoints = 131072U;
         pdal::PipelineManager manager(StreamBatchPoints);
         // Match the upstream `pdal pipeline` kernel's observable log leader.
-        manager.setLog(pdal::Log::makeLog("pdal pipeline", "stderr"));
+        pdal::LogPtr managerLog = pdal::Log::makeLog("pdal pipeline", "stderr");
+        pdal::LogPtr appLog = pdal::Log::makeLog("PDAL", "stderr");
+        if (verbosity)
+        {
+            managerLog->setLevel(*verbosity);
+            appLog->setLevel(*verbosity);
+        }
+        appLog->get(pdal::LogLevel::Debug) << "Debugging..." << std::endl;
+        std::cerr << pluginDiagnostics.str();
+        pdal::PluginManager<pdal::Stage>::setLog(appLog);
+        pdal::PluginManager<pdal::Kernel>::setLog(appLog);
+        manager.setLog(managerLog);
         std::istringstream pipeline(rewritten.json);
         manager.readPipeline(pipeline);
         if (!manager.hasReader())

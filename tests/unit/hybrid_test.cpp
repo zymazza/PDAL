@@ -463,6 +463,43 @@ TEST(HybridPipeline, GatesSharedIndexEigenvaluesReplacement)
     }
 }
 
+TEST(HybridPipeline, GatesSharedIndexApproximateCoplanarReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.approximatecoplanar","knn":12,
+       "thresh1":30.5,"thresh2":4.25},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(
+        occurrences(defaultRewrite.json, pdg::HybridApproximateCoplanarStage),
+        0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridApproximateCoplanarStage),
+              1U);
+    EXPECT_EQ(occurrences(enabled.json, "\"pdg_region_neighbors\":12"), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.approximatecoplanar","knn":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.approximatecoplanar","knn":65}, "out.las"])",
+            R"(["in.las", {"type":"filters.approximatecoplanar","thresh1":"25"}, "out.las"])",
+            R"(["in.las", {"type":"filters.approximatecoplanar","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(
+            occurrences(fallback.json, pdg::HybridApproximateCoplanarStage),
+            0U);
+    }
+}
+
 TEST(HybridPipeline, GatesSharedIndexNnDistanceReplacement)
 {
     constexpr std::string_view Pipeline = R"(["in.las",
@@ -647,6 +684,28 @@ TEST(HybridPipeline, ExtendsResidentNeighborhoodAcrossMultipleBridges)
         occurrences(rewritten.json, "\"pdg_neighborhood_region_last\":false"),
         2U);
     EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_last\":true"), 1U);
+}
+
+TEST(HybridPipeline, ReusesDirectCoplanarNeighborCountAndUnsignedByteColumn)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":7},
+          {"type":"filters.approximatecoplanar","knn":8},
+          {"type":"filters.ferry","dimensions":"Coplanar=>UserData"},
+          {"type":"filters.eigenvalues","knn":7},
+          "out.las"])",
+        false, true);
+
+    EXPECT_EQ(rewritten.replacementRegions, 4U);
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_id\":2"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_neighbors\":8"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_reuse\":true"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, pdg::HybridApproximateCoplanarStage),
+              1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_neighborhood_region_id\":2"),
+              1U);
 }
 
 TEST(HybridPipeline, MarksOnlyLasExtraDimsAllAsLayoutOrderObservable)

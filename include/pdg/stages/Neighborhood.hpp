@@ -47,6 +47,13 @@ struct EigenvaluesProgram
     bool normalize = false;
 };
 
+struct ApproximateCoplanarProgram
+{
+    std::int32_t neighbors = 8;
+    double threshold1 = 25.0;
+    double threshold2 = 6.0;
+};
+
 enum class EigenvalueMode : std::uint8_t
 {
     Raw,
@@ -94,6 +101,9 @@ void projectNormalColumns(PointBatch& batch, const EigenSystem3d* systems,
 void projectEigenvalueColumns(PointBatch& batch, const EigenSystem3d* systems,
                               const std::uint8_t* status,
                               const EigenvaluesProgram& program);
+void projectApproximateCoplanarColumn(
+    PointBatch& batch, const EigenSystem3d* systems, const std::uint8_t* status,
+    const ApproximateCoplanarProgram& program);
 void projectCovarianceFeatureColumns(PointBatch& batch,
                                      const EigenSystem3d* systems,
                                      std::uint8_t* status,

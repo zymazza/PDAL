@@ -47,7 +47,8 @@ TEST(Dispatcher, RoutesMalformedAndAmbiguousPipelinesToEngine)
 
 TEST(Dispatcher, RoutesEveryCurrentCandidateStageToEngine)
 {
-    constexpr std::array<std::string_view, 30> Stages{
+    constexpr std::array<std::string_view, 31> Stages{
+        "filters.approximatecoplanar",
         "filters.assign",
         "filters.colorinterp",
         "filters.covariancefeatures",

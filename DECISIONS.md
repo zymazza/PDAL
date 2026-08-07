@@ -1810,13 +1810,18 @@ their historical text.
   generation is not runtime qualification: each advertised exact SM must pass
   the compact fixed-bit oracle lane on physical hardware, including PTX-JIT
   coverage where claimed.
-- Evidence: CUDA 13.3.73 reports SM 75/80/86/87/88/89/90/100/103/110/120/121;
-  a clean configure-only audit emits `-arch=all` and target-wide
-  `--fmad=false --ftz=false --prec-div=true --prec-sqrt=true`. NVIDIA's nvcc
-  help confirms that `-arch=all` builds every supported real architecture and
-  adds PTX for the highest major architecture. The forced classic allocator
-  allocation/copy regression and compact 22-test architecture bit lane pass on
-  the physical RTX 4090, and `pdg doctor` reports its memory-pool capability.
+- Evidence: CUDA 13.3.73 reports SM 75/80/86/87/88/89/90/100/103/110/120/121.
+  A serialized `build/pdg-cuda-portable` compile with `PDG_BUILD_TESTS=OFF`,
+  `PDG_CUDA_ARCHITECTURES=all`, and
+  `PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES=ON` builds `pdg_core` 51/51 at
+  `--parallel 1`, including `NeighborhoodKernels.cu`. `cuobjdump` lists SASS
+  cubins in that object for all twelve reported SM targets and PTX for SM 120.
+  This proves compiler-supported real-architecture plus newest-target-PTX
+  coverage, not physical exactness. Target-wide compilation retains
+  `--fmad=false --ftz=false --prec-div=true --prec-sqrt=true`. The forced
+  classic allocator allocation/copy regression and compact 22-test
+  architecture bit lane pass on the physical RTX 4090, and `pdg doctor`
+  reports its memory-pool capability.
   Focused Compute Sanitizer memcheck reports zero errors and zero leaked bytes
   for the classic allocator path.
   The resource-limited SM-89-only Release build passes 369 executions plus one
@@ -1827,3 +1832,57 @@ their historical text.
   the physical architecture matrix before labeling those targets exact. A
   developer may explicitly disable the portable-architecture guard for a
   smaller iteration build, but that artifact is not releasable.
+
+## D0048 — Make approximate-coplanar a typed resident eigensystem client
+
+- Date: 2026-08-07
+- Status: accepted; exact force/experimental runtime qualified on SM 89;
+  automatic performance qualification pending; extends D0030 and D0045
+- Context: Upstream `filters.approximatecoplanar` resembles the existing
+  covariance-feature clients, but its observable contract differs in three
+  ways. It passes `knn` directly to the self-inclusive KD3 query rather than
+  adding one, writes the physical unsigned-byte `Coplanar` dimension, and uses
+  two strict eigenvalue comparisons. Zero covariance logs the upstream message
+  and leaves an existing output byte unchanged. Reusing a Planarity formula,
+  a binary64 output column, or the neighboring stages' `knn + 1` convention
+  would therefore violate exact compatibility.
+- Decision: Provide the exact host wrapper and a force/experimental-only CUDA
+  envelope for `3 <= knn <= 64`. Reuse the planner-owned spatial index and
+  cached ordered eigensystem, repair ambiguous rows through the existing exact
+  KD3 path, evaluate
+  `lambda1 > thresh1 * lambda0 && thresh2 * lambda1 > lambda2` in the preserved
+  order, and publish a typed unsigned-byte resident `Coplanar` column. Preserve
+  the prior byte and exact informational diagnostic for zero covariance and
+  preserve the upstream eigen-solver failure. Allow an adjacent point program
+  to consume the resident byte. Keep automatic selection disabled; too-small
+  views, neighbor counts outside 3..64, conditional or invalid forms, absent
+  devices, and recoverable CUDA failures retain the exact host or unchanged
+  PDAL path.
+- Evidence: The implementation passes a 26-case host process matrix, eight
+  focused CUDA process differentials, and two CUDA unit/property tests. The
+  resident test requires spatial-index, eigensystem, generic-column, and
+  Coplanar-column reuse; it and the forced tie-repair case each produce exact
+  output for five consecutive runs. Host Debug passes 266 executions plus one
+  expected opt-in corpus skip in 267 registrations. Exact-differential CMake
+  injects `detect_leaks=0`; that ASan/UBSan preset passes the same 266 plus one
+  skip while the separate candidate-focused leak lane remains. Three initial
+  comparisons of process-specific LeakSanitizer diagnostics rerun clean under
+  that prescribed mode. On the physical RTX 4090, the
+  SM-89-only CUDA Release tree passes 384 executions plus the skip in 385
+  registrations in 103.66 seconds. Both new CUDA unit paths report zero errors
+  or hazards under memcheck, initcheck, racecheck, and synccheck. Four complete
+  process cases are clean under all four tools (16 invocations); max-`knn` and
+  tie repair subsequently pass racecheck and synccheck too, so all six complete
+  cases are clean under every tool. The serialized loop uses the uniform grid
+  for standalone execution, the Morton BVH otherwise, and the explicit
+  tie-repair proof guard. PDAL's published procedure passes 142/142: 140 local
+  executables and both remote-fixture tests on their network-enabled rerun.
+- Consequences: The implemented-but-unqualified filter count increases from 21
+  to 22 while the automatically qualified count remains seven. Automatic
+  approximate-coplanar selection stays disabled until a clean same-machine
+  break-even matrix establishes a useful gate. SM 89 is the only physically
+  runtime-qualified architecture. The CUDA 13.3 all-architecture `pdg_core`
+  build, including the neighborhood kernels, proves broader compile
+  portability only; those targets still need per-SM hardware evidence. This
+  completes one exact catalog slice, not the remaining neighborhood family or
+  catalog-wide GPU acceleration.

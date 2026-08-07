@@ -592,6 +592,25 @@ bool eligibleNormalStage(const Json& stage)
                                           !stage.at("refine").get<bool>()));
 }
 
+bool eligibleApproximateCoplanarStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "knn", "thresh1", "thresh2"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.approximatecoplanar")
+        return false;
+    const std::int64_t neighbors =
+        stage.contains("knn") && isSigned32Integer(stage.at("knn"))
+            ? stage.at("knn").get<std::int64_t>()
+            : 8;
+    return (!stage.contains("knn") || isSigned32Integer(stage.at("knn"))) &&
+           neighbors >= 3 && neighbors <= 64 &&
+           (!stage.contains("thresh1") || stage.at("thresh1").is_number()) &&
+           (!stage.contains("thresh2") || stage.at("thresh2").is_number());
+}
+
 bool eligibleNnDistanceStage(const Json& stage)
 {
     if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "mode", "k"}))
@@ -730,6 +749,7 @@ bool eligibleCovarianceFeaturesStage(const Json& stage)
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
+           eligibleApproximateCoplanarStage(stage) ||
            eligibleEigenvaluesStage(stage) ||
            eligibleCovarianceFeaturesStage(stage);
 }
@@ -742,6 +762,12 @@ std::uint32_t neighborhoodRequest(const Json& stage)
         const std::uint64_t neighbors =
             stage.contains("k") ? stage.at("k").get<std::uint64_t>() : 10U;
         return static_cast<std::uint32_t>(neighbors) + 1U;
+    }
+    if (type == "filters.approximatecoplanar")
+    {
+        const std::int64_t neighbors =
+            stage.contains("knn") ? stage.at("knn").get<std::int64_t>() : 8;
+        return static_cast<std::uint32_t>(neighbors);
     }
     const std::int64_t defaultNeighbors =
         type == "filters.covariancefeatures" ? 10 : 8;
@@ -760,6 +786,8 @@ std::string_view neighborhoodReplacement(const Json& stage)
         return HybridNormalStage;
     if (type == "filters.eigenvalues")
         return HybridEigenvaluesStage;
+    if (type == "filters.approximatecoplanar")
+        return HybridApproximateCoplanarStage;
     return HybridCovarianceFeaturesStage;
 }
 

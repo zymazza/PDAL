@@ -34,7 +34,7 @@ as the sibling PDAL executable:
 
 | Driver family | Configured | Available through `pdg` | GPU-qualified now | Device implementation awaiting qualification |
 | --- | ---: | ---: | ---: | ---: |
-| Filters | 84 | 84 | 7 | 21 |
+| Filters | 84 | 84 | 7 | 22 |
 | Readers | 24 | 24 | 1 direct format family | 0 |
 | Writers | 14 | 14 | 1 direct format family | 0 |
 | Total | 122 | 122 | See execution paths below | See pending gate below |
@@ -63,27 +63,39 @@ dependency matrix remains an F0/P5 release task.
 | Pending ordered-summary CUDA region | Exact `filters.stats` metadata over streaming batches or standard-mode views; option-free execution retains upstream until qualification | Dimension order, online moment bits, advanced/enum/count/global metadata, warnings, bbox/SRS metadata, point order, and view topology are preserved | 22-case Debug/Release/ASan process matrix, direct comparison with upstream summary state, compiled 131,103-point CUDA property, and a byte-exact 21,970,934-point local run are green; device runtime, four Compute Sanitizer tools, and break-even are pending |
 | Pending information-reduction CUDA region | Exact `filters.info` schema/bounds/count metadata in stream or standard mode; point-list and nearest-query forms retain the exact host implementation | One fused device reduction preserves BOX3D sentinels, NaNs, infinities, signed-zero bits, first ties, global indices, coordinate decode, and ordered chunk merges | 20-case Debug/Release/ASan process matrix, host boundary units, and a 21,970,934-point exact host differential pass; CUDA Debug/Release compile the 131,103-point device property; device runtime, four Compute Sanitizer tools, and break-even are pending |
 | Qualified automatic expression-histogram CUDA region | Exact `filters.expressionstats` for finite binary64 targets and predicates in the exact device VM; known-cardinality linear LAS/LAZ pipelines select CUDA at 4M points for one expression, 2M for two, and 1M for three or more | Stable predicate selection, numeric map order, duplicate counts, overlapping expressions, empty statistics, canonical labels, and the first signed-zero representation are preserved with device sort/reduce-by-key; unknown cardinality, unsupported values/programs, smaller jobs, explicit disable, or missing devices retain host execution | 19-case host/ASan matrix, ten-case physical forced-CUDA matrix, 131,103-point property, all four direct Compute Sanitizer tools, and automatic-path memcheck pass. Clean option-free B0008 medians are 1.126x PDAL at 1M/three, 1.212x at 2M/two, and 1.105x at 4M/one; the three below-threshold controls remain host-selected and exact. A clean option-free trace verifies stage-local pinned/device workspace reuse; cross-stage residency remains the next target |
-| Pending shared spatial-index CUDA region | Planner-owned compact 2D/3D Morton cell tables, exact bulk radius counts and scaling, deterministic capacity-driven radius tiles, bounded-grid and exact adaptive-BVH kNN, ordered mean and nearest-neighbor distances, fused covariance/eigensystems, device output projection, both modes of `filters.outlier` and `filters.nndistance`, exact `filters.radialdensity`, and bounded kNN envelopes of `filters.normal`, `filters.eigenvalues`, and `filters.covariancefeatures` | Stable CUB ordering and compact cells; strict PDAL `distance < radius²`; exact stage arithmetic; explicit query/status handling; adaptive Morton-BVH selection; exact covariance/Eigen behavior; resident XYZ/index/eigensystem/output columns across compatible whole-view runs; deterministic half-open XY core ownership with closed radius ghosts, source-order gather, owner-only scatter, complete-mosaic/capacity checks, and two reusable event-governed pinned/device lanes for radius stages; 28-byte grid/76-byte adaptive-kNN accounting and conservative two-lane tiled working-set planning | Twenty-seven host spatial/covariance/eigen/distance/tile contract tests; physical 131,103-point dual-backend radius, 8,323-point tiled seam/reuse/cancellation, and 4,099-point kNN/mean/distance/covariance/eigen properties; 14-case outlier, 10-case radialdensity, 13-case nndistance, 12-case normal, 13-case eigenvalues, and 18-case covariancefeatures matrices; exact whole/tiled outlier and radialdensity differentials; resident-region and direct-column-consumer differentials; and 142/142 published PDAL tests. All four Compute Sanitizer tools are clean for the grid/BVH suite, scaled-radius and tiling primitives, exceptional lane teardown/pool recovery, and complete forced-tiled radius pipelines. Exact dirty-tree diagnostics cover real ALS/TLS and LAS/LAZ corpora from 260,438 to 36,772,046 points, including an 8.164x five-sample forced-tiled ADKLR result; these do not qualify release selection. Plan-wide tiled residency/reuse, adaptive exact kNN tiling, remaining clients/options, clean-tree break-even, and automatic selection remain pending |
+| Pending shared spatial-index CUDA region | Planner-owned compact 2D/3D Morton cell tables, exact bulk radius counts and scaling, deterministic capacity-driven radius tiles, bounded-grid and exact adaptive-BVH kNN, ordered mean and nearest-neighbor distances, fused covariance/eigensystems, typed device output projection, both modes of `filters.outlier` and `filters.nndistance`, exact `filters.radialdensity`, and bounded kNN envelopes of `filters.normal`, `filters.eigenvalues`, `filters.covariancefeatures`, and `filters.approximatecoplanar` | Stable CUB ordering and compact cells; strict PDAL `distance < radius²`; exact stage arithmetic; explicit query/status handling; adaptive Morton-BVH selection; exact covariance/Eigen behavior; direct self-inclusive neighbor counts for approximate-coplanar; resident XYZ/index/eigensystem/output columns, including unsigned-byte `Coplanar`, across compatible whole-view runs; deterministic half-open XY core ownership with closed radius ghosts, source-order gather, owner-only scatter, complete-mosaic/capacity checks, and two reusable event-governed pinned/device lanes for radius stages; 28-byte grid/76-byte adaptive-kNN accounting and conservative two-lane tiled working-set planning | The prior shared suite retains its physical property, differential, and all-four-sanitizer evidence. Approximate-coplanar adds a passing 26-case host matrix, eight focused CUDA process differentials, and two CUDA unit/property tests. Tie repair and resident composition are exact across five consecutive runs. Both unit paths and the standalone, strict-boundary, zero-covariance, resident, max-`knn`, and tie-repair process cases are clean under memcheck, initcheck, racecheck, and synccheck. The serialized loop uses the uniform grid for standalone execution, the Morton BVH otherwise, and an explicit tie-repair proof guard. The final aggregates are 266 passes plus one expected skip in 267 Host Debug and prescribed leak-disabled ASan/UBSan registrations, and 384 passes plus one skip in 385 physical SM-89 CUDA Release registrations in 103.66 seconds. PDAL's published procedure passes 142/142. Exact dirty-tree diagnostics still do not qualify release selection. Plan-wide tiled residency/reuse, adaptive exact kNN tiling, remaining clients/options, clean-tree break-even, automatic approximate-coplanar selection, and physical runtime qualification beyond SM 89 remain pending |
 | Audited host ordering bridge | Original `filters.randomize` with no `where`, retained in-place before later native regions | Exact libstdc++ seeded shuffle or `std::random_device` behavior; the stage preserves view count and does not falsely make unstable input order stable | 14-case Debug/Release/ASan composition matrix and a byte-exact 21,970,934-point randomize/native-assignment differential; not counted as a device implementation |
 | Mapped-host LAS | Exact default translation and exact assign/ferry programs where the specialized host path wins | Byte-identical canonical writer output | Generated LAS matrix and large process differentials |
 | Unchanged PDAL | Every other configured stage, option, application, plugin, graph shape, I/O format, and failure path | Original PDAL implementation receives the original command or remains an untouched stage in the hybrid graph | 142/142 published upstream PDAL tests plus fallback process differentials |
 
 Resident multi-bridge neighborhood composition is additionally implemented in a
 force/experimental envelope: coordinate-preserving bridges retain the index and
-eigensystem cache. Tied/incomplete eigensystem rows use exact host KD3 repair
-before later device projections; this is hybrid exact work and is not counted
-as wholly GPU-native. Autzen/RMIT diagnostic speedups (2.42x/3.44x) are not a
-promotion checkpoint.
+eigensystem cache. Approximate-coplanar can reuse an equal-`knn` eigensystem,
+publish a typed unsigned-byte `Coplanar` column, and let an adjacent point
+program consume that column without a host re-upload. Tied/incomplete
+eigensystem rows use exact host KD3 repair before later device projections;
+this is hybrid exact work and is not counted as wholly GPU-native. Autzen/RMIT
+diagnostic speedups (2.42x/3.44x) are not a promotion checkpoint.
+The approximate-coplanar tie-repair and resident-composition fixtures each
+retain exact output across five consecutive physical SM-89 runs.
 
-The current aggregate gate records 261 executed passes plus one opt-in corpus
-skip in 262 Host Debug registrations, 369 passes plus the skip in the
-370-registration post-portability physical CUDA Release checkpoint, 261 plus
-the skip in 262 ASan/UBSan registrations, and 187 plus the skip in the
-188-registration leak-enabled PDG subset. The CUDA aggregate is an explicitly
-SM-89-only iteration build; its compact 22-test architecture bit lane also
-passes. The published upstream PDAL procedure is 142/142. These totals measure
-regression coverage, not catalog completion, cross-SM qualification, or
-performance qualification.
+The current aggregate gate records 266 executed passes plus one expected
+opt-in corpus skip in 267 Host Debug registrations and the same 266 plus one
+skip in the ASan/UBSan differential preset. Exact-differential CMake injects
+`detect_leaks=0` itself while the separate candidate-focused leak lane remains.
+Three initial sanitizer failures compared process-specific LeakSanitizer
+diagnostics and reran clean under that prescribed mode. Physical CUDA Release
+records 384 passes plus the skip in 385 registrations in 103.66 seconds. That
+CUDA aggregate is an explicitly SM-89-only runtime checkpoint. Separately, a
+serialized CUDA 13.3 `all`-architecture build with tests off and the portable
+guard on compiles `pdg_core` 51/51 at `--parallel 1`, including
+`NeighborhoodKernels.cu`; that object contains SASS for every architecture
+supported by that installed compiler and newest-target SM-120 PTX. This is
+compile portability, not physical exactness evidence for other SMs. The
+published upstream PDAL procedure passes
+142/142: 140 local executables plus two remote-fixture tests on their
+network-enabled rerun. These totals measure regression coverage, not catalog
+completion or automatic performance qualification.
 
 The public `pdg` executable is a thin dispatcher. Commands and parsed pipeline
 graphs with no current candidate stage execute sibling `pdal` directly,
@@ -122,7 +134,7 @@ The following stages are GPU-native in their documented exact option envelope:
   automatically at the measured persistent-workspace 4M/2M/1M
   one/two/three-expression work curve.
 
-Twenty-one additional filters have complete exact host implementations and
+Twenty-two additional filters have complete exact host implementations and
 CUDA implementations in the documented option envelopes, but are not yet
 counted in the seven qualified filters:
 
@@ -194,6 +206,13 @@ counted in the seven qualified filters:
   optimal/radius neighborhoods, parallel/strided, and conditional forms remain
   on unchanged PDAL. Adjacent exact assign/ferry stages can consume all
   retained result columns without re-uploading them.
+- `filters.approximatecoplanar`: exact defaults, direct self-inclusive neighbor
+  requests, strict threshold comparisons, zero-covariance diagnostic and prior
+  value preservation, and solver-failure behavior on host; `3 <= knn <= 64`
+  reuses the shared CUDA eigensystem and writes a resident unsigned-byte
+  `Coplanar` column. Automatic selection remains off. Too-small views,
+  out-of-envelope neighbor counts, conditional forms, invalid options, and
+  recoverable device failures retain exact host or unchanged-PDAL execution.
 
 These remaining CUDA paths are force/require-only until each path's outstanding
 device differential, Compute Sanitizer, exactness, residency, and same-machine
@@ -231,8 +250,10 @@ nndistance requests with `k` outside 1..63, too few points, invalid modes,
 conditional forms, or incomplete device searches,
 normal-filter radius/viewpoint/refinement/conditional forms, eigenvalue radius
 or strided forms, covariance-feature density/optimal/radius/parallel/strided
-forms, their conditional forms, `knn` outside 2..63, tied or incomplete device
-neighborhoods, sort `where` variants, NaN
+forms, their conditional forms, `knn` outside 2..63, unrepaired tied or
+incomplete device neighborhoods, approximate-coplanar `knn` outside 3..64,
+too-small views, conditional forms, or invalid option types, sort `where`
+variants, NaN
 CUDA keys, or sort normal/multi-key CUDA ties,
 returns `where` variants, divider capacity/expression modes, splitter `where`
 or unsafe numeric domains, colorinterp `where`/invalid-type forms or nonfinite

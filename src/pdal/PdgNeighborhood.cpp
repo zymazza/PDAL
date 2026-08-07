@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -534,6 +536,8 @@ struct OutputColumn
 {
     pdg::DimensionId device;
     Dimension::Id pointView;
+    pdg::DimensionType physical = pdg::DimensionType::Double;
+    Dimension::Type pointViewType = Dimension::Type::Double;
 };
 
 constexpr OutputColumn NormalColumns[]{
@@ -555,6 +559,11 @@ constexpr OutputColumn NnDistanceColumns[]{
     {pdg::DimensionId(pdg::StandardDimension::NNDistance),
      Dimension::Id::NNDistance}};
 
+constexpr OutputColumn ApproximateCoplanarColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::Coplanar),
+     Dimension::Id::Coplanar, pdg::DimensionType::Unsigned8,
+     Dimension::Type::Unsigned8}};
+
 void prepareOutputColumns(ResidentNeighborhood& resident, PointView& view,
                           std::span<const OutputColumn> columns)
 {
@@ -563,16 +572,24 @@ void prepareOutputColumns(ResidentNeighborhood& resident, PointView& view,
     for (const OutputColumn& column : columns)
     {
         if (resident.device->has(column.device))
+        {
+            if (resident.device->columnInfo(column.device).physicalType !=
+                column.physical)
+                throw std::invalid_argument(
+                    "resident neighborhood output column type mismatch");
             continue;
-        resident.host->materialize(column.device, pdg::DimensionType::Double);
-        resident.device->materialize(column.device, pdg::DimensionType::Double);
-        double* host = resident.host->data<double>(column.device);
+        }
+        resident.host->materialize(column.device, column.physical);
+        resident.device->materialize(column.device, column.physical);
+        std::byte* host =
+            static_cast<std::byte*>(resident.host->rawData(column.device));
+        const std::size_t stride = pdg::dimensionTypeSize(column.physical);
         for (PointId point = 0; point < view.size(); ++point)
-            host[static_cast<std::size_t>(point)] =
-                view.getFieldAs<double>(column.pointView, point);
+            view.getField(reinterpret_cast<char*>(
+                              host + static_cast<std::size_t>(point) * stride),
+                          column.pointView, column.pointViewType, point);
         PDG_CUDA_CHECK(cudaMemcpyAsync(resident.device->rawData(column.device),
-                                       host,
-                                       resident.pointCount * sizeof(double),
+                                       host, resident.pointCount * stride,
                                        cudaMemcpyHostToDevice, stream));
     }
 }
@@ -585,10 +602,13 @@ void copyOutputColumnsToHost(ResidentNeighborhood& resident,
     const cudaStream_t stream =
         static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
     for (const OutputColumn& column : columns)
+    {
+        const std::size_t bytes =
+            resident.pointCount * pdg::dimensionTypeSize(column.physical);
         PDG_CUDA_CHECK(cudaMemcpyAsync(resident.host->rawData(column.device),
                                        resident.device->rawData(column.device),
-                                       resident.pointCount * sizeof(double),
-                                       cudaMemcpyDeviceToHost, stream));
+                                       bytes, cudaMemcpyDeviceToHost, stream));
+    }
     PDG_CUDA_CHECK(cudaMemcpyAsync(
         cached.host->status.data(), cached.deviceProjectionStatus->data(),
         resident.pointCount, cudaMemcpyDeviceToHost, stream));
@@ -611,10 +631,12 @@ void publishOutputColumns(const ResidentNeighborhood& resident, PointView& view,
 {
     for (const OutputColumn& column : columns)
     {
-        const double* values = resident.host->data<double>(column.device);
+        const std::byte* values = static_cast<const std::byte*>(
+            resident.host->rawData(column.device));
+        const std::size_t stride = pdg::dimensionTypeSize(column.physical);
         for (PointId point = 0; point < view.size(); ++point)
-            view.setField(column.pointView, point,
-                          values[static_cast<std::size_t>(point)]);
+            view.setField(column.pointView, column.pointViewType, point,
+                          values + static_cast<std::size_t>(point) * stride);
     }
 }
 
@@ -716,10 +738,11 @@ void uploadHostColumns(ResidentNeighborhood& resident,
             (!eigenentropy ||
              (hostFeatures & pdg::CovarianceEigenentropy) == 0U))
             continue;
-        PDG_CUDA_CHECK(cudaMemcpyAsync(resident.device->rawData(column.device),
-                                       resident.host->rawData(column.device),
-                                       resident.pointCount * sizeof(double),
-                                       cudaMemcpyHostToDevice, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            resident.device->rawData(column.device),
+            resident.host->rawData(column.device),
+            resident.pointCount * pdg::dimensionTypeSize(column.physical),
+            cudaMemcpyHostToDevice, stream));
     }
 }
 
@@ -829,6 +852,25 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
         prepareOutputColumns(*resident, view, columns);
         const cudaStream_t stream =
             static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+#ifdef PDG_UNIT_TESTING
+        if (const char* configured =
+                std::getenv("PDG_TEST_NEIGHBORHOOD_EIGEN_FAILURE_POINT"))
+        {
+            const std::string_view text(configured);
+            std::size_t point = 0;
+            const auto [end, error] =
+                std::from_chars(text.data(), text.data() + text.size(), point);
+            if (error != std::errc{} || end != text.data() + text.size() ||
+                point >= resident->pointCount)
+                throw std::invalid_argument(
+                    "invalid injected neighborhood eigen-failure point");
+            const std::uint8_t failure = pdg::KnnEigenFailure;
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                static_cast<std::uint8_t*>(entry.deviceStatus->data()) + point,
+                &failure, sizeof(failure), cudaMemcpyHostToDevice, stream));
+            entry.statusKnown = false;
+        }
+#endif
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             entry.deviceProjectionStatus->data(), entry.deviceStatus->data(),
             resident->pointCount, cudaMemcpyDeviceToDevice, stream));
@@ -947,6 +989,24 @@ bool tryCudaEigenvalueColumns(
         [&program](pdg::PointBatch& batch, const pdg::EigenSystem3d* systems,
                    std::uint8_t* status)
         { pdg::projectEigenvalueColumns(batch, systems, status, program); },
+        pdg::EigenvalueMode::Raw, 0U, result, requireCuda);
+}
+
+bool tryCudaApproximateCoplanarColumn(
+    PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
+    double threshold1, double threshold2,
+    std::shared_ptr<const CudaNeighborhoodResults>& result, bool requireCuda)
+{
+    const pdg::ApproximateCoplanarProgram program{
+        static_cast<std::int32_t>(neighbors), threshold1, threshold2};
+    return tryCudaColumnsImpl(
+        view, neighbors, region, ApproximateCoplanarColumns,
+        [&program](pdg::PointBatch& batch, const pdg::EigenSystem3d* systems,
+                   std::uint8_t* status)
+        {
+            pdg::projectApproximateCoplanarColumn(batch, systems, status,
+                                                  program);
+        },
         pdg::EigenvalueMode::Raw, 0U, result, requireCuda);
 }
 
@@ -1135,6 +1195,14 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
         return false;
     }
 
+    const pdg::DimensionId coplanar(pdg::StandardDimension::Coplanar);
+    if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_COPLANAR_COLUMN_REUSE") &&
+        std::find(program.reads.begin(), program.reads.end(), coplanar) !=
+            program.reads.end() &&
+        !resident->device->has(coplanar))
+        throw std::runtime_error(
+            "required resident Coplanar column reuse did not occur");
+
     const auto physicalType = [](Dimension::Type type)
     {
         switch (type)
@@ -1309,6 +1377,13 @@ bool tryCudaEigenvalueColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
                               bool,
                               std::shared_ptr<const CudaNeighborhoodResults>&,
                               bool)
+{
+    return false;
+}
+
+bool tryCudaApproximateCoplanarColumn(
+    PointView&, std::uint32_t, CudaNeighborhoodRegion, double, double,
+    std::shared_ptr<const CudaNeighborhoodResults>&, bool)
 {
     return false;
 }

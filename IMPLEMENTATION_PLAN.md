@@ -57,7 +57,7 @@ and remaining-native counts separately until the remaining count is zero.
   Functional availability therefore no longer depends on native CUDA stage
   count. `docs/stage-coverage.md` reports functional and accelerator coverage
   separately, as required by D0011. Seven filters now have accepted automatic
-  CUDA selection and 21 additional implemented CUDA filter envelopes await a
+  CUDA selection and 22 additional implemented CUDA filter envelopes await a
   positive automatic or resident-plan gate; neither count is catalog
   completion. The public `pdg` launcher is now a dependency-light dispatcher:
   commands and pipelines with no current PDG candidate go directly to sibling
@@ -122,37 +122,59 @@ and remaining-native counts separately until the remaining count is zero.
   views. CUDA uses stable CUB key/index permutations for both. Exact no-option
   `filters.merge` retains its persistent upstream output view and is the
   audited boundary that reopens later single-view native stages.
-- Validation: Host Debug registers 262 tests (261 pass and the
+- Validation: Host Debug registers 267 tests (266 pass and the
   opt-in local LAS corpus case skips). The 23-case ordinal, 15-case
   locate, nine-case transformation, 16-case robust-statistics, 20-case
   ordering, 15-case Morton, 16-case groupby, 29-case returns/merge, 35-case
   divider/splitter, 39-case color-interpolation, 14-case randomize-composition,
   22-case stats, 14-case outlier, 10-case radialdensity, 13-case nndistance,
-  12-case normal, 13-case eigenvalues, 18-case covariancefeatures, and 19-case
-  expressionstats process matrices, three extended
-  all-feature differentials, two composed resident-region differentials, and
+  12-case normal, 13-case eigenvalues, 18-case covariancefeatures, 26-case
+  approximatecoplanar, and 19-case expressionstats process matrices, three
+  extended all-feature differentials, two composed resident-region
+  differentials, and
   two direct neighborhood-column consumer differentials pass. The
   newer matrices, including divider/splitter and color interpolation, also pass
   with libasan preloaded into both oracle and candidate; stats, outlier,
   radialdensity, normal, eigenvalues, covariancefeatures, and nndistance do as
-  well. The
-  ASan/UBSan leak lane passes 187 of 188 PDG-labelled registrations with the
-  opt-in corpus case skipped; the complete 262-test sanitizer tree is also
-  green with the managed-runner leak check disabled as prescribed by the
-  preset. The post-portability SM-89 CUDA Release checkpoint on the physical
-  RTX 4090 registers 370 tests and passes 369 with that same skip in 97.41
-  seconds. Its compact 22-test architecture bit lane and forced classic
-  allocator regression pass separately as well. These CUDA trees include all
-  current CUDA-labelled cases and all
-  current forced neighborhood process differentials. The CUDA build includes process
+  well. The complete ASan/UBSan tree also passes 266 executions plus the
+  expected corpus skip in 267 registrations. Exact-differential CMake now
+  injects `detect_leaks=0` itself; the separate candidate-focused leak lane
+  remains. Three initial failures compared out-of-band, process-specific
+  LeakSanitizer diagnostics; all three reran clean under the prescribed mode.
+  The post-portability SM-89 CUDA Release checkpoint on the
+  physical RTX 4090 registers 385 tests and passes 384 with that same skip in
+  103.66 seconds. Its compact 22-test architecture bit lane and forced classic
+  allocator regression pass separately as well. The final CUDA tree includes
+  all current CUDA-labelled cases and forced neighborhood process
+  differentials. The CUDA build includes process
   differential entries across LAS/LAZ,
   BPF, PLY, PCD, text, and sorted COPC; ordered range/expression/crop cases;
   ordinal stream/standard/split and locate min/max/chain cases; explicit
   fallback boundaries; and
   generated formats 0–3 and 6–8. The rebuilt network-enabled upstream
-  validation passes all 142 test executables in PDAL's published procedure,
-  including its current network-backed STAC/EPT/COPC cases. A restricted run
-  independently passes all 140 local executables.
+  validation passes all 142 test executables in PDAL's published procedure:
+  all 140 local executables pass, and the two remote-fixture executables pass
+  on their network-enabled rerun.
+  The `filters.approximatecoplanar` slice contributes a 26-case host process
+  matrix, eight focused CUDA process differentials, and two CUDA unit/property
+  tests. The tie-repair and resident compositions each repeat exact output five
+  consecutive times. Both unit paths are clean under memcheck, initcheck,
+  racecheck, and synccheck. Four complete process cases are also clean under
+  all four tools (16 invocations); max-`knn` and tie repair subsequently pass
+  racecheck and synccheck as well, making all six process cases clean under all
+  four tools. The serialized loop uses the uniform grid for standalone
+  approximate-coplanar, the Morton BVH for the other cases, and an explicit
+  proof guard for forced tie repair.
+  Automatic approximate-coplanar selection remains disabled pending a clean
+  same-machine performance gate. Runtime exactness is physically qualified
+  only on SM 89. Separately, a serialized CUDA 13.3 portable compile in
+  `build/pdg-cuda-portable`, configured with tests off, architectures `all`,
+  and the portable-architecture guard on, builds `pdg_core` 51/51 at
+  `--parallel 1`, including `NeighborhoodKernels.cu`. `cuobjdump` records SASS
+  in that object for SM 75, 80, 86, 87, 88, 89, 90, 100, 103, 110, 120, and
+  121 plus PTX for SM 120. That proves coverage across the architectures
+  supported by the installed compiler plus newest-target PTX, not bit-exact
+  runtime support on any architecture other than SM 89.
   At the last accepted crop checkpoint, memcheck, initcheck, and synccheck
   covered the 24-test broad CUDA matrix plus the new crop predicate; racecheck
   covers its 22-test lane plus
@@ -414,8 +436,11 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   28-byte grid/76-byte worst-case adaptive-kNN index estimation. Both modes of
   `filters.outlier`, `filters.radialdensity`, and `filters.nndistance`, plus the
   current kNN envelopes of `filters.normal`, `filters.eigenvalues`, and
-  `filters.covariancefeatures`, consume the common query backend. Covariance
-  eigensystems now project normal, eigenvalue, and algebraic covariance-feature
+  `filters.covariancefeatures`, consume the common query backend.
+  `filters.approximatecoplanar` uses the same shared eigensystem with its
+  upstream direct, self-inclusive `3 <= knn <= 64` request and projects the
+  result as a typed unsigned-byte `Coplanar` column. Covariance eigensystems now
+  project normal, eigenvalue, algebraic covariance-feature, and coplanar
   columns directly into the resident device SoA batch. `Omnivariance` and
   `Eigenentropy` retain an explicit exact host-transcendental bridge because
   CUDA `cbrt`/`log` did not pass the binary64 gate; that bridge copies only
@@ -435,23 +460,30 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   plan-wide resident region and does not establish exact kNN tiling.
   Twenty-seven spatial/covariance/eigen/distance/tile contract tests and the
   14-case outlier, 10-case radialdensity, 13-case nndistance, 12-case normal,
-  13-case eigenvalues, and 18-case covariancefeatures process matrices pass in
-  Debug and Release. Two physical device-column properties, three extended
+  13-case eigenvalues, 18-case covariancefeatures, and 26-case
+  approximatecoplanar process matrices pass in Debug and Release. Two physical
+  device-column properties, three extended
   all-feature process differentials, and a forced
-  neighborhood-column-to-point-program differential are exact. Under
-  ASan/UBSan, 175 of 176 registered PDG tests pass and only the opt-in
-  local-corpus case is skipped; the complete 247-test sanitizer tree is
-  green. The current neighborhood process matrices and
+  neighborhood-column-to-point-program differential are exact. Under the
+  CMake-injected, prescribed leak-disabled differential mode, ASan/UBSan
+  passes 266 of 267 full-tree registrations and only the opt-in local-corpus
+  case is skipped; the separate leak lane remains.
+  The current neighborhood process matrices and
   both composed resident-region differentials pass with the sanitizer runtime
   loaded into oracle and candidate. CUDA Debug and Release compile the
   131,103-point radius, 8,323-point tiled-radius seam, and 4,099-point
   kNN/mean/distance/covariance/eigen properties plus forced process
-  differentials. CUDA Release passes 347 of 348 registrations on the physical
-  RTX 4090, including whole/tiled outlier and radialdensity, composed resident
-  reuse, and direct-column-consumer differentials. All four Compute Sanitizer
-  tools are clean for the shared grid/BVH spatial suite, scaled-radius and
-  core/ghost tiling primitives, projection kernels, complete resident consumer,
-  and complete forced-tiled radius pipelines.
+  differentials. CUDA Release passes 384 executions plus the expected corpus
+  skip in 385 registrations on the physical RTX 4090, including whole/tiled
+  outlier and radialdensity, composed resident reuse, direct-column-consumer,
+  and all eight approximate-coplanar process differentials. The two new
+  approximate-coplanar CUDA unit paths and four complete process cases are
+  clean under all four Compute Sanitizer tools; max-`knn` and forced tie repair
+  now pass all four tools as well. Tie repair and resident
+  composition each retain exact output across five consecutive runs. The
+  broader shared grid/BVH suite, scaled-radius and core/ghost tiling
+  primitives, projection kernels, complete resident consumer, and complete
+  forced-tiled radius pipelines retain their prior clean sanitizer evidence.
   Exact dirty-tree diagnostic trials now cover ALS and TLS, LAS and LAZ, and
   250,000 through 36,772,046 points. The five-sample 21,970,934-point ADKLR
   forced-tiled run is 8.164x pinned PDAL with identical output on every run;
@@ -462,8 +494,10 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   stage-level break-even gates remain pending in this checkpoint.
 
   The current P2 implementation includes exact multi-bridge whole-view
-  residency: normal, nndistance, and eigenvalue clients may span
-  coordinate-preserving assign/ferry bridges. Ambiguous eigensystem rows are
+  residency: normal, nndistance, eigenvalue, and approximate-coplanar clients
+  may span coordinate-preserving assign/ferry bridges. The typed `Coplanar`
+  byte can be consumed directly by a resident point program. Ambiguous
+  eigensystem rows are
   repaired by the upstream KD3 order before reuse; this is
   force/experimental-only, and full-system repair transfers must be
   reduced/profiled before any automatic gate.
@@ -493,7 +527,11 @@ tiling, bounded exact kNN, ordered mean-distance query, fused ordered
 covariance/eigensystem primitives, planner build/reuse/invalidation accounting,
 device-memory estimate, both outlier clients, exact `filters.radialdensity`,
 both `filters.nndistance` modes, and bounded kNN `filters.normal`,
-`filters.eigenvalues`, and `filters.covariancefeatures` clients are implemented.
+`filters.eigenvalues`, `filters.covariancefeatures`, and
+`filters.approximatecoplanar` clients are implemented. Approximate-coplanar
+uses the upstream direct, self-inclusive neighbor count for
+`3 <= knn <= 64`, strict threshold comparisons, and a typed unsigned-byte
+`Coplanar` result; zero covariance preserves the previous byte and diagnostic.
 Compatible feature runs retain one whole-view device XYZ batch, shared index,
 equal-k eigensystem, and selected output columns across stage boundaries. An
 adjacent exact assign/ferry program consumes those

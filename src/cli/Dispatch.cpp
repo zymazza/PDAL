@@ -14,7 +14,8 @@ namespace
 {
 using Json = nlohmann::json;
 
-constexpr std::array<std::string_view, 30> CandidateStages{
+constexpr std::array<std::string_view, 31> CandidateStages{
+    "filters.approximatecoplanar",
     "filters.assign",
     "filters.colorinterp",
     "filters.covariancefeatures",
@@ -47,7 +48,7 @@ constexpr std::array<std::string_view, 30> CandidateStages{
     "filters.transformation",
 };
 
-constexpr std::array<std::string_view, 27> EngineEnvironmentVariables{
+constexpr std::array<std::string_view, 29> EngineEnvironmentVariables{
     "PDG_CUDA_CHUNK_POINTS",
     "PDG_DEBUG_HYBRID",
     "PDG_DISABLE_CUDA_HYBRID",
@@ -68,11 +69,13 @@ constexpr std::array<std::string_view, 27> EngineEnvironmentVariables{
     "PDG_FORCE_LEGACY_CUDA_ALLOCATOR",
     "PDG_FORCE_UNIFORM_GRID",
     "PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE",
+    "PDG_REQUIRE_NEIGHBORHOOD_COPLANAR_COLUMN_REUSE",
     "PDG_REQUIRE_NEIGHBORHOOD_BRIDGE_REBUILD",
     "PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE",
     "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
     "PDG_REQUIRE_NONTERMINAL_NEIGHBORHOOD_COLUMN_REUSE",
     "PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR",
+    "PDG_REQUIRE_APPROXIMATECOPLANAR_HOST_FALLBACK",
     "PDG_REQUIRE_SPATIAL_TILING",
     "PDG_SPATIAL_TILE_EDGE",
 };

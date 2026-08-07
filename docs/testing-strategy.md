@@ -149,10 +149,13 @@ The test preset is intentionally sequential. Several upstream tests share
 files below `test/temp` and are not safe under an unrestricted `ctest -j` run.
 Remote STAC, EPT, and COPC cases also require access to their published HTTP
 and S3 fixtures. On 2026-08-06 the dependency set in this preset registered
-142 tests. A complete network-enabled run passed 142/142; an earlier restricted
-run also passed all 140 local executables and isolated the two remote-fixture
-failures to unavailable network access. See the
+142 tests. The current post-slice gate passes all 140 local executables; the
+two remote-fixture executables also pass on their network-enabled rerun, for
+142/142 overall. See the
 [upstream testing guide](https://pdal.io/en/2.9.0/project/testing.html).
+After any new stage replacement is registered, rerun this entire sequential
+procedure; registration or a prior 142/142 checkpoint is not evidence that the
+new replacement preserved upstream behavior.
 
 ### 0.1 Full-tool and execution-boundary conformance
 
@@ -320,6 +323,53 @@ input; their exact host bridge copies only three eigenvalues and must reproduce
 the upstream artifact before its result is uploaded into the resident batch.
 The bridge is reported explicitly and is not counted as a native CUDA formula.
 
+`filters.approximatecoplanar` has a separate 26-case process matrix because its
+public `knn` contract is not interchangeable with the surrounding feature
+stages. The oracle calls `KD3Index::neighbors(point, knn)` directly, including
+the query point; an implementation that silently requests `knn + 1` is wrong.
+Cover defaults, explicit thresholds, `knn` 3 and 64, duplicates and distance
+ties, both strict-equality boundaries and immediately-inside controls,
+`knn` larger than the view, zero covariance, widened `Coplanar` storage,
+missing coordinate dimensions, solver failure, empty input, conditional forms,
+invalid option types, and counts immediately outside the CUDA envelope. The
+output is a physical unsigned-byte `Coplanar` column. Initialize it with a
+non-Boolean sentinel before a zero-covariance row and require both the exact
+upstream informational diagnostic and preservation of the old byte. Compare
+the strict expression
+`lambda1 > thresh1 * lambda0 && thresh2 * lambda1 > lambda2` bit for bit; an
+equality must remain false.
+
+Eight CUDA process differentials exercise simple LAS, maximum `knn`, forced
+deterministic tie repair, solver-failure fallback, the CSV strict-boundary and
+zero-covariance/preserved-byte fixtures, experimental small-view fallback, and
+resident composition. The fallback cases must remain host-selected rather than
+falsely satisfying a require-CUDA assertion. Two CUDA unit/property paths cover
+typed-U8 projection and injected solver-failure prefix mutation. The projection
+property uses sentinels across a launch-block boundary and checks skipped bytes
+as well as computed 0/1 values.
+
+The exactness gate is complete on the physical SM-89 runner. Host Debug passes
+266 executions plus one expected opt-in corpus skip in 267 registrations; the
+CMake-injected `detect_leaks=0` ASan/UBSan differential preset has the same
+result, while leak checking remains in its separate lane. Three initial
+failures compared process-specific LeakSanitizer diagnostics and reran clean
+under the prescribed mode. CUDA Release passes 384 executions plus
+the skip in 385 registrations in 103.66 seconds. Tie repair and resident
+composition each repeat exact output five consecutive times. Both CUDA unit
+paths are clean under memcheck, initcheck, racecheck, and synccheck. The
+standalone, strict-boundary, zero-covariance, resident, max-`knn`, and tie-repair
+complete process cases are also clean under all four tools. The serialized CI
+loop forces the uniform-grid backend for standalone approximate-coplanar and
+the Morton BVH for the other cases; tie repair must satisfy its explicit proof
+guard. The published PDAL gate is 142/142, comprising 140 local tests and both
+remote-fixture tests on a network-enabled rerun.
+
+Automatic selection remains disabled until a clean same-machine break-even
+matrix establishes a useful threshold. SM 89 is the only physically qualified
+runtime target. Portable source and fatbin generation cover a broader NVIDIA
+range, but every other SM still needs its own exact hardware evidence; this
+stage does not imply catalog-wide CUDA coverage.
+
 The resident-neighborhood composition fixture runs `filters.normal`,
 `filters.eigenvalues`, and `filters.covariancefeatures` consecutively with the
 same `knn`. Its host lane checks the complete upstream artifact. Its CUDA lane
@@ -348,6 +398,23 @@ new region after that point-program boundary. Both reuse environment gates are
 mandatory. The host and CUDA artifacts are compared byte-for-byte, the option
 matrix and composition run with ASan/UBSan leak detection, and the complete
 CUDA pipeline runs under all four Compute Sanitizer tools.
+
+A fourth composition fixture runs `filters.normal(knn=7)`,
+`filters.approximatecoplanar(knn=8)`, a `Coplanar=>UserData` ferry, and
+`filters.eigenvalues(knn=7)`. The differing public `knn` values intentionally
+resolve to the same eight-row self-inclusive eigensystem. Its CUDA lane sets
+`PDG_REQUIRE_NEIGHBORHOOD_REUSE=1`,
+`PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1`,
+`PDG_REQUIRE_NEIGHBORHOOD_COPLANAR_COLUMN_REUSE=1`, and
+`PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE=8`. Passing proves shared XYZ/index
+and eigensystem residency and direct consumption of the physical unsigned-byte
+column; byte identity alone without every proof gate is insufficient.
+
+The serialized shared-spatial sanitizer loop includes this fixture and the
+standalone, strict-boundary, zero-covariance, max-`knn`, and forced tie-repair
+cases with their exact LAS/CSV inputs. Resident composition and tie repair each
+pass five consecutive exact runs, and all six complete cases are clean under
+every Compute Sanitizer tool.
 
 ### 3. Metamorphic tests
 
@@ -407,6 +474,14 @@ The CTest ASan/UBSan presets inject `libasan` automatically before the frozen
 time shim for oracle and candidate processes. Manual differential invocations
 must supply the equivalent explicit preload flags; do not rely on ambient
 `LD_PRELOAD` ordering.
+
+Exact oracle/candidate process differentials use the prescribed
+`detect_leaks=0` sanitizer mode because LeakSanitizer emits process-specific
+PID, address, and stack diagnostics that are not application stderr. Their
+CMake definitions inject this setting automatically. Keep leak checking in its
+separate candidate-focused lane; never normalize sanitizer diagnostics out of
+the exact stream comparator. AddressSanitizer and UndefinedBehaviorSanitizer
+remain active in the differential lane.
 
 CUDA builds add a complete-output comparison against the exact host writer and
 a generated matrix for formats 0–3 and 6–8. The matrix crosses staging chunk
@@ -839,6 +914,15 @@ The full corpus, performance suite, and sanitizers may use representative
 machines, but this compact bit lane may not be skipped for an advertised exact
 architecture. SM 89 is the only physically qualified architecture at the
 current checkpoint.
+
+A serialized CUDA 13.3 compile in `build/pdg-cuda-portable` sets
+`PDG_BUILD_TESTS=OFF`, `PDG_CUDA_ARCHITECTURES=all`, and
+`PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES=ON`; `pdg_core` builds 51/51 at
+`--parallel 1`, including `NeighborhoodKernels.cu`. `cuobjdump` reports SASS
+in that object for SM 75, 80, 86, 87, 88, 89, 90, 100, 103, 110, 120, and 121,
+with PTX for SM 120. This is compile evidence for the targets supported by that
+installed compiler plus its newest PTX target. It does not promote any runtime
+beyond the physically bit-qualified SM 89 device.
 
 All product CUDA translation units pin `--fmad=false`, `--ftz=false`,
 `--prec-div=true`, and `--prec-sqrt=true`. These flags remove known compiler

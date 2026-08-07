@@ -23,6 +23,7 @@ constexpr DimensionId Curvature(StandardDimension::Curvature);
 constexpr DimensionId Eigenvalue0(StandardDimension::Eigenvalue0);
 constexpr DimensionId Eigenvalue1(StandardDimension::Eigenvalue1);
 constexpr DimensionId Eigenvalue2(StandardDimension::Eigenvalue2);
+constexpr DimensionId Coplanar(StandardDimension::Coplanar);
 constexpr DimensionId Linearity(StandardDimension::Linearity);
 constexpr DimensionId Planarity(StandardDimension::Planarity);
 constexpr DimensionId Scattering(StandardDimension::Scattering);
@@ -113,6 +114,25 @@ __global__ void eigenvalueKernel(std::size_t size, const EigenSystem3d* systems,
     }
 }
 
+__global__ void approximateCoplanarKernel(std::size_t size,
+                                          const EigenSystem3d* systems,
+                                          const std::uint8_t* status,
+                                          double threshold1, double threshold2,
+                                          std::uint8_t* coplanar)
+{
+    for (std::size_t point = blockIdx.x * blockDim.x + threadIdx.x;
+         point < size; point += gridDim.x * blockDim.x)
+    {
+        if (status[point] != KnnExact)
+            continue;
+        const EigenSystem3d& system = systems[point];
+        const bool label =
+            system.values[1] > __dmul_rn(threshold1, system.values[0]) &&
+            __dmul_rn(threshold2, system.values[1]) > system.values[2];
+        coplanar[point] = label ? 1U : 0U;
+    }
+}
+
 struct CovarianceColumns
 {
     double* linearity = nullptr;
@@ -196,6 +216,12 @@ double* materializeDouble(PointBatch& batch, DimensionId dimension)
     batch.materialize(dimension, DimensionType::Double);
     return batch.data<double>(dimension);
 }
+
+std::uint8_t* materializeUnsigned8(PointBatch& batch, DimensionId dimension)
+{
+    batch.materialize(dimension, DimensionType::Unsigned8);
+    return batch.data<std::uint8_t>(dimension);
+}
 } // unnamed namespace
 
 void projectNormalColumns(PointBatch& batch, const EigenSystem3d* systems,
@@ -232,6 +258,24 @@ void projectEigenvalueColumns(PointBatch& batch, const EigenSystem3d* systems,
     eigenvalueKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
         batch.size(), systems, status, program.normalize, value0, value1,
         value2);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void projectApproximateCoplanarColumn(PointBatch& batch,
+                                      const EigenSystem3d* systems,
+                                      const std::uint8_t* status,
+                                      const ApproximateCoplanarProgram& program)
+{
+    validateDeviceProjection(batch, systems, status);
+    std::uint8_t* coplanar = materializeUnsigned8(batch, Coplanar);
+    if (!batch.size())
+        return;
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    approximateCoplanarKernel<<<launchBlocks(batch.size()), BlockSize, 0,
+                                stream>>>(batch.size(), systems, status,
+                                          program.threshold1,
+                                          program.threshold2, coplanar);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

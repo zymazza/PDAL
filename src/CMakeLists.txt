@@ -142,6 +142,7 @@ target_include_directories(pdg_dispatch PRIVATE ${NLOHMANN_INCLUDE_DIR})
 add_executable(pdg_engine
     cli/HybridPipeline.cpp
     cli/main.cpp
+    pdal/PdgApproximateCoplanarFilter.cpp
     pdal/PdgColorinterpFilter.cpp
     pdal/PdgCovarianceFeaturesFilter.cpp
     pdal/PdgDividerFilter.cpp

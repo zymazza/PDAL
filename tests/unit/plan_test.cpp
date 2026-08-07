@@ -1120,6 +1120,54 @@ TEST(PipelinePlan, CompilesNnDistanceOnTheSharedKnnIndex)
     }
 }
 
+TEST(PipelinePlan, CompilesApproximateCoplanarWithDirectNeighborCount)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.approximatecoplanar","knn":12,
+              "thresh1":30.5,"thresh2":4.25},
+             "out.las"])",
+        dimensions);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.neighbors, 12U);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_EQ(stage.descriptor.reads,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::X),
+                  pdg::DimensionId(pdg::StandardDimension::Y),
+                  pdg::DimensionId(pdg::StandardDimension::Z)}));
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::Coplanar)}));
+    const auto& program =
+        std::get<pdg::ApproximateCoplanarProgram>(stage.payload);
+    EXPECT_EQ(program.neighbors, 12);
+    EXPECT_DOUBLE_EQ(program.threshold1, 30.5);
+    EXPECT_DOUBLE_EQ(program.threshold2, 4.25);
+    EXPECT_EQ(plan.summary().indexBytesPerPoint, 76U);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.approximatecoplanar","knn":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.approximatecoplanar","knn":65}, "out.las"])",
+            R"(["in.las", {"type":"filters.approximatecoplanar","thresh2":"6"}, "out.las"])",
+            R"(["in.las", {"type":"filters.approximatecoplanar","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+    }
+}
+
 TEST(PipelinePlan, CompilesEigenvaluesOnTheSharedKnnIndex)
 {
     pdg::DimensionRegistry dimensions;

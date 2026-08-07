@@ -49,6 +49,18 @@ std::vector<double> copyDoubleColumn(const pdg::PointBatch& batch,
     return result;
 }
 
+std::vector<std::uint8_t> copyUnsigned8Column(const pdg::PointBatch& batch,
+                                              pdg::DimensionId dimension,
+                                              cudaStream_t stream)
+{
+    std::vector<std::uint8_t> result(batch.size());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(result.data(), batch.rawData(dimension),
+                                   batch.size(), cudaMemcpyDeviceToHost,
+                                   stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    return result;
+}
+
 TEST(CudaSpatialIndex, CellTableAndRadiusCountsMatchHost)
 {
     if (!spatialDeviceAvailable())
@@ -598,6 +610,105 @@ TEST(CudaNeighborhoodColumns, NormalAndEigenvaluesMatchHostBits)
         EXPECT_EQ(value0[point], systems[point].values[0] / sum);
         EXPECT_EQ(value1[point], systems[point].values[1] / sum);
         EXPECT_EQ(value2[point], systems[point].values[2] / sum);
+    }
+}
+
+TEST(CudaNeighborhoodColumns,
+     ApproximateCoplanarUsesStrictThresholdsAndPreservesSkippedBytes)
+{
+    if (!spatialDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    constexpr std::size_t Count = 513;
+    constexpr std::uint8_t Sentinel = 0xa5U;
+    constexpr pdg::DimensionId Coplanar(pdg::StandardDimension::Coplanar);
+    pdg::DimensionRegistry dimensions;
+    std::unique_ptr<pdg::MemoryResource> deviceMemory =
+        pdg::makeCudaMemoryResource();
+    pdg::PointBatch device(
+        Count, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
+        dimensions, *deviceMemory);
+    device.setSize(Count);
+    device.materialize(Coplanar, pdg::DimensionType::Unsigned8);
+    EXPECT_EQ(device.columnInfo(Coplanar).physicalType,
+              pdg::DimensionType::Unsigned8);
+
+    std::vector<pdg::EigenSystem3d> systems(Count);
+    std::vector<std::uint8_t> status(Count, pdg::KnnExact);
+    for (pdg::EigenSystem3d& system : systems)
+        system.values = {1.0, 26.0, 155.0};
+    systems[1].values = {1.0, 25.0, 149.0};
+    systems[2].values = {1.0, 26.0, 156.0};
+    systems[3].values = {1.0, 24.0, 100.0};
+    status[4] = pdg::KnnCovarianceZero;
+    status[5] = pdg::KnnEigenFailure;
+    status[6] = pdg::KnnDistanceTie;
+    status[7] = pdg::KnnSearchIncomplete;
+
+    std::unique_ptr<pdg::Allocation> deviceSystems = deviceMemory->allocate(
+        Count * sizeof(pdg::EigenSystem3d), alignof(pdg::EigenSystem3d));
+    std::unique_ptr<pdg::Allocation> deviceStatus =
+        deviceMemory->allocate(Count, alignof(std::uint8_t));
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(device.nativeStreamHandle());
+    const std::vector<std::uint8_t> initial(Count, Sentinel);
+    PDG_CUDA_CHECK(cudaMemcpyAsync(deviceSystems->data(), systems.data(),
+                                   Count * sizeof(pdg::EigenSystem3d),
+                                   cudaMemcpyHostToDevice, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(deviceStatus->data(), status.data(), Count,
+                                   cudaMemcpyHostToDevice, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(device.rawData(Coplanar), initial.data(),
+                                   Count, cudaMemcpyHostToDevice, stream));
+
+    pdg::projectApproximateCoplanarColumn(
+        device, static_cast<const pdg::EigenSystem3d*>(deviceSystems->data()),
+        static_cast<const std::uint8_t*>(deviceStatus->data()),
+        pdg::ApproximateCoplanarProgram{8, 25.0, 6.0});
+    const std::vector<std::uint8_t> actual =
+        copyUnsigned8Column(device, Coplanar, stream);
+
+    EXPECT_EQ(actual[0], 1U);
+    EXPECT_EQ(actual[1], 0U) << "first strict comparison equality must fail";
+    EXPECT_EQ(actual[2], 0U) << "second strict comparison equality must fail";
+    EXPECT_EQ(actual[3], 0U);
+    for (std::size_t point = 4; point < 8; ++point)
+        EXPECT_EQ(actual[point], Sentinel) << point;
+    for (std::size_t point = 8; point < Count; ++point)
+        EXPECT_EQ(actual[point], 1U) << point;
+
+    systems[8].values = {std::numeric_limits<double>::denorm_min(),
+                         std::numeric_limits<double>::denorm_min(), 1.0};
+    PDG_CUDA_CHECK(cudaMemcpyAsync(deviceSystems->data(), systems.data(),
+                                   Count * sizeof(pdg::EigenSystem3d),
+                                   cudaMemcpyHostToDevice, stream));
+    constexpr std::array NumericEdgePrograms{
+        pdg::ApproximateCoplanarProgram{8, 0.0, 0.0},
+        pdg::ApproximateCoplanarProgram{8, -25.0, 6.0},
+        pdg::ApproximateCoplanarProgram{8, (std::numeric_limits<double>::max)(),
+                                        (std::numeric_limits<double>::max)()},
+        pdg::ApproximateCoplanarProgram{8, 1.0, -0.0}};
+    for (const pdg::ApproximateCoplanarProgram& program : NumericEdgePrograms)
+    {
+        PDG_CUDA_CHECK(cudaMemcpyAsync(device.rawData(Coplanar), initial.data(),
+                                       Count, cudaMemcpyHostToDevice, stream));
+        pdg::projectApproximateCoplanarColumn(
+            device,
+            static_cast<const pdg::EigenSystem3d*>(deviceSystems->data()),
+            static_cast<const std::uint8_t*>(deviceStatus->data()), program);
+        const std::vector<std::uint8_t> edgeActual =
+            copyUnsigned8Column(device, Coplanar, stream);
+        for (std::size_t point = 0; point < Count; ++point)
+        {
+            if (status[point] != pdg::KnnExact)
+            {
+                EXPECT_EQ(edgeActual[point], Sentinel) << point;
+                continue;
+            }
+            const std::array<double, 3>& values = systems[point].values;
+            const bool expected = values[1] > program.threshold1 * values[0] &&
+                                  program.threshold2 * values[1] > values[2];
+            EXPECT_EQ(edgeActual[point], expected ? 1U : 0U) << point;
+        }
     }
 }
 

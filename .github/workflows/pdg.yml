@@ -388,18 +388,18 @@ jobs:
         run: |
           compute-sanitizer --tool memcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
+            --gtest_filter='PdgApproximateCoplanarFilter.*:CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
           compute-sanitizer --tool initcheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
+            --gtest_filter='PdgApproximateCoplanarFilter.*:CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
       - name: CUDA race and synchronization checks
         run: |
           compute-sanitizer --tool racecheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*-CudaLasPointProgram.FusedProgramMatchesHostAcrossFormatsAndChunks:CudaLasTranslation.SupportedFormatMatrixMatchesHostAcrossChunks'
+            --gtest_filter='PdgApproximateCoplanarFilter.*:CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*-CudaLasPointProgram.FusedProgramMatchesHostAcrossFormatsAndChunks:CudaLasTranslation.SupportedFormatMatrixMatchesHostAcrossChunks'
           compute-sanitizer --tool synccheck --error-exitcode=99 \
             build/pdg-cuda-release/bin/pdg_unit_tests \
-            --gtest_filter='CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
+            --gtest_filter='PdgApproximateCoplanarFilter.*:CudaLasPointIo.*:CudaLasTranslation.*:CudaLasPointProgram.*:CudaFerry.*:CudaAssign.*:CudaCompaction.*:CudaPredicate.*:CudaOrdinal.*:CudaLocate.*:CudaRobust.*:CudaOrdering.*:CudaMorton.*:CudaTransformation.*:CudaColorMap.*:CudaSummary.*:CudaHistogram.*:CudaInformation.*:CudaSpatialIndex.*:CudaNeighborhoodColumns.*:CudaReturnPartition.*:CudaDividerPartition.*:CudaSplitterCells.*:CudaPackedPointBatch.*'
       - name: CUDA groupby multi-view integration sanitizers
         run: |
           for tool in memcheck initcheck racecheck synccheck; do
@@ -522,16 +522,36 @@ jobs:
             hybrid-radialdensity \
             hybrid-eigenvalues hybrid-covariancefeatures \
             hybrid-covariancefeatures-extended-sqrt \
+            hybrid-approximatecoplanar \
+            hybrid-approximatecoplanar-max \
+            hybrid-approximatecoplanar-ties \
+            hybrid-approximatecoplanar-boundary \
+            hybrid-approximatecoplanar-zero \
+            hybrid-approximatecoplanar-resident \
             hybrid-neighborhood-resident \
             hybrid-neighborhood-column-consumer \
             hybrid-nndistance-resident; do
             for tool in memcheck initcheck racecheck synccheck; do
               run_dir="$(mktemp -d)"
               if [ "$pipeline" = hybrid-outlier-radius ] || \
-                 [ "$pipeline" = hybrid-radialdensity ]; then
+                 [ "$pipeline" = hybrid-radialdensity ] || \
+                 [ "$pipeline" = hybrid-approximatecoplanar-ties ]; then
                 cp test/data/pdg/neighborhood-points.csv "$run_dir/input.csv"
+              elif [ "$pipeline" = hybrid-approximatecoplanar-boundary ] || \
+                   [ "$pipeline" = hybrid-approximatecoplanar-zero ]; then
+                cp test/data/pdg/approximatecoplanar-boundary.csv \
+                  "$run_dir/input.csv"
               else
                 cp test/data/las/simple.las "$run_dir/input.las"
+              fi
+              if [ "$pipeline" = hybrid-approximatecoplanar ]; then
+                spatial_backend=PDG_FORCE_UNIFORM_GRID=1
+              else
+                spatial_backend=PDG_FORCE_MORTON_BVH=1
+              fi
+              extra_guards=()
+              if [ "$pipeline" = hybrid-approximatecoplanar-ties ]; then
+                extra_guards+=(PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR=1)
               fi
               cp "test/data/pdg/$pipeline.json" "$run_dir/pipeline.json"
               (
@@ -541,9 +561,12 @@ jobs:
                   PDG_REQUIRE_CUDA_HYBRID=1 \
                   PDG_REQUIRE_NEIGHBORHOOD_REUSE=1 \
                   PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1 \
+                  PDG_REQUIRE_NEIGHBORHOOD_COPLANAR_COLUMN_REUSE=1 \
+                  PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE=8 \
                   PDG_SPATIAL_TILE_EDGE=2 \
                   PDG_REQUIRE_SPATIAL_TILING=1 \
-                  PDG_FORCE_MORTON_BVH=1 \
+                  "$spatial_backend" \
+                  "${extra_guards[@]}" \
                   "$GITHUB_WORKSPACE/build/pdg-cuda-release/bin/pdg" \
                   pipeline pipeline.json
               )

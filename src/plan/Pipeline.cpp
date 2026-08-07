@@ -631,6 +631,25 @@ NormalProgram compileNormalStage(const Json& node, StageDescriptor& descriptor)
     return program;
 }
 
+ApproximateCoplanarProgram
+compileApproximateCoplanarStage(const Json& node, StageDescriptor& descriptor)
+{
+    ApproximateCoplanarProgram program;
+    program.neighbors = signed32Option(node, "knn", 8);
+    program.threshold1 =
+        node.contains("thresh1") ? node.at("thresh1").get<double>() : 25.0;
+    program.threshold2 =
+        node.contains("thresh2") ? node.at("thresh2").get<double>() : 6.0;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::Coplanar)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors = static_cast<std::uint32_t>(program.neighbors);
+    descriptor.preservesOrder = true;
+    return program;
+}
+
 NnDistanceProgram compileNnDistanceStage(const Json& node,
                                          StageDescriptor& descriptor)
 {
@@ -1915,6 +1934,34 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileNormalStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.approximatecoplanar")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("knn") || isSigned32Integer(node.at("knn"))) &&
+                (!node.contains("thresh1") || node.at("thresh1").is_number()) &&
+                (!node.contains("thresh2") || node.at("thresh2").is_number());
+            const std::int64_t neighbors =
+                node.contains("knn") && isSigned32Integer(node.at("knn"))
+                    ? node.at("knn").get<std::int64_t>()
+                    : 8;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "knn", "thresh1",
+                                      "thresh2"}) &&
+                optionTypes && neighbors >= 3 && neighbors <= 64;
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileApproximateCoplanarStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }

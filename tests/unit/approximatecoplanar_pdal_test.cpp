@@ -1,0 +1,152 @@
+#include <pdg/Cuda.hpp>
+#include <pdg/Hybrid.hpp>
+#include <pdg/Memory.hpp>
+
+#include <io/BufferReader.hpp>
+#include <pdal/Dimension.hpp>
+#include <pdal/Options.hpp>
+#include <pdal/PointTable.hpp>
+#include <pdal/PointView.hpp>
+#include <pdal/StageFactory.hpp>
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+class ScopedEnvironment
+{
+public:
+    ScopedEnvironment(const char* name, const char* value) : m_name(name)
+    {
+        if (const char* prior = std::getenv(name))
+            m_prior = prior;
+        if (value)
+            ::setenv(name, value, 1);
+        else
+            ::unsetenv(name);
+    }
+
+    ~ScopedEnvironment()
+    {
+        if (m_prior)
+            ::setenv(m_name.c_str(), m_prior->c_str(), 1);
+        else
+            ::unsetenv(m_name.c_str());
+    }
+
+private:
+    std::string m_name;
+    std::optional<std::string> m_prior;
+};
+
+struct FilterOutcome
+{
+    std::string error;
+    std::vector<std::uint8_t> coplanar;
+};
+
+FilterOutcome runApproximateCoplanar(std::string stageName)
+{
+    using pdal::Dimension::Id;
+    constexpr std::uint8_t Sentinel = 0xa5U;
+    constexpr std::array<std::array<double, 3>, 12> Points{{
+        {0.0, 0.0, 0.0},
+        {1.0, 0.0, 0.0},
+        {0.0, 1.0, 0.0},
+        {0.0, 0.0, 1.0},
+        {100.0, 100.0, 100.0},
+        {101.0, 100.0, 100.0},
+        {100.0, 102.0, 100.0},
+        {100.0, 100.0, 103.0},
+        {200.0, 200.0, 200.0},
+        {201.0, 200.0, 200.0},
+        {200.0, 202.0, 200.0},
+        {200.0, 200.0, 203.0},
+    }};
+
+    pdal::PointTable table;
+    table.layout()->registerDims({Id::X, Id::Y, Id::Z, Id::Coplanar});
+    pdal::PointViewPtr view(new pdal::PointView(table));
+    for (pdal::PointId point = 0; point < Points.size(); ++point)
+    {
+        const auto& xyz = Points[static_cast<std::size_t>(point)];
+        view->setField(Id::X, point, xyz[0]);
+        view->setField(Id::Y, point, xyz[1]);
+        view->setField(Id::Z, point, xyz[2]);
+        view->setField(Id::Coplanar, point, Sentinel);
+    }
+
+    pdal::BufferReader reader;
+    reader.addView(view);
+    pdal::StageFactory factory;
+    pdal::Stage* filter = factory.createStage(stageName);
+    if (!filter)
+        throw std::runtime_error("approximate-coplanar test stage is missing");
+    pdal::Options options;
+    options.add("knn", 3);
+    filter->setOptions(options);
+    filter->setInput(reader);
+    filter->prepare(table);
+
+    FilterOutcome outcome;
+    try
+    {
+        (void)filter->execute(table);
+    }
+    catch (const std::exception& error)
+    {
+        outcome.error = error.what();
+    }
+    outcome.coplanar.reserve(Points.size());
+    for (pdal::PointId point = 0; point < Points.size(); ++point)
+        outcome.coplanar.push_back(
+            view->getFieldAs<std::uint8_t>(Id::Coplanar, point));
+    return outcome;
+}
+} // unnamed namespace
+
+TEST(PdgApproximateCoplanarFilter,
+     CudaSolverFailureMatchesUpstreamPrefixMutation)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    const FilterOutcome oracle =
+        runApproximateCoplanar("filters.approximatecoplanar");
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    ScopedEnvironment forceMorton("PDG_FORCE_MORTON_BVH", "1");
+    ScopedEnvironment forceUniform("PDG_FORCE_UNIFORM_GRID", nullptr);
+    ScopedEnvironment injectedFailure(
+        "PDG_TEST_NEIGHBORHOOD_EIGEN_FAILURE_POINT", "4");
+    const FilterOutcome candidate = runApproximateCoplanar(
+        std::string(pdg::HybridApproximateCoplanarStage));
+
+    ASSERT_TRUE(oracle.error.empty()) << oracle.error;
+    EXPECT_EQ(candidate.error,
+              "filters.approximatecoplanar: Cannot perform eigen "
+              "decomposition.");
+    EXPECT_NE(oracle.coplanar.front(), 0xa5U);
+    for (std::size_t point = 0; point < 4; ++point)
+        EXPECT_EQ(candidate.coplanar[point], oracle.coplanar[point]) << point;
+    for (std::size_t point = 4; point < candidate.coplanar.size(); ++point)
+        EXPECT_EQ(candidate.coplanar[point], 0xa5U) << point;
+}

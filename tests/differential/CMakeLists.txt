@@ -538,6 +538,19 @@ set_tests_properties(pdg_normal_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;normal;neighborhood;spatial-index;eigen;matrix;fallback")
 
+add_test(NAME pdg_approximatecoplanar_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/approximatecoplanar_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_approximatecoplanar_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;approximatecoplanar;neighborhood;spatial-index;eigen;uint8;matrix;fallback")
+
 add_test(NAME pdg_eigenvalues_process_matrix_host_exact
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/eigenvalues_matrix.py
@@ -582,6 +595,25 @@ add_test(NAME pdg_hybrid_neighborhood_resident_host_exact
 set_tests_properties(pdg_hybrid_neighborhood_resident_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;normal;eigenvalues;covariancefeatures;neighborhood;resident;reuse")
+
+add_test(NAME pdg_hybrid_approximatecoplanar_resident_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_DISABLE_NATIVE=1
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_approximatecoplanar_resident_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-resident.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_approximatecoplanar_resident_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;approximatecoplanar;normal;eigenvalues;point-program;neighborhood;resident;uint8")
 
 add_test(NAME pdg_hybrid_nndistance_resident_host_exact
     COMMAND ${CMAKE_COMMAND} -E env
@@ -1208,6 +1240,176 @@ if(PDG_ENABLE_CUDA)
             PROPERTIES LABELS
                 "differential;hybrid;cuda;exact;covariancefeatures;neighborhood;spatial-index;knn;eigen;transcendental-bridge")
     endforeach()
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_FORCE_UNIFORM_GRID=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar.json
+            -- pipeline pipeline.json --metadata=metadata.json)
+    set_tests_properties(pdg_hybrid_approximatecoplanar_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;neighborhood;spatial-index;knn;eigen;uint8")
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_max_knn_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_max_knn_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-max.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_approximatecoplanar_max_knn_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;neighborhood;spatial-index;knn;max-knn;eigen;uint8")
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_tie_repair_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_tie_repair_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.csv=${PROJECT_SOURCE_DIR}/test/data/pdg/neighborhood-points.csv
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-ties.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_approximatecoplanar_tie_repair_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;neighborhood;spatial-index;knn;eigen;tie-repair;uint8")
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_solver_failure_fallback_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_EXPERIMENTAL_CUDA_HYBRID=1
+            PDG_REQUIRE_APPROXIMATECOPLANAR_HOST_FALLBACK=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_solver_failure_fallback_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.csv=${PROJECT_SOURCE_DIR}/test/data/pdg/approximatecoplanar-solver-failure.csv
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-solver-failure.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_approximatecoplanar_solver_failure_fallback_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;neighborhood;spatial-index;knn;eigen;fallback;solver-failure;diagnostic")
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_boundary_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_boundary_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.csv=${PROJECT_SOURCE_DIR}/test/data/pdg/approximatecoplanar-boundary.csv
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-boundary.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_approximatecoplanar_boundary_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;neighborhood;spatial-index;knn;eigen;uint8;strict-boundary")
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_zero_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_zero_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.csv=${PROJECT_SOURCE_DIR}/test/data/pdg/approximatecoplanar-boundary.csv
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-zero.json
+            -- pipeline pipeline.json --verbose=2)
+    set_tests_properties(pdg_hybrid_approximatecoplanar_zero_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;neighborhood;spatial-index;knn;eigen;uint8;zero-covariance;diagnostic;preserve")
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_small_view_fallback_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_EXPERIMENTAL_CUDA_HYBRID=1
+            PDG_REQUIRE_APPROXIMATECOPLANAR_HOST_FALLBACK=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_small_view_fallback_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.csv=${PROJECT_SOURCE_DIR}/test/data/pdg/neighborhood-points.csv
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-small-view.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_approximatecoplanar_small_view_fallback_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;neighborhood;knn;fallback;small-view")
+
+    add_test(NAME pdg_hybrid_approximatecoplanar_resident_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_REQUIRE_NEIGHBORHOOD_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_COPLANAR_COLUMN_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE=8
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_approximatecoplanar_resident_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-approximatecoplanar-resident.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_approximatecoplanar_resident_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;approximatecoplanar;normal;eigenvalues;point-program;neighborhood;spatial-index;knn;eigen;resident;reuse;column-reuse;eigensystem-cache;uint8")
 
     add_test(NAME pdg_hybrid_neighborhood_resident_cuda_exact
         COMMAND ${CMAKE_COMMAND} -E env
@@ -1876,9 +2078,14 @@ if(PDG_DIFFERENTIAL_ASAN_RUNTIME)
         get_test_property(${PDG_DIFFERENTIAL_TEST} LABELS
             PDG_DIFFERENTIAL_TEST_LABELS)
         if("differential" IN_LIST PDG_DIFFERENTIAL_TEST_LABELS)
+            # LeakSanitizer diagnostics contain process-specific addresses and
+            # cannot be compared byte-for-byte between the oracle and
+            # candidate.  Leak-enabled PDG-labelled tests remain a separate
+            # sanitizer lane; exact process differentials retain ASan/UBSan.
             set_property(TEST ${PDG_DIFFERENTIAL_TEST} APPEND PROPERTY
                 ENVIRONMENT
-                "PDG_DIFFERENTIAL_ASAN_PRELOAD=${PDG_DIFFERENTIAL_ASAN_RUNTIME}")
+                "PDG_DIFFERENTIAL_ASAN_PRELOAD=${PDG_DIFFERENTIAL_ASAN_RUNTIME}"
+                "ASAN_OPTIONS=detect_leaks=0:halt_on_error=1:abort_on_error=1")
         endif()
     endforeach()
 endif()

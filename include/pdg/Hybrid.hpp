@@ -37,6 +37,8 @@ inline constexpr std::string_view HybridEigenvaluesStage =
     "filters.pdg_eigenvalues";
 inline constexpr std::string_view HybridCovarianceFeaturesStage =
     "filters.pdg_covariancefeatures";
+inline constexpr std::string_view HybridApproximateCoplanarStage =
+    "filters.pdg_approximatecoplanar";
 
 struct HybridPipelineRewrite
 {

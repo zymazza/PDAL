@@ -17,6 +17,13 @@ void projectEigenvalueColumns(PointBatch&, const EigenSystem3d*,
     throw std::logic_error("CUDA neighborhood projection is not compiled");
 }
 
+void projectApproximateCoplanarColumn(PointBatch&, const EigenSystem3d*,
+                                      const std::uint8_t*,
+                                      const ApproximateCoplanarProgram&)
+{
+    throw std::logic_error("CUDA neighborhood projection is not compiled");
+}
+
 void projectCovarianceFeatureColumns(PointBatch&, const EigenSystem3d*,
                                      std::uint8_t*,
                                      const CovarianceFeaturesProgram&)
