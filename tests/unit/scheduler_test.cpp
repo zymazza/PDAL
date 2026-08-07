@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 TEST(TiledScheduler, UsesFixedBoundedDefaultsWithoutAutotuning)
 {
@@ -13,7 +15,6 @@ TEST(TiledScheduler, UsesFixedBoundedDefaultsWithoutAutotuning)
              pdg::PipelineClass::FusedPointProgram,
              pdg::PipelineClass::OrderedPointProgram,
              pdg::PipelineClass::RadiusNeighborhood,
-             pdg::PipelineClass::KnnNeighborhood,
          })
     {
         const std::size_t lanes = pdg::fixedLaneCount(pipelineClass);
@@ -28,6 +29,16 @@ TEST(TiledScheduler, UsesFixedBoundedDefaultsWithoutAutotuning)
         EXPECT_EQ(schedule.tileCount, 10U);
         EXPECT_EQ(schedule.laneReuseCount, 10U - lanes);
     }
+}
+
+TEST(TiledScheduler, ParsesOnlySweptLaneOverrides)
+{
+    for (std::size_t lanes = pdg::MinimumSweptLaneCount;
+         lanes <= pdg::MaximumSweptLaneCount; ++lanes)
+        EXPECT_EQ(pdg::parseSchedulerLaneCount(std::to_string(lanes)), lanes);
+    for (const std::string_view invalid : {"", "0", "1", "7", "2x", "-2"})
+        EXPECT_THROW(static_cast<void>(pdg::parseSchedulerLaneCount(invalid)),
+                     std::invalid_argument);
 }
 
 TEST(TiledScheduler, BoundsExplicitSweepAndSmallInputs)

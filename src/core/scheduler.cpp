@@ -1,6 +1,7 @@
 #include <pdg/Scheduler.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <limits>
 #include <stdexcept>
 
@@ -18,10 +19,21 @@ std::size_t fixedLaneCount(PipelineClass pipelineClass) noexcept
     case PipelineClass::FusedPointProgram:
     case PipelineClass::OrderedPointProgram:
     case PipelineClass::RadiusNeighborhood:
-    case PipelineClass::KnnNeighborhood:
         return 2U;
     }
     return 2U;
+}
+
+std::size_t parseSchedulerLaneCount(std::string_view text)
+{
+    std::size_t value = 0;
+    const auto [end, error] =
+        std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() ||
+        value < MinimumSweptLaneCount || value > MaximumSweptLaneCount)
+        throw std::invalid_argument(
+            "scheduler lane count must be an integer in [2, 6]");
+    return value;
 }
 
 TiledSchedule makeTiledSchedule(const TiledScheduleRequest& request)

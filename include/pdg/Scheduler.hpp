@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
 
 namespace pdg
 {
@@ -10,8 +11,7 @@ enum class PipelineClass
     LasTranslation,
     FusedPointProgram,
     OrderedPointProgram,
-    RadiusNeighborhood,
-    KnnNeighborhood
+    RadiusNeighborhood
 };
 
 inline constexpr std::size_t MinimumSweptLaneCount = 2U;
@@ -46,6 +46,10 @@ struct TiledSchedule
 // Defaults are constants backed by an append-only same-machine sweep. This is
 // deliberately not an autotuner and never probes the GPU or times work.
 [[nodiscard]] std::size_t fixedLaneCount(PipelineClass pipelineClass) noexcept;
+
+// Absence is represented by the caller as zero. A present benchmark/test
+// override must be one of the widths covered by the mandatory D3 sweep.
+[[nodiscard]] std::size_t parseSchedulerLaneCount(std::string_view text);
 
 [[nodiscard]] TiledSchedule
 makeTiledSchedule(const TiledScheduleRequest& request);

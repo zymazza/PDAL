@@ -5,6 +5,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/index/SpatialTile.hpp>
 
 #include <Eigen/Eigenvalues>
@@ -74,6 +75,22 @@ std::optional<double> requestedTileEdge()
         throw std::invalid_argument(
             "PDG_SPATIAL_TILE_EDGE must be finite and positive");
     return value;
+}
+
+std::size_t requestedSchedulerLanes()
+{
+    const char* text = std::getenv("PDG_CUDA_SCHEDULER_LANES");
+    if (!text || !*text)
+        return 0U;
+    try
+    {
+        return pdg::parseSchedulerLaneCount(text);
+    }
+    catch (const std::invalid_argument&)
+    {
+        throw std::invalid_argument(
+            "PDG_CUDA_SCHEDULER_LANES must be an integer in [2, 6]");
+    }
 }
 
 std::array<double, 3> minimumCoordinates(const pdg::PointBatch& batch)
@@ -255,15 +272,20 @@ bool tryCudaRadiusOutput(PointView& view, double radius,
                            (std::numeric_limits<int>::max)()),
                        (std::max)(std::size_t{1},
                                   workingBytes / ConservativeBytesPerPoint));
-        // Each tiled query keeps two independent lanes resident. Divide the
-        // same conservative device budget between them; the second lane must
-        // never turn a bounded fallback into an overcommit.
+        const std::size_t schedulerOverride = requestedSchedulerLanes();
+        const std::size_t schedulerLanes =
+            schedulerOverride
+                ? schedulerOverride
+                : pdg::fixedLaneCount(pdg::PipelineClass::RadiusNeighborhood);
+        // Divide the conservative budget across the benchmark-fixed lanes.
+        // Runtime scheduling receives the full budget and may clamp the
+        // active width further for a ghost-heavy tile.
         const std::size_t maximumTilePoints =
             (std::min)(static_cast<std::size_t>(
                            (std::numeric_limits<int>::max)()),
                        (std::max)(std::size_t{1},
-                                  workingBytes /
-                                      (2U * ConservativeBytesPerPoint)));
+                                  workingBytes / (schedulerLanes *
+                                                  ConservativeBytesPerPoint)));
         const std::optional<double> forcedEdge = requestedTileEdge();
         const bool needsTiling = host.size() > maximumWholePoints;
         if (forcedEdge || requireTiling || needsTiling)
@@ -281,7 +303,8 @@ bool tryCudaRadiusOutput(PointView& view, double radius,
                 try
                 {
                     tiles = pdg::makeSpatialTiles(
-                        host, {2, edge, radius, origin, maximumTilePoints});
+                        host, {2, edge, radius, origin, maximumTilePoints,
+                               schedulerOverride, workingBytes});
                     break;
                 }
                 catch (const std::length_error&)
@@ -296,7 +319,7 @@ bool tryCudaRadiusOutput(PointView& view, double radius,
                     "required spatial tiling produced fewer than two core "
                     "tiles");
             std::unique_ptr<pdg::MemoryResource> deviceMemory =
-                pdg::makeCudaMemoryResource(workingBytes / 2U);
+                pdg::makeCudaMemoryResource(workingBytes / schedulerLanes);
             const pdg::SpatialTileExecutionStats stats = tiledQuery(
                 host, tiles, dimensions, *pinnedMemory, *deviceMemory, output);
             if (requireTiling && stats.tileCount < 2U)

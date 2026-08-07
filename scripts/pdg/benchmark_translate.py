@@ -43,6 +43,13 @@ def nonnegative(value: str) -> int:
     return parsed
 
 
+def positive_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed) or parsed <= 0.0:
+        raise argparse.ArgumentTypeError("value must be finite and positive")
+    return parsed
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--oracle", required=True, type=Path)
@@ -78,6 +85,26 @@ def parse_args() -> argparse.Namespace:
         "--require-fused-cuda",
         action="store_true",
         help="fail unless the candidate uses descriptor-planned fused CUDA",
+    )
+    parser.add_argument(
+        "--require-cuda-translate",
+        action="store_true",
+        help="fail unless a direct candidate translation uses CUDA",
+    )
+    parser.add_argument(
+        "--require-cuda-point-program",
+        action="store_true",
+        help="fail unless an ordered candidate point program uses CUDA",
+    )
+    parser.add_argument(
+        "--require-spatial-tiling",
+        action="store_true",
+        help="fail unless a candidate radius stage uses spatial tiling",
+    )
+    parser.add_argument(
+        "--spatial-tile-edge",
+        type=positive_float,
+        help="fixed candidate spatial tile edge for a D3 lane sweep",
     )
     parser.add_argument("--frozen-time-library", required=True, type=Path)
     parser.add_argument("--freeze-epoch", type=int, default=1_704_067_200)
@@ -327,6 +354,10 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_EXPERIMENTAL_CUDA_HYBRID",
         "PDG_CUDA_SCHEDULER_LANES",
         "PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM",
+        "PDG_REQUIRE_CUDA_POINT_PROGRAM",
+        "PDG_REQUIRE_CUDA_TRANSLATE",
+        "PDG_REQUIRE_SPATIAL_TILING",
+        "PDG_SPATIAL_TILE_EDGE",
     ):
         result.pop(name, None)
     return result
@@ -402,7 +433,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              environment: dict[str, str],
              pipeline_template: Any | None,
              candidate_mode: str, scheduler_lanes: int | None,
-             require_fused_cuda: bool) -> dict[str, Any]:
+             require_fused_cuda: bool, require_cuda_translate: bool,
+             require_cuda_point_program: bool,
+             require_spatial_tiling: bool,
+             spatial_tile_edge: float | None) -> dict[str, Any]:
     env = environment.copy()
     if label == "candidate":
         if candidate_mode == "native":
@@ -418,6 +452,14 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_CUDA_SCHEDULER_LANES"] = str(scheduler_lanes)
         if require_fused_cuda:
             env["PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM"] = "1"
+        if require_cuda_translate:
+            env["PDG_REQUIRE_CUDA_TRANSLATE"] = "1"
+        if require_cuda_point_program:
+            env["PDG_REQUIRE_CUDA_POINT_PROGRAM"] = "1"
+        if require_spatial_tiling:
+            env["PDG_REQUIRE_SPATIAL_TILING"] = "1"
+        if spatial_tile_edge is not None:
+            env["PDG_SPATIAL_TILE_EDGE"] = str(spatial_tile_edge)
     invocation = None
     target = output_path
     numbered = False
@@ -507,6 +549,16 @@ def validate_paths(args: argparse.Namespace) -> None:
             raise BenchmarkError(f"{label} does not exist: {path}")
     if args.pipeline is not None and not args.pipeline.is_file():
         raise BenchmarkError(f"pipeline does not exist: {args.pipeline}")
+    if args.require_cuda_translate and args.pipeline is not None:
+        raise BenchmarkError(
+            "--require-cuda-translate is only valid without --pipeline"
+        )
+    if (args.require_fused_cuda or args.require_cuda_point_program
+            or args.require_spatial_tiling
+            or args.spatial_tile_edge is not None) and args.pipeline is None:
+        raise BenchmarkError(
+            "point-program and spatial overrides require --pipeline"
+        )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
             raise BenchmarkError(f"{label} is not executable: {path}")
@@ -570,6 +622,10 @@ def main() -> int:
                             label, program, args.input, output, environment,
                             pipeline_template, args.candidate_mode,
                             args.scheduler_lanes, args.require_fused_cuda,
+                            args.require_cuda_translate,
+                            args.require_cuda_point_program,
+                            args.require_spatial_tiling,
+                            args.spatial_tile_edge,
                         )
                         result.update(
                             {
@@ -680,6 +736,11 @@ def main() -> int:
                 "native_path_required": args.candidate_mode == "native",
                 "scheduler_lanes": args.scheduler_lanes,
                 "fused_cuda_required": args.require_fused_cuda,
+                "cuda_translate_required": args.require_cuda_translate,
+                "cuda_point_program_required":
+                    args.require_cuda_point_program,
+                "spatial_tiling_required": args.require_spatial_tiling,
+                "spatial_tile_edge": args.spatial_tile_edge,
                 "summary": candidate_summary,
             },
             "comparison": {

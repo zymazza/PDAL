@@ -130,16 +130,15 @@ std::size_t cudaSchedulerLanes()
     const char* configured = std::getenv("PDG_CUDA_SCHEDULER_LANES");
     if (!configured || !*configured)
         return 0U;
-    const std::string_view text(configured);
-    std::size_t value = 0;
-    const auto [end, error] =
-        std::from_chars(text.data(), text.data() + text.size(), value);
-    if (error != std::errc{} || end != text.data() + text.size() ||
-        value < pdg::MinimumSweptLaneCount ||
-        value > pdg::MaximumSweptLaneCount)
+    try
+    {
+        return pdg::parseSchedulerLaneCount(configured);
+    }
+    catch (const std::invalid_argument&)
+    {
         throw std::invalid_argument(
             "PDG_CUDA_SCHEDULER_LANES must be an integer in [2, 6]");
-    return value;
+    }
 }
 
 pdg::las::DefaultTranslationMetadata translationMetadata()
