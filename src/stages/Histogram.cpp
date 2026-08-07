@@ -37,11 +37,11 @@ bool preferDefaultCudaExpressionStats(std::size_t points,
                                       std::size_t expressions) noexcept
 {
     if (expressions >= 3U)
-        return points >= 2'000'000U;
+        return points >= 1'000'000U;
     if (expressions == 2U)
-        return points >= 4'000'000U;
+        return points >= 2'000'000U;
     if (expressions == 1U)
-        return points >= 16'000'000U;
+        return points >= 4'000'000U;
     return false;
 }
 

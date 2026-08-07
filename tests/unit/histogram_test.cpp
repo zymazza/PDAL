@@ -14,13 +14,13 @@ namespace
 TEST(Histogram, DefaultCudaSelectionRequiresMeasuredWork)
 {
     EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(22'000'000, 0));
-    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(15'999'999, 1));
-    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(16'000'000, 1));
-    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(3'999'999, 2));
-    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(4'000'000, 2));
-    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(1'999'999, 3));
-    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(2'000'000, 3));
-    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(2'000'000, 8));
+    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(3'999'999, 1));
+    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(4'000'000, 1));
+    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(1'999'999, 2));
+    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(2'000'000, 2));
+    EXPECT_FALSE(pdg::preferDefaultCudaExpressionStats(999'999, 3));
+    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(1'000'000, 3));
+    EXPECT_TRUE(pdg::preferDefaultCudaExpressionStats(1'000'000, 8));
 }
 
 TEST(Histogram, PreservesMapOrderCountsAndFirstEquivalentBits)

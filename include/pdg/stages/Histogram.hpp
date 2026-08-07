@@ -19,8 +19,8 @@ struct HistogramBin
     std::uint64_t firstIndex = 0;
 };
 
-// Clean RTX 4090 process benchmarks establish conservative thresholds at
-// 16M/4M/2M points for one/two/three-or-more expressions respectively. Keep
+// Clean RTX 4090 process benchmarks with persistent staging establish
+// thresholds at 4M/2M/1M points for one/two/three-or-more expressions. Keep
 // automatic execution inside that measured work curve; exact device-envelope
 // checks still run before launch.
 [[nodiscard]] bool
