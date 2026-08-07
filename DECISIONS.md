@@ -2100,3 +2100,61 @@ their historical text.
   occupancy and traffic per chain. D3 may reuse the bounded fused LAS lane as
   its first tiled scheduling load without treating this checkpoint as P1.5
   completion.
+
+## D0053 — Fix bounded scheduler widths from class-specific sweeps
+
+- Date: 2026-08-07
+- Status: accepted; implements P1.5 D3; P1.5 remains open pending the
+  remaining D2 work, D4, V1–V7, and E1–E7
+- Context: The pre-P1.5 fused LAS and radius-tile paths each embedded a
+  two-lane assumption. That preserved bounded memory but supplied no common
+  liveness/budget contract, no mandatory `N=2..6` evidence, and no way to
+  distinguish an actually active wider sweep from a request silently clamped
+  by tile count or memory. Adding arbitrary streams without measurement risks
+  multiplying pinned/device working sets while output I/O, host gathering, or
+  one saturated kernel remains the limiting resource. The kNN path has no
+  exact tiled implementation yet and therefore must not be labeled as a
+  multi-lane scheduler class.
+- Decision: One deterministic scheduler owns the implemented tiled classes:
+  standalone LAS translation, fused point programs, ordered/compacting point
+  programs, and tiled radius neighborhoods. It computes tile count, configured
+  and active lane widths, lane reuse, peak lane bytes, serial dependencies,
+  and explicit planner-memory clamping. Zero requests a class-fixed default;
+  internal test/benchmark overrides are restricted to integers 2 through 6.
+  The scheduler never probes hardware, times a launch, or changes its choice
+  at runtime. One tile or an ordinal dependency executes on one lane. Radius
+  tiling divides the conservative working-set budget across the configured
+  lanes, passes the full planner budget into scheduling, and fails a sweep if
+  the requested active width was not achieved. Each active lane owns an
+  independent stream and pinned/device allocation pool; reuse is event/drain
+  governed. Do not introduce a kNN scheduler class until exact adaptive kNN
+  tiling exists through the resident shared-index interface.
+- Decision: Fix the default at two lanes for all four current classes. B0010's
+  clean same-machine sweeps show that three or four lanes improve an isolated
+  median by no more than 2.21%, always with overlapping p5–p95 intervals,
+  while consuming 1.5–2x the lane working set. Four through six lanes regress
+  in the large LAS classes. The two-lane choice therefore preserves the
+  measured performance envelope with the smallest swept working set. A future
+  default change requires another complete, clean class-specific `N=2..6`
+  sweep; it is not an autotuning input.
+- Evidence: The bounded fused LAS and radius unit tests execute every width
+  from two through six and compare complete exact output to their host/whole-
+  view oracles. A synthetic six-lane radius request constrained to a
+  three-lane VRAM budget remains exact and reports three active lanes. Host
+  scheduler/configuration tests reject zero tile sizes and lane overrides
+  outside the swept range, cover overflow and serial execution, and verify
+  reuse counts. The fused/radius pair passes Compute Sanitizer memcheck,
+  initcheck, racecheck, and synccheck; racecheck reports zero hazards after
+  109.364 seconds. A process differential proves six-lane tiled radius
+  execution where the fixture contains enough tiles. B0010 records clean raw
+  reports, exact output hashes, pinned-PDAL baselines, and class-separated
+  end-to-end medians. The final radius sweep fails closed unless each requested
+  width is active.
+- Consequences: D4 may provide an explicit plan-level VRAM budget without
+  changing stream policy, and V5 can force natural tiling by lowering that
+  budget rather than allocating unbounded lanes. Forced tiling on the compact
+  radius fixture is validation and scheduler evidence, not V5/E3: the required
+  naturally over-budget corpus and untiled Tier-N comparison remain open.
+  B0010's standalone translation rows are B3 calibration only. No B1 roofline,
+  D2 feature-kernel fusion, D4 placement, kNN tiling, or P1.5 exit claim follows
+  from this decision.

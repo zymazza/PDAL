@@ -1009,6 +1009,36 @@ Static cubin resources are diagnostic only; B1/E7 additionally require measured
 occupancy and DRAM traffic for translation alone and for every accepted fused
 chain shape.
 
+## P1.5 bounded scheduler lane
+
+The shared scheduler exposes only the implemented tiled classes: LAS
+translation, fused point programs, ordered/compacting point programs, and
+radius neighborhoods. Do not add a class name merely because a future kernel
+could use it; adaptive kNN becomes a scheduler class only when its exact tiled
+resident path exists.
+
+For each class, sweep every integer lane count from two through six on one
+fixed workload. Record the selected width in the raw report and use a proof
+gate that fails if the intended CUDA path is not executed. Radius sweeps also
+fail unless the requested lane count is actually active, preventing a tile-
+count or VRAM clamp from creating a false wider-lane result. Compare complete
+process artifacts to pinned PDAL on every warmup and measured invocation.
+Standalone translation remains B3 calibration; fused, ordered, and radius
+pipelines are B2. A lane sweep is never B1 roofline evidence.
+
+The compact exact regression separately exercises all five widths for fused
+LAS and radius tiling, verifies nonoverlapping sink publication and complete
+mosaics, and constrains a six-lane request to a three-lane synthetic VRAM
+budget. Run that pair under memcheck, initcheck, racecheck, and synccheck.
+Ordinal dependencies and one-tile schedules must remain single-lane. Invalid
+overrides outside `[2, 6]`, arithmetic overflow, and a budget unable to hold
+one lane fail before launch.
+
+B0010/D0053 fix the current default at two lanes for every implemented class.
+This does not satisfy V5/E3: closure still requires a natural corpus whose
+working set exceeds the planner budget and a tiled-versus-untiled Tier-N
+comparison. Forced tiling is only scheduler validation.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

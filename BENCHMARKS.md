@@ -738,3 +738,156 @@ This accepts the launcher split as a substantial reduction in temporary
 fallback overhead, not as a GPU speedup or a claim that wrapper overhead is
 zero. Larger unchanged pipelines amortize the remaining exec cost; closing
 catalog-native coverage remains the way to eliminate the fallback itself.
+
+## B0010 — P1.5 D3 bounded fixed-lane scheduler sweep
+
+- Recorded: 2026-08-07 19:30:47 UTC
+- Clean source checkpoints: fused point program `8c3a8db6986350cf54a66d6ff347ff4af38d1005`,
+  LAS translation and scheduler-aware radius wrapper
+  `360da9e7510de3670388b937b35c4c3960d37508`, nonempty ordered fixture
+  `d6e09792e0c4403c221046eed44e7fab80becbec`, and fail-closed active-radius-lane
+  proof `fa357e61d46c08025837e26991748a9936942d34`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4, CPU governor `powersave`; exact
+  Release, GCC 16.1.1, real SM 89 code, `-O3 -DNDEBUG`
+- Protocol: fixed `N` swept through every integer in `[2, 6]`; no runtime
+  probe or autotuner. The three 21,970,934-point classes used one warmup and
+  five measured samples per executable. The shorter radius class used two
+  warmups and ten measured samples. Oracle/candidate order alternated, wall
+  time was frozen, and every invocation compared status, stdout, stderr, and
+  complete output artifacts before its timing was accepted.
+- Classification: fused, ordered/compacting, and tiled-radius rows are B2
+  exact end-to-end pipeline measurements. Standalone translation is B3
+  calibration only and is not a stage verdict. This entry contains no B1
+  roofline or occupancy result.
+
+The first three classes use a 790,953,999-byte LAS 1.4 format-7 input with
+21,970,934 points and SHA-256
+`2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`.
+The radius class uses a 7,866,203-byte LAS 1.4 format-6 prefix with 262,144
+points and SHA-256
+`4abdd575fb868dbc59a1ac4c2a831db2c50ea5cca871f7817272984fa3c4dcbf`.
+Its committed pipeline fixes a 100-metre tile edge; the internal lane override
+fails unless the exact requested lane count is active, so memory or tile-count
+clamping cannot masquerade as a wider sweep.
+
+### B2 fused assign/ferry/assignment-expression chain
+
+The normalized pipeline SHA-256 is
+`9b03a7a6281fd6c01a5f487a09192f47ca9aafc876dbeaaee48b43645f59f583`.
+`PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM=1` proves descriptor-planned single-kernel
+execution.
+
+| Lanes | Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL |
+| ---: | ---: | ---: | ---: |
+| 2 | 8.145990 s (8.112324–8.172896) | **0.481636 s** (0.460279–0.509229) | **16.913x** |
+| 3 | 8.114496 s (8.108550–8.120916) | 0.497936 s (0.462094–0.503796) | 16.296x |
+| 4 | 8.098147 s (8.052101–8.117312) | 0.510904 s (0.480190–0.538085) | 15.851x |
+| 5 | 8.101679 s (8.053363–8.231056) | 0.511725 s (0.486041–0.521666) | 15.832x |
+| 6 | 8.091369 s (8.059687–8.130642) | 0.523952 s (0.476463–0.553453) | 15.443x |
+
+Every artifact is 790,953,999 bytes with SHA-256
+`ed0311f2c6f07790f3d360536b1f9cbc4eff7a9e3aebaee883c33313d39abdeb`.
+
+### B3 standalone exact LAS translation calibration
+
+The normalized command SHA-256 is
+`0db1f2d47dd1f366f40bfa6d3e46c88f790e327cf0ef4f2faa6f91f270c2a3ac`.
+`PDG_REQUIRE_CUDA_TRANSLATE=1` proves the CUDA path; these rows calibrate the
+scheduler and must not be cited to accept or reject standalone translation.
+
+| Lanes | Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL |
+| ---: | ---: | ---: | ---: |
+| 2 | 5.502375 s (5.491061–5.521414) | **0.733115 s** (0.689812–0.757329) | 7.505x |
+| 3 | 5.510324 s (5.501964–5.558506) | 0.725829 s (0.687245–0.766482) | 7.592x |
+| 4 | 5.510252 s (5.489050–5.521136) | 0.783810 s (0.725880–0.799251) | 7.030x |
+| 5 | 5.518938 s (5.508319–5.564082) | 0.786693 s (0.767312–0.847027) | 7.015x |
+| 6 | 5.509983 s (5.487093–5.552273) | 0.834421 s (0.810602–0.871950) | 6.603x |
+
+Every artifact is 790,953,999 bytes with SHA-256
+`b464862ea7df33993f7c6581cf85ce7e0cbbe45b7f26548f62a51265ac7bd558`.
+
+### B2 ordered expression/assign/ferry compaction
+
+The normalized pipeline SHA-256 is
+`c08883e22af1d96621121481021300ae223991dda5d5385c3efd20f6bd69c4d2`.
+The committed fixture retains a substantial portion of the corpus rather than
+benchmarking empty output, and `PDG_REQUIRE_CUDA_POINT_PROGRAM=1` proves CUDA
+execution.
+
+| Lanes | Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL |
+| ---: | ---: | ---: | ---: |
+| 2 | 5.914191 s (5.876735–5.945500) | **0.491673 s** (0.444006–0.508254) | 12.029x |
+| 3 | 5.905128 s (5.881941–6.014340) | 0.480808 s (0.466284–0.527358) | 12.282x |
+| 4 | 5.903635 s (5.891786–5.971858) | 0.507258 s (0.458232–0.543969) | 11.638x |
+| 5 | 5.928978 s (5.901007–5.999466) | 0.526614 s (0.486146–0.579824) | 11.259x |
+| 6 | 5.924221 s (5.893847–5.998328) | 0.543189 s (0.501000–0.562379) | 10.906x |
+
+Every artifact is 498,064,875 bytes with SHA-256
+`f2f2ecea9e28d0fd96f1d6f25880aac8c095b2c8fd2be31809f88498f5206447`.
+
+### B2 exact tiled radial-density pipeline
+
+The normalized pipeline SHA-256 is
+`a2e7956d982c5afe3cd73bfc343714df20c54c29d538aecac96849de7432ad74`.
+The hybrid-CUDA and spatial-tiling proof gates are both required.
+
+| Lanes | Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL |
+| ---: | ---: | ---: | ---: |
+| 2 | 0.676049 s (0.669005–0.682890) | **0.412598 s** (0.384331–0.420033) | **1.639x** |
+| 3 | 0.675062 s (0.668601–0.693521) | 0.407223 s (0.393417–0.438405) | 1.658x |
+| 4 | 0.669425 s (0.664068–0.710752) | 0.407156 s (0.395968–0.431287) | 1.644x |
+| 5 | 0.675086 s (0.668948–0.708904) | 0.417750 s (0.405126–0.434067) | 1.616x |
+| 6 | 0.671878 s (0.667154–0.678198) | 0.421537 s (0.409226–0.429692) | 1.594x |
+
+Every artifact is 11,536,465 bytes with SHA-256
+`33554bb9765079b78a1246cc6e0302734565f37ce2b0814cd8bb7890cc03f0cf`.
+
+The fixed default is two lanes for all four implemented classes. Apparent
+three- or four-lane median improvements over two lanes are at most 2.21% and
+their p5–p95 intervals overlap; they do not justify 1.5–2x the lane working
+set. Four through six lanes regress clearly in the large LAS classes. This is
+a compile-time table lookup, not an autotuner. A single tile and an ordinal
+serial dependency still use one active lane, and the explicit planner VRAM
+budget may reduce the active width. An internal sweep override is restricted
+to `[2, 6]`.
+
+Focused exact CUDA tests sweep all five widths for the fused LAS path and the
+tiled-radius path, including a six-lane request clamped to three by a synthetic
+VRAM budget. Compute Sanitizer memcheck, initcheck, and synccheck report zero
+errors; racecheck completed the same pair in 109.364 seconds with zero hazards.
+The clean fail-closed radius reports above additionally prove that every
+requested width was active.
+
+Raw report SHA-256 values, in lane order 2 through 6, are:
+
+- fused (`p15-d3-fused-lanesN-8c3a8db69.json`):
+  `e7d20afd1ebf999939e4ea0c94c1562f8f89666f8a7f49e100d16fa94d2d99d1`,
+  `a062a1853423b24ebc987ee5bf65d9b5ff1a8a19420779c3cdf0a660fad11f32`,
+  `53b3a3447cf95e952809f22cba896e4841130f68f6b1737c841a21407b28bc7f`,
+  `72a55bf56e36bd2555d3d4fa7533e0f7eaf8eb0781f14caff9fcd3e21cbfde1e`,
+  `7de5df3a69c2414fd0a3bce4c264f76662bdce79b6a90e0ab5f3a3d8cb1b7fc9`;
+- translation (`p15-d3-translate-lanesN-360da9e75.json`):
+  `2de7ec00f4ccf7a212e951375ad56b26cb462f9d68f6f2f5a9340717ec70d6c7`,
+  `b0d185c7abff85c332a94221b2253aed6b52f615270fd61da27ee8fdf207c8bd`,
+  `b4ef4feb566dfc2c8684246f107ef783137087e656a7f4fd0d4f421a9d75ea6b`,
+  `964023a97d307f352da4a515aa6eb200a8adb49de8af666d88d344c5a61c4d36`,
+  `008999ef81c9524c945cbec3aa06d143496577574998d19f7bad97a1d2f13abe`;
+- ordered (`p15-d3-ordered-nonempty-lanesN-d6e09792e.json`):
+  `3e4919c285f81c5b8f7451367f7069f7d3a088b0175fc756135c831c5623763e`,
+  `05705cacb9a115a2aca4f2c3b4cee2693632a5bca8d3fde123394d5d8d5e7447`,
+  `99fe99fad82746e03a2ce83746d51a2e8e929aa6b48c20823ef245a8bae3bee0`,
+  `f49d72b98614d30de782513df2fdbd250bb9084eef73d83152d03b87b3481ad3`,
+  `2edac17c60789b20f45ef3fd5e1abc5b6ee3dca936744fbc5ffdd8513c429cfe`;
+- radius (`p15-d3-radius-proof-lanesN-fa357e61d.json`):
+  `322580952856587d329da44231428baff5a5ee4a078c17118465e5d6d8b46391`,
+  `0c2e3e3845e41790290b25066fe41adee939ae8d58c3846d7c97972130b93d67`,
+  `5b5eac2e9b3721c7752b3fd6d68ecca1aec9a2b8d87b05acfc4de642196e372f`,
+  `c7d8dbdc0a214b54161269ac7ab8831ab290ced571bda8947c3b757686f464e5`,
+  `950ad4efa9bf5dace30deba7226aef4d020528131675eea62c34f2c948e5f322`.
+
+This closes the D3 scheduler contract and its fixed defaults, not P1.5. V5/E3
+still require a natural dataset whose working set exceeds the planner VRAM
+budget and an untiled Tier-N comparison. E1, E4–E7, B1 roofline evidence, D2's
+remaining fusion surfaces, and D4 placement remain open.
