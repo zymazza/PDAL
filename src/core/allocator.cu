@@ -393,6 +393,17 @@ int cudaDriverVersion()
     return version;
 }
 
+std::size_t cudaCurrentDeviceFreeMemoryBytes()
+{
+    std::size_t freeBytes = 0U;
+    std::size_t totalBytes = 0U;
+    const cudaError_t result = cudaMemGetInfo(&freeBytes, &totalBytes);
+    if (result == cudaErrorNoDevice || result == cudaErrorInsufficientDriver)
+        return 0U;
+    PDG_CUDA_CHECK(result);
+    return freeBytes;
+}
+
 std::vector<CudaDeviceSummary> cudaDevices()
 {
     int count = 0;

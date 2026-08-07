@@ -36,6 +36,11 @@ int cudaDriverVersion()
     return 0;
 }
 
+std::size_t cudaCurrentDeviceFreeMemoryBytes()
+{
+    return 0U;
+}
+
 std::vector<CudaDeviceSummary> cudaDevices()
 {
     return {};
