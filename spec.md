@@ -440,6 +440,89 @@ Standing rules:
 
 - **P0 — Scaffold.** Repo, CMake presets, CI (build + host tests in CUDA container; GPU jobs on a self-hosted 4090 runner), allocator, `PointBatch`, dimension registry, LAS read/write with device round-trip. *Exit:* `pdg translate in.las out.las` preserves payload byte-for-byte; CI green.
 - **P1 — Per-point core.** Expression parser + bytecode VM; fused `pp` engine; assign/ferry/colorinterp/transformation; compaction culls (expression, decimation, head/tail, locate, iqr/mad, crop-bbox); sort/mortonorder/randomize; partition family (splitter, divider, groupby, returns, merge); stats/info/expressionstats; `pdg bench` harness + PDAL baselines. *Exit:* fused `pp` chains ≥ 70% DRAM roofline; bench suite + goldens green.
+- **P1.5 — Resident execution.** The following milestone directive is normative and recorded verbatim:
+
+```text
+INTERRUPT — STOP CURRENT TASK. NEW MILESTONE DIRECTIVE: P1.5 "RESIDENT EXECUTION"
+
+0. IMMEDIATE ACTIONS
+- Halt in-flight work. Commit WIP to a branch; merge nothing that adds a stage port.
+- Commit this directive verbatim into the repo as a spec amendment: insert milestone
+  P1.5 between P1 and P2 in SPEC §12, and add a DECISIONS.md entry citing the
+  benchmark review that triggered it (stage-local round trips losing to host).
+- From this commit forward, SPEC + DECISIONS.md are the sole source of truth.
+  Prior chat/session context does not override them.
+- Reply first with a short plan mapping D1–D4 below to intended PRs. Then execute.
+
+1. SCOPE FREEZE
+Pause breadth-first stage ports. New stages may proceed only when they exercise or
+extend the resident execution architecture; do not add CUDA paths that require
+avoidable host round trips between compatible stages.
+
+2. DELIVERABLES
+D1  Planner-owned device residency AND liveness across compatible stages, with
+    explicit spill/fallback boundaries. Liveness = the planner tracks which columns
+    are still consumed downstream, frees/reuses device buffers mid-plan, and feeds
+    this into the VRAM budget estimator.
+D2  Point-program fusion into surrounding producer/consumer kernels (prologue/
+    epilogue of readers, feature kernels, writers) where declared semantics permit.
+    Fusion legality lives in stage descriptors, not planner case analysis: add
+    declared flags {pure, cardinality_preserving, dims_read, dims_written,
+    fusable_as_prologue, fusable_as_epilogue, deterministic_safe}. `where`/
+    `where_merge` and --deterministic interact with fusion and must be declared.
+D3  Bounded tiled multi-lane scheduler. Stream count is a swept parameter
+    (N ∈ 2..6) fixed as a benchmarked default per pipeline class. No autotuner.
+D4  Plan-level host/device placement model accounting for transfer bytes, packing,
+    index construction/reuse, synchronization, cardinality, memory limits, and CUDA
+    startup. Implementation bound: a linear cost model with coefficients measured
+    from the existing standalone round-trip matrix. Revise coefficients only on
+    demonstrated wrong placement calls that matter. No general optimizer.
+
+3. VALIDATION LOADS (all must run under the new machinery)
+V1  Fused assign/ferry/expression chains.
+V2  approximatecoplanar and the shared neighborhood family, via the resident
+    shared-index interface.
+V3  LOF only through the resident shared-kNN interface.
+V4  One mixed pipeline deliberately crossing an unsupported-stage (host) boundary.
+V5  One dataset large enough to force tiling (exceeds the VRAM working-set budget).
+V6  One pipeline with an XYZ-mutating stage (transformation or reprojection)
+    BETWEEN two neighborhood stages — exercises index dirty-tracking and rebuild
+    accounting; rebuild counts reported in --stats.
+V7  One deliberately small dataset where the placement model must select host
+    (negative control).
+
+4. BENCHMARK CLASSES (report separately in BENCHMARKS.md)
+B1  Resident kernel throughput with ncu roofline/occupancy evidence.
+B2  Exact end-to-end pipeline wall time vs same-machine pinned-version PDAL —
+    the acceptance metric.
+B3  Standalone round-trip measurements — retained ONLY as calibration data for the
+    D4 placement model. Never again cited as a stage verdict.
+
+5. EXIT CRITERIA (all required before P1.5 closes; no partial credit)
+E1  Fused pp chains ≥ 70% of DRAM roofline on resident data (restores the original
+    P1 exit criterion).
+E2  V4 executes with boundary crossings planned and reported; outputs match their
+    validation tiers.
+E3  V5 tiled output matches the untiled reference within tier tolerances (Tier N:
+    rel 1e-4 / abs 1e-6 in the local frame unless a stage documents otherwise).
+    Bitwise equality is NOT required outside --deterministic; do not chase it.
+E4  V6 rebuild count equals the planner's prediction and appears in --stats.
+E5  The D4 model predicts the measured host/device winner on ≥ 90% of the existing
+    stage matrix.
+E6  approximatecoplanar requalified under resident shared-index execution: passes
+    Tier-N differentials and end-to-end break-even vs host. Treat the standing
+    2.16x result as positive evidence, not a reject.
+E7  Marginal cost of point-program stages inside fused chains is measured, not
+    assumed: report occupancy/register delta and added DRAM traffic (from newly
+    touched dims) per fused op, logged per chain.
+
+6. AFTER THE MILESTONE
+Rerun the full stage matrix under B1/B2/B3. Resume catalog-wide ports strictly
+through the resident interface. Watch for the two known fusion failure modes as
+ports resume: register-pressure occupancy cliffs, and dimension-footprint growth
+adding DRAM traffic to otherwise-free fused ops.
+```
+
 - **P2 — Spatial engine + feature family.** Grid + LBVH, query API, §7.5 features, outlier, sample, neighborclassifier, radiusassign, label_duplicates, separatescanline, voxel filters, reprojection. *Exit:* `normal` meets target on 100 M pts; gate **G1** decided; gate **G6** (fp32-local audit) passed.
 - **P3 — Terrain & grid.** smrf, pmf, csf, elm, skewnessbalancing, dem, hag family, griddecimation, cluster/dbscan, crop-polygon/overlay/geomdistance, faceraster, hexbin, writers.gdal DTM path, `ground`/`density` verbs. *Exit:* `dtm.json` E2E ≤ 30 s; exact gates and supplemental Tier-S health thresholds met.
 - **P4 — I/O acceleration.** Chunk-parallel CPU LAZ, COPC read/write, EPT, PLY/PCD/text, libpdal bridge, cuFile gate **G5**, GPU-LAZ experiment gate **G2**. *Exit:* LAZ decode saturates all cores with overlapped upload; COPC pushdown correct; gates decided.

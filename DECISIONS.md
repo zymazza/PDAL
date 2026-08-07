@@ -1947,3 +1947,53 @@ their historical text.
   the allowlist. Acceptance of this proposal will require the pending evidence
   above; it will not imply completion of the neighborhood family or the PDAL
   catalog.
+
+## D0050 — Insert P1.5 and make resident execution the breadth gate
+
+- Date: 2026-08-07
+- Status: accepted; supersedes breadth-first P2 work until every P1.5 exit
+  criterion passes; extends D0039, D0042, D0045, and D0049
+- Context: Review of the complete-process benchmark matrix showed that exact
+  stage-local CUDA kernels frequently lose to the host after allocation,
+  packing, transfer, synchronization, `PointView` publication, and writer
+  costs are included. D0042 records color interpolation at 0.345x–0.873x,
+  affine transformation at 0.357x–1.008x, IQR at 0.349x–0.951x, and MAD at
+  0.801x–0.949x across the measured sizes. The global/multi-view review also
+  records groupby, returns/merge, divider, and splitter at 0.913x, 0.982x,
+  0.952x, and 0.932x respectively on the 21,970,934-point ADKLR tile, while
+  repeated sort trials found only a sub-margin device edge or a host win.
+  These results validate kernels as resident building blocks but reject
+  avoidable stage-local round trips as the product architecture. Conversely,
+  the standing clean approximate-coplanar result of 2.158750x at 262,144
+  points is positive evidence that the shared neighborhood work is useful and
+  must be requalified in a resident end-to-end plan rather than discarded.
+- Decision: Insert the verbatim P1.5 Resident Execution directive in
+  `spec.md` §12 and freeze breadth-first stage ports. Deliver D1 planner-owned
+  residency/liveness and spill accounting, D2 descriptor-declared fusion, D3
+  a bounded benchmark-fixed multi-lane tiled scheduler, and D4 a measured
+  linear placement model before P2 resumes. Every V1–V7 load and E1–E7 exit is
+  mandatory; B1, B2, and B3 are reported separately, and only exact
+  end-to-end B2 is the acceptance metric. B3 remains calibration input and is
+  never again a stage verdict. New stages may land during P1.5 only when they
+  exercise or extend the resident interface; LOF is specifically V3 and may
+  proceed only through resident shared kNN. For P1.5 Tier-N tiled validation,
+  the E3 tolerance and `--deterministic` rule supersede D0002's unconditional
+  bitwise requirement; other validation tiers retain their declared
+  compatibility contracts. From this decision onward, `spec.md` and
+  `DECISIONS.md` are the sole normative sources; prior chat and subordinate
+  planning documents cannot override them.
+- Evidence: The trigger is the same-machine round-trip review recorded in
+  `BENCHMARKS.md` under the expression-statistics and global-ordering/
+  multi-view diagnostics and accepted in D0042. The interrupted LOF slice was
+  halted before its CUDA build and parked, unmerged, on
+  `wip/lof-pre-p1.5` at `4e6e03631`. No stage port is included in this
+  governance decision.
+- Consequences: P2 and catalog breadth are blocked until P1.5 closes with no
+  partial credit. The immediate implementation sequence is D1, D2, D3, then
+  D4, with validation added as each architecture surface becomes executable.
+  Device columns and indices must survive compatible stages, die or spill at
+  explicit planned boundaries, and contribute to the VRAM estimate. Placement
+  and index rebuild predictions become observable `--stats` output. After
+  closure, the full stage matrix is rerun under B1/B2/B3 and catalog ports
+  resume strictly through the resident interface, watching register-pressure
+  occupancy cliffs and dimension-footprint DRAM growth.
