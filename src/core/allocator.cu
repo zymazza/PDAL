@@ -374,6 +374,25 @@ bool cudaBackendCompiled() noexcept
     return true;
 }
 
+int cudaCompiledToolkitVersion() noexcept
+{
+    return CUDART_VERSION;
+}
+
+int cudaRuntimeVersion()
+{
+    int version = 0;
+    PDG_CUDA_CHECK(cudaRuntimeGetVersion(&version));
+    return version;
+}
+
+int cudaDriverVersion()
+{
+    int version = 0;
+    PDG_CUDA_CHECK(cudaDriverGetVersion(&version));
+    return version;
+}
+
 std::vector<CudaDeviceSummary> cudaDevices()
 {
     int count = 0;

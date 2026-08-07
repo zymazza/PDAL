@@ -165,9 +165,27 @@ and remaining-native counts separately until the remaining count is zero.
   four tools. The serialized loop uses the uniform grid for standalone
   approximate-coplanar, the Morton BVH for the other cases, and an explicit
   proof guard for forced tie repair.
-  Automatic approximate-coplanar selection remains disabled pending a clean
-  same-machine performance gate. Runtime exactness is physically qualified
-  only on SM 89. Separately, a serialized CUDA 13.3 portable compile in
+  D0049 now records a proposed, not yet accepted, automatic
+  approximate-coplanar selector at 262,144 points for the current RTX 4090
+  profile. At revision `e0486c78ea7899b316037ebf1162bcc4e52c925f`, clean
+  forced two-warmup/ten-sample alternating measurements are exact and reach
+  2.158750x pinned PDAL for LAS and 1.974880x for point-format-8 LAS. The
+  2.200810x LAZ report is a dirty-tree diagnostic and is not accepted evidence.
+  These forced reports do not prove normal option-free selection. The
+  candidate requires a direct three-stage reader/filter/writer pipeline,
+  regular pipeline JSON and LAS/LAZ input files, a valid count header, a known
+  cardinality of at least 262,144 after the reader count cap, default or
+  explicit `knn=8`, uncompressed `.las` output with `extra_dims=all`, a
+  standalone non-reusing region, an available CUDA runtime, and the candidate
+  `NVIDIA GeForce RTX 4090` SM-89 profile built with CUDA 13.3. Every
+  failed gate delegates unchanged or uses the exact host wrapper. Production
+  artifacts compile the proposal off; a separate clean qualification artifact
+  enables it without a runtime selection variable.
+  `PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA=1` is the proof
+  guard, but the clean option-free process runs and profile are still pending;
+  the automatically qualified filter count therefore remains seven. Runtime
+  exactness is physically qualified only on SM 89. Separately, a serialized
+  CUDA 13.3 portable compile in
   `build/pdg-cuda-portable`, configured with tests off, architectures `all`,
   and the portable-architecture guard on, builds `pdg_core` 51/51 at
   `--parallel 1`, including `NeighborhoodKernels.cu`. `cuobjdump` records SASS
@@ -492,6 +510,17 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   tree is dirty. Tiled multi-stage residency, adaptive exact kNN tiling,
   complete option coverage, clean-tree density-stratified trials, and accepted
   stage-level break-even gates remain pending in this checkpoint.
+
+  The proposed D0049 default selector is tracked independently from those
+  forced/resident gates. Its clean exact 262,144-point forced LAS and
+  point-format-8 LAS measurements, plus one dirty-tree LAZ diagnostic,
+  establish only a candidate boundary on the RTX 4090. Acceptance still
+  requires a clean LAZ forced baseline, clean option-free execution with no
+  selection environment, the automatic-path proof guard, a retained runtime
+  profile, and exact below-boundary/runtime-gate fallback evidence. Other
+  compiler-supported NVIDIA architectures remain force-only qualification
+  targets until the corresponding Vast physical exactness and crossover lanes
+  pass.
 
   The current P2 implementation includes exact multi-bridge whole-view
   residency: normal, nndistance, eigenvalue, and approximate-coplanar clients

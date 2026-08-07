@@ -1,4 +1,5 @@
 #include <pdg/Hybrid.hpp>
+#include <pdg/Memory.hpp>
 #include <pdg/stages/Histogram.hpp>
 
 #include <nlohmann/json.hpp>
@@ -13,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace pdg
 {
@@ -611,6 +613,34 @@ bool eligibleApproximateCoplanarStage(const Json& stage)
            (!stage.contains("thresh2") || stage.at("thresh2").is_number());
 }
 
+#if PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR
+bool eligibleAutomaticApproximateCoplanarStage(const Json& stage)
+{
+    if (!eligibleApproximateCoplanarStage(stage))
+        return false;
+    return !stage.contains("knn") || stage.at("knn").get<std::int64_t>() == 8;
+}
+
+bool eligibleAutomaticApproximateCoplanarWriter(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "filename", "extra_dims"}))
+        return false;
+    const auto type = stage.find("type");
+    const auto filename = stage.find("filename");
+    const auto extraDimensions = stage.find("extra_dims");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "writers.las" || filename == stage.end() ||
+        !filename->is_string() || extraDimensions == stage.end() ||
+        !extraDimensions->is_string() ||
+        extraDimensions->get<std::string>() != "all")
+        return false;
+    const std::string output = lowercase(filename->get<std::string>());
+    return output.size() >= 4U &&
+           output.compare(output.size() - 4U, 4U, ".las") == 0;
+}
+#endif
+
 bool eligibleNnDistanceStage(const Json& stage)
 {
     if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "mode", "k"}))
@@ -879,6 +909,40 @@ bool exactModeWriterFilename(std::string filename)
 
 } // unnamed namespace
 
+bool automaticApproximateCoplanarCudaDeviceQualified() noexcept
+{
+#if !PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR
+    // Automatic selection is a product performance promise.  Ordinary builds
+    // stay host-selected until the proposed model/SM/toolkit profile passes the
+    // complete cross-host acceptance protocol.  A separate clean qualification
+    // artifact enables this code without a runtime selector environment.
+    return false;
+#else
+    if (!cudaBackendCompiled())
+        return false;
+    try
+    {
+        const std::vector<CudaDeviceSummary> devices = cudaDevices();
+        if (devices.empty())
+            return false;
+        // A fresh CLI process uses CUDA ordinal zero.  The reference 4090 is
+        // the only provisional profile with a physical exactness lane and an
+        // at-threshold signal so far.  The qualification key includes the CUDA
+        // toolkit major/minor; Vast.ai profiles enter a production allowlist
+        // only after the complete cross-host gates pass.
+        const CudaDeviceSummary& device = devices.front();
+        const int toolkitVersion = cudaCompiledToolkitVersion();
+        return device.computeMajor == 8 && device.computeMinor == 9 &&
+               device.name == "NVIDIA GeForce RTX 4090" &&
+               toolkitVersion / 1000 == 13 && (toolkitVersion % 1000) / 10 == 3;
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+#endif
+}
+
 HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                                             bool preserveStageBoundaries,
                                             bool enableExperimentalReplacements,
@@ -997,6 +1061,43 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             automaticInputCardinalityKnown = false;
             continue;
         }
+
+#if PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR
+        if (!enableExperimentalReplacements && index == 1U &&
+            pipeline->size() == 3U &&
+            eligibleAutomaticApproximateCoplanarWriter(pipeline->at(2U)) &&
+            eligibleAutomaticApproximateCoplanarStage(pipeline->at(index)))
+        {
+            const bool countDependentCandidate = automaticInputCardinalityKnown;
+            result.hasPointCountDependentCudaCandidate =
+                result.hasPointCountDependentCudaCandidate ||
+                countDependentCandidate;
+            const bool automaticCuda =
+                countDependentCandidate &&
+                automaticPointCount >=
+                    AutomaticApproximateCoplanarCudaMinimumPoints;
+            if (automaticCuda)
+            {
+                Json replacement = pipeline->at(index);
+                replacement["type"] = HybridApproximateCoplanarStage;
+                replacement["pdg_auto_cuda"] = true;
+                replacement["pdg_region_id"] =
+                    static_cast<std::uint64_t>(index) + 1U;
+                replacement["pdg_region_neighbors"] = 8U;
+                replacement["pdg_region_reuse"] = false;
+                replacement["pdg_region_last"] = true;
+                rewritten.push_back(std::move(replacement));
+                ++result.replacementRegions;
+                ++result.fusedStages;
+                result.automaticApproximateCoplanarCuda = true;
+                ++index;
+                // Preserve order/cardinality, but do not extend the automatic
+                // ownership region or infer reuse across this standalone gate.
+                automaticInputCardinalityKnown = false;
+                continue;
+            }
+        }
+#endif
 
         if (enableExperimentalReplacements &&
             eligibleNeighborhoodStage(pipeline->at(index)))

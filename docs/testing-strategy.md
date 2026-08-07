@@ -364,11 +364,42 @@ the Morton BVH for the other cases; tie repair must satisfy its explicit proof
 guard. The published PDAL gate is 142/142, comprising 140 local tests and both
 remote-fixture tests on a network-enabled rerun.
 
-Automatic selection remains disabled until a clean same-machine break-even
-matrix establishes a useful threshold. SM 89 is the only physically qualified
-runtime target. Portable source and fatbin generation cover a broader NVIDIA
-range, but every other SM still needs its own exact hardware evidence; this
-stage does not imply catalog-wide CUDA coverage.
+The accepted checkpoint still has no qualified automatic selector. D0049
+proposes a 262,144-point boundary for default or explicit `knn=8` on the
+current `NVIDIA GeForce RTX 4090` SM-89/CUDA-13.3 profile. The candidate
+requires a direct three-stage reader/filter/writer pipeline, regular pipeline
+JSON and input files, reads only a fixed header from a `.las` or `.laz` input,
+excludes COPC, honors a reader count cap, requires known cardinality and an
+available non-disabled CUDA runtime, writes uncompressed `.las` with
+`extra_dims=all`, and creates a standalone terminal neighborhood region with
+reuse disabled.
+Production artifacts compile the proposed selector off; a separate clean
+qualification artifact enables it without a runtime selection variable. Failed
+file, header, cardinality, option, graph, runtime, device-profile, or
+recoverable execution gates must delegate unchanged or execute the exact host
+wrapper.
+
+The current performance evidence is forced, not option-free. At revision
+`e0486c78ea7899b316037ebf1162bcc4e52c925f`, clean two-warmup/ten-sample
+reports with frozen time and exact paired hashes measure 2.158750x pinned PDAL
+for LAS and 1.974880x for point-format-8 LAS at 262,144 points. The 2.200810x
+LAZ report was captured from a dirty tree and is diagnostic only. Before D0049
+can be accepted, a clean LAZ baseline and clean normal invocations with no PDG
+selection environment must reproduce all three exact results and a retained
+profile must prove CUDA execution. A second invocation with
+`PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA=1` must prove both the
+automatic rewrite and device execution rather than enabling them. Boundary
+controls at 262,143 points and file/runtime/device rejection cases must use
+`PDG_REQUIRE_APPROXIMATECOPLANAR_HOST_FALLBACK=1` where the exact host wrapper
+is expected, and must compare the complete oracle artifact and diagnostics.
+All of those selector-specific results remain pending.
+
+SM 89 remains the only physically exercised runtime target. Portable source
+and fatbin generation make forced CUDA available as the qualification surface
+on other compiled NVIDIA architectures, but each profile still needs physical
+bit-exact, sanitizer, option-free selection, and crossover results on Vast
+before it may join the automatic allowlist. This proposal does not change the
+automatically qualified count or imply catalog-wide CUDA coverage.
 
 The resident-neighborhood composition fixture runs `filters.normal`,
 `filters.eigenvalues`, and `filters.covariancefeatures` consecutively with the

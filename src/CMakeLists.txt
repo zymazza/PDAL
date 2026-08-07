@@ -1,3 +1,8 @@
+if(PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR AND NOT PDG_ENABLE_CUDA)
+    message(FATAL_ERROR
+        "PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR requires PDG_ENABLE_CUDA")
+endif()
+
 set(PDG_CORE_SOURCES
     core/compaction.cpp
     core/coordinate.cpp
@@ -93,6 +98,7 @@ target_include_directories(pdg_core
 target_compile_definitions(pdg_core
     PUBLIC
         PDG_HAS_CUDA=$<BOOL:${PDG_ENABLE_CUDA}>
+        PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR=$<BOOL:${PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR}>
         PDG_ORACLE_COMMIT="${PDG_ORACLE_COMMIT}"
         PDG_ORACLE_VERSION="${PDG_ORACLE_VERSION}")
 

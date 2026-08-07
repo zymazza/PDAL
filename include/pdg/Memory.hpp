@@ -55,6 +55,9 @@ struct CudaDeviceSummary
 };
 
 [[nodiscard]] bool cudaBackendCompiled() noexcept;
+[[nodiscard]] int cudaCompiledToolkitVersion() noexcept;
+[[nodiscard]] int cudaRuntimeVersion();
+[[nodiscard]] int cudaDriverVersion();
 [[nodiscard]] std::vector<CudaDeviceSummary> cudaDevices();
 [[nodiscard]] std::unique_ptr<MemoryResource>
 makeCudaMemoryResource(std::size_t releaseThresholdBytes = 0);

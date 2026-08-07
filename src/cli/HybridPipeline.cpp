@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -48,7 +49,19 @@ std::optional<std::uint64_t> lasPointCount(const HybridPipelineRewrite& rewrite)
 {
     if (rewrite.automaticPointCountFilename.empty())
         return std::nullopt;
-    std::ifstream input(rewrite.automaticPointCountFilename, std::ios::binary);
+    const std::filesystem::path path(rewrite.automaticPointCountFilename);
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error) || error)
+        return std::nullopt;
+    std::string filename = path.filename().string();
+    std::transform(filename.begin(), filename.end(), filename.begin(),
+                   [](unsigned char character)
+                   { return static_cast<char>(std::tolower(character)); });
+    if (filename.ends_with(".copc.laz") ||
+        (!filename.ends_with(".las") && !filename.ends_with(".laz")))
+        return std::nullopt;
+
+    std::ifstream input(path, std::ios::binary);
     if (!input)
         return std::nullopt;
     constexpr std::size_t Las12HeaderBytes = 227;
@@ -94,7 +107,7 @@ bool automaticCudaAvailable() noexcept
 }
 } // unnamed namespace
 
-std::optional<int> tryHybridPipeline(int argc, char** argv)
+static std::optional<int> tryHybridPipelineImpl(int argc, char** argv)
 {
     if (argc < 3 || std::string_view(argv[1]) != "pipeline" ||
         std::getenv("PDG_DISABLE_HYBRID"))
@@ -204,7 +217,9 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
                     text, !metadataFile.empty(), false, *points);
                 if (candidate.replacementRegions >
                         rewritten.replacementRegions &&
-                    automaticCudaAvailable())
+                    automaticCudaAvailable() &&
+                    (!candidate.automaticApproximateCoplanarCuda ||
+                     automaticApproximateCoplanarCudaDeviceQualified()))
                     rewritten = std::move(candidate);
             }
         }
@@ -215,6 +230,14 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
                           << exception.what() << '\n';
             return std::nullopt;
         }
+    }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA") &&
+        !rewritten.automaticApproximateCoplanarCuda)
+    {
+        pdal::Utils::printError(
+            "required automatic exact CUDA hybrid approximatecoplanar path "
+            "was not selected");
+        return 1;
     }
     if (!rewritten.replacementRegions)
         return std::nullopt;
@@ -344,6 +367,21 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
         pdal::Utils::printError(exception.what());
         return 1;
     }
+}
+
+std::optional<int> tryHybridPipeline(int argc, char** argv)
+{
+    const std::optional<int> result = tryHybridPipelineImpl(argc, argv);
+    if (!result &&
+        std::getenv("PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA") &&
+        argc >= 2 && std::string_view(argv[1]) == "pipeline")
+    {
+        pdal::Utils::printError(
+            "required automatic exact CUDA hybrid approximatecoplanar path "
+            "was not used");
+        return 1;
+    }
+    return result;
 }
 
 } // namespace pdg::cli

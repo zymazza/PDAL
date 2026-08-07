@@ -66,6 +66,9 @@ private:
         args.add("knn", "k-Nearest Neighbors", m_knn, 8);
         args.add("thresh1", "Threshold 1", m_threshold1, 25.0);
         args.add("thresh2", "Threshold 2", m_threshold2, 6.0);
+        args.add("pdg_auto_cuda", "Internal automatic CUDA selection marker",
+                 m_autoCuda, false)
+            .setHidden();
         args.add("pdg_region_id", "Internal resident-region identifier",
                  m_region.id, std::uint64_t(0))
             .setHidden();
@@ -151,9 +154,16 @@ private:
     void filter(PointView& view) override
     {
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        const bool requireAutomatic =
+            std::getenv("PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA");
+        const bool automaticCuda =
+            m_autoCuda && m_knn == 8 &&
+            view.size() >= pdg::AutomaticApproximateCoplanarCudaMinimumPoints &&
+            pdg::automaticApproximateCoplanarCudaDeviceQualified();
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
-            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+             automaticCuda);
         std::shared_ptr<const pdg_detail::CudaNeighborhoodResults> results;
         const bool eligible =
             m_knn >= 3 && m_knn <= 64 && view.hasDim(Dimension::Id::X) &&
@@ -171,6 +181,8 @@ private:
         }
         const bool usedCuda =
             requestCuda && eligible &&
+            !std::getenv(
+                "PDG_TEST_APPROXIMATECOPLANAR_RECOVERABLE_CUDA_FAILURE") &&
             pdg_detail::tryCudaApproximateCoplanarColumn(
                 view, static_cast<std::uint32_t>(m_knn), m_region, m_threshold1,
                 m_threshold2, results, requireCuda);
@@ -181,6 +193,10 @@ private:
         if (requireCuda && !usedCuda)
             throwError("required exact CUDA hybrid approximatecoplanar path "
                        "was not used");
+        if (requireAutomatic && (!m_autoCuda || !usedCuda))
+            throwError(
+                "required automatic exact CUDA hybrid approximatecoplanar "
+                "path was not used");
         if (usedCuda)
             handleCudaStatus(view, *results, priorCoplanar);
         else
@@ -190,6 +206,7 @@ private:
     int m_knn = 8;
     double m_threshold1 = 25.0;
     double m_threshold2 = 6.0;
+    bool m_autoCuda = false;
     pdg_detail::CudaNeighborhoodRegion m_region;
 };
 

@@ -60,6 +60,14 @@ int doctor()
     try
     {
         const auto devices = pdg::cudaDevices();
+        const auto printCudaVersion = [](std::string_view label, int version)
+        {
+            std::cout << label << ' ' << version / 1000 << '.'
+                      << (version % 1000) / 10 << '\n';
+        };
+        printCudaVersion("cuda_toolkit", pdg::cudaCompiledToolkitVersion());
+        printCudaVersion("cuda_runtime", pdg::cudaRuntimeVersion());
+        printCudaVersion("cuda_driver", pdg::cudaDriverVersion());
         std::cout << "devices " << devices.size() << '\n';
         for (const auto& device : devices)
             std::cout << device.ordinal << ' ' << device.name << " sm_"

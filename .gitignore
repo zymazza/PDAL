@@ -191,3 +191,6 @@ test/data/*.json
 test/data/pipeline/*.json
 test/data/filters/*.json
 test/data/plang/*.json
+
+# Local credentials and service configuration.
+.env

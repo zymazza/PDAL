@@ -39,6 +39,8 @@ inline constexpr std::string_view HybridCovarianceFeaturesStage =
     "filters.pdg_covariancefeatures";
 inline constexpr std::string_view HybridApproximateCoplanarStage =
     "filters.pdg_approximatecoplanar";
+inline constexpr std::uint64_t AutomaticApproximateCoplanarCudaMinimumPoints =
+    262144U;
 
 struct HybridPipelineRewrite
 {
@@ -55,10 +57,16 @@ struct HybridPipelineRewrite
     bool preparedLayoutOrderObservable = false;
     bool standardModeRequiresPointCountValidation = false;
     bool hasPointCountDependentCudaCandidate = false;
+    bool automaticApproximateCoplanarCuda = false;
     std::string automaticPointCountFilename;
     std::uint64_t automaticPointCountLimit =
         (std::numeric_limits<std::uint64_t>::max)();
 };
+
+// Automatic selection is a performance promise in addition to an exactness
+// promise.  Keep the qualified device list narrow until a physical exactness
+// lane and a clean break-even curve have passed for each additional profile.
+[[nodiscard]] bool automaticApproximateCoplanarCudaDeviceQualified() noexcept;
 
 // Replaces conservative, linear point-program regions and exact global
 // reductions/selections with internal stages. Every other stage and option

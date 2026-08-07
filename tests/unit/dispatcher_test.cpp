@@ -118,6 +118,16 @@ TEST(Dispatcher, OverridesRemainInEngine)
             pdg::cli::dispatchEnvironmentRequiresEngine({&variable, 1U}))
             << variable;
 
+    for (const std::string_view variable :
+         {"PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA",
+          "PDG_REQUIRE_APPROXIMATECOPLANAR_HOST_FALLBACK",
+          "PDG_TEST_APPROXIMATECOPLANAR_RECOVERABLE_CUDA_FAILURE"})
+    {
+        const std::array<std::string_view, 1> environment{variable};
+        EXPECT_TRUE(pdg::cli::dispatchEnvironmentRequiresEngine(environment))
+            << variable;
+    }
+
     constexpr std::array<std::string_view, 1> OracleOnly{"PDG_ORACLE_PDAL"};
     EXPECT_FALSE(pdg::cli::dispatchEnvironmentRequiresEngine(OracleOnly));
 }

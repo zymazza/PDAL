@@ -133,6 +133,25 @@ numeric-tolerance language in `spec.md`. See decision D0002.
   builds, datasets, modes, and commit SHAs.
 - Do not claim a phase exit until every stated exit test is green.
 
+## Model routing and delegation
+
+- Delegate small, deterministic, easily reviewed tasks to the project
+  `spark_explorer` or `spark_worker` agent. Typical work includes bounded
+  searches, inventories, evidence extraction, mechanical documentation checks,
+  and narrowly specified edits.
+- Use `terra_reviewer` for broader read-heavy audits and medium-complexity
+  reviews. Keep architectural choices, exactness-critical CUDA semantics,
+  performance acceptance, and final integration decisions with the primary
+  agent or an explicitly requested high-capability independent reviewer.
+- The project default subagent is `gpt-5.3-codex-spark` at low reasoning.
+  Override it explicitly when the task needs Terra or a stronger model; never
+  represent a substitute model as Spark.
+- Delegated agents may not start a heavy build, sanitizer, benchmark, corpus
+  scan, network operation, or secret-reading command unless the primary agent
+  assigns that exact lane after checking resources. The primary agent remains
+  responsible for reviewing every delegated result before it affects code or
+  acceptance claims.
+
 ## Local resource discipline
 
 - Check `free -h` before a CUDA build, sanitizer run, large differential, or

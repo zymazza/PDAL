@@ -1886,3 +1886,64 @@ their historical text.
   portability only; those targets still need per-SM hardware evidence. This
   completes one exact catalog slice, not the remaining neighborhood family or
   catalog-wide GPU acceleration.
+
+## D0049 — Propose RTX 4090 automatic approximate-coplanar at 262,144 points
+
+- Date: 2026-08-07
+- Status: proposed; two clean forced LAS boundary reports are exact; the LAZ
+  report is a dirty-tree diagnostic only; option-free qualification and
+  profiling are pending; extends D0047 and D0048
+- Context: D0048 deliberately left automatic selection disabled after the
+  exact force/experimental implementation passed its differential and
+  sanitizer gates. New same-machine forced measurements show a substantial
+  complete-process margin at 262,144 points, but a forced path cannot prove
+  that an ordinary `pdg pipeline` invocation enters CUDA or that every
+  ineligible/default-runtime case retains the exact fallback.
+- Decision (proposed): In a separately configured clean qualification artifact,
+  for the current candidate device profile only, allow a
+  direct three-stage `readers.las` → `filters.approximatecoplanar` →
+  `writers.las` pipeline to replace the default filter or explicit `knn=8` at
+  262,144 points and above. The writer must emit uncompressed `.las` with
+  `extra_dims=all`, matching the measured end-to-end envelope. Numeric
+  `thresh1` and `thresh2` remain eligible. Require both the
+  pipeline document and LAS/LAZ input to be regular files, read only the fixed
+  LAS header before pipeline execution, honor the reader `count` cap, exclude
+  COPC and other input formats, and require an available CUDA runtime with
+  CUDA not explicitly disabled. The candidate profile is the first visible
+  device named `NVIDIA GeForce RTX 4090` with compute capability 8.9 and a
+  CUDA 13.3 runtime. Production artifacts compile this provisional selector
+  off until the complete cross-host acceptance protocol passes. Mark the
+  replacement as a standalone, terminal,
+  non-reusing neighborhood region; this threshold makes no plan-wide residency
+  claim. Unknown or sub-threshold cardinality, unsupported options or graph
+  shape, header/probe failure, disabled or unavailable CUDA, an unqualified
+  device, and recoverable device execution failure must delegate unchanged or
+  run the exact host wrapper without output side effects. The test-only
+  `PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA=1` guard must fail unless
+  both automatic rewrite selection and CUDA execution occur;
+  `PDG_REQUIRE_APPROXIMATECOPLANAR_HOST_FALLBACK=1` separately proves host
+  fallback.
+- Evidence: At revision `e0486c78ea7899b316037ebf1162bcc4e52c925f`, each
+  forced report uses two warmups followed by ten alternating pinned-PDAL and
+  PDG samples with frozen time and matching output hashes. The clean
+  262,144-point LAS report `/tmp/pdg-approx-bench-262144-e0486c78e.json`
+  records 2.158750x, and the clean point-format-8 LAS report
+  `/tmp/pdg-approx-bench-pf8-262144-e0486c78e.json` records 1.974880x. The LAZ
+  report `/tmp/pdg-approx-bench-laz-262144-e0486c78e.json` records 2.200810x
+  but has `repository.dirty=true`, so it is diagnostic and is not accepted
+  performance evidence. All three used the forced path. Clean option-free
+  exact runs, explicit automatic
+  proof-guard results, below-boundary and regular-file/runtime fallback
+  results, and an option-free retained profile are pending. No accepted
+  benchmark entry or default-selection claim follows yet.
+- Consequences: The automatically qualified filter count remains seven and
+  the support matrix labels this selector proposed. CUDA 13.3 compilation
+  provides forced-path binaries for its supported NVIDIA architectures, but
+  the proposed automatic selector remains compiled off in production builds.
+  A clean qualification build may exercise only the RTX 4090/SM-89/CUDA-13.3
+  candidate profile.
+  Additional physical profiles require the same bit-exact, sanitizer,
+  option-free selection, and crossover evidence on Vast before they can enter
+  the allowlist. Acceptance of this proposal will require the pending evidence
+  above; it will not imply completion of the neighborhood family or the PDAL
+  catalog.

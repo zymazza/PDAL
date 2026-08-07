@@ -376,14 +376,38 @@ jobs:
         run: nvidia-smi
       - name: Configure and build release targets
         run: |
-          cmake --preset pdg-cuda-release
+          cmake --preset pdg-cuda-release \
+            -DPDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR=ON
           cmake --build --preset pdg-cuda-release
           cmake --build build/pdg-cuda-release \
             --target pdg_differential_prerequisites
       - name: Runtime tests
         run: |
           build/pdg-cuda-release/bin/pdg doctor
+          ctest --test-dir build/pdg-cuda-release --output-on-failure \
+            -E '^pdg_automatic_approximatecoplanar_cuda_exact$'
+      - name: Automatic approximatecoplanar default-selector differential
+        run: >-
           ctest --test-dir build/pdg-cuda-release --output-on-failure
+          -R '^pdg_automatic_approximatecoplanar_cuda_exact$'
+      - name: Automatic approximatecoplanar default-selector sanitizers
+        run: |
+          for tool in memcheck initcheck racecheck synccheck; do
+            for case_name in laz format6 format8; do
+              run_dir="$(mktemp -d)"
+              compute-sanitizer --target-processes all --launch-timeout 300 \
+                --tool "$tool" --error-exitcode=99 python3 \
+                tests/differential/automatic_approximatecoplanar.py \
+                --oracle build/pdg-cuda-release/bin/pdal \
+                --candidate build/pdg-cuda-release/bin/pdg \
+                --differential scripts/pdg/differential.py \
+                --fixture-root test/data \
+                --work-dir "$run_dir" \
+                --frozen-time-library \
+                  build/pdg-cuda-release/lib/libpdg_frozen_time.so \
+                --sanitizer-case "$case_name"
+            done
+          done
       - name: CUDA memcheck and initialization checks
         run: |
           compute-sanitizer --tool memcheck --error-exitcode=99 \

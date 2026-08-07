@@ -21,6 +21,21 @@ bool cudaBackendCompiled() noexcept
     return false;
 }
 
+int cudaCompiledToolkitVersion() noexcept
+{
+    return 0;
+}
+
+int cudaRuntimeVersion()
+{
+    return 0;
+}
+
+int cudaDriverVersion()
+{
+    return 0;
+}
+
 std::vector<CudaDeviceSummary> cudaDevices()
 {
     return {};

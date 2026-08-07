@@ -55,7 +55,8 @@ struct FilterOutcome
     std::vector<std::uint8_t> coplanar;
 };
 
-FilterOutcome runApproximateCoplanar(std::string stageName)
+FilterOutcome runApproximateCoplanar(std::string stageName, int knn = 3,
+                                     bool automaticCuda = false)
 {
     using pdal::Dimension::Id;
     constexpr std::uint8_t Sentinel = 0xa5U;
@@ -93,7 +94,9 @@ FilterOutcome runApproximateCoplanar(std::string stageName)
     if (!filter)
         throw std::runtime_error("approximate-coplanar test stage is missing");
     pdal::Options options;
-    options.add("knn", 3);
+    options.add("knn", knn);
+    if (automaticCuda)
+        options.add("pdg_auto_cuda", true);
     filter->setOptions(options);
     filter->setInput(reader);
     filter->prepare(table);
@@ -114,6 +117,34 @@ FilterOutcome runApproximateCoplanar(std::string stageName)
     return outcome;
 }
 } // unnamed namespace
+
+TEST(PdgApproximateCoplanarFilter,
+     AutomaticMarkerRechecksActualViewSizeAndFallsBackExactly)
+{
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireAutomatic(
+        "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA", nullptr);
+
+    const FilterOutcome oracle =
+        runApproximateCoplanar("filters.approximatecoplanar", 8);
+    const FilterOutcome fallback = runApproximateCoplanar(
+        std::string(pdg::HybridApproximateCoplanarStage), 8, true);
+    EXPECT_TRUE(oracle.error.empty()) << oracle.error;
+    EXPECT_TRUE(fallback.error.empty()) << fallback.error;
+    EXPECT_EQ(fallback.coplanar, oracle.coplanar);
+
+    ScopedEnvironment proveAutomatic(
+        "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA", "1");
+    const FilterOutcome rejected = runApproximateCoplanar(
+        std::string(pdg::HybridApproximateCoplanarStage), 8, true);
+    EXPECT_EQ(rejected.error,
+              "filters.approximatecoplanar: required automatic exact CUDA "
+              "hybrid approximatecoplanar path was not used");
+    for (const std::uint8_t value : rejected.coplanar)
+        EXPECT_EQ(value, 0xa5U);
+}
 
 TEST(PdgApproximateCoplanarFilter,
      CudaSolverFailureMatchesUpstreamPrefixMutation)

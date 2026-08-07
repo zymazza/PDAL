@@ -757,6 +757,24 @@ set_tests_properties(pdg_hybrid_stream_mode_reader_matrix_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;reader-matrix;stream-mode")
 
+if(PDG_ENABLE_CUDA AND PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR)
+    add_test(NAME pdg_automatic_approximatecoplanar_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/automatic_approximatecoplanar.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+    set_tests_properties(pdg_automatic_approximatecoplanar_cuda_exact
+        PROPERTIES
+            LABELS
+                "differential;hybrid;cuda;exact;automatic;default-mode;approximatecoplanar;metadata;threshold;bounded"
+            RUN_SERIAL TRUE
+            TIMEOUT 600)
+endif()
+
 if(PDG_ENABLE_CUDA)
     add_test(NAME pdg_expressionstats_process_matrix_cuda_exact
         COMMAND ${Python3_EXECUTABLE}

@@ -108,6 +108,9 @@ option(PDG_BUILD_TESTS
     "Build PDG unit and differential tests" TRUE)
 option(PDG_BUILD_BENCHMARKS
     "Build PDG benchmark executables" FALSE)
+option(PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR
+    "Build the proposed automatic approximate-coplanar selector qualification lane"
+    FALSE)
 option(PDG_WARNINGS_AS_ERRORS
     "Treat compiler warnings in PDG-owned targets as errors" FALSE)
 

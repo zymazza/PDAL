@@ -500,6 +500,181 @@ TEST(HybridPipeline, GatesSharedIndexApproximateCoplanarReplacement)
     }
 }
 
+TEST(HybridPipeline, SelectsApproximateCoplanarOnlyForMeasuredExactCardinality)
+{
+    constexpr std::string_view Pipeline = R"([
+      {"type":"readers.las","filename":"in.laz"},
+      {"type":"filters.approximatecoplanar",
+       "thresh1":30.5,"thresh2":4.25},
+      {"type":"writers.las","filename":"out.las",
+       "extra_dims":"all"}])";
+
+#if PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR
+    constexpr bool QualificationBuild = true;
+#else
+    constexpr bool QualificationBuild = false;
+#endif
+
+    const pdg::HybridPipelineRewrite unknown =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(unknown.hasPointCountDependentCudaCandidate, QualificationBuild);
+    EXPECT_FALSE(unknown.automaticApproximateCoplanarCuda);
+    EXPECT_EQ(unknown.automaticPointCountFilename, "in.laz");
+    EXPECT_EQ(unknown.automaticPointCountLimit,
+              (std::numeric_limits<std::uint64_t>::max)());
+    EXPECT_EQ(occurrences(unknown.json, pdg::HybridApproximateCoplanarStage),
+              0U);
+
+    const pdg::HybridPipelineRewrite below =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 262'143);
+    EXPECT_EQ(below.hasPointCountDependentCudaCandidate, QualificationBuild);
+    EXPECT_FALSE(below.automaticApproximateCoplanarCuda);
+    EXPECT_EQ(occurrences(below.json, pdg::HybridApproximateCoplanarStage), 0U);
+
+    const pdg::HybridPipelineRewrite selected =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 262'144);
+    EXPECT_EQ(selected.automaticApproximateCoplanarCuda, QualificationBuild);
+    EXPECT_EQ(selected.replacementRegions, QualificationBuild ? 1U : 0U);
+    EXPECT_EQ(occurrences(selected.json, pdg::HybridApproximateCoplanarStage),
+              QualificationBuild ? 1U : 0U);
+    EXPECT_EQ(occurrences(selected.json, "\"pdg_auto_cuda\":true"),
+              QualificationBuild ? 1U : 0U);
+    if (QualificationBuild)
+    {
+        EXPECT_EQ(occurrences(selected.json, "\"pdg_region_id\":2"), 1U);
+        EXPECT_EQ(occurrences(selected.json, "\"pdg_region_neighbors\":8"), 1U);
+        EXPECT_EQ(occurrences(selected.json, "\"pdg_region_reuse\":false"), 1U);
+        EXPECT_EQ(occurrences(selected.json, "\"pdg_region_last\":true"), 1U);
+        EXPECT_EQ(occurrences(selected.json, "\"thresh1\":30.5"), 1U);
+        EXPECT_EQ(occurrences(selected.json, "\"thresh2\":4.25"), 1U);
+    }
+
+    const pdg::HybridPipelineRewrite experimental =
+        pdg::rewriteHybridPipeline(Pipeline, false, true, 262'144);
+    EXPECT_FALSE(experimental.automaticApproximateCoplanarCuda);
+    EXPECT_EQ(occurrences(experimental.json, "\"pdg_auto_cuda\":true"), 0U);
+
+    const pdg::HybridPipelineRewrite explicitKnn = pdg::rewriteHybridPipeline(
+        R"([{"type":"readers.las","filename":"explicit.las"},
+              {"type":"filters.approximatecoplanar","knn":8},
+              {"type":"writers.las","filename":"explicit-out.las",
+               "extra_dims":"all"}])",
+        false, false, 262'144);
+    EXPECT_EQ(explicitKnn.automaticApproximateCoplanarCuda, QualificationBuild);
+    EXPECT_EQ(occurrences(explicitKnn.json, "\"pdg_region_neighbors\":8"),
+              QualificationBuild ? 1U : 0U);
+
+    const pdg::HybridPipelineRewrite numericThresholds =
+        pdg::rewriteHybridPipeline(
+            R"([{"type":"readers.las","filename":"thresholds.las"},
+              {"type":"filters.approximatecoplanar","knn":8,
+               "thresh1":-0.5,"thresh2":0.0},
+              {"type":"writers.las","filename":"thresholds-out.las",
+               "extra_dims":"all"}])",
+            false, false, 262'144);
+    EXPECT_EQ(numericThresholds.automaticApproximateCoplanarCuda,
+              QualificationBuild);
+    EXPECT_EQ(occurrences(numericThresholds.json, "\"thresh1\":-0.5"), 1U);
+    EXPECT_EQ(occurrences(numericThresholds.json, "\"thresh2\":0.0"), 1U);
+
+    const pdg::HybridPipelineRewrite cardinalityPreserving =
+        pdg::rewriteHybridPipeline(
+            R"([{"type":"readers.las","filename":"bridge.las"},
+              {"type":"filters.ferry","dimensions":"Intensity=>Scratch"},
+              {"type":"filters.approximatecoplanar"},
+              {"type":"writers.las","filename":"bridge-out.las",
+               "extra_dims":"all"}])",
+            false, false, 262'144);
+    EXPECT_FALSE(cardinalityPreserving.automaticApproximateCoplanarCuda);
+    EXPECT_EQ(occurrences(cardinalityPreserving.json,
+                          pdg::HybridApproximateCoplanarStage),
+              0U);
+
+    for (std::string_view rejected : {
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":7},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":9},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.text","filename":"in.csv"},
+               {"type":"filters.approximatecoplanar","knn":8},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.expression","expression":"Z > 0"},
+               {"type":"filters.approximatecoplanar","knn":8},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"first.las"},
+               {"type":"readers.las","filename":"second.las"},
+               {"type":"filters.approximatecoplanar","knn":8},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":8,
+                "thresh1":"25"},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":8,
+                "thresh2":null},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":8,
+                "where":"Classification == 2"},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":8,
+                "tag":"approx"},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":8,
+                "inputs":"reader"},
+               {"type":"writers.las","filename":"out.las",
+                "extra_dims":"all"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":8},
+               {"type":"writers.las","filename":"out.las"}])",
+             R"([{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.approximatecoplanar","knn":8},
+               {"type":"writers.las","filename":"out.laz",
+                "extra_dims":"all"}])",
+         })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(rejected, false, false, 262'144);
+        EXPECT_FALSE(fallback.automaticApproximateCoplanarCuda) << rejected;
+        EXPECT_EQ(
+            occurrences(fallback.json, pdg::HybridApproximateCoplanarStage), 0U)
+            << rejected;
+    }
+}
+
+TEST(HybridPipeline, ProductionBuildDisablesUnqualifiedAutomaticProfile)
+{
+#if PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR
+    SUCCEED() << "qualification artifacts exercise the provisional profile";
+#else
+    EXPECT_FALSE(pdg::automaticApproximateCoplanarCudaDeviceQualified());
+    const pdg::HybridPipelineRewrite rewrite = pdg::rewriteHybridPipeline(
+        R"([{"type":"readers.las","filename":"in.las"},
+              {"type":"filters.approximatecoplanar"},
+              {"type":"writers.las","filename":"out.las",
+               "extra_dims":"all"}])",
+        false, false, 262'144);
+    EXPECT_FALSE(rewrite.hasPointCountDependentCudaCandidate);
+    EXPECT_FALSE(rewrite.automaticApproximateCoplanarCuda);
+    EXPECT_EQ(occurrences(rewrite.json, pdg::HybridApproximateCoplanarStage),
+              0U);
+#endif
+}
+
 TEST(HybridPipeline, GatesSharedIndexNnDistanceReplacement)
 {
     constexpr std::string_view Pipeline = R"(["in.las",
