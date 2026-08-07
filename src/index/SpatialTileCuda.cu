@@ -1,6 +1,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/index/SpatialIndex.hpp>
 #include <pdg/index/SpatialTile.hpp>
 
@@ -226,17 +227,28 @@ void tiledRadiusDevice(const PointBatch& source, const SpatialTileSet& tiles,
     const std::size_t laneCount =
         stagingMemory.kind() == MemoryKind::PinnedHost &&
                 tiles.tiles().size() > 1U
-            ? 2U
+            ? makeTiledSchedule(
+                  {.pipelineClass = PipelineClass::RadiusNeighborhood,
+                   .itemCount = tiles.tiles().size(),
+                   .tileItems = 1U,
+                   .bytesPerLane = releaseThreshold(tiles.peakPointCount()),
+                   .memoryBudgetBytes = tiles.config().deviceMemoryBudgetBytes,
+                   .requestedLanes = tiles.config().schedulerLanes})
+                  .activeLaneCount
             : 1U;
     std::vector<std::unique_ptr<RadiusTileLane<Output>>> lanes;
     lanes.reserve(laneCount);
-    lanes.push_back(std::make_unique<RadiusTileLane<Output>>(
-        tiles.peakPointCount(), source.coordinateEncoding(), registry, selected,
-        stagingMemory, deviceMemory));
-    if (laneCount == 2U)
-        lanes.push_back(std::make_unique<RadiusTileLane<Output>>(
-            tiles.peakPointCount(), source.coordinateEncoding(), registry,
-            selected));
+    for (std::size_t lane = 0; lane < laneCount; ++lane)
+    {
+        if (lane == 0U)
+            lanes.push_back(std::make_unique<RadiusTileLane<Output>>(
+                tiles.peakPointCount(), source.coordinateEncoding(), registry,
+                selected, stagingMemory, deviceMemory));
+        else
+            lanes.push_back(std::make_unique<RadiusTileLane<Output>>(
+                tiles.peakPointCount(), source.coordinateEncoding(), registry,
+                selected));
+    }
 
     std::size_t sequence = 0;
     for (const SpatialTile& tile : tiles.tiles())

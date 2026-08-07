@@ -16,14 +16,14 @@ namespace pdg::las
 
 [[nodiscard]] bool
 supportsDefaultCudaTranslation(const FileView& input) noexcept;
-[[nodiscard]] std::vector<std::byte>
-translateDefaultCuda(const FileView& input,
-                     const DefaultTranslationMetadata& metadata,
-                     std::size_t chunkPoints = 1U << 20U);
+[[nodiscard]] std::vector<std::byte> translateDefaultCuda(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    std::size_t chunkPoints = 1U << 20U, std::size_t schedulerLanes = 0);
 void translateDefaultCudaInto(const FileView& input,
                               const DefaultTranslationMetadata& metadata,
                               std::span<std::byte> output,
-                              std::size_t chunkPoints = 1U << 20U);
+                              std::size_t chunkPoints = 1U << 20U,
+                              std::size_t schedulerLanes = 0);
 
 [[nodiscard]] bool
 supportsDefaultCudaPointProgram(const FileView& input,
@@ -46,11 +46,12 @@ preferDefaultCudaPointProgram(std::uint64_t pointCount,
 [[nodiscard]] std::vector<std::byte> translateDefaultPointProgramCuda(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
-    std::size_t chunkPoints = 1U << 17U);
+    std::size_t chunkPoints = 1U << 17U, std::size_t schedulerLanes = 0);
 void translateDefaultPointProgramCudaInto(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
-    std::span<std::byte> output, std::size_t chunkPoints = 1U << 17U);
+    std::span<std::byte> output, std::size_t chunkPoints = 1U << 17U,
+    std::size_t schedulerLanes = 0);
 
 // Invokes the sink synchronously with nonoverlapping regions of the final LAS
 // file. Point chunks may arrive out of offset order; the 375-byte header is
@@ -61,7 +62,8 @@ using CudaTranslationSink =
 void translateDefaultPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
-    const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U);
+    const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U,
+    std::size_t schedulerLanes = 0);
 
 // Executes an ordered assign/ferry/predicate program, returning the exact
 // number of stable survivors written to the sink. The caller may allocate the
@@ -69,7 +71,8 @@ void translateDefaultPointProgramCudaToSink(
 [[nodiscard]] std::uint64_t translateDefaultOrderedPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const OrderedPointProgram& program, DimensionRegistry& dimensions,
-    const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U);
+    const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U,
+    std::size_t schedulerLanes = 0);
 
 } // namespace pdg::las
 #endif

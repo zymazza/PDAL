@@ -9,6 +9,7 @@ set(PDG_CORE_SOURCES
     core/dimension.cpp
     core/memory.cpp
     core/point_batch.cpp
+    core/scheduler.cpp
     expr/Expression.cpp
     index/SpatialIndex.cpp
     index/SpatialTile.cpp

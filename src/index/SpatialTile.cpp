@@ -1,5 +1,6 @@
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/index/SpatialIndex.hpp>
 #include <pdg/index/SpatialTile.hpp>
 
@@ -23,6 +24,7 @@ namespace
 constexpr DimensionId X(StandardDimension::X);
 constexpr DimensionId Y(StandardDimension::Y);
 constexpr DimensionId Z(StandardDimension::Z);
+constexpr std::size_t ConservativeDeviceBytesPerPoint = 128U;
 
 bool hostVisible(MemoryKind kind) noexcept
 {
@@ -31,14 +33,28 @@ bool hostVisible(MemoryKind kind) noexcept
 
 std::size_t executionLaneCount(const SpatialTileSet& tiles,
                                const MemoryResource& stagingMemory,
-                               const MemoryResource& executionMemory) noexcept
+                               const MemoryResource& executionMemory)
 {
     if (tiles.tiles().empty())
         return 0U;
     if (executionMemory.kind() == MemoryKind::Device &&
         stagingMemory.kind() == MemoryKind::PinnedHost &&
         tiles.tiles().size() > 1U)
-        return 2U;
+    {
+        if (tiles.peakPointCount() > (std::numeric_limits<std::size_t>::max)() /
+                                         ConservativeDeviceBytesPerPoint)
+            throw std::overflow_error(
+                "spatial tile scheduler byte estimate overflows");
+        return makeTiledSchedule(
+                   {.pipelineClass = PipelineClass::RadiusNeighborhood,
+                    .itemCount = tiles.tiles().size(),
+                    .tileItems = 1U,
+                    .bytesPerLane = tiles.peakPointCount() *
+                                    ConservativeDeviceBytesPerPoint,
+                    .memoryBudgetBytes = tiles.config().deviceMemoryBudgetBytes,
+                    .requestedLanes = tiles.config().schedulerLanes})
+            .activeLaneCount;
+    }
     return 1U;
 }
 
@@ -65,6 +81,11 @@ void validateConfig(const SpatialTileConfig& config)
     if (config.maximumPoints == 0U)
         throw std::invalid_argument(
             "spatial tile point capacity must be positive");
+    if (config.schedulerLanes &&
+        (config.schedulerLanes < MinimumSweptLaneCount ||
+         config.schedulerLanes > MaximumSweptLaneCount))
+        throw std::invalid_argument(
+            "spatial tile scheduler lanes must be zero or in [2, 6]");
     for (std::uint8_t axis = 0; axis < config.dimensions; ++axis)
         if (!std::isfinite(config.origin[axis]))
             throw std::invalid_argument("spatial tile origin must be finite");

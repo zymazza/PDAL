@@ -1,6 +1,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/index/SpatialIndex.hpp>
 #include <pdg/index/SpatialTile.hpp>
 #include <pdg/stages/Neighborhood.hpp>
@@ -215,6 +216,41 @@ TEST(CudaSpatialIndex, TiledRadiusMosaicMatchesWholeViewAcrossGhostSeams)
     EXPECT_EQ(stats.peakPointCount, tiles.peakPointCount());
     EXPECT_EQ(stats.executionLaneCount, 2U);
     EXPECT_EQ(stats.laneReuseCount, tiles.tiles().size() - 2U);
+
+    // Exercise every permitted scheduler width against the same whole-view
+    // oracle while forcing each lane to submit and later be reused.
+    for (std::size_t lanes = pdg::MinimumSweptLaneCount;
+         lanes <= pdg::MaximumSweptLaneCount; ++lanes)
+    {
+        SCOPED_TRACE(lanes);
+        const pdg::SpatialTileSet sweptTiles = pdg::makeSpatialTiles(
+            host, {2, 4.0, Radius, {500000.0, 4800000.0, 0.0}, 2048U, lanes});
+        ASSERT_GT(sweptTiles.tiles().size(), lanes);
+        std::vector<std::uint32_t> sweptActual(Count);
+        const pdg::SpatialTileExecutionStats sweptStats =
+            pdg::tiledRadiusCounts(host, sweptTiles, 3, Radius, dimensions,
+                                   *pinnedMemory, *deviceMemory, sweptActual);
+        EXPECT_EQ(sweptActual, expected);
+        EXPECT_EQ(sweptStats.executionLaneCount, lanes);
+        EXPECT_EQ(sweptStats.laneReuseCount, sweptTiles.tiles().size() - lanes);
+    }
+
+    const std::size_t threeLaneBudget = tiles.peakPointCount() * 128U * 3U;
+    const pdg::SpatialTileSet budgetedTiles =
+        pdg::makeSpatialTiles(host, {2,
+                                     4.0,
+                                     Radius,
+                                     {500000.0, 4800000.0, 0.0},
+                                     2048U,
+                                     6U,
+                                     threeLaneBudget});
+    std::vector<std::uint32_t> budgetedActual(Count);
+    const pdg::SpatialTileExecutionStats budgetedStats =
+        pdg::tiledRadiusCounts(host, budgetedTiles, 3, Radius, dimensions,
+                               *pinnedMemory, *deviceMemory, budgetedActual);
+    EXPECT_EQ(budgetedActual, expected);
+    EXPECT_EQ(budgetedStats.executionLaneCount, 3U);
+    EXPECT_EQ(budgetedStats.laneReuseCount, budgetedTiles.tiles().size() - 3U);
 
     const double factor =
         1.0 / ((4.0 / 3.0) * 3.14159 * (Radius * Radius * Radius));

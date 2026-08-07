@@ -1,6 +1,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/io/Las.hpp>
 #include <pdg/io/LasCuda.hpp>
 #include <pdg/io/LasPointProgram.hpp>
@@ -504,6 +505,49 @@ TEST(CudaLasPointProgram, FusedSingleKernelTwoLaneSanitizerSmoke)
     EXPECT_EQ(actual, expected);
     EXPECT_TRUE(std::ranges::all_of(coverage, [](std::uint8_t value)
                                     { return value == 1; }));
+}
+
+TEST(CudaLasPointProgram, BoundedLaneSweepIsExact)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::AssignProgram program = exactCudaPointProgram(dimensions);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    const auto bytes = syntheticCudaLas(7, 1543);
+    const pdg::las::FileView file(bytes);
+    auto expected = pdg::las::translateDefault(file, metadata, 1);
+    pdg::las::applyDefaultPointProgram(expected, file, program, dimensions, 3);
+
+    for (std::size_t lanes = pdg::MinimumSweptLaneCount;
+         lanes <= pdg::MaximumSweptLaneCount; ++lanes)
+    {
+        SCOPED_TRACE(lanes);
+        std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+        std::vector<std::uint8_t> coverage(expected.size());
+        pdg::las::translateDefaultPointProgramCudaToSink(
+            file, metadata, program, dimensions,
+            [&](std::size_t offset, std::span<const std::byte> chunk)
+            {
+                ASSERT_LE(offset + chunk.size(), actual.size());
+                for (std::size_t index = 0; index < chunk.size(); ++index)
+                    EXPECT_EQ(coverage[offset + index]++, 0U);
+                std::memcpy(actual.data() + offset, chunk.data(), chunk.size());
+            },
+            257, lanes);
+        EXPECT_EQ(actual, expected);
+        EXPECT_TRUE(std::ranges::all_of(coverage, [](std::uint8_t value)
+                                        { return value == 1U; }));
+    }
 }
 
 TEST(CudaLasPointProgram, OrderedPredicateTwoLaneSanitizerSmoke)

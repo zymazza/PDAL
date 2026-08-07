@@ -68,6 +68,17 @@ def parse_args() -> argparse.Namespace:
             "direct-LAS benchmark behavior"
         ),
     )
+    parser.add_argument(
+        "--scheduler-lanes",
+        type=int,
+        choices=range(2, 7),
+        help="fixed candidate CUDA scheduler width for a D3 lane sweep",
+    )
+    parser.add_argument(
+        "--require-fused-cuda",
+        action="store_true",
+        help="fail unless the candidate uses descriptor-planned fused CUDA",
+    )
     parser.add_argument("--frozen-time-library", required=True, type=Path)
     parser.add_argument("--freeze-epoch", type=int, default=1_704_067_200)
     return parser.parse_args()
@@ -314,6 +325,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_DISABLE_CUDA_HYBRID",
         "PDG_REQUIRE_CUDA_HYBRID",
         "PDG_EXPERIMENTAL_CUDA_HYBRID",
+        "PDG_CUDA_SCHEDULER_LANES",
+        "PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM",
     ):
         result.pop(name, None)
     return result
@@ -388,7 +401,8 @@ def output_manifest_sha256(artifacts: list[dict[str, Any]]) -> str:
 def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              environment: dict[str, str],
              pipeline_template: Any | None,
-             candidate_mode: str) -> dict[str, Any]:
+             candidate_mode: str, scheduler_lanes: int | None,
+             require_fused_cuda: bool) -> dict[str, Any]:
     env = environment.copy()
     if label == "candidate":
         if candidate_mode == "native":
@@ -400,6 +414,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
                 env["PDG_DISABLE_CUDA_HYBRID"] = "1"
             else:
                 env["PDG_REQUIRE_CUDA_HYBRID"] = "1"
+        if scheduler_lanes is not None:
+            env["PDG_CUDA_SCHEDULER_LANES"] = str(scheduler_lanes)
+        if require_fused_cuda:
+            env["PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM"] = "1"
     invocation = None
     target = output_path
     numbered = False
@@ -551,6 +569,7 @@ def main() -> int:
                         result = run_once(
                             label, program, args.input, output, environment,
                             pipeline_template, args.candidate_mode,
+                            args.scheduler_lanes, args.require_fused_cuda,
                         )
                         result.update(
                             {
@@ -659,6 +678,8 @@ def main() -> int:
                 "build": parse_cache(candidate_build_dir),
                 "execution_mode": args.candidate_mode,
                 "native_path_required": args.candidate_mode == "native",
+                "scheduler_lanes": args.scheduler_lanes,
+                "fused_cuda_required": args.require_fused_cuda,
                 "summary": candidate_summary,
             },
             "comparison": {

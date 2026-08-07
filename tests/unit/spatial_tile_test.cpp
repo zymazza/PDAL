@@ -257,6 +257,12 @@ TEST(SpatialTile, RejectsInvalidFramesNonfiniteInputAndCapacityOverflow)
     EXPECT_THROW(static_cast<void>(pdg::makeSpatialTiles(
                      batch, {3, 1.0, 0.5, {0.0, 0.0, 0.0}, 1U})),
                  std::length_error);
+    EXPECT_THROW(static_cast<void>(pdg::makeSpatialTiles(
+                     batch, {2, 1.0, 0.5, {0.0, 0.0, 0.0}, 16U, 1U})),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pdg::makeSpatialTiles(
+                     batch, {2, 1.0, 0.5, {0.0, 0.0, 0.0}, 16U, 7U})),
+                 std::invalid_argument);
 
     batch.data<double>(X)[1] = (std::numeric_limits<double>::quiet_NaN)();
     EXPECT_THROW(static_cast<void>(pdg::makeSpatialTiles(

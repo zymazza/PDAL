@@ -48,8 +48,9 @@ constexpr std::array<std::string_view, 31> CandidateStages{
     "filters.transformation",
 };
 
-constexpr std::array<std::string_view, 32> EngineEnvironmentVariables{
+constexpr std::array<std::string_view, 33> EngineEnvironmentVariables{
     "PDG_CUDA_CHUNK_POINTS",
+    "PDG_CUDA_SCHEDULER_LANES",
     "PDG_DEBUG_HYBRID",
     "PDG_DISABLE_CUDA_HYBRID",
     "PDG_DISABLE_CUDA_POINT_PROGRAM",

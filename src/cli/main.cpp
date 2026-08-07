@@ -1,6 +1,7 @@
 #include "HybridPipeline.hpp"
 #include <pdg/Memory.hpp>
 #include <pdg/Plan.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/Version.hpp>
 #include <pdg/io/LasFerry.hpp>
 #include <pdg/io/LasPointProgram.hpp>
@@ -121,6 +122,23 @@ std::size_t cudaChunkPoints(std::size_t defaultValue)
     if (error != std::errc{} || end != text.data() + text.size() || !value)
         throw std::invalid_argument(
             "PDG_CUDA_CHUNK_POINTS must be a positive integer");
+    return value;
+}
+
+std::size_t cudaSchedulerLanes()
+{
+    const char* configured = std::getenv("PDG_CUDA_SCHEDULER_LANES");
+    if (!configured || !*configured)
+        return 0U;
+    const std::string_view text(configured);
+    std::size_t value = 0;
+    const auto [end, error] =
+        std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() ||
+        value < pdg::MinimumSweptLaneCount ||
+        value > pdg::MaximumSweptLaneCount)
+        throw std::invalid_argument(
+            "PDG_CUDA_SCHEDULER_LANES must be an integer in [2, 6]");
     return value;
 }
 
@@ -613,7 +631,8 @@ bool tryNativeTranslate(int argc, char** argv)
             try
             {
                 output = pdg::las::translateDefaultCuda(
-                    input, metadata, cudaChunkPoints(1U << 20U));
+                    input, metadata, cudaChunkPoints(1U << 20U),
+                    cudaSchedulerLanes());
             }
             catch (const pdg::CudaError&)
             {
@@ -904,7 +923,7 @@ bool tryNativePipeline(int argc, char** argv)
                             [&](std::size_t offset,
                                 std::span<const std::byte> bytes)
                             { cudaOutput.writeAt(offset, bytes); },
-                            cudaChunkPoints(1U << 17U));
+                            cudaChunkPoints(1U << 17U), cudaSchedulerLanes());
                     if (survivors >
                         (std::numeric_limits<std::size_t>::max() - 375U) / 36U)
                         throw pdg::las::Error(
@@ -919,7 +938,7 @@ bool tryNativePipeline(int argc, char** argv)
                         [&](std::size_t offset,
                             std::span<const std::byte> bytes)
                         { cudaOutput.writeAt(offset, bytes); },
-                        cudaChunkPoints(1U << 17U));
+                        cudaChunkPoints(1U << 17U), cudaSchedulerLanes());
                     cudaOutput.close();
                 }
                 cudaTranslated = true;

@@ -2,6 +2,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
+#include <pdg/Scheduler.hpp>
 #include <pdg/io/LasCuda.hpp>
 #include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslateCuda.hpp>
@@ -1251,13 +1252,11 @@ struct CudaLane
     bool pending = false;
 };
 
-void translateDefaultCudaIntoImpl(const FileView& input,
-                                  const DefaultTranslationMetadata& metadata,
-                                  const AssignProgram* program,
-                                  DimensionRegistry* dimensions,
-                                  std::span<std::byte> output,
-                                  const CudaTranslationSink* sink,
-                                  std::size_t chunkPoints)
+void translateDefaultCudaIntoImpl(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    const AssignProgram* program, DimensionRegistry* dimensions,
+    std::span<std::byte> output, const CudaTranslationSink* sink,
+    std::size_t chunkPoints, std::size_t schedulerLanes)
 {
     if (program)
     {
@@ -1385,7 +1384,14 @@ void translateDefaultCudaIntoImpl(const FileView& input,
         return lane;
     };
 
-    const std::size_t laneCount = program && pointCount > chunkPoints ? 2U : 1U;
+    const TiledSchedule schedule = makeTiledSchedule(
+        {.pipelineClass = program ? PipelineClass::FusedPointProgram
+                                  : PipelineClass::LasTranslation,
+         .itemCount = pointCount,
+         .tileItems = chunkPoints,
+         .bytesPerLane = deviceCapacity,
+         .requestedLanes = schedulerLanes});
+    const std::size_t laneCount = schedule.activeLaneCount;
     std::vector<std::unique_ptr<CudaLane>> lanes;
     lanes.reserve(laneCount);
     for (std::size_t lane = 0; lane < laneCount; ++lane)
@@ -1525,7 +1531,8 @@ struct OrderedCudaLane
 std::uint64_t translateDefaultOrderedCudaToSinkImpl(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const OrderedPointProgram& program, DimensionRegistry& dimensions,
-    const CudaTranslationSink& sink, std::size_t chunkPoints)
+    const CudaTranslationSink& sink, std::size_t chunkPoints,
+    std::size_t schedulerLanes)
 {
     if (!supportsDefaultCudaPointProgram(input, program, dimensions))
         throw Error("ordered LAS point program is outside the exact CUDA "
@@ -1687,8 +1694,14 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
         return lane;
     };
 
-    const std::size_t laneCount =
-        !hasOrdinal && pointCount > chunkPoints ? 2U : 1U;
+    const TiledSchedule schedule =
+        makeTiledSchedule({.pipelineClass = PipelineClass::OrderedPointProgram,
+                           .itemCount = pointCount,
+                           .tileItems = chunkPoints,
+                           .bytesPerLane = deviceCapacity,
+                           .requestedLanes = schedulerLanes,
+                           .serialDependency = hasOrdinal});
+    const std::size_t laneCount = schedule.activeLaneCount;
     std::vector<std::unique_ptr<OrderedCudaLane>> lanes;
     lanes.reserve(laneCount);
     for (std::size_t lane = 0; lane < laneCount; ++lane)
@@ -1867,59 +1880,64 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
 std::vector<std::byte>
 translateDefaultCuda(const FileView& input,
                      const DefaultTranslationMetadata& metadata,
-                     std::size_t chunkPoints)
+                     std::size_t chunkPoints, std::size_t schedulerLanes)
 {
     std::vector<std::byte> output(defaultTranslationSize(input));
     translateDefaultCudaIntoImpl(input, metadata, nullptr, nullptr, output,
-                                 nullptr, chunkPoints);
+                                 nullptr, chunkPoints, schedulerLanes);
     return output;
 }
 
 void translateDefaultCudaInto(const FileView& input,
                               const DefaultTranslationMetadata& metadata,
                               std::span<std::byte> output,
-                              std::size_t chunkPoints)
+                              std::size_t chunkPoints,
+                              std::size_t schedulerLanes)
 {
     translateDefaultCudaIntoImpl(input, metadata, nullptr, nullptr, output,
-                                 nullptr, chunkPoints);
+                                 nullptr, chunkPoints, schedulerLanes);
 }
 
 std::vector<std::byte> translateDefaultPointProgramCuda(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
-    std::size_t chunkPoints)
+    std::size_t chunkPoints, std::size_t schedulerLanes)
 {
     std::vector<std::byte> output(defaultTranslationSize(input));
     translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions, output,
-                                 nullptr, chunkPoints);
+                                 nullptr, chunkPoints, schedulerLanes);
     return output;
 }
 
 void translateDefaultPointProgramCudaInto(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
-    std::span<std::byte> output, std::size_t chunkPoints)
+    std::span<std::byte> output, std::size_t chunkPoints,
+    std::size_t schedulerLanes)
 {
     translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions, output,
-                                 nullptr, chunkPoints);
+                                 nullptr, chunkPoints, schedulerLanes);
 }
 
 void translateDefaultPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const AssignProgram& program, DimensionRegistry& dimensions,
-    const CudaTranslationSink& sink, std::size_t chunkPoints)
+    const CudaTranslationSink& sink, std::size_t chunkPoints,
+    std::size_t schedulerLanes)
 {
     translateDefaultCudaIntoImpl(input, metadata, &program, &dimensions, {},
-                                 &sink, chunkPoints);
+                                 &sink, chunkPoints, schedulerLanes);
 }
 
 std::uint64_t translateDefaultOrderedPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const OrderedPointProgram& program, DimensionRegistry& dimensions,
-    const CudaTranslationSink& sink, std::size_t chunkPoints)
+    const CudaTranslationSink& sink, std::size_t chunkPoints,
+    std::size_t schedulerLanes)
 {
     return translateDefaultOrderedCudaToSinkImpl(input, metadata, program,
-                                                 dimensions, sink, chunkPoints);
+                                                 dimensions, sink, chunkPoints,
+                                                 schedulerLanes);
 }
 
 } // namespace pdg::las

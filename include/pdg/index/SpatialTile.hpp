@@ -36,6 +36,10 @@ struct SpatialTileConfig
     double halo = 0.0;
     std::array<double, 3> origin{0.0, 0.0, 0.0};
     std::size_t maximumPoints = (std::numeric_limits<std::size_t>::max)();
+    // Internal P1.5 scheduler controls. Zero lanes selects the benchmark-fixed
+    // radius-neighborhood default; zero bytes means D4 supplied no VRAM cap.
+    std::size_t schedulerLanes = 0;
+    std::size_t deviceMemoryBudgetBytes = 0;
 };
 
 struct SpatialTile
@@ -109,8 +113,8 @@ struct SpatialTileExecutionStats
     std::size_t indexBuilds = 0;
     std::size_t ghostPointCount = 0;
     std::size_t peakPointCount = 0;
-    // Device execution uses two lanes only with pinned staging and multiple
-    // tiles. Host execution reports its one serial path but no lane reuse.
+    // Device execution reports the bounded scheduler's active lane count.
+    // Host execution reports its one serial path but no lane reuse.
     std::size_t executionLaneCount = 0;
     std::size_t laneReuseCount = 0;
 };
