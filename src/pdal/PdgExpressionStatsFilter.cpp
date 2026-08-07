@@ -111,6 +111,14 @@ private:
 
     void prepareDevice(PointTableRef table) noexcept
     {
+#if PDG_HAS_CUDA
+        // A Stage is normally prepared once, but clear any prior workspace
+        // before replacing the registry whose addresses its batches retain.
+        m_deviceBatch.reset();
+        m_hostBatch.reset();
+        m_deviceMemory.reset();
+        m_pinnedMemory.reset();
+#endif
         m_deviceProgramsValid = false;
         m_deviceExpressions.clear();
         m_deviceColumns.clear();
@@ -176,22 +184,20 @@ private:
         return true;
     }
 
-    pdg::PointBatch makeBatch(std::size_t count,
+    pdg::PointBatch makeBatch(std::size_t capacity,
                               pdg::MemoryResource& memory) const
     {
         pdg::PointBatch batch(
-            count, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
+            capacity, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
             *m_pdgDimensions, memory);
         for (const DeviceColumn& column : m_deviceColumns)
             batch.materialize(column.pdgId, pdg::DimensionType::Double);
-        batch.setSize(count);
         return batch;
     }
 
-    pdg::PointBatch gather(PointView& view, pdg::MemoryResource& memory) const
+    void gather(PointView& view, pdg::PointBatch& batch) const
     {
-        pdg::PointBatch batch =
-            makeBatch(static_cast<std::size_t>(view.size()), memory);
+        batch.setSize(static_cast<std::size_t>(view.size()));
         for (const DeviceColumn& column : m_deviceColumns)
         {
             double* output = batch.data<double>(column.pdgId);
@@ -199,14 +205,12 @@ private:
                 output[static_cast<std::size_t>(point)] =
                     view.getFieldAs<double>(column.pdalId, point);
         }
-        return batch;
     }
 
-    pdg::PointBatch gather(StreamPointTable& table,
-                           const std::vector<PointId>& points,
-                           pdg::MemoryResource& memory) const
+    void gather(StreamPointTable& table, const std::vector<PointId>& points,
+                pdg::PointBatch& batch) const
     {
-        pdg::PointBatch batch = makeBatch(points.size(), memory);
+        batch.setSize(points.size());
         PointRef point(table, 0);
         for (const DeviceColumn& column : m_deviceColumns)
         {
@@ -217,19 +221,36 @@ private:
                 output[offset] = point.getFieldAs<double>(column.pdalId);
             }
         }
-        return batch;
     }
 
 #if PDG_HAS_CUDA
+    void ensureCudaWorkspace(std::size_t capacity)
+    {
+        if (m_hostBatch && m_deviceBatch &&
+            m_hostBatch->capacity() >= capacity &&
+            m_deviceBatch->capacity() >= capacity)
+            return;
+
+        if (!m_pinnedMemory)
+            m_pinnedMemory = pdg::makeCudaPinnedMemoryResource();
+        if (!m_deviceMemory)
+            m_deviceMemory = pdg::makeCudaMemoryResource();
+
+        // Build both replacements before publishing either one. PointBatch
+        // retains the resource addresses, which remain stable behind the
+        // unique_ptrs for the lifetime of this stage.
+        auto host = std::make_unique<pdg::PointBatch>(
+            makeBatch(capacity, *m_pinnedMemory));
+        auto device = std::make_unique<pdg::PointBatch>(
+            makeBatch(capacity, *m_deviceMemory));
+        m_hostBatch = std::move(host);
+        m_deviceBatch = std::move(device);
+    }
+
     std::vector<std::vector<pdg::HistogramBin>>
     applyCuda(pdg::PointBatch& host) const
     {
-        std::unique_ptr<pdg::MemoryResource> deviceMemory =
-            pdg::makeCudaMemoryResource();
-        pdg::PointBatch device(host.size(), host.coordinateEncoding(),
-                               *m_pdgDimensions, *deviceMemory);
-        for (const DeviceColumn& column : m_deviceColumns)
-            device.materialize(column.pdgId, pdg::DimensionType::Double);
+        pdg::PointBatch& device = *m_deviceBatch;
         device.setSize(host.size());
         const cudaStream_t stream =
             static_cast<cudaStream_t>(device.nativeStreamHandle());
@@ -248,7 +269,7 @@ private:
     }
 
     template <typename Gather>
-    bool tryCuda(Gather&& gatherBatch, bool requireCuda)
+    bool tryCuda(std::size_t count, Gather&& gatherBatch, bool requireCuda)
     {
         if (!m_deviceProgramsValid)
             return false;
@@ -256,9 +277,9 @@ private:
         {
             if (pdg::cudaDevices().empty())
                 return false;
-            std::unique_ptr<pdg::MemoryResource> pinnedMemory =
-                pdg::makeCudaPinnedMemoryResource();
-            pdg::PointBatch host = gatherBatch(*pinnedMemory);
+            ensureCudaWorkspace(count);
+            pdg::PointBatch& host = *m_hostBatch;
+            gatherBatch(host);
             for (const DeviceExpression& expression : m_deviceExpressions)
                 if (!pdg::histogramMaySupportExactDevice(host, m_pdgTarget,
                                                          expression.predicate))
@@ -279,7 +300,7 @@ private:
         }
     }
 #else
-    template <typename Gather> bool tryCuda(Gather&&, bool)
+    template <typename Gather> bool tryCuda(std::size_t, Gather&&, bool)
     {
         return false;
     }
@@ -310,10 +331,11 @@ private:
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
             (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
              m_autoCuda);
-        const bool usedCuda =
-            requestCuda && !view.empty() &&
-            tryCuda([&](pdg::MemoryResource& memory)
-                    { return gather(view, memory); }, requireCuda);
+        const bool usedCuda = requestCuda && !view.empty() &&
+                              tryCuda(
+                                  static_cast<std::size_t>(view.size()),
+                                  [&](pdg::PointBatch& batch)
+                                  { gather(view, batch); }, requireCuda);
         if (requireCuda && !usedCuda)
             throwError(
                 "required exact CUDA hybrid expressionstats path was not "
@@ -349,8 +371,9 @@ private:
 
             const bool usedCuda =
                 !points.empty() &&
-                tryCuda([&](pdg::MemoryResource& memory)
-                        { return gather(table, points, memory); }, requireCuda);
+                tryCuda(
+                    points.size(), [&](pdg::PointBatch& batch)
+                    { gather(table, points, batch); }, requireCuda);
             if (requireCuda && !usedCuda)
                 throwError(
                     "required exact CUDA hybrid expressionstats path was not "
@@ -404,6 +427,14 @@ private:
     std::string m_dimensionName;
     std::map<std::string, std::map<double, point_count_t>> m_statistics;
     std::unique_ptr<pdg::DimensionRegistry> m_pdgDimensions;
+#if PDG_HAS_CUDA
+    // Resources precede batches so reverse member destruction releases every
+    // allocation before destroying its allocator/stream state.
+    std::unique_ptr<pdg::MemoryResource> m_pinnedMemory;
+    std::unique_ptr<pdg::MemoryResource> m_deviceMemory;
+    std::unique_ptr<pdg::PointBatch> m_hostBatch;
+    std::unique_ptr<pdg::PointBatch> m_deviceBatch;
+#endif
     pdg::DimensionId m_pdgTarget;
     std::vector<DeviceColumn> m_deviceColumns;
     std::vector<DeviceExpression> m_deviceExpressions;
