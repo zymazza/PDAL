@@ -570,17 +570,18 @@ properties cross a 131,103-point reduction boundary. The histogram property
 also checks stable predicate selection and the first source bit pattern for
 equivalent `+0`/`-0` keys. Expressionstats is no longer compile-only: its
 physical property, forced process matrix, sanitizer lane, and dirty-tree
-real-corpus break-even diagnostics pass. B0007/D0043 additionally accept a
-clean option-free work curve: CUDA is 1.407x PDAL at 2,000,000 points for
-three cheap predicates, 1.374x at 4,000,000 for two, and 1.263x at 16,000,000
-for one. Matching below-threshold controls stay on host at 0.978x, 0.986x,
-and 0.997x. The selector reads only a fixed LAS header and requires known
-cardinality; its exact runtime envelope, disable/device fallbacks, and final
-automatic-path memcheck were exercised separately. The clean Nsight trace records
-3.688035 ms of kernels, 3.166497 ms of device memory operations, and
-113.558469 ms in 64 pinned allocations, making persistent pools and resident
-columns the next optimization. Info remains unpromoted and resident-plan
-coverage remains open for both stages.
+real-corpus break-even diagnostics pass. B0008/D0044 additionally accept a
+clean persistent-workspace, option-free work curve: CUDA is 1.126x PDAL at
+1,000,000 points for three cheap predicates, 1.212x at 2,000,000 for two, and
+1.105x at 4,000,000 for one. Matching below-threshold controls stay on host at
+0.957x, 0.973x, and 0.979x. The selector reads only a fixed LAS header and
+requires known cardinality; its exact runtime envelope, disable/device
+fallbacks, and final automatic-path memcheck were exercised separately. The
+clean one-million-point Nsight trace records 1.337595 ms of kernels, 0.563131
+ms of device memory operations, and one 0.869249-ms pinned allocation,
+confirming stage-local workspace reuse. Its one first-use stream creation still
+costs 97.046651 ms, reinforcing the resident execution-context target. Info
+remains unpromoted and resident-plan coverage remains open for both stages.
 
 Randomize coverage distinguishes exact serial permutation generation from
 composition. `tests/differential/randomize_matrix.py` runs 14 complete

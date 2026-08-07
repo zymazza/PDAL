@@ -1675,3 +1675,54 @@ their historical text.
   filter envelopes still await a positive automatic/resident gate, and the
   unimplemented catalog remains open. The result is a measured product path,
   not permission to call the broader PDAL port complete.
+
+## D0044 — Recalibrate expression statistics after persistent workspace reuse
+
+- Date: 2026-08-07
+- Status: accepted; extends D0043
+- Context: The B0007 automatic path was exact and beneficial, but its
+  option-free trace attributed 113.558469 ms to 64 `cudaHostAlloc` calls and
+  17.702245 ms to their frees. A fresh pinned and device `PointBatch` per
+  histogram batch made that allocation cost part of every process and forced a
+  conservative 16M/4M/2M one/two/three-expression selector. The histogram
+  still needs its exact stable selection, radix sort, and ordered reduction,
+  so only a fresh, cheapest-work, clean-tree matrix can justify lower gates.
+- Decision: Retain pinned and device `PointBatch` workspaces for the lifetime
+  of the prepared expressionstats stage, growing them only when a later batch
+  requires greater capacity and clearing them before replacing their dimension
+  registry. For the unchanged exact runtime envelope and known-cardinality
+  linear LAS/LAZ pipelines, automatically select CUDA at 4,000,000 points for
+  one expression, 2,000,000 for two, and 1,000,000 for three or more. Preserve
+  all D0043 cardinality guards and host fallbacks: zero expressions, unknown or
+  transformed cardinality, unsupported predicates/targets, explicit disable,
+  absent devices, and recoverable device failures remain host or unchanged
+  PDAL execution. D0043's old calibration is historical evidence, not current
+  selector policy.
+- Evidence: The clean implementation checkpoint at `9cb5da992` repeats the
+  two-million-point, three-cheap-predicate case at 1.454731x pinned PDAL
+  (1.222759 s versus 0.840540 s), byte-identically. Clean B0008 at
+  `d70ae78b5` repeats the full option-free curve: 1.126x at 1,000,000/three
+  (0.649885 s versus 0.577011 s), 1.212x at 2,000,000/two (1.009875 s versus
+  0.833467 s), and 1.105x at 4,000,000/one (1.512560 s versus 1.368268 s).
+  The three matching below-boundary controls remain host-selected at 0.957x
+  for 500,000/three, 0.973x for 1,000,000/two, and 0.979x for
+  2,000,000/one. All 114 final warmup and measured artifacts and the separate
+  implementation checkpoint match their paired oracle byte-for-byte. The
+  option-free one-million-point trace records 392 kernels in 1.337595 ms and
+  0.563131 ms of GPU memory operations, with one 0.869249-ms pinned allocation
+  and one 0.380869-ms free. The paired two-million-point trace records 784
+  kernels in 2.681445 ms, 1.125203 ms of memory operations, one 0.810466-ms
+  allocation, and one 0.381402-ms free. First-use stream creation still costs
+  97.046651 ms at one million points, supporting a shared resident execution
+  context as the next architectural target. B0008 records the report and
+  profile hashes. After workspace reuse, the complete ten-case forced-CUDA process
+  matrix again passes and Compute Sanitizer memcheck reports zero errors across
+  it; a forced-stream 198,975-point/two-batch racecheck reports zero hazards.
+  The option-free one-million-point automatic path also reports zero memcheck
+  errors. The earlier all-four-tool direct primitive evidence remains valid for
+  the unchanged histogram kernels and exact device envelope.
+- Consequences: `filters.expressionstats` remains the seventh automatically
+  GPU-qualified filter, now with a measured 4M/2M/1M work curve. This is only
+  stage-local reuse: the current path still gathers host columns and crosses
+  the H2D/D2H boundary, so device-resident cross-stage composition remains an
+  open optimization and no broader catalog coverage is implied.

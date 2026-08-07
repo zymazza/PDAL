@@ -156,9 +156,9 @@ and remaining-native counts separately until the remaining count is zero.
   option-free threshold/profile gate and automatic-path memcheck at B0006.
   Expressionstats passes its physical property, ten-case forced-device matrix,
   all four direct Compute Sanitizer tools, and real LAS/LAZ crossover
-  diagnostics. B0007/D0043 accept automatic CUDA at the conservative
-  16M/4M/2M one/two/three-expression work curve; persistent pinned allocation
-  and resident-column reuse remain pending.
+  diagnostics. B0008/D0044 accept automatic CUDA at the persistent-workspace
+  4M/2M/1M one/two/three-expression work curve; cross-stage resident-column
+  reuse remains pending.
   The neighborhood slice has passed its current physical
   exactness and shared-index sanitizer gates. Deterministic tiled radius
   execution is also exact through both outlier and radialdensity, but automatic
@@ -204,11 +204,11 @@ and remaining-native counts separately until the remaining count is zero.
   records option-free exact Morton medians of 1.248x pinned PDAL for ordinary
   mode and 1.487x for reverse at the 2,000,000-point automatic threshold, and
   1.528x ordinary at 4,000,000 points. A 1,000,000-point run remains
-  host-selected at 0.983x. Clean B0007 at commit `4c0ecd490` adds a work-aware
-  automatic expressionstats gate: 1.407x at 2M points for three expressions,
-  1.374x at 4M for two, and 1.263x at 16M for one. Matching controls below
-  each boundary remain host-selected at 0.978x, 0.986x, and 0.997x. A separate
-  dirty-tree stats host diagnostic is
+  host-selected at 0.983x. Clean B0008 at commit `d70ae78b5` adds a
+  persistent-workspace automatic expressionstats gate: 1.126x at 1M points
+  for three expressions, 1.212x at 2M for two, and 1.105x at 4M for one.
+  Matching controls below each boundary remain host-selected at 0.957x,
+  0.973x, and 0.979x. A separate dirty-tree stats host diagnostic is
   deliberately negative: 6.363435 s versus 5.785434 s for pinned PDAL, or
   0.909x. It disables automatic stats replacement; a follow-up option-free
   trial measures 5.848450 s versus 5.823799 s (0.996x), confirming delegation
@@ -378,9 +378,9 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   the physical 131,103-point property, and all four direct Compute Sanitizer
   tools. Exact dirty-tree complete-process diagnostics measure 1.260x pinned
   PDAL at 1,000,000 points over ten samples and 2.346x at 21,970,934 points;
-  a 36,772,046-point LAZ trial is exact at 2.375x. Clean B0007 supersedes the
-  selector diagnostic with option-free exact medians of 1.407x at 2M/three,
-  1.374x at 4M/two, and 1.263x at 16M/one, while all three below-threshold
+  a 36,772,046-point LAZ trial is exact at 2.375x. Clean B0008 supersedes the
+  selector calibration with option-free exact medians of 1.126x at 1M/three,
+  1.212x at 2M/two, and 1.105x at 4M/one, while all three below-threshold
   controls remain on host. Standalone forced CUDA stats and info lose to pinned PDAL at
   21,970,934 points (0.468x and 0.859x), so they remain host-selected and are
   plan-residency/fusion targets rather than false GPU promotions.

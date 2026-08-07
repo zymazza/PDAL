@@ -606,3 +606,95 @@ D0043 accepts the work curve while preserving the exact runtime envelope,
 cardinality guards, explicit disable, unavailable-device, and transactional
 host fallbacks. This is the seventh automatically GPU-qualified filter, not a
 catalog-completion claim.
+
+## B0008 — Persistent-workspace automatic CUDA expression statistics
+
+- Recorded: 2026-08-07 12:09:00 UTC
+- Commits: workspace implementation `9cb5da9920d85d9042c21180a86d520f239cdfb4`
+  and selector calibration `d70ae78b5034b5b160e7d278edc79433f058487e`;
+  both clean `gpu-main`, pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090, driver 610.43.03,
+  CUDA 13.3, NVMe/ext4, CPU governor `powersave`
+- Mode/build: exact, option-free default selection, Release, GCC 16.1.1,
+  `-O3 -DNDEBUG`
+- Pipeline: LAS reader, `filters.expressionstats`, LAS writer
+- Protocol: two warmups followed by alternating oracle/candidate order,
+  frozen wall clock, and complete status/stdout/stderr/artifact comparison on
+  every invocation
+
+The persistent stage workspace owns one pinned `PointBatch` and one device
+`PointBatch` at the maximum batch capacity, reusing them until `prepare` sees
+a new dimension registry. The final calibration again uses the cheapest
+supported predicates. It lowers automatic selection to 4,000,000 points for
+one expression, 2,000,000 for two, and 1,000,000 for three or more; each
+just-below-boundary control remains host-selected without CUDA initialization.
+
+| Expressions | Points | Pinned PDAL median | PDG median | PDG/PDAL | Selection | Samples |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 3 | 500,000 | 0.358203 s | 0.374333 s | 0.957x | host control | 5 |
+| 3 | 1,000,000 | 0.649885 s | 0.577011 s | **1.126x** | automatic CUDA | 10 |
+| 2 | 1,000,000 | 0.544472 s | 0.559841 s | 0.973x | host control | 5 |
+| 2 | 2,000,000 | 1.009875 s | 0.833467 s | **1.212x** | automatic CUDA | 10 |
+| 1 | 2,000,000 | 0.799558 s | 0.816751 s | 0.979x | host control | 5 |
+| 1 | 4,000,000 | 1.512560 s | 1.368268 s | **1.105x** | automatic CUDA | 10 |
+
+All 114 warmup and measured process artifacts across the six final reports
+match their paired oracle exactly. Output SHA-256 values are
+`0ce427a57f8d15b34493ba506b9479f15ac97c49282e25b808d2e3baee974116`
+at 500,000 points,
+`6b686f2dc515e68b97610f41e579e5cb6e7cd2fd586d2d563ea6f7fc91b8bf57`
+at 1,000,000,
+`c727389a48b6a3f45dc0b1ec2ee84885913b6d43addb3f2be168b933701f9455`
+at 2,000,000, and
+`894e6dc36d4d0bdcd621eb1c2a720f5506acf6162c86c8ceea7902cbcc7cf7ce`
+at 4,000,000. The clean workspace implementation checkpoint independently
+repeats the two-million-point, three-expression case at 1.454731x (1.222759 s
+pinned PDAL, 0.840540 s PDG), with the same 2,000,000-point output hash.
+
+The final option-free one-million-point trace records eight batches and 24
+predicate/histogram launches. Its 392 kernels total 1.337595 ms; GPU memory
+operations total 0.563131 ms (0.310990 ms H2D, 0.168616 ms memset, and
+0.083525 ms D2H). It makes one `cudaHostAlloc` call (0.869249 ms) and one
+matching `cudaFreeHost` call (0.380869 ms), rather than allocating a pinned
+batch for each histogram batch. The paired two-million-point workspace trace
+records 784 kernels in 2.681445 ms, 1.125203 ms of GPU memory operations, one
+0.810466-ms pinned allocation, and one 0.381402-ms free. These traces establish
+stage-local workspace reuse. The one-million-point process still spends
+97.046651 ms in its single `cudaStreamCreateWithFlags` call (86.565893 ms at
+two million), which includes first-use CUDA setup and reinforces sharing one
+execution context across a resident pipeline. The change does not eliminate
+host gathering, H2D, or the remaining cross-stage residency boundary.
+
+After workspace reuse, the complete ten-case forced-CUDA process matrix passes
+again and Compute Sanitizer memcheck reports zero errors across that matrix; a
+forced-stream 198,975-point/two-batch racecheck reports zero hazards. The
+option-free one-million-point automatic path also reports zero memcheck errors.
+These command results intentionally have no fabricated sanitizer-artifact hash.
+
+Raw report SHA-256 values are:
+
+- `5c8de7c0629b8385aa9ddbecc2e3ab6dcf739029279048918192fb8c9cc1d2fd`
+  — `expressionstats-triple-simple-adklr-2m-persistent-clean-9cb5da992-10x.json`
+- `80344ab4e948011a65b7a7cb99d013608458211738769f4e77476469826cfd40`
+  — `expressionstats-triple-simple-adklr-1m-persistent-auto-clean-d70ae78b5-10x.json`
+- `f9ba5a3d5fa543ea756dafd5a4bca0fac849fcdeff9f2b553e329bb251053fb8`
+  — `expressionstats-double-simple-adklr-2m-persistent-auto-clean-d70ae78b5-10x.json`
+- `8942e969c56bbc322cf0e263d298ec35b052c737d63cc67ac78a1847ca4c8196`
+  — `expressionstats-single-adklr-4m-persistent-auto-clean-d70ae78b5-10x.json`
+- `5743f5c9f29ea64d75bdcf73a9c42e2f0641fe5c9151ab269b0ec1a784ef35ae`
+  — `expressionstats-triple-simple-adklr-500k-persistent-host-control-clean-d70ae78b5-5x.json`
+- `8705f08306d21989399a7be30001f92ad89bfbfa78b95f01094e60a2d121f851`
+  — `expressionstats-double-simple-adklr-1m-persistent-host-control-clean-d70ae78b5-5x.json`
+- `c0495a7098b36c3580d8f1569add69276f718a2faea6bc11a7c423e6e0d768a7`
+  — `expressionstats-single-adklr-2m-persistent-host-control-clean-d70ae78b5-5x.json`
+
+The retained profiles are
+`build/profiles/expressionstats-persistent-2m-clean-9cb5da992.nsys-rep` at
+SHA-256 `61dac20210f580b90a5e0a21fd7f6ff9e3477c03267491c03bd3ecf90f3a1200`
+and `build/profiles/expressionstats-persistent-1m-auto-clean-d70ae78b5.nsys-rep`
+at SHA-256 `461fe5ca28d3e1b69fb9f89ea2d959b4861e7eb0b64b07f3aeeaf30e5690b7e9`.
+D0044 accepts the revised work curve while retaining the exact runtime
+envelope, cardinality guards, explicit disable, unavailable-device, and
+transactional host fallbacks. This remains one qualified catalog filter, not a
+catalog-completion claim.
