@@ -677,24 +677,26 @@ TEST(HybridPipeline, SelectsExpressionStatsOnlyForMeasuredExactCardinality)
     EXPECT_EQ(occurrences(unknown.json, "filters.pdg_expressionstats"), 0U);
 
     const pdg::HybridPipelineRewrite below =
-        pdg::rewriteHybridPipeline(Pipeline, false, false, 999'999);
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 1'999'999);
     EXPECT_EQ(occurrences(below.json, "filters.pdg_expressionstats"), 0U);
 
     const pdg::HybridPipelineRewrite selected =
-        pdg::rewriteHybridPipeline(Pipeline, false, false, 1'000'000);
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 2'000'000);
     EXPECT_EQ(occurrences(selected.json, "filters.pdg_expressionstats"), 1U);
     EXPECT_EQ(occurrences(selected.json, "\"pdg_auto_cuda\":true"), 1U);
 
+    constexpr std::string_view TwoExpressions = R"(["in.las",
+      {"type":"filters.expressionstats","dimension":"Z",
+       "expressions":["Z > 0","Z < 10"]}, "out.las"])";
     const pdg::HybridPipelineRewrite tooLittleExpressionWork =
-        pdg::rewriteHybridPipeline(
-            R"(["in.las",
-              {"type":"filters.expressionstats","dimension":"Z",
-               "expressions":["Z > 0","Z < 10"]}, "out.las"])",
-            false, false, 22'000'000);
-    EXPECT_FALSE(tooLittleExpressionWork.hasPointCountDependentCudaCandidate);
+        pdg::rewriteHybridPipeline(TwoExpressions, false, false, 3'999'999);
+    EXPECT_TRUE(tooLittleExpressionWork.hasPointCountDependentCudaCandidate);
     EXPECT_EQ(occurrences(tooLittleExpressionWork.json,
                           "filters.pdg_expressionstats"),
               0U);
+    const pdg::HybridPipelineRewrite twoSelected =
+        pdg::rewriteHybridPipeline(TwoExpressions, false, false, 4'000'000);
+    EXPECT_EQ(occurrences(twoSelected.json, "filters.pdg_expressionstats"), 1U);
 
     const pdg::HybridPipelineRewrite filtered = pdg::rewriteHybridPipeline(
         R"(["in.las", {"type":"filters.expression","expression":"Z > 0"},

@@ -19,10 +19,10 @@ struct HistogramBin
     std::uint64_t firstIndex = 0;
 };
 
-// Clean RTX 4090 process benchmarks show that three expressions have a 30%
-// margin over pinned PDAL at one million points, while one and two expressions
-// remain slower at that size.  Keep automatic execution inside the measured
-// amount of work; exact device-envelope checks still run before launch.
+// Clean RTX 4090 process benchmarks establish conservative thresholds at
+// 16M/4M/2M points for one/two/three-or-more expressions respectively. Keep
+// automatic execution inside that measured work curve; exact device-envelope
+// checks still run before launch.
 [[nodiscard]] bool
 preferDefaultCudaExpressionStats(std::size_t points,
                                  std::size_t expressions) noexcept;

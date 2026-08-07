@@ -36,9 +36,13 @@ bool validTarget(const PointBatch& batch, DimensionId target) noexcept
 bool preferDefaultCudaExpressionStats(std::size_t points,
                                       std::size_t expressions) noexcept
 {
-    constexpr std::size_t MinimumPoints = 1'000'000;
-    constexpr std::size_t MinimumExpressions = 3;
-    return points >= MinimumPoints && expressions >= MinimumExpressions;
+    if (expressions >= 3U)
+        return points >= 2'000'000U;
+    if (expressions == 2U)
+        return points >= 4'000'000U;
+    if (expressions == 1U)
+        return points >= 16'000'000U;
+    return false;
 }
 
 bool histogramMaySupportExactDevice(const PointBatch& hostBatch,

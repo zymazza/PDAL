@@ -795,7 +795,7 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             const std::size_t expressions =
                 expressionStatsWork(pipeline->at(index));
             const bool countDependentCandidate =
-                automaticInputCardinalityKnown && expressions >= std::size_t(3);
+                automaticInputCardinalityKnown && expressions != 0U;
             result.hasPointCountDependentCudaCandidate =
                 result.hasPointCountDependentCudaCandidate ||
                 countDependentCandidate;
