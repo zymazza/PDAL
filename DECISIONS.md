@@ -2158,3 +2158,54 @@ their historical text.
   B0010's standalone translation rows are B3 calibration only. No B1 roofline,
   D2 feature-kernel fusion, D4 placement, kNN tiling, or P1.5 exit claim follows
   from this decision.
+
+## D0054 — Calibrate placement from round trips and expose topology transfers
+
+- Date: 2026-08-07
+- Status: accepted diagnostic D4 checkpoint; E5 passes for the frozen
+  pre-P1.5 matrix; D4 and P1.5 remain open until calibrated placement owns
+  executable resident regions and its decisions are reported at runtime
+- Context: D0050 requires a bounded linear placement model rather than more
+  stage-local thresholds. The first evaluator accounted for resident columns,
+  record packing, startup, synchronization, index construction, cardinality,
+  and memory, but its feature dump found a missing physical term: selection,
+  ordering, and partition stages can spill no dimension column while still
+  returning a keep mask, permutation, or cell-membership stream. Hiding those
+  bytes inside a fitted stage coefficient would produce incorrect calls when a
+  later resident consumer removes the spill.
+- Decision: Stage descriptors declare device-to-host result bytes per input
+  point and fixed result bytes. Robust filters declare their byte keep mask;
+  sort, Morton, groupby, returns, and divider declare their 64-bit mapping;
+  splitter declares its two 32-bit cells; stats and info declare their fixed
+  summary result. Charge these bytes only at a planned spill and include their
+  capacity in the peak VRAM estimate. Keep the placement calculation a pure,
+  fail-closed linear evaluator: incomplete calibration, unknown record layout,
+  an exceeded calibration envelope, or insufficient VRAM selects host.
+- Decision: Freeze the initial SM-89 coefficients and stage residuals in
+  `test/data/pdg/placement-calibration-sm89.json`. CUDA startup is the
+  device-minus-host intercept of B0005's six-row round-trip curve; directional
+  transfer and packing rates come from the retained B0005 trace; synchronized
+  index-build cost comes from the D0034 grid/BVH reports; synchronization uses
+  the B0005 CUDA API median. The audit uses one fixed linear residual per
+  measured program class and performs no runtime fitting or autotuning. Its
+  initial fit missed the measured 37,566-point approximate-coplanar host
+  winner, so the demonstrated wrong call adds a fail-closed 131,072-point
+  lower calibration envelope without changing the fitted coefficients.
+- Evidence: Clean checkpoint `88adde94f` builds the warnings-as-errors Host
+  Debug unit target and the CUDA Release audit target. All 36 focused planner
+  and placement tests pass. The manifest names 52 complete-process cases over
+  19 program classes and 58 unique raw reports; the provenance verifier
+  matches every report SHA-256. The direct C++ model audit predicts all 52
+  measured host/device winners, including the small-host controls, for 100%
+  accuracy against E5's 90% threshold. The registered
+  `pdg_placement_model_matrix_audit` test passes. B0011 records the coefficient
+  derivation and case classification; these B3 inputs do not become stage
+  acceptance evidence.
+- Consequences: E5 is satisfied for the matrix that existed when D0050 was
+  accepted, but this does not close D4. The calibration remains diagnostic and
+  does not mutate the production selector. The next D4 slice must attach these
+  costs to executable plan regions, choose host/device placement across mixed
+  boundaries, and report predicted terms and actual crossings in `--stats`.
+  V4 and the process-level V7 negative control remain mandatory. New measured
+  rows append to the manifest/evidence record; coefficients change only after
+  a consequential wrong call is reproduced and recorded.

@@ -891,3 +891,56 @@ This closes the D3 scheduler contract and its fixed defaults, not P1.5. V5/E3
 still require a natural dataset whose working set exceeds the planner VRAM
 budget and an untiled Tier-N comparison. E1, E4–E7, B1 roofline evidence, D2's
 remaining fusion surfaces, and D4 placement remain open.
+
+## B0011 — P1.5 D4 standalone placement calibration and E5 audit
+
+- Recorded: 2026-08-07
+- Implementation checkpoint: `88adde94f7efe16a8ece092468280fef843c9a40`
+- Machine/build: the same AMD Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3 reference configuration used by the cited source reports; exact
+  Release source timings and a warnings-as-errors Host Debug model build
+- Classification: B3 calibration only. This entry audits placement winners;
+  it is not B1 kernel evidence, B2 acceptance, or a new stage verdict.
+
+The frozen matrix contains 52 complete-process comparisons in 19 program
+classes. Twenty-two cases come from accepted clean benchmark checkpoints,
+seven are clean proposed approximate-coplanar qualification rows, and 23 are
+the decision-cited diagnostics that triggered D0050. The manifest references
+58 unique raw reports; every embedded SHA-256 verified against the retained
+local report. Its own SHA-256 is
+`b1247ca67ca4885f4a4eadaaeac8b77c5035a4505710f4e86c07af53a959f57b`.
+
+The infrastructure coefficients are fixed measurements, not tuned stage
+thresholds:
+
+| Term | Coefficient | Source |
+| --- | ---: | --- |
+| Cold CUDA setup | 239.214115 ms | OLS intercept of device-minus-host medians in B0005's six-row fused round-trip curve |
+| Host to device | 0.038850571 ns/byte | B0005 trace: 30.729 ms over 21,970,934 36-byte records |
+| Device to host | 0.045576629 ns/byte | B0005 trace: 36.049 ms over the same records |
+| Canonical packing | 0.002759960 ns/byte | B0005 trace: 2.183 ms pack kernel over the same records |
+| Shared-index build | 0.008297173 ns/byte | median synchronized build-wall/persistent-byte ratio over 20 D0034 grid/BVH rows |
+| Synchronization | 1.930 us/call | median of 170 `cudaStreamSynchronize` calls in the retained B0005 profile |
+
+One linear residual model per measured program class accounts for the remaining
+host/device compute difference. The first unbounded fit selected device for the
+measured 37,566-point approximate-coplanar host winner, producing 51/52 correct
+calls (98.077%). Because this is a demonstrated placement error on the required
+small negative-control surface, the model now fails closed below that class's
+next measured device-winning point, 131,072. No fitted coefficient changed.
+The final direct C++ audit predicts 52/52 winners (100%), exceeding E5's 90%
+requirement. This includes host selection for fused point programs at one,
+four, and eight million points and device selection at 12, 16, and 21,970,934
+points; it also preserves the observed Morton and expression-statistics
+crossovers.
+
+The audit additionally exposed result transfers that a column-only plan would
+miss. Keep masks, 64-bit permutations, splitter cell pairs, and fixed summary
+records are now descriptor-declared, charged only on a spill, and included in
+peak VRAM. The focused planner/placement lane passes 36/36, the registered
+matrix audit passes, and the provenance command reports `verified 58/58 unique
+raw reports; missing 0`.
+
+This satisfies E5 for the matrix frozen by D0050, not D4 as a whole. Production
+selection is unchanged. Executable region placement, V4 boundary reporting,
+and the process-level V7 host negative control remain open.

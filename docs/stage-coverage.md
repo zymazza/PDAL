@@ -236,6 +236,14 @@ the future device-resident form will upload the host mapping once and retain
 device indirection instead of pretending that a standalone round trip is GPU
 acceleration (D0025).
 
+The P1.5 placement model is diagnostic at checkpoint `88adde94f`. Its frozen
+SM-89 calibration audit predicts 52/52 measured winners in the pre-P1.5
+complete-process matrix and explicitly accounts for non-column result spills
+such as masks and permutations. It does not change production selection and
+does not add to the automatic or native stage counts. Executable region
+placement, V4 boundary reporting, and the process-level V7 negative control
+remain open under D0054.
+
 Unsupported expression functions, type-widening ferry mappings, unproven
 coordinate/layout semantics, multi-bounds or geometry/SRS crop variants,
 the unsafe standard-decimation offset domain after an unknown-size stage,

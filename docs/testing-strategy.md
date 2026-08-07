@@ -1039,6 +1039,39 @@ This does not satisfy V5/E3: closure still requires a natural corpus whose
 working set exceeds the planner budget and a tiled-versus-untiled Tier-N
 comparison. Forced tiling is only scheduler validation.
 
+## P1.5 placement-model lane
+
+The D4 audit compiles the same planner used by execution, supplies the frozen
+SM-89 calibration record, and evaluates every decision-cited complete-process
+row that existed when D0050 froze breadth. Each row records input and output
+cardinality, record layout, its normalized pipeline, measured host/device
+medians, and raw-report hashes. The audit must use planner-produced upload,
+spill, packing, index-build, synchronization, topology-result, and peak-VRAM
+terms; copying expected decisions into stage-name branches is forbidden.
+
+Run both gates:
+
+```sh
+python3 scripts/pdg/verify_placement_calibration.py \
+  test/data/pdg/placement-calibration-sm89.json --repo-root . --require-all
+ctest --test-dir build/pdg-cuda-release \
+  -R '^pdg_placement_model_matrix_audit$' --output-on-failure
+```
+
+The first gate validates every locally retained raw-report hash. The second
+executes the C++ placement model and requires at least 90% measured-winner
+accuracy. A missing calibration, unknown layout, out-of-envelope count, or
+VRAM excess must select host. Result bytes that are not point columns—keep
+masks, permutations, partition membership, and fixed reductions—must be
+declared by descriptors, charged only at a spill, and included in peak memory.
+
+B0011/D0054 record 52/52 correct calls after the initially observed small
+approximate-coplanar miss added a fail-closed lower calibration envelope. That
+passes E5 for the frozen matrix but does not close D4: V4 must still exercise
+and report an actual unsupported-stage boundary, and V7 must prove an
+option-free small host decision in a complete process. Calibration rows remain
+B3 and never qualify a stage.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by
