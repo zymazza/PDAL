@@ -57,11 +57,43 @@ bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
            facts.stageAdditionalSynchronizations.size() == stageCount;
 }
 
+std::size_t instructionCount(const AssignProgram& program) noexcept
+{
+    std::size_t count = 0U;
+    for (const PointAssignment& assignment : program.assignments)
+        count += assignment.value.instructions.size() +
+                 assignment.condition.instructions.size();
+    return count;
+}
+
+std::size_t touchedDimensionCount(const AssignProgram& program)
+{
+    std::vector<DimensionId> touched = program.reads;
+    for (DimensionId dimension : program.writes)
+        if (std::find(touched.begin(), touched.end(), dimension) ==
+            touched.end())
+            touched.push_back(dimension);
+    return touched.size();
+}
+
+bool fusedPointProgramCalibrationEnvelope(const AssignProgram& program)
+{
+    const std::size_t assignments = program.assignments.size();
+    const std::size_t instructions = instructionCount(program);
+    // The measured class starts at the B0005 selector boundary and is bounded
+    // by the one-launch fused LAS kernel envelope from D0052. Larger programs
+    // may require another launch and therefore cannot inherit this residual.
+    return assignments >= 5U && assignments <= 8U && instructions >= 28U &&
+           instructions <= 96U && program.writes.size() <= 5U &&
+           touchedDimensionCount(program) <= 6U &&
+           assignSupportsExactDevice(program);
+}
+
 } // unnamed namespace
 
-RuntimePlacementResult buildRuntimePlacement(
-    const Plan& plan, const RuntimePlacementFacts& facts,
-    const PlacementCalibrationProfile& profile)
+RuntimePlacementResult
+buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
+                      const PlacementCalibrationProfile& profile)
 {
     if (!isExactProfile(profile))
         return unavailable(RuntimePlacementUnavailableReason::ProfileNotExact);
@@ -69,16 +101,22 @@ RuntimePlacementResult buildRuntimePlacement(
         return unavailable(
             RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
     if (!isLinearSingleReaderSingleWriter(plan))
-        return unavailable(RuntimePlacementUnavailableReason::UnsupportedTopology);
+        return unavailable(
+            RuntimePlacementUnavailableReason::UnsupportedTopology);
 
     const std::vector<PlannedStage>& stages = plan.stages();
     for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
         if (!stages[index].descriptor.fusion.cardinalityPreserving)
-            return unavailable(
-                RuntimePlacementUnavailableReason::NonCardinalityPreservingStage);
+            return unavailable(RuntimePlacementUnavailableReason::
+                                   NonCardinalityPreservingStage);
 
-    std::vector<std::string_view> regionModels(
-        plan.summary().residentRegions, std::string_view{});
+    std::vector<std::string_view> regionModels(plan.summary().residentRegions,
+                                               std::string_view{});
+    std::vector<AssignProgram> pointPrograms(plan.summary().residentRegions);
+    std::vector<std::size_t> pointProgramStages(plan.summary().residentRegions,
+                                                0U);
+    std::vector<std::size_t> ferryCopies(plan.summary().residentRegions, 0U);
+    std::vector<std::size_t> ferryStages(plan.summary().residentRegions, 0U);
     bool hasDeviceCandidate = false;
     for (const PlannedStage& stage : stages)
     {
@@ -95,9 +133,42 @@ RuntimePlacementResult buildRuntimePlacement(
             return unavailable(
                 RuntimePlacementUnavailableReason::MixedCalibrationModels);
         model = stage.descriptor.placementModel;
+        if (model == "point-program")
+        {
+            ++pointProgramStages[stage.residentRegion];
+            if (const auto* assignments =
+                    std::get_if<AssignProgram>(&stage.payload))
+                appendAssignments(pointPrograms[stage.residentRegion],
+                                  *assignments);
+            else if (const auto* ferry =
+                         std::get_if<FerryProgram>(&stage.payload))
+            {
+                ++ferryStages[stage.residentRegion];
+                ferryCopies[stage.residentRegion] += ferry->copies.size();
+                appendFerry(pointPrograms[stage.residentRegion], *ferry);
+            }
+            else
+                return unavailable(RuntimePlacementUnavailableReason::
+                                       OutsideCalibrationEnvelope);
+        }
     }
     if (!hasDeviceCandidate)
-        return unavailable(RuntimePlacementUnavailableReason::NoDeviceCandidate);
+        return unavailable(
+            RuntimePlacementUnavailableReason::NoDeviceCandidate);
+
+    for (std::size_t region = 0U; region < regionModels.size(); ++region)
+    {
+        if (regionModels[region] != "point-program")
+            continue;
+        if (pointProgramStages[region] == 1U && ferryStages[region] == 1U &&
+            ferryCopies[region] == 1U)
+            regionModels[region] = "simple-ferry";
+        else if (fusedPointProgramCalibrationEnvelope(pointPrograms[region]))
+            regionModels[region] = "fused-point-program";
+        else
+            return unavailable(
+                RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    }
 
     RuntimePlacementResult result;
     result.unavailableReason = RuntimePlacementUnavailableReason::None;
@@ -116,7 +187,8 @@ RuntimePlacementResult buildRuntimePlacement(
     result.request.outputRecordBytes = facts.outputRecordBytes;
     result.request.fallbackRecordBytes = facts.fallbackRecordBytes;
     result.request.deviceMemoryBudgetBytes = facts.deviceMemoryBudgetBytes;
-    result.request.additionalSynchronizations = facts.additionalSynchronizations;
+    result.request.additionalSynchronizations =
+        facts.additionalSynchronizations;
     result.request.cudaContextWarm = facts.cudaContextWarm;
 
     for (std::size_t region = 0U; region < regionModels.size(); ++region)
@@ -130,10 +202,10 @@ RuntimePlacementResult buildRuntimePlacement(
         result.regionCalibrations.push_back(
             {.residentRegion = region, .model = regionModels[region]});
     }
-    if (!applyPlacementRegionCalibrations(plan, profile,
-                                          result.regionCalibrations,
-                                          result.request))
-        return unavailable(RuntimePlacementUnavailableReason::UnknownCalibrationModel);
+    if (!applyPlacementRegionCalibrations(
+            plan, profile, result.regionCalibrations, result.request))
+        return unavailable(
+            RuntimePlacementUnavailableReason::UnknownCalibrationModel);
 
     try
     {

@@ -1,4 +1,5 @@
 #include "HybridPipeline.hpp"
+#include "ResidentPipeline.hpp"
 #include <pdg/Memory.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/Scheduler.hpp>
@@ -1041,6 +1042,8 @@ int main(int argc, char** argv)
     }
     if (command == "doctor")
         return doctor();
+    if (command == "resident")
+        return pdg::cli::runResidentPipeline(argc, argv);
 
     if (tryNativeTranslate(argc, argv))
         return 0;

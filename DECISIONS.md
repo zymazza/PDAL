@@ -2262,3 +2262,72 @@ their historical text.
   and run the complete-process V4 and V7 gates. Additional NVIDIA devices gain
   placement profiles only after their physical exactness and calibration lanes
   pass; compiler architecture coverage alone does not qualify a profile.
+
+## D0056 — Keep runtime placement execution diagnostic until its executor matches calibration
+
+- Date: 2026-08-07
+- Status: accepted integration/observability checkpoint; production defaults
+  are unchanged; D4 and P1.5 remain open
+- Context: D0055 produced a calibrated plan decision but no runtime adapter or
+  process evidence. The bounded adapter can now obtain exact LAS cardinality,
+  record-layout, free-VRAM, profile, and program facts, materialize selected
+  point-program regions, execute them, and report planner predictions beside
+  execution events. Review found that its generic PDAL point-program wrapper
+  is not the executor measured by B0005: B0005 maps raw LAS records and fuses
+  translation, program execution, canonical repack, two event-governed lanes,
+  and positioned output, while the wrapper gathers and scatters a host
+  `PointView`, transfers bound columns, owns one allocation/stream pair, and
+  synchronizes each tile. Applying the B0005 winner prediction to that wrapper
+  would therefore overstate D4 progress.
+- Decision: Add the explicit PDG-only command
+  `pdg resident PIPELINE [--stats FILE]` as default-off integration plumbing.
+  Ordinary `pdg pipeline` selection is unchanged. Runtime placement is
+  available only for an exact calibration-profile match, a linear single-
+  reader/single-writer default uncompressed-LAS envelope with no configured
+  reader or writer options, exact unchanged cardinality, known layouts and
+  VRAM, and a measured point-program envelope. Unknown profiles, branches,
+  predicates, configured layouts, blank or type-widening ferries, unmeasured
+  programs, and unsupported selected regions fail closed to the untouched host
+  pipeline before side effects. Once the planner selects the diagnostic CUDA
+  wrapper, failure to execute CUDA is an error rather than an unreported host
+  substitution.
+- Decision: The stats schema distinguishes planned residency boundaries from
+  `observed_crossings`. The latter are explicitly marked
+  `inferred_from_region_transfers`; they aggregate adjacent wrapper region
+  transfer events and are not claimed to be planner-owned full-record D1
+  spill/upload operations. Selected wrapper reports identify
+  `executor=pdal_point_program_wrapper` and
+  `selected_device_calibration_matches_executor=false`. Stats require a real
+  file, reject lexical, normalized, and symlink-equivalent aliases of the
+  pipeline definition or reader/writer files, and reject a symbolic-link stats
+  target so diagnostics cannot corrupt point data or stdout.
+- Evidence: The post-review focused planner/runtime/resident/process lane
+  passes 48/48 in Host Debug, 48/48 in CUDA Release, and 48/48 in the
+  prescribed leak-disabled ASan/UBSan build. The published PDAL suite passes
+  142/142; its two remote STAC/COPC registrations were rerun with official
+  network fixtures after the restricted-network run passed the other 140. On
+  the exact
+  RTX-4090/SM-89 profile, V7's small complete process selects host, emits no
+  CUDA events, and matches the pinned oracle at SHA-256
+  `e98ac535e119ea14cfe5bd8262af1c1616dcc28af7bda74f7ea97919ae1e41bb`.
+  The bounded mixed probe uses the 21,970,934-point, 790,953,999-byte local LAS
+  input SHA-256
+  `2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`.
+  It selects two point-program wrappers around the untouched
+  `filters.randomize`, reports the planned fallback spill/upload topology and
+  two inferred crossings, and exactly matches the oracle output SHA-256
+  `d1788a838a2518147534fc4d89419b555f0e719e9eebdf73ce66496ab7431870`.
+  Its 72.80-second CTest duration is validation timing, not B1/B2 benchmark
+  evidence. The compact selected-wrapper CUDA path remains clean under
+  Compute Sanitizer memcheck, initcheck, racecheck, and synccheck.
+- Consequences: V7 is established for the exact reference profile. The mixed
+  probe establishes exact forced-wrapper execution and honest topology/event
+  observability, but it does not complete V4/E2, demonstrate D1 storage across
+  the host stage, validate B0005 placement predictions for the wrapper, or add
+  B1/B2 evidence. E5 remains the frozen 52/52 model-core audit only; it is not
+  extended to `pdg resident`. No `BENCHMARKS.md` entry or stage-coverage count
+  follows. The next slice must route a planner-selected terminal LAS region
+  through the actual B0005 direct fused executor, pass it the D1 VRAM budget
+  and D3 fixed two-lane schedule, expose that schedule in stats, and prove an
+  exact complete-process differential. Resumable device batches and real
+  materialized host-boundary spill/upload remain subsequent D1/D4 work.

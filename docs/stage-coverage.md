@@ -236,7 +236,7 @@ the future device-resident form will upload the host mapping once and retain
 device indirection instead of pretending that a standalone round trip is GPU
 acceleration (D0025).
 
-The P1.5 placement model remains production-default-off under D0054/D0055. Its
+The P1.5 placement model remains production-default-off under D0054–D0056. Its
 frozen SM-89 calibration audit predicts 52/52 measured winners in the pre-P1.5
 complete-process matrix and explicitly accounts for non-column result spills
 such as masks and permutations. The calibrated profile now lives in the core,
@@ -246,8 +246,15 @@ linear resident regions across an unsupported host boundary while charging one
 shared startup/synchronization toll and aggregating only selected-region
 physical terms. Unknown profiles, models, memory envelopes, or branch
 topologies fail closed. This does not add to the automatic or native stage
-counts: runtime request construction, executor consumption, `--stats` boundary
-reporting, V4, and the process-level V7 negative control remain open.
+counts. The explicit `pdg resident` observer now constructs bounded runtime
+facts and reports planned boundaries plus transfer-inferred crossings. Its
+physical small V7 process selects host and is exact. Its two-region mixed probe
+is also exact, but executes one-stream PDAL point-program wrappers rather than
+the B0005-calibrated direct fused-LAS two-lane executor; it therefore does not
+complete V4/E2, validate executable D4 placement, or establish B1/B2. Runtime
+stats expose that mismatch, and normal `pdg pipeline` behavior remains
+unchanged. The next production-relevant slice connects planner selection to
+the calibrated direct executor and its D1/D3 contracts.
 
 Unsupported expression functions, type-widening ferry mappings, unproven
 coordinate/layout semantics, multi-bounds or geometry/SRS crop variants,

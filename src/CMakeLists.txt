@@ -21,6 +21,7 @@ set(PDG_CORE_SOURCES
     plan/Hybrid.cpp
     plan/Placement.cpp
     plan/PlacementProfile.cpp
+    plan/ResidentPipeline.cpp
     plan/RuntimePlacement.cpp
     plan/Pipeline.cpp
     stages/Assign.cpp
@@ -152,6 +153,7 @@ target_include_directories(pdg_dispatch PRIVATE ${NLOHMANN_INCLUDE_DIR})
 
 add_executable(pdg_engine
     cli/HybridPipeline.cpp
+    cli/ResidentPipeline.cpp
     cli/main.cpp
     pdal/PdgApproximateCoplanarFilter.cpp
     pdal/PdgColorinterpFilter.cpp

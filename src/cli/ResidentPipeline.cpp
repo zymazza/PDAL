@@ -1,0 +1,602 @@
+#include "ResidentPipeline.hpp"
+
+#include <pdg/ExecutionStats.hpp>
+#include <pdg/Memory.hpp>
+#include <pdg/Plan.hpp>
+#include <pdg/ResidentPipeline.hpp>
+#include <pdg/RuntimePlacement.hpp>
+
+#include <pdal/Log.hpp>
+#include <pdal/PDALUtils.hpp>
+#include <pdal/PipelineManager.hpp>
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pdg::cli
+{
+namespace
+{
+using Json = nlohmann::json;
+
+constexpr std::size_t ResidentTilePoints = 131072U;
+constexpr std::size_t DefaultLasOutputRecordBytes = 36U;
+constexpr std::uintmax_t MaximumPipelineBytes = 16U * 1024U * 1024U;
+
+struct LasHeaderFacts
+{
+    std::size_t pointCount = 0;
+    std::size_t recordBytes = 0;
+};
+
+template <typename T>
+T readLittleEndian(const std::array<char, 375>& bytes, std::size_t offset)
+{
+    T value{};
+    std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    return value;
+}
+
+std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan)
+{
+    if (plan.stages().empty() ||
+        plan.stages().front().role != StageRole::Reader ||
+        plan.stages().front().descriptor.type != "readers.las" ||
+        !plan.stages().front().native ||
+        plan.stages().back().role != StageRole::Writer ||
+        plan.stages().back().descriptor.type != "writers.las" ||
+        !plan.stages().back().native)
+        return std::nullopt;
+    const auto* reader =
+        std::get_if<FileStagePlan>(&plan.stages().front().payload);
+    if (!reader || reader->filename.empty())
+        return std::nullopt;
+
+    const std::filesystem::path path(reader->filename);
+    std::string extension = path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char value)
+                   { return static_cast<char>(std::tolower(value)); });
+    if (extension != ".las")
+        return std::nullopt;
+
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return std::nullopt;
+    std::array<char, 375> bytes{};
+    input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    const std::streamsize count = input.gcount();
+    if (count < 227 || std::memcmp(bytes.data(), "LASF", 4) != 0)
+        return std::nullopt;
+    const std::uint8_t major = readLittleEndian<std::uint8_t>(bytes, 24U);
+    const std::uint8_t minor = readLittleEndian<std::uint8_t>(bytes, 25U);
+    if (major != 1U || minor > 4U)
+        return std::nullopt;
+    std::uint64_t points = readLittleEndian<std::uint32_t>(bytes, 107U);
+    if (minor >= 4U)
+    {
+        if (count < static_cast<std::streamsize>(bytes.size()))
+            return std::nullopt;
+        points = readLittleEndian<std::uint64_t>(bytes, 247U);
+    }
+    if (points > (std::numeric_limits<std::size_t>::max)())
+        return std::nullopt;
+    const std::uint16_t recordBytes =
+        readLittleEndian<std::uint16_t>(bytes, 105U);
+    if (!recordBytes)
+        return std::nullopt;
+    return LasHeaderFacts{static_cast<std::size_t>(points), recordBytes};
+}
+
+const char* placementChoiceName(PlacementChoice choice) noexcept
+{
+    return choice == PlacementChoice::Device ? "device" : "host";
+}
+
+const char* placementReasonName(PlacementReason reason) noexcept
+{
+    switch (reason)
+    {
+    case PlacementReason::DeviceFaster:
+        return "device_faster";
+    case PlacementReason::HostFasterOrEqual:
+        return "host_faster_or_equal";
+    case PlacementReason::DeviceMemoryBudgetExceeded:
+        return "device_memory_budget_exceeded";
+    case PlacementReason::UncalibratedStage:
+        return "uncalibrated_stage";
+    case PlacementReason::OutsideCalibrationEnvelope:
+        return "outside_calibration_envelope";
+    case PlacementReason::MissingRecordLayout:
+        return "missing_record_layout";
+    case PlacementReason::SharedDeviceTollNotAmortized:
+        return "shared_device_toll_not_amortized";
+    case PlacementReason::UnsupportedPlanTopology:
+        return "unsupported_plan_topology";
+    case PlacementReason::NoDeviceStages:
+        return "no_device_stages";
+    }
+    return "unknown";
+}
+
+const char*
+unavailableReasonName(RuntimePlacementUnavailableReason reason) noexcept
+{
+    switch (reason)
+    {
+    case RuntimePlacementUnavailableReason::None:
+        return "none";
+    case RuntimePlacementUnavailableReason::ProfileNotExact:
+        return "profile_not_exact";
+    case RuntimePlacementUnavailableReason::InvalidRuntimeFacts:
+        return "invalid_runtime_facts";
+    case RuntimePlacementUnavailableReason::UnsupportedTopology:
+        return "unsupported_topology";
+    case RuntimePlacementUnavailableReason::NonCardinalityPreservingStage:
+        return "non_cardinality_preserving_stage";
+    case RuntimePlacementUnavailableReason::MissingCalibrationModel:
+        return "missing_calibration_model";
+    case RuntimePlacementUnavailableReason::MixedCalibrationModels:
+        return "mixed_calibration_models";
+    case RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope:
+        return "outside_calibration_envelope";
+    case RuntimePlacementUnavailableReason::UnknownCalibrationModel:
+        return "unknown_calibration_model";
+    case RuntimePlacementUnavailableReason::NoDeviceCandidate:
+        return "no_device_candidate";
+    case RuntimePlacementUnavailableReason::EvaluationFailed:
+        return "evaluation_failed";
+    }
+    return "unknown";
+}
+
+const char* eventKindName(ExecutionEventKind kind) noexcept
+{
+    switch (kind)
+    {
+    case ExecutionEventKind::DeviceRegionBegin:
+        return "device_region_begin";
+    case ExecutionEventKind::DeviceRegionEnd:
+        return "device_region_end";
+    case ExecutionEventKind::HostToDevice:
+        return "host_to_device";
+    case ExecutionEventKind::DeviceToHost:
+        return "device_to_host";
+    case ExecutionEventKind::FallbackBoundary:
+        return "fallback_boundary";
+    case ExecutionEventKind::IndexBuild:
+        return "index_build";
+    case ExecutionEventKind::IndexRebuild:
+        return "index_rebuild";
+    case ExecutionEventKind::Count:
+        break;
+    }
+    return "unknown";
+}
+
+Json breakdownJson(const PlacementCostBreakdown& value)
+{
+    return {{"stage_ns", value.stageNanoseconds},
+            {"startup_ns", value.startupNanoseconds},
+            {"transfer_ns", value.transferNanoseconds},
+            {"packing_ns", value.packingNanoseconds},
+            {"index_build_ns", value.indexBuildNanoseconds},
+            {"synchronization_ns", value.synchronizationNanoseconds},
+            {"total_ns", value.totalNanoseconds}};
+}
+
+bool regionSelected(const PlanPlacementEstimate& estimate,
+                    std::size_t regionId) noexcept
+{
+    return std::any_of(
+        estimate.regions.begin(), estimate.regions.end(),
+        [&](const PlacementRegionEstimate& region)
+        { return region.residentRegion == regionId && region.selected; });
+}
+
+Json plannedBoundariesJson(const Plan& plan,
+                           const PlanPlacementEstimate& estimate)
+{
+    Json boundaries = Json::array();
+    for (const ResidencyBoundary& boundary : plan.summary().residencyBoundaries)
+    {
+        const PlannedStage& deviceStage =
+            boundary.kind == ResidencyBoundaryKind::Upload
+                ? plan.stages()[boundary.consumer]
+                : plan.stages()[boundary.producer];
+        if (deviceStage.residentRegion == NoResidentRegion ||
+            !regionSelected(estimate, deviceStage.residentRegion))
+            continue;
+        boundaries.push_back(
+            {{"kind", boundary.kind == ResidencyBoundaryKind::Upload ? "upload"
+                                                                     : "spill"},
+             {"producer", boundary.producer},
+             {"consumer", boundary.consumer},
+             {"consumers", boundary.consumers},
+             {"region", deviceStage.residentRegion},
+             {"bytes_per_point", boundary.bytesPerPoint},
+             {"fallback", boundary.fallback},
+             {"requires_full_point_record", boundary.requiresFullPointRecord}});
+    }
+    return boundaries;
+}
+
+std::size_t selectedIndexBuildCount(const Plan& plan,
+                                    const PlanPlacementEstimate& estimate)
+{
+    return static_cast<std::size_t>(std::count_if(
+        plan.stages().begin(), plan.stages().end(),
+        [&](const PlannedStage& stage)
+        {
+            return stage.residentRegion != NoResidentRegion &&
+                   regionSelected(estimate, stage.residentRegion) &&
+                   stage.deviceIndexBuildBytesPerPoint != 0U;
+        }));
+}
+
+Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
+               const PlacementCalibrationProfile* profile,
+               const ResidentPipelineRewrite& rewrite,
+               const ExecutionStatsSnapshot& actual)
+{
+    Json placement{{"available", runtime.available()},
+                   {"unavailable_reason",
+                    unavailableReasonName(runtime.unavailableReason)},
+                   {"profile", profile ? std::string(profile->id) : ""}};
+    if (runtime.available())
+    {
+        const PlanPlacementEstimate& estimate = runtime.estimate;
+        placement["choice"] = placementChoiceName(estimate.choice);
+        placement["reason"] = placementReasonName(estimate.reason);
+        placement["selected_region_count"] = estimate.selectedRegionCount;
+        placement["all_host_placement"] =
+            breakdownJson(estimate.allHostPlacement);
+        placement["selected_placement"] =
+            breakdownJson(estimate.selectedPlacement);
+        placement["predicted"] = {
+            {"host_to_device_bytes", estimate.hostToDeviceBytes},
+            {"device_to_host_bytes", estimate.deviceToHostBytes},
+            {"packing_bytes", estimate.packingBytes},
+            {"index_build_bytes", estimate.indexBuildBytes},
+            {"stage_result_bytes", estimate.stageResultBytes},
+            {"synchronization_count", estimate.synchronizationCount},
+            {"peak_device_bytes", estimate.peakDeviceBytes},
+            {"index_build_count", selectedIndexBuildCount(plan, estimate)}};
+        placement["planned_boundaries"] = plannedBoundariesJson(plan, estimate);
+        placement["regions"] = Json::array();
+        for (const PlacementRegionEstimate& region : estimate.regions)
+            placement["regions"].push_back(
+                {{"id", region.residentRegion},
+                 {"stage_ids", region.stageIds},
+                 {"selected", region.selected},
+                 {"choice", placementChoiceName(region.estimate.choice)},
+                 {"reason", placementReasonName(region.estimate.reason)},
+                 {"host", breakdownJson(region.estimate.host)},
+                 {"device", breakdownJson(region.estimate.device)}});
+    }
+
+    Json events = Json::array();
+    for (const ExecutionEvent& event : actual.events)
+        events.push_back({{"kind", eventKindName(event.kind)},
+                          {"region", event.regionId},
+                          {"bytes", event.bytes}});
+
+    struct ObservedRegion
+    {
+        std::size_t id = 0;
+        std::size_t hostToDeviceBytes = 0;
+        std::size_t deviceToHostBytes = 0;
+    };
+    std::vector<ObservedRegion> observedRegions;
+    std::optional<ObservedRegion> activeRegion;
+    for (const ExecutionEvent& event : actual.events)
+    {
+        if (event.kind == ExecutionEventKind::DeviceRegionBegin)
+        {
+            if (activeRegion)
+                observedRegions.push_back(*activeRegion);
+            activeRegion = ObservedRegion{.id = event.regionId};
+        }
+        else if (activeRegion && event.regionId == activeRegion->id)
+        {
+            if (event.kind == ExecutionEventKind::HostToDevice)
+                activeRegion->hostToDeviceBytes += event.bytes;
+            else if (event.kind == ExecutionEventKind::DeviceToHost)
+                activeRegion->deviceToHostBytes += event.bytes;
+            else if (event.kind == ExecutionEventKind::DeviceRegionEnd)
+            {
+                observedRegions.push_back(*activeRegion);
+                activeRegion.reset();
+            }
+        }
+    }
+    if (activeRegion)
+        observedRegions.push_back(*activeRegion);
+
+    Json observedCrossings = Json::array();
+    for (std::size_t index = 1U; index < observedRegions.size(); ++index)
+    {
+        const ObservedRegion& previous = observedRegions[index - 1U];
+        const ObservedRegion& current = observedRegions[index];
+        if (previous.id == current.id)
+            continue;
+        observedCrossings.push_back(
+            {{"kind", "spill"},
+             {"region", previous.id},
+             {"bytes", previous.deviceToHostBytes},
+             {"evidence", "inferred_from_region_transfers"}});
+        observedCrossings.push_back(
+            {{"kind", "upload"},
+             {"region", current.id},
+             {"bytes", current.hostToDeviceBytes},
+             {"evidence", "inferred_from_region_transfers"}});
+    }
+    Json totals = Json::object();
+    for (std::size_t index = 0; index < ExecutionEventKindCount; ++index)
+    {
+        const auto kind = static_cast<ExecutionEventKind>(index);
+        totals[eventKindName(kind)] = {{"count", actual.totals[index].count},
+                                       {"bytes", actual.totals[index].bytes}};
+    }
+
+    return {{"schema", "pdg-resident-stats-v1"},
+            {"placement", std::move(placement)},
+            {"execution",
+             {{"executor", rewrite.selectedRegions.empty()
+                               ? "pdal_standard_host"
+                               : "pdal_point_program_wrapper"},
+              {"selected_device_calibration_matches_executor",
+               rewrite.selectedRegions.empty() ? Json(nullptr) : Json(false)},
+              {"rewrite_executable", rewrite.executable},
+              {"rewrite_reason", rewrite.reason},
+              {"selected_regions", rewrite.selectedRegions},
+              {"selected_stage_ids", rewrite.selectedStageIds},
+              {"observed_crossings", std::move(observedCrossings)},
+              {"events", std::move(events)},
+              {"totals", std::move(totals)}}}};
+}
+
+bool writeStats(std::string_view destination, const Json& document)
+{
+    std::ofstream output(std::filesystem::path(destination),
+                         std::ios::binary | std::ios::trunc);
+    if (!output)
+        return false;
+    output << document.dump(2) << '\n';
+    return static_cast<bool>(output);
+}
+
+std::optional<std::string> readPipelineFile(const std::filesystem::path& path)
+{
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error) || error ||
+        std::filesystem::file_size(path, error) > MaximumPipelineBytes || error)
+        return std::nullopt;
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return std::nullopt;
+    std::string text((std::istreambuf_iterator<char>(input)),
+                     std::istreambuf_iterator<char>());
+    return input.bad() ? std::nullopt
+                       : std::optional<std::string>(std::move(text));
+}
+
+std::filesystem::path normalizedPath(const std::filesystem::path& path)
+{
+    std::error_code error;
+    std::filesystem::path absolute = std::filesystem::absolute(path, error);
+    if (error)
+        return path.lexically_normal();
+    std::filesystem::path canonical =
+        std::filesystem::weakly_canonical(absolute, error);
+    return error ? absolute.lexically_normal() : canonical;
+}
+
+bool sameFilesystemPath(const std::filesystem::path& first,
+                        const std::filesystem::path& second)
+{
+    std::error_code firstError;
+    const bool firstExists = std::filesystem::exists(first, firstError);
+    std::error_code secondError;
+    const bool secondExists = std::filesystem::exists(second, secondError);
+    if (!firstError && !secondError && firstExists && secondExists)
+    {
+        std::error_code equivalentError;
+        if (std::filesystem::equivalent(first, second, equivalentError) &&
+            !equivalentError)
+            return true;
+    }
+    return normalizedPath(first) == normalizedPath(second);
+}
+
+bool statsAliasesPipelineFile(const Plan& plan,
+                              const std::filesystem::path& statsPath)
+{
+    for (const PlannedStage& stage : plan.stages())
+    {
+        if (stage.role != StageRole::Reader && stage.role != StageRole::Writer)
+            continue;
+        const auto* file = std::get_if<FileStagePlan>(&stage.payload);
+        if (file && !file->filename.empty() && file->filename != "-" &&
+            sameFilesystemPath(statsPath, file->filename))
+            return true;
+    }
+    return false;
+}
+} // unnamed namespace
+
+int runResidentPipeline(int argc, char** argv)
+{
+    if (argc != 3 && argc != 5)
+    {
+        std::cerr << "Usage: pdg resident PIPELINE [--stats FILE]\n";
+        return 1;
+    }
+    std::string statsDestination;
+    if (argc == 5)
+    {
+        if (std::string_view(argv[3]) != "--stats")
+        {
+            std::cerr << "Usage: pdg resident PIPELINE [--stats FILE]\n";
+            return 1;
+        }
+        statsDestination = argv[4];
+        if (statsDestination == "-")
+        {
+            std::cerr << "pdg: --stats requires a file path\n";
+            return 1;
+        }
+    }
+
+    const std::optional<std::string> pipelineText = readPipelineFile(argv[2]);
+    if (!pipelineText)
+    {
+        std::cerr << "pdg: unable to read resident pipeline " << argv[2]
+                  << '\n';
+        return 1;
+    }
+
+    try
+    {
+        DimensionRegistry dimensions;
+        const Plan plan = compilePipeline(*pipelineText, dimensions);
+        if (!statsDestination.empty())
+        {
+            const std::filesystem::path statsPath(statsDestination);
+            std::error_code error;
+            if (std::filesystem::is_symlink(
+                    std::filesystem::symlink_status(statsPath, error)))
+                throw pdal::pdal_error(
+                    "Resident stats output must not be a symbolic link.");
+            if (sameFilesystemPath(statsPath, argv[2]))
+                throw pdal::pdal_error(
+                    "Resident stats output aliases the pipeline definition.");
+            if (statsAliasesPipelineFile(plan, statsPath))
+                throw pdal::pdal_error(
+                    "Resident stats output aliases pipeline input or output.");
+        }
+
+        pdal::PipelineManager validation;
+        validation.setLog(pdal::Log::makeLog("PDAL", "devnull"));
+        std::istringstream originalPipeline(*pipelineText);
+        validation.readPipeline(originalPipeline);
+        if (!validation.hasReader())
+            throw pdal::pdal_error("Pipeline does not start with a reader.");
+        validation.prepare();
+        const std::size_t pointRecordBytes =
+            validation.pointTable().layout()->pointSize();
+
+        RuntimePlacementResult runtime;
+        const PlacementCalibrationProfile* profile = nullptr;
+        const std::optional<LasHeaderFacts> las = lasHeaderFacts(plan);
+        if (!las)
+            runtime.unavailableReason =
+                RuntimePlacementUnavailableReason::InvalidRuntimeFacts;
+        else
+        {
+            try
+            {
+                const std::vector<CudaDeviceSummary> devices = cudaDevices();
+                const std::string driver = nvidiaKernelDriverVersion();
+                if (!devices.empty() && !driver.empty())
+                {
+                    const CudaDeviceSummary& device = devices.front();
+                    const std::string capability =
+                        std::to_string(device.computeMajor) + "." +
+                        std::to_string(device.computeMinor);
+                    const std::string toolkit =
+                        formatCudaToolkitVersion(cudaCompiledToolkitVersion());
+                    profile = placementCalibrationFor(
+                        {.name = device.name,
+                         .computeCapability = capability,
+                         .driverVersion = driver,
+                         .cudaToolkitVersion = toolkit});
+                }
+            }
+            catch (const std::exception&)
+            {
+                profile = nullptr;
+            }
+            if (!profile)
+                runtime.unavailableReason =
+                    RuntimePlacementUnavailableReason::ProfileNotExact;
+            else
+            {
+                const std::size_t freeDeviceBytes =
+                    cudaCurrentDeviceFreeMemoryBytes();
+                RuntimePlacementFacts facts;
+                facts.inputPointCount = las->pointCount;
+                facts.inputRecordBytes = las->recordBytes;
+                facts.outputRecordBytes = DefaultLasOutputRecordBytes;
+                facts.fallbackRecordBytes = pointRecordBytes;
+                facts.tilePointCapacity = ResidentTilePoints;
+                facts.stageScratchBytes.assign(plan.stages().size(), 0U);
+                facts.stageAdditionalSynchronizations.assign(
+                    plan.stages().size(), 0U);
+                facts.deviceMemoryBudgetBytes =
+                    freeDeviceBytes - freeDeviceBytes / 4U;
+                runtime = buildRuntimePlacement(plan, facts, *profile);
+            }
+        }
+
+        ResidentPipelineRewrite rewrite;
+        if (runtime.available())
+            rewrite =
+                rewriteResidentPlacement(*pipelineText, plan, runtime.estimate);
+        else
+        {
+            rewrite.json = *pipelineText;
+            rewrite.executable = true;
+            rewrite.reason = "placement unavailable; original host pipeline";
+        }
+        if (!rewrite.executable)
+        {
+            rewrite.json = *pipelineText;
+            rewrite.selectedRegions.clear();
+            rewrite.selectedStageIds.clear();
+        }
+
+        ExecutionObservationScope observation;
+        pdal::PipelineManager manager(ResidentTilePoints);
+        manager.setLog(pdal::Log::makeLog("pdg resident", "stderr"));
+        std::istringstream executionPipeline(rewrite.json);
+        manager.readPipeline(executionPipeline);
+        if (!manager.hasReader())
+            throw pdal::pdal_error("Pipeline does not start with a reader.");
+        const pdal::PipelineManager::ExecResult execution =
+            manager.execute(pdal::ExecMode::Standard);
+        if (execution.m_mode == pdal::ExecMode::None)
+            throw pdal::pdal_error("Couldn't run resident pipeline.");
+        const ExecutionStatsSnapshot actual = observation.snapshot();
+
+        if (!statsDestination.empty() &&
+            !writeStats(statsDestination,
+                        statsJson(plan, runtime, profile, rewrite, actual)))
+            throw pdal::pdal_error("Can't write resident stats output.");
+        return 0;
+    }
+    catch (const std::exception& exception)
+    {
+        pdal::Utils::printError(exception.what());
+        return 1;
+    }
+}
+
+} // namespace pdg::cli

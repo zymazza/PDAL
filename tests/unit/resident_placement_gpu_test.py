@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Physical SM-89 V4/V7 process gates for explicit resident placement."""
+
+import argparse
+import filecmp
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+SKIP = 77
+GIB = 1024 * 1024 * 1024
+MAX_V4_SOURCE_BYTES = GIB
+
+
+def fused_chain():
+    return [
+        {
+            "type": "filters.assign",
+            "value": [
+                "Scratch = Intensity * 2 - 1",
+                ("Classification = 7 WHERE Scratch >= 1000 && "
+                 "ReturnNumber >= 1"),
+            ],
+        },
+        {
+            "type": "filters.ferry",
+            "dimensions": "Classification=>UserData",
+        },
+        {
+            "type": "filters.assign",
+            "value": [
+                "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+                ("ReturnNumber = UserData WHERE UserData >= 1 && "
+                 "UserData <= 15"),
+            ],
+        },
+    ]
+
+
+def write_pipeline(path, source, destination, mixed=False):
+    stages = [{"type": "readers.las", "filename": str(source)}]
+    stages.extend(fused_chain())
+    if mixed:
+        stages.append({"type": "filters.randomize", "seed": 17})
+        stages.extend(fused_chain())
+    stages.append({"type": "writers.las", "filename": str(destination)})
+    path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
+    return path
+
+
+def run(command):
+    return subprocess.run(command, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE)
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def assert_exact(candidate, oracle, candidate_output, oracle_output):
+    assert candidate.returncode == oracle.returncode == 0, (
+        candidate.returncode,
+        candidate.stderr,
+        oracle.returncode,
+        oracle.stderr,
+    )
+    assert candidate.stdout == oracle.stdout, (candidate.stdout, oracle.stdout)
+    assert candidate.stderr == oracle.stderr, (candidate.stderr, oracle.stderr)
+    assert filecmp.cmp(candidate_output, oracle_output, shallow=False), (
+        sha256(candidate_output),
+        sha256(oracle_output),
+    )
+
+
+def run_case(pdg, oracle, source, root, mixed):
+    candidate_output = root / "candidate.las"
+    oracle_output = root / "oracle.las"
+    stats_path = root / "stats.json"
+    candidate_pipeline = write_pipeline(
+        root / "candidate.json", source, candidate_output, mixed)
+    oracle_pipeline = write_pipeline(
+        root / "oracle.json", source, oracle_output, mixed)
+    candidate = run([str(pdg), "resident", str(candidate_pipeline),
+                     "--stats", str(stats_path)])
+    assert candidate.returncode == 0, candidate.stderr
+    stats = json.loads(stats_path.read_text(encoding="utf-8"))
+    return (candidate, stats, candidate_output, oracle_output,
+            oracle_pipeline)
+
+
+def exact_profile_or_skip(pdg, oracle, small_input, root):
+    candidate, stats, candidate_output, oracle_output, oracle_pipeline = (
+        run_case(pdg, oracle, small_input, root, False))
+    placement = stats["placement"]
+    if not placement["available"]:
+        assert placement["unavailable_reason"] == "profile_not_exact", stats
+        print("exact resident placement profile is unavailable", file=sys.stderr)
+        raise SystemExit(SKIP)
+    reference = run([str(oracle), "pipeline", str(oracle_pipeline)])
+    assert_exact(candidate, reference, candidate_output, oracle_output)
+    assert placement["choice"] == "host", placement
+    assert placement["selected_region_count"] == 0, placement
+    execution = stats["execution"]
+    assert execution["executor"] == "pdal_standard_host", execution
+    assert execution["selected_device_calibration_matches_executor"] is None
+    assert execution["selected_regions"] == [], execution
+    assert execution["observed_crossings"] == [], execution
+    assert execution["events"] == [], execution
+
+
+def las_point_count(path):
+    with path.open("rb") as stream:
+        header = stream.read(375)
+    assert len(header) >= 227 and header[:4] == b"LASF", path
+    major, minor = header[24], header[25]
+    assert major == 1 and minor <= 4, (major, minor)
+    if minor >= 4:
+        assert len(header) >= 375
+        return struct.unpack_from("<Q", header, 247)[0]
+    return struct.unpack_from("<I", header, 107)[0]
+
+
+def linux_memory_bytes():
+    values = {}
+    for line in pathlib.Path("/proc/meminfo").read_text(
+            encoding="utf-8").splitlines():
+        name, value = line.split(":", 1)
+        values[name] = int(value.strip().split()[0]) * 1024
+    return values
+
+
+def preflight_large_case(source, destination_root):
+    memory = linux_memory_bytes()
+    if memory["MemAvailable"] < 8 * GIB:
+        print(f"V4 skipped: MemAvailable={memory['MemAvailable']}",
+              file=sys.stderr)
+        raise SystemExit(SKIP)
+    required_disk = 2 * source.stat().st_size + GIB
+    free_disk = shutil.disk_usage(destination_root).free
+    if free_disk < required_disk:
+        print(f"V4 skipped: free_disk={free_disk}, required={required_disk}",
+              file=sys.stderr)
+        raise SystemExit(SKIP)
+    query = run(["nvidia-smi", "--query-gpu=memory.free",
+                 "--format=csv,noheader,nounits"])
+    if query.returncode != 0:
+        print("V4 skipped: NVIDIA memory query failed", file=sys.stderr)
+        raise SystemExit(SKIP)
+    free_vram_mib = int(query.stdout.splitlines()[0].strip())
+    if free_vram_mib < 2048:
+        print(f"V4 skipped: free_vram_mib={free_vram_mib}", file=sys.stderr)
+        raise SystemExit(SKIP)
+    return memory["SwapTotal"] - memory["SwapFree"]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=("v4", "v7"))
+    parser.add_argument("pdg", type=pathlib.Path)
+    parser.add_argument("oracle", type=pathlib.Path)
+    parser.add_argument("small_input", type=pathlib.Path)
+    args = parser.parse_args()
+
+    with tempfile.TemporaryDirectory(
+            prefix=f"pdg-resident-{args.mode}-") as temporary:
+        root = pathlib.Path(temporary)
+        probe = root / "profile-probe"
+        probe.mkdir()
+        exact_profile_or_skip(
+            args.pdg, args.oracle, args.small_input.resolve(), probe)
+        if args.mode == "v7":
+            return 0
+
+        configured = os.environ.get("PDG_LOCAL_LAS_FILE")
+        if not configured:
+            print("set PDG_LOCAL_LAS_FILE for the V4 physical gate",
+                  file=sys.stderr)
+            return SKIP
+        large_input = pathlib.Path(configured).resolve()
+        if not large_input.is_file() or large_input.suffix.lower() != ".las":
+            raise AssertionError("PDG_LOCAL_LAS_FILE must name an uncompressed LAS")
+        if large_input.stat().st_size > MAX_V4_SOURCE_BYTES:
+            print(
+                f"V4 skipped: source_bytes={large_input.stat().st_size}, "
+                f"maximum={MAX_V4_SOURCE_BYTES}",
+                file=sys.stderr,
+            )
+            return SKIP
+        assert las_point_count(large_input) >= 16_000_000, large_input
+        expected_hash = os.environ.get("PDG_LOCAL_LAS_SHA256")
+        if not expected_hash:
+            print("set PDG_LOCAL_LAS_SHA256 for reproducible V4 evidence",
+                  file=sys.stderr)
+            return SKIP
+        actual_hash = sha256(large_input)
+        assert actual_hash == expected_hash.lower(), (
+            large_input, actual_hash, expected_hash)
+        swap_used_before = preflight_large_case(large_input, root)
+
+        mixed = root / "mixed"
+        mixed.mkdir()
+        candidate, stats, candidate_output, oracle_output, oracle_pipeline = (
+            run_case(args.pdg, args.oracle, large_input, mixed, True))
+        placement = stats["placement"]
+        assert placement["available"] is True, placement
+        assert placement["choice"] == "device", placement
+        assert placement["selected_region_count"] == 2, placement
+        assert [region["selected"] for region in placement["regions"]] == [
+            True, True]
+        fallback = [boundary for boundary in placement["planned_boundaries"]
+                    if boundary["fallback"]]
+        assert [boundary["kind"] for boundary in fallback] == [
+            "spill", "upload"]
+
+        execution = stats["execution"]
+        assert execution["executor"] == "pdal_point_program_wrapper", execution
+        assert (
+            execution["selected_device_calibration_matches_executor"] is False
+        ), execution
+        assert execution["rewrite_executable"] is True, execution
+        assert execution["selected_regions"] == [0, 1], execution
+        assert [boundary["kind"] for boundary in
+                execution["observed_crossings"]] == ["spill", "upload"]
+        assert all(boundary["bytes"] > 0 for boundary in
+                   execution["observed_crossings"])
+        assert all(
+            boundary["evidence"] == "inferred_from_region_transfers"
+            for boundary in execution["observed_crossings"]
+        )
+        totals = execution["totals"]
+        assert totals["device_region_begin"]["count"] == 2, totals
+        assert totals["device_region_end"]["count"] == 2, totals
+        assert totals["host_to_device"]["bytes"] > 0, totals
+        assert totals["device_to_host"]["bytes"] > 0, totals
+        assert totals["fallback_boundary"]["count"] == 0, totals
+
+        reference = run([str(args.oracle), "pipeline", str(oracle_pipeline)])
+        assert_exact(candidate, reference, candidate_output, oracle_output)
+        memory_after = linux_memory_bytes()
+        swap_used_after = memory_after["SwapTotal"] - memory_after["SwapFree"]
+        assert swap_used_after <= swap_used_before + 256 * 1024 * 1024, (
+            swap_used_before, swap_used_after)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

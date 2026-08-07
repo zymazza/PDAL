@@ -46,7 +46,7 @@ TEST(PipelinePlan, CompilesNativeFerryDagAndResourceSummary)
     EXPECT_EQ(stages[2].inputs, std::vector<std::size_t>({1}));
     EXPECT_EQ(stages[1].descriptor.kind, pdg::StageKind::Pointwise);
     EXPECT_EQ(stages[1].preferredResidency, pdg::MemoryKind::Device);
-    EXPECT_EQ(stages[1].descriptor.placementModel, "fused-point-program");
+    EXPECT_TRUE(stages[1].descriptor.placementModel.empty());
 
     const auto& ferry = std::get<pdg::FerryProgram>(stages[1].payload);
     ASSERT_EQ(ferry.copies.size(), 2U);
@@ -122,10 +122,8 @@ TEST(PipelinePlan, DeclaresAndAssemblesDescriptorOwnedFusion)
     const pdg::FusionSemantics& assign = plan.stages()[1].descriptor.fusion;
     const pdg::FusionSemantics& ferry = plan.stages()[2].descriptor.fusion;
     const pdg::FusionSemantics& writer = plan.stages()[3].descriptor.fusion;
-    EXPECT_EQ(plan.stages()[1].descriptor.placementModel,
-              "fused-point-program");
-    EXPECT_EQ(plan.stages()[2].descriptor.placementModel,
-              "fused-point-program");
+    EXPECT_EQ(plan.stages()[1].descriptor.placementModel, "point-program");
+    EXPECT_TRUE(plan.stages()[2].descriptor.placementModel.empty());
     EXPECT_TRUE(reader.acceptsFusedEpilogue);
     EXPECT_FALSE(reader.acceptsFusedPrologue);
     EXPECT_TRUE(writer.acceptsFusedPrologue);
@@ -1531,6 +1529,26 @@ TEST(PipelinePlan, CompilesCovarianceFeaturesOnTheSharedKnnIndex)
                   pdg::MemoryKind::Host)
             << unsupported;
     }
+}
+
+TEST(PipelinePlan, RandomizeDeclaresCardinalityAcrossHostBoundary)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.assign","value":"Classification = 7"},
+             {"type":"filters.randomize","seed":17},
+             {"type":"filters.assign","value":"UserData = 3"},
+             "out.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 5U);
+    EXPECT_FALSE(plan.stages()[2].native);
+    EXPECT_EQ(plan.stages()[2].preferredResidency, pdg::MemoryKind::Host);
+    EXPECT_TRUE(plan.stages()[2].descriptor.fusion.cardinalityPreserving);
+    EXPECT_FALSE(plan.stages()[2].descriptor.preservesOrder);
+    EXPECT_EQ(plan.summary().residentRegions, 2U);
+    EXPECT_EQ(plan.summary().fallbackBoundaries, 2U);
 }
 
 TEST(PipelinePlan, ResolvesExplicitInputsAndRejectsInvalidPipelines)

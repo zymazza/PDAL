@@ -46,6 +46,17 @@ with tempfile.TemporaryDirectory(prefix="pdg-dispatch-") as temp:
     assert result.returncode == 0, result.stderr
     assert log.read_text().startswith("engine|pipeline "), log.read_text()
 
+    # The explicit PDG-only resident command always belongs to the engine,
+    # even when its pipeline would otherwise be opaque to the thin launcher.
+    log.unlink()
+    resident = root / "resident.json"
+    resident.write_text(opaque)
+    result = subprocess.run([str(pdg), "resident", str(resident), "--stats",
+                             str(root / "stats.json")], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|resident "), log.read_text()
+
     # Ambiguous CLI options must remain in-engine rather than direct-oracle.
     log.unlink()
     result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),

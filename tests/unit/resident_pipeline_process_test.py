@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Process smoke for the explicit resident command and stats boundary."""
+
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+
+PDG, ORACLE, INPUT = map(pathlib.Path, sys.argv[1:4])
+
+
+def pipeline(path: pathlib.Path, output: pathlib.Path,
+             reader_options=None, writer_options=None,
+             source: pathlib.Path = INPUT) -> pathlib.Path:
+    reader = {"type": "readers.las", "filename": str(source)}
+    if reader_options:
+        reader.update(reader_options)
+    writer = {"type": "writers.las", "filename": str(output)}
+    if writer_options:
+        writer.update(writer_options)
+    document = {
+        "pipeline": [
+            reader,
+            {"type": "filters.assign", "value": "Classification = 7"},
+            {
+                "type": "filters.ferry",
+                "dimensions": "Classification=>UserData",
+            },
+            writer,
+        ]
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
+with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
+    root = pathlib.Path(temp)
+    candidate_dir = root / "candidate"
+    oracle_dir = root / "oracle"
+    plain_dir = root / "plain"
+    candidate_dir.mkdir()
+    oracle_dir.mkdir()
+    plain_dir.mkdir()
+
+    candidate_output = candidate_dir / "out.las"
+    oracle_output = oracle_dir / "out.las"
+    plain_output = plain_dir / "out.las"
+    stats = candidate_dir / "stats.json"
+
+    candidate = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(candidate_dir / "pipeline.json", candidate_output)),
+         "--stats", str(stats)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    oracle = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(pipeline(oracle_dir / "pipeline.json", oracle_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert candidate.returncode == oracle.returncode == 0, (
+        candidate.stderr,
+        oracle.stderr,
+    )
+    assert candidate_output.read_bytes() == oracle_output.read_bytes()
+
+    report = json.loads(stats.read_text(encoding="utf-8"))
+    assert report["schema"] == "pdg-resident-stats-v1"
+    assert report["placement"]["available"] is False
+    assert report["placement"]["unavailable_reason"] == "profile_not_exact"
+    assert report["execution"]["executor"] == "pdal_standard_host"
+    assert (
+        report["execution"]["selected_device_calibration_matches_executor"]
+        is None
+    )
+    assert report["execution"]["selected_regions"] == []
+    assert report["execution"]["observed_crossings"] == []
+    assert report["execution"]["events"] == []
+
+    plain = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(plain_dir / "pipeline.json", plain_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert plain.returncode == 0, plain.stderr
+    assert plain_output.read_bytes() == oracle_output.read_bytes()
+    assert plain.stdout == candidate.stdout == ""
+    assert plain.stderr == candidate.stderr == oracle.stderr
+
+    # Stats are a separate artifact. Reject both lexical and symlink-equivalent
+    # aliases before the pipeline can create or replace its point output.
+    alias_output = candidate_dir / "alias.las"
+    alias = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(candidate_dir / "alias.json", alias_output)),
+         "--stats", f"{candidate_dir}/./alias.las"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert alias.returncode != 0, alias
+    assert "stats output aliases pipeline input or output" in alias.stderr
+    assert not alias_output.exists()
+
+    alias_parent = root / "candidate-link"
+    alias_parent.symlink_to(candidate_dir, target_is_directory=True)
+    symlink_output = candidate_dir / "symlink-alias.las"
+    symlink_alias = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(candidate_dir / "symlink-alias.json", symlink_output)),
+         "--stats", str(alias_parent / "symlink-alias.las")],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert symlink_alias.returncode != 0, symlink_alias
+    assert ("stats output aliases pipeline input or output" in
+            symlink_alias.stderr)
+    assert not symlink_output.exists()
+
+    # Stdout may itself be a PDAL data sink. Keep diagnostics out of that
+    # byte stream by requiring a real stats file.
+    stdout_output = candidate_dir / "stdout-stats.las"
+    stdout_stats = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(candidate_dir / "stdout-stats.json", stdout_output)),
+         "--stats", "-"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert stdout_stats.returncode != 0, stdout_stats
+    assert "--stats requires a file path" in stdout_stats.stderr
+    assert not stdout_output.exists()
+
+    # Reader aliases are equally destructive because stats are written after
+    # execution. Exercise the guard on a disposable copy of the fixture.
+    alias_input = candidate_dir / "alias-input.las"
+    alias_input.write_bytes(INPUT.read_bytes())
+    original_input = alias_input.read_bytes()
+    input_alias_output = candidate_dir / "input-alias-output.las"
+    input_alias = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(candidate_dir / "input-alias.json",
+                      input_alias_output, source=alias_input)),
+         "--stats", str(alias_input)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert input_alias.returncode != 0, input_alias
+    assert ("stats output aliases pipeline input or output" in
+            input_alias.stderr)
+    assert alias_input.read_bytes() == original_input
+    assert not input_alias_output.exists()
+
+    # A configured reader is intentionally outside the header-only runtime
+    # cardinality probe. It must fail placement closed before profile lookup,
+    # while the untouched host pipeline retains exact reader semantics.
+    limited_candidate = candidate_dir / "limited.las"
+    limited_oracle = oracle_dir / "limited.las"
+    limited_stats = candidate_dir / "limited-stats.json"
+    limited = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(candidate_dir / "limited.json", limited_candidate,
+                      {"count": 1})),
+         "--stats", str(limited_stats)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    limited_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(pipeline(oracle_dir / "limited.json", limited_oracle,
+                      {"count": 1}))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert limited.returncode == limited_reference.returncode == 0, (
+        limited.stderr,
+        limited_reference.stderr,
+    )
+    assert limited_candidate.read_bytes() == limited_oracle.read_bytes()
+    limited_report = json.loads(limited_stats.read_text(encoding="utf-8"))
+    assert limited_report["placement"]["available"] is False
+    assert (limited_report["placement"]["unavailable_reason"] ==
+            "invalid_runtime_facts")
+    assert limited_report["execution"]["events"] == []
+
+    # Writer options change the packed output layout and are not represented
+    # by the default-format calibration. Keep them on the exact host pipeline.
+    extras_candidate = candidate_dir / "extras.las"
+    extras_oracle = oracle_dir / "extras.las"
+    extras_stats = candidate_dir / "extras-stats.json"
+    extras = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(candidate_dir / "extras.json", extras_candidate,
+                      writer_options={"extra_dims": "all"})),
+         "--stats", str(extras_stats)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    extras_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(pipeline(oracle_dir / "extras.json", extras_oracle,
+                      writer_options={"extra_dims": "all"}))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert extras.returncode == extras_reference.returncode == 0, (
+        extras.stderr,
+        extras_reference.stderr,
+    )
+    assert extras_candidate.read_bytes() == extras_oracle.read_bytes()
+    extras_report = json.loads(extras_stats.read_text(encoding="utf-8"))
+    assert extras_report["placement"]["available"] is False
+    assert (extras_report["placement"]["unavailable_reason"] ==
+            "invalid_runtime_facts")
+    assert extras_report["execution"]["events"] == []

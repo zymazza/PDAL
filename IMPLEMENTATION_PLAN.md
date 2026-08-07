@@ -548,6 +548,43 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
 Exit: all P1 artifacts match the oracle; fused pointwise chains reach 70% of
 applicable DRAM roofline on the reference GPU or carry a decision record.
 
+## P1.5 — Resident execution
+
+Status: in progress and the exclusive architecture milestone before P2 breadth
+resumes. D0050 freezes new stage-local CUDA ports. D0051 accepts the D1
+planner/allocator liveness contract, D0052 accepts only the first
+cardinality-preserving D2 fusion slice, D0053 fixes two lanes for every
+implemented D3 scheduler class, and D0054/D0055 retain 52/52 measured-winner
+accuracy for the frozen D4 calibration matrix. None of those checkpoints
+closes P1.5.
+
+D0056 adds a production-default-off `pdg resident` integration observer. The
+exact-profile V7 negative control passes. A bounded V4-shaped process probe
+selects two point-program wrappers around an unsupported `filters.randomize`
+stage and remains byte-identical to pinned PDAL, but its crossings are inferred
+from stage-local wrapper transfers. The wrapper does not consume the D1
+allocation schedule or D3 two-lane executor and is not the direct fused-LAS
+executor calibrated by B0005. Therefore D4, V4/E2, and executable calibrated
+placement remain open; the ordinary `pipeline` command is unchanged.
+
+Immediate next slice, test first:
+
+1. Route one selected terminal `readers.las` → assign/ferry region →
+   `writers.las` through the existing B0005 direct fused executor without
+   changing normal pipeline selection.
+2. Supply the planner's D1 VRAM budget and D0053 fixed two-lane request to that
+   executor, return its active-lane/peak/reuse schedule, and report it in
+   `--stats`.
+3. Fail closed before publication for every other topology, layout, profile,
+   program, memory, or output case; retain atomic no-overwrite publication.
+4. Prove exact stdout, stderr, exit status, and output bytes against pinned
+   PDAL on a hash-registered local LAS above the calibrated threshold.
+
+After that bridge, implement resumable planner-owned device batches and real
+host-boundary spill/upload, then complete V1's cardinality-changing expression
+case, V2, V3, V4, V5, V6, E1–E4, E6, E7, and B1/B2. No catalog-wide stage port
+may bypass this interface.
+
 ## P2 — Shared spatial engine and feature family
 
 Status: in progress. The persistent uniform-grid foundation, exact bulk radius

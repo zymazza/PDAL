@@ -23,6 +23,7 @@ enum class RuntimePlacementUnavailableReason
     NonCardinalityPreservingStage,
     MissingCalibrationModel,
     MixedCalibrationModels,
+    OutsideCalibrationEnvelope,
     UnknownCalibrationModel,
     NoDeviceCandidate,
     EvaluationFailed
@@ -60,14 +61,15 @@ struct RuntimePlacementResult
     }
 };
 
-// Builds the only request shape the present resident executor can consume:
-// one ordered reader-to-writer chain with exact unchanged cardinality through
-// every filter.  profile must be the exact core profile returned by
-// placementCalibrationFor(), not a caller copy or a partial hardware match.
-// All failures are returned as typed unavailable results and imply host
-// execution; this function does not select or launch CUDA work.
-[[nodiscard]] RuntimePlacementResult buildRuntimePlacement(
-    const Plan& plan, const RuntimePlacementFacts& facts,
-    const PlacementCalibrationProfile& profile);
+// Builds the first bounded runtime request shape: one ordered reader-to-writer
+// chain with exact unchanged cardinality through every filter. profile must be
+// the exact core profile returned by placementCalibrationFor(), not a caller
+// copy or a partial hardware match. This adapter evaluates the calibrated
+// model but does not certify that a caller's executor matches that calibration.
+// All failures are typed and imply host execution; this function never launches
+// CUDA work.
+[[nodiscard]] RuntimePlacementResult
+buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
+                      const PlacementCalibrationProfile& profile);
 
 } // namespace pdg

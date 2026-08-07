@@ -19,6 +19,45 @@ void executeFerryDevice(PointBatch& batch, const FerryProgram& program);
 
 namespace
 {
+DimensionType resolveDimensionType(DimensionType first,
+                                   DimensionType second) noexcept
+{
+    if (first == DimensionType::None)
+        return second;
+    if (second == DimensionType::None || first == second)
+        return first;
+
+    const auto category = [](DimensionType type)
+    { return static_cast<std::uint16_t>(type) & 0xf00U; };
+    if (category(first) == category(second))
+        return dimensionTypeSize(first) >= dimensionTypeSize(second) ? first
+                                                                     : second;
+    if (isFloating(first))
+        return first;
+    if (isFloating(second))
+        return second;
+
+    constexpr std::uint16_t UnsignedCategory = 0x200U;
+    if (category(first) == UnsignedCategory &&
+        dimensionTypeSize(first) < dimensionTypeSize(second))
+        return second;
+    if (category(second) == UnsignedCategory &&
+        dimensionTypeSize(second) < dimensionTypeSize(first))
+        return first;
+
+    switch ((std::max)(dimensionTypeSize(first), dimensionTypeSize(second)))
+    {
+    case 1:
+        return DimensionType::Signed16;
+    case 2:
+        return DimensionType::Signed32;
+    case 4:
+        return DimensionType::Signed64;
+    default:
+        return DimensionType::Double;
+    }
+}
+
 int coordinateAxis(DimensionId id) noexcept
 {
     if (id == DimensionId(StandardDimension::X))
@@ -194,6 +233,26 @@ void executeHostRange(PointBatch& batch, const std::vector<Binding>& bindings,
     }
 }
 } // unnamed namespace
+
+bool ferrySupportsExactPointProgram(
+    const FerryProgram& program, const DimensionRegistry& dimensions) noexcept
+{
+    for (const FerryCopy& copy : program.copies)
+    {
+        if (!copy.hasSource)
+            return false;
+        const DimensionDefinition* source = dimensions.find(copy.source);
+        const DimensionDefinition* destination =
+            dimensions.find(copy.destination);
+        if (!source || !destination)
+            return false;
+        if (!copy.destinationCreated &&
+            resolveDimensionType(source->type, destination->type) !=
+                destination->type)
+            return false;
+    }
+    return true;
+}
 
 void executeFerry(PointBatch& batch, const FerryProgram& program,
                   std::size_t maximumHostWorkers)

@@ -1965,7 +1965,9 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload =
                     compileFerry(node, dimensions, stage.descriptor);
-                stage.descriptor.placementModel = "fused-point-program";
+                if (ferrySupportsExactPointProgram(
+                        std::get<FerryProgram>(stage.payload), dimensions))
+                    stage.descriptor.placementModel = "point-program";
                 stage.native = true;
             }
             else
@@ -1985,7 +1987,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                         std::get<AssignProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;
-                stage.descriptor.placementModel = "fused-point-program";
+                stage.descriptor.placementModel = "point-program";
                 stage.native = true;
             }
             else
@@ -2010,7 +2012,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                         std::get<PredicateProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;
-                stage.descriptor.placementModel = "fused-point-program";
+                stage.descriptor.placementModel = "point-program";
                 stage.native = true;
             }
             else
@@ -2789,6 +2791,18 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.preferredResidency = MemoryKind::Host;
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
             }
+        }
+        else if (type == "filters.randomize")
+        {
+            // Keep the original PDAL host implementation. Its point-order
+            // mutation is an explicit residency boundary, while its known
+            // one-view cardinality contract lets the runtime placement model
+            // propagate exact counts to a later independent device region.
+            stage.descriptor.kind = StageKind::Cpu;
+            stage.descriptor.preservesOrder = false;
+            stage.descriptor.fusion.cardinalityPreserving = true;
+            stage.preferredResidency = MemoryKind::Host;
+            stage.payload = FallbackStagePlan{sourceNode.dump()};
         }
         else
         {

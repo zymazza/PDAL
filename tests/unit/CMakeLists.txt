@@ -22,6 +22,7 @@ add_executable(pdg_unit_tests
     partition_test.cpp
     plan_test.cpp
     point_batch_test.cpp
+    resident_pipeline_test.cpp
     runtime_placement_test.cpp
     spatial_tile_test.cpp
     spatial_index_test.cpp
@@ -87,3 +88,27 @@ add_test(NAME pdg_dispatcher_process_boundary
         $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdg_engine> $<TARGET_FILE:pdal>)
 set_tests_properties(pdg_dispatcher_process_boundary
     PROPERTIES LABELS "pdg;unit;dispatcher;process")
+add_test(NAME pdg_resident_pipeline_process
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/resident_pipeline_process_test.py
+        $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>
+        ${PROJECT_SOURCE_DIR}/test/data/las/simple.las)
+set_tests_properties(pdg_resident_pipeline_process
+    PROPERTIES LABELS "pdg;unit;resident;process")
+
+if(PDG_ENABLE_CUDA)
+    foreach(validation IN ITEMS v7 v4)
+        add_test(NAME pdg_resident_placement_${validation}_gpu
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/resident_placement_gpu_test.py
+                ${validation}
+                $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>
+                ${PROJECT_SOURCE_DIR}/test/data/las/simple.las)
+        set_tests_properties(pdg_resident_placement_${validation}_gpu
+            PROPERTIES
+                LABELS "pdg;resident;process;differential;cuda;gpu;exact;${validation}"
+                RUN_SERIAL TRUE
+                SKIP_RETURN_CODE 77
+                TIMEOUT 300)
+    endforeach()
+endif()

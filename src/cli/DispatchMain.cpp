@@ -138,7 +138,8 @@ bool commandRequiresEngine(int argc, char** argv)
     if (argc < 2)
         return false;
     const std::string_view command(argv[1]);
-    if (command == "version" || command == "doctor" || command == "translate")
+    if (command == "version" || command == "doctor" || command == "resident" ||
+        command == "translate")
         return true;
     if (command != "pipeline")
         return false;

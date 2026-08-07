@@ -1067,9 +1067,7 @@ declared by descriptors, charged only at a spill, and included in peak memory.
 
 B0011/D0054 record 52/52 correct calls after the initially observed small
 approximate-coplanar miss added a fail-closed lower calibration envelope. That
-passes E5 for the frozen matrix but does not close D4: V4 must still exercise
-and report an actual unsupported-stage boundary, and V7 must prove an
-option-free small host decision in a complete process. Calibration rows remain
+passes E5 for the frozen matrix but does not close D4. Calibration rows remain
 B3 and never qualify a stage.
 
 D0055 moves that same calibration into the core and applies one measured
@@ -1088,9 +1086,38 @@ toll, one memory-infeasible region beside one selected region, unknown/missing
 calibration, and branch rejection. The current executor owns only linear
 single-reader graphs, so a shared producer must fail closed even though the D1
 lifetime model remains branch-safe. These are model-core tests, not V4 or V7:
-closure still requires runtime request construction, execution that honors the
-decision, `--stats` predictions and observed crossings, and complete-process
+closure still requires an executor whose implementation matches its calibrated
+model, `--stats` predictions and materialized crossings, and complete-process
 artifacts.
+
+D0056 adds the explicit, production-default-off
+`pdg resident PIPELINE --stats FILE` process observer. On an exact profile it
+builds runtime facts, evaluates the core placement model, and either preserves
+the host pipeline or forces selected point-program wrappers to execute CUDA.
+Unknown profiles, configured reader/writer layouts, unsafe ferry mappings,
+unmeasured program shapes, non-linear topology, and unsupported selected
+regions fail closed. Stats files may not alias the pipeline, reader, or writer,
+and stdout is never used for stats.
+
+The schema reports `planned_boundaries` separately from
+`observed_crossings`. An observed crossing marked
+`inferred_from_region_transfers` is derived from the D2H total of one wrapper
+and H2D total of the next; it is not evidence of a planner-owned full-record
+D1 spill/upload. The schema also reports the selected executor and whether the
+device calibration matches it. The current selected executor is
+`pdal_point_program_wrapper`, for which that flag is false: B0005 calibrated
+the direct fused-LAS two-lane executor, whereas the wrapper performs CPU
+gather/scatter and one-stream per-tile transfers.
+
+The physical V7 test is complete for the exact SM-89 profile: the small input
+selects host, emits no CUDA events, and is byte-identical to the oracle. The
+bounded V4-shaped test is hash-pinned, capped at a 1 GiB source, preflights
+RAM/disk/VRAM, limits swap growth, and proves exact forced-wrapper execution
+around `filters.randomize`. It does not satisfy V4/E2 or extend E5 because it
+does not retain planner-owned storage across that host boundary and has no B2
+winner measurement. The next process differential must select the actual
+B0005 direct executor, consume the D1 budget and D3 two-lane schedule, and
+report that schedule before calibrated execution can be claimed.
 
 ## NVIDIA architecture qualification
 

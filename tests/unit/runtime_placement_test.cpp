@@ -8,6 +8,16 @@
 
 namespace
 {
+constexpr std::string_view FusedPointProgramPipeline = R"(["in.las",
+  {"type":"filters.assign","value":[
+    "Scratch = Intensity * 2 - 1",
+    "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+  {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+  {"type":"filters.assign","value":[
+    "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+    "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+  "out.las"])";
+
 const pdg::PlacementCalibrationProfile& sm89Profile()
 {
     const pdg::PlacementCalibrationProfile* profile =
@@ -38,12 +48,8 @@ pdg::RuntimePlacementFacts factsFor(const pdg::Plan& plan,
 TEST(RuntimePlacement, BuildsFusedPointProgramRequestFromExactFacts)
 {
     pdg::DimensionRegistry dimensions;
-    const pdg::Plan plan = pdg::compilePipeline(
-        R"(["in.las",
-             {"type":"filters.assign","value":"Tmp = Intensity * 2"},
-             {"type":"filters.ferry","dimensions":"Tmp=>Classification"},
-             "out.las"])",
-        dimensions);
+    const pdg::Plan plan =
+        pdg::compilePipeline(FusedPointProgramPipeline, dimensions);
     pdg::RuntimePlacementFacts facts = factsFor(plan, 20'000'000U);
     facts.tilePointCapacity = 131'072U;
 
@@ -52,7 +58,8 @@ TEST(RuntimePlacement, BuildsFusedPointProgramRequestFromExactFacts)
     ASSERT_TRUE(result.available());
     ASSERT_EQ(result.regionCalibrations.size(), 1U);
     EXPECT_EQ(result.regionCalibrations[0].model, "fused-point-program");
-    ASSERT_EQ(result.request.stageInputPointCounts.size(), plan.stages().size());
+    ASSERT_EQ(result.request.stageInputPointCounts.size(),
+              plan.stages().size());
     EXPECT_EQ(result.request.stageInputPointCounts[0], 0U);
     EXPECT_EQ(result.request.stageOutputPointCounts[0], facts.inputPointCount);
     for (std::size_t index = 1U; index < plan.stages().size(); ++index)
@@ -65,9 +72,8 @@ TEST(RuntimePlacement, BuildsFusedPointProgramRequestFromExactFacts)
                   facts.tilePointCapacity);
     }
     EXPECT_TRUE(result.request.stageCosts[1].calibrated);
-    EXPECT_TRUE(result.request.stageCosts[2].calibrated);
-    EXPECT_DOUBLE_EQ(result.request.stageCosts[2].hostNanosecondsPerPoint,
-                     0.0);
+    EXPECT_TRUE(result.request.stageCosts[3].calibrated);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[3].hostNanosecondsPerPoint, 0.0);
 }
 
 TEST(RuntimePlacement, UsesDescriptorDeclaredApproximateCoplanarModel)
@@ -85,6 +91,107 @@ TEST(RuntimePlacement, UsesDescriptorDeclaredApproximateCoplanarModel)
     EXPECT_EQ(result.request.stageCosts[1].minimumDevicePointCount, 131'072U);
 }
 
+TEST(RuntimePlacement, SmallPointProgramIsTheHostNegativeControl)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan =
+        pdg::compilePipeline(FusedPointProgramPipeline, dimensions);
+    const pdg::RuntimePlacementResult result =
+        pdg::buildRuntimePlacement(plan, factsFor(plan, 1000U), sm89Profile());
+    ASSERT_TRUE(result.available());
+    EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(result.estimate.selectedRegionCount, 0U);
+    EXPECT_TRUE(result.estimate.reason ==
+                    pdg::PlacementReason::HostFasterOrEqual ||
+                result.estimate.reason ==
+                    pdg::PlacementReason::SharedDeviceTollNotAmortized);
+}
+
+TEST(RuntimePlacement, SelectsRegionsAcrossKnownRandomizeHostBoundary)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry",
+               "dimensions":"Classification=>UserData"},
+             {"type":"filters.assign","value":[
+               "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+               "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+             {"type":"filters.randomize","seed":17},
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry",
+               "dimensions":"Classification=>UserData"},
+             {"type":"filters.assign","value":[
+               "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+               "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+             "out.las"])",
+        dimensions);
+    const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 20'000'000U), sm89Profile());
+    ASSERT_TRUE(result.available());
+    ASSERT_EQ(result.regionCalibrations.size(), 2U);
+    EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(result.estimate.selectedRegionCount, 2U);
+    EXPECT_TRUE(result.estimate.regions[0].selected);
+    EXPECT_TRUE(result.estimate.regions[1].selected);
+}
+
+TEST(RuntimePlacement, UsesSimpleFerryModelAndRejectsUnmeasuredPointProgram)
+{
+    pdg::DimensionRegistry ferryDimensions;
+    const pdg::Plan ferry = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.ferry",
+             "dimensions":"Intensity=>PointSourceId"}, "out.las"])",
+        ferryDimensions);
+    const pdg::RuntimePlacementResult ferryResult = pdg::buildRuntimePlacement(
+        ferry, factsFor(ferry, 20'000'000U), sm89Profile());
+    ASSERT_TRUE(ferryResult.available());
+    ASSERT_EQ(ferryResult.regionCalibrations.size(), 1U);
+    EXPECT_EQ(ferryResult.regionCalibrations[0].model, "simple-ferry");
+    EXPECT_EQ(ferryResult.estimate.choice, pdg::PlacementChoice::Host);
+
+    pdg::DimensionRegistry assignDimensions;
+    const pdg::Plan assign = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.assign",
+             "value":"Classification = 7"}, "out.las"])",
+        assignDimensions);
+    const pdg::RuntimePlacementResult assignResult = pdg::buildRuntimePlacement(
+        assign, factsFor(assign, 20'000'000U), sm89Profile());
+    EXPECT_FALSE(assignResult.available());
+    EXPECT_EQ(
+        assignResult.unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+}
+
+TEST(RuntimePlacement, RejectsPointProgramBeyondSingleLaunchEnvelope)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.assign","value":[
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3",
+             "Classification = Classification + 1 + 2 + 3"]},
+             "out.las"])",
+        dimensions);
+    const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 20'000'000U), sm89Profile());
+    EXPECT_FALSE(result.available());
+    EXPECT_EQ(
+        result.unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+}
+
 TEST(RuntimePlacement, RejectsNonCardinalityPreservingFilterBeforeEvaluation)
 {
     pdg::DimensionRegistry dimensions;
@@ -95,8 +202,9 @@ TEST(RuntimePlacement, RejectsNonCardinalityPreservingFilterBeforeEvaluation)
     const pdg::RuntimePlacementResult result =
         pdg::buildRuntimePlacement(plan, factsFor(plan, 1000U), sm89Profile());
     EXPECT_FALSE(result.available());
-    EXPECT_EQ(result.unavailableReason,
-              pdg::RuntimePlacementUnavailableReason::NonCardinalityPreservingStage);
+    EXPECT_EQ(
+        result.unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::NonCardinalityPreservingStage);
 }
 
 TEST(RuntimePlacement, RejectsMissingAndMixedDescriptorModels)
@@ -122,9 +230,8 @@ TEST(RuntimePlacement, RejectsMissingAndMixedDescriptorModels)
     std::vector<pdg::PlannedStage> stages = base.stages();
     stages[2].descriptor.placementModel = "approximatecoplanar";
     const pdg::Plan mixed(std::move(stages), base.summary());
-    const pdg::RuntimePlacementResult mixedResult =
-        pdg::buildRuntimePlacement(mixed, factsFor(mixed, 1000U),
-                                   sm89Profile());
+    const pdg::RuntimePlacementResult mixedResult = pdg::buildRuntimePlacement(
+        mixed, factsFor(mixed, 1000U), sm89Profile());
     EXPECT_FALSE(mixedResult.available());
     EXPECT_EQ(mixedResult.unavailableReason,
               pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels);

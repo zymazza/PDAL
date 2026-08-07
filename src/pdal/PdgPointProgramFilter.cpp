@@ -1,6 +1,7 @@
 #include <pdg/Compaction.hpp>
 #include <pdg/Cuda.hpp>
 #include <pdg/Dimension.hpp>
+#include <pdg/ExecutionStats.hpp>
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PackedPointBatch.hpp>
@@ -118,47 +119,6 @@ Dimension::Type toPdalType(pdg::DimensionType type)
     return Dimension::Type::None;
 }
 
-pdg::DimensionType resolvePdgType(pdg::DimensionType first,
-                                  pdg::DimensionType second)
-{
-    if (first == pdg::DimensionType::None)
-        return second;
-    if (second == pdg::DimensionType::None || first == second)
-        return first;
-
-    const auto category = [](pdg::DimensionType type)
-    { return static_cast<std::uint16_t>(type) & 0xf00U; };
-    if (category(first) == category(second))
-        return pdg::dimensionTypeSize(first) >= pdg::dimensionTypeSize(second)
-                   ? first
-                   : second;
-    if (pdg::isFloating(first))
-        return first;
-    if (pdg::isFloating(second))
-        return second;
-
-    constexpr std::uint16_t UnsignedCategory = 0x200U;
-    if (category(first) == UnsignedCategory &&
-        pdg::dimensionTypeSize(first) < pdg::dimensionTypeSize(second))
-        return second;
-    if (category(second) == UnsignedCategory &&
-        pdg::dimensionTypeSize(second) < pdg::dimensionTypeSize(first))
-        return first;
-
-    switch (
-        std::max(pdg::dimensionTypeSize(first), pdg::dimensionTypeSize(second)))
-    {
-    case 1:
-        return pdg::DimensionType::Signed16;
-    case 2:
-        return pdg::DimensionType::Signed32;
-    case 4:
-        return pdg::DimensionType::Signed64;
-    default:
-        return pdg::DimensionType::Double;
-    }
-}
-
 std::size_t configuredChunkPoints(std::size_t fallback)
 {
     const char* configured = std::getenv("PDG_CUDA_CHUNK_POINTS");
@@ -254,6 +214,13 @@ private:
                  "Internal terminal resident neighborhood bridge marker",
                  m_neighborhoodRegionLast, true)
             .setHidden();
+        args.add("pdg_plan_cuda", "Internal plan-selected resident CUDA marker",
+                 m_planCuda, false)
+            .setHidden();
+        args.add("pdg_execution_region",
+                 "Internal planner-owned execution region identifier",
+                 m_executionRegion, std::uint64_t(0))
+            .setHidden();
     }
 
     void initialize() override
@@ -343,29 +310,8 @@ private:
             else if (const auto* ferry =
                          std::get_if<pdg::FerryProgram>(&stages[index].payload))
             {
-                for (const pdg::FerryCopy& copy : ferry->copies)
-                {
-                    // PDAL widens an existing destination's layout type when
-                    // the source cannot be represented by that destination.
-                    // Such a change can alter later writer validation and can
-                    // fail at a value-dependent conversion boundary. Keep it
-                    // in the untouched PDAL pipeline instead of silently
-                    // accepting a different physical layout here.
-                    if (!copy.hasSource)
-                        throwError(
-                            "blank-source ferry remains on the PDAL path");
-                    if (!copy.destinationCreated)
-                    {
-                        const pdg::DimensionType sourceType =
-                            m_dimensions->require(copy.source).type;
-                        const pdg::DimensionType destinationType =
-                            m_dimensions->require(copy.destination).type;
-                        if (resolvePdgType(sourceType, destinationType) !=
-                            destinationType)
-                            throwError(
-                                "type-widening ferry remains on the PDAL path");
-                    }
-                }
+                if (!pdg::ferrySupportsExactPointProgram(*ferry, *m_dimensions))
+                    throwError("ferry remains on the exact PDAL host path");
                 pdg::appendFerry(pendingAssignments, *ferry);
                 pdg::appendFerry(m_program, *ferry);
             }
@@ -831,6 +777,7 @@ private:
     void executeCuda(PointView& view, PointView* output,
                      OperationStates& states)
     {
+        bool observedRegion = false;
         const std::size_t capacity = std::min<std::size_t>(
             view.size(), configuredChunkPoints(1U << 17U));
         std::unique_ptr<pdg::MemoryResource> pinned =
@@ -880,6 +827,21 @@ private:
         }
         const cudaStream_t stream =
             static_cast<cudaStream_t>(device->nativeStreamHandle());
+        const auto recordTransfer =
+            [&](pdg::ExecutionEventKind kind, std::size_t bytes)
+        {
+            if (!m_planCuda)
+                return;
+            if (!observedRegion)
+            {
+                pdg::ExecutionObservationScope::record(
+                    pdg::ExecutionEventKind::DeviceRegionBegin,
+                    static_cast<std::size_t>(m_executionRegion));
+                observedRegion = true;
+            }
+            pdg::ExecutionObservationScope::record(
+                kind, static_cast<std::size_t>(m_executionRegion), bytes);
+        };
 
         for (std::size_t offset = 0; offset < view.size(); offset += capacity)
         {
@@ -896,12 +858,17 @@ private:
                                                staging.rawData(binding.pdgId),
                                                bytes, cudaMemcpyHostToDevice,
                                                stream));
+                recordTransfer(pdg::ExecutionEventKind::HostToDevice, bytes);
             }
             if (m_hasPredicate)
+            {
                 PDG_CUDA_CHECK(cudaMemcpyAsync(first.rawData(m_indexId),
                                                staging.rawData(m_indexId),
                                                count * sizeof(std::uint64_t),
                                                cudaMemcpyHostToDevice, stream));
+                recordTransfer(pdg::ExecutionEventKind::HostToDevice,
+                               count * sizeof(std::uint64_t));
+            }
 
             auto* keepBytes =
                 keep ? static_cast<std::uint8_t*>(keep->data()) : nullptr;
@@ -919,15 +886,24 @@ private:
                                                active->rawData(binding.pdgId),
                                                bytes, cudaMemcpyDeviceToHost,
                                                stream));
+                recordTransfer(pdg::ExecutionEventKind::DeviceToHost, bytes);
             }
             if (m_hasPredicate)
+            {
                 PDG_CUDA_CHECK(cudaMemcpyAsync(
                     staging.rawData(m_indexId), active->rawData(m_indexId),
                     active->size() * sizeof(std::uint64_t),
                     cudaMemcpyDeviceToHost, stream));
+                recordTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                               active->size() * sizeof(std::uint64_t));
+            }
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
             scatter(view, offset, count, staging, output);
         }
+        if (observedRegion)
+            pdg::ExecutionObservationScope::record(
+                pdg::ExecutionEventKind::DeviceRegionEnd,
+                static_cast<std::size_t>(m_executionRegion));
     }
 #endif
 
@@ -1340,9 +1316,10 @@ private:
             throwError("required streaming hybrid path was not used");
         PointViewSet result;
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        const bool requireSelectedCuda = requireCuda || m_planCuda;
         if (view->empty())
         {
-            if (requireCuda)
+            if (requireSelectedCuda)
                 throwError("required exact CUDA hybrid point-program path "
                            "received an empty view");
             if (!m_operations.empty())
@@ -1368,7 +1345,7 @@ private:
         emitTailWarnings(view->size());
 
         const bool forceCuda =
-            requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+            requireSelectedCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
         const bool automaticCuda = !m_hasPredicate && !m_hasTransformation &&
                                    !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
                                    preferCuda(view->size(), m_program);
@@ -1389,7 +1366,7 @@ private:
             }
             catch (const pdg::CudaError&)
             {
-                if (requireCuda)
+                if (requireSelectedCuda)
                     throw;
             }
         }
@@ -1403,7 +1380,7 @@ private:
             }
             catch (const UnsupportedDeviceProgram&)
             {
-                if (requireCuda)
+                if (requireSelectedCuda)
                     throwError("required point program is outside the exact "
                                "CUDA expression envelope");
             }
@@ -1411,12 +1388,18 @@ private:
 #endif
         if (m_neighborhoodRegion && !usedCuda)
             pdg_detail::clearCudaNeighborhood(*view);
+        if (m_planCuda && !usedCuda)
+            throwError(
+                "planner-selected exact CUDA hybrid point-program path was "
+                "not used");
         if (requireCuda && !usedCuda)
             throwError(
                 "required exact CUDA hybrid point-program path was not used");
         if (!usedCuda)
+        {
             executeHost(*view, m_hasPredicate ? output.get() : nullptr,
                         ordinalStates);
+        }
         if (m_writesCoordinates)
             view->invalidateProducts();
         result.insert(output);
@@ -1426,6 +1409,8 @@ private:
     std::string m_programText;
     std::uint64_t m_neighborhoodRegion = 0;
     bool m_neighborhoodRegionLast = true;
+    bool m_planCuda = false;
+    std::uint64_t m_executionRegion = 0;
     Json m_stageNodes;
     std::unique_ptr<pdg::DimensionRegistry> m_dimensions;
     pdg::AssignProgram m_program;
