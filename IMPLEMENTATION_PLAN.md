@@ -223,7 +223,10 @@ and remaining-native counts separately until the remaining count is zero.
   persistent-workspace automatic expressionstats gate: 1.126x at 1M points
   for three expressions, 1.212x at 2M for two, and 1.105x at 4M for one.
   Matching controls below each boundary remain host-selected at 0.957x,
-  0.973x, and 0.979x. A separate dirty-tree stats host diagnostic is
+  0.973x, and 0.979x. Clean B0009 measures the dependency-light dispatcher on
+  an untouched 5,327-point LAS-to-text fallback: it is 1.283x faster than
+  entering the former heavy engine, but still 0.973x direct pinned PDAL because
+  parse/exec costs 1.43 ms. A separate dirty-tree stats host diagnostic is
   deliberately negative: 6.363435 s versus 5.785434 s for pinned PDAL, or
   0.909x. It disables automatic stats replacement; a follow-up option-free
   trial measures 5.848450 s versus 5.823799 s (0.996x), confirming delegation

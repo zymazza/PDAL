@@ -1776,12 +1776,17 @@ their historical text.
   differential is byte-identical only through pre-execution delegation, while
   ordinary PLY and LAS writers remain eligible. Host Debug, ASan/UBSan, and
   the final pre-portability CUDA Release aggregate pass at 261+skip/262,
-  261+skip/262, and 368+skip/369 registrations respectively.
+  261+skip/262, and 368+skip/369 registrations respectively. Clean B0009 uses
+  50 alternating samples of a 5,327-point untouched LAS-to-text pipeline: the
+  thin dispatcher takes 0.053683 s versus 0.068882 s through the former heavy
+  engine, or 1.283x faster, with all artifacts exact. Direct pinned PDAL still
+  takes 0.052251 s, so the thin wrapper retains a measured 2.7% toll on this
+  deliberately tiny job.
 - Consequences: Untouched fallback no longer pays heavy-engine startup, but no
-  speedup is claimed until a clean process benchmark is recorded. The
-  dispatcher remains deliberately conservative; adding a candidate stage or
-  control requires updating its closed unit matrix. Ordered custom layout is
-  an observable exactness boundary only for writers that serialize it.
+  claim is made that a wrapper can beat invoking PDAL directly. The dispatcher
+  remains deliberately conservative; adding a candidate stage or control
+  requires updating its closed unit matrix. Ordered custom layout is an
+  observable exactness boundary only for writers that serialize it.
 
 ## D0047 — Portability means compiler coverage plus physical per-SM exactness
 

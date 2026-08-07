@@ -698,3 +698,43 @@ D0044 accepts the revised work curve while retaining the exact runtime
 envelope, cardinality guards, explicit disable, unavailable-device, and
 transactional host fallbacks. This remains one qualified catalog filter, not a
 catalog-completion claim.
+
+## B0009 — Thin untouched-PDAL fallback startup
+
+- Recorded: 2026-08-07 14:36 UTC
+- Commit: `d133973503aac480579e50690ad5fb0d47de21e8`; clean `gpu-main`,
+  pinned upstream `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090, driver 610.43.03,
+  CUDA 13.3, NVMe/ext4, CPU governor `powersave`
+- Mode/build: exact, option-free default dispatch, Release, GCC 16.1.1,
+  `-O3 -DNDEBUG`; the launcher itself has no PDAL/GDAL/CUDA dynamic dependency
+- Pipeline: committed 5,327-point LAS 1.2 format-3 input through
+  `readers.las -> writers.text`, containing no current PDG candidate stage
+- Protocol: five warmups followed by 50 alternating oracle/candidate samples,
+  frozen wall clock, and exact status/stdout/stderr/output comparison on every
+  invocation
+
+| Candidate | Pinned PDAL median | Candidate median | Candidate/PDAL | Samples |
+| --- | ---: | ---: | ---: | ---: |
+| Thin `pdg` dispatcher | 0.052251 s | 0.053683 s | 0.973x | 50 |
+| Prior `pdg-engine` fallback | 0.052370 s | 0.068882 s | 0.760x | 50 |
+
+The thin route is 1.283x faster than entering the heavy engine for this
+fallback and reduces measured wrapper overhead from 16.51 ms to 1.43 ms. It
+does **not** beat invoking pinned PDAL directly: the remaining parse/exec toll
+is 2.7% on this deliberately tiny job. All 220 warmup and measured artifacts
+across both paired reports are byte-identical. Each output is 1,324,882 bytes
+with SHA-256
+`bac369b3606f79b6ed61f5ffe745c0a706a52281f2fa132ef3b1ca39cc8da457`.
+
+Raw report SHA-256 values are:
+
+- `e5946978520d0730abac19797c0e4829553104e1829946009309b7fa0fe47105`
+  — `b0009-thin-fallback-startup.json`
+- `6f7110e11c3c3f845baee6c93e6801ee17b1a928fad983ffecbbfa28137d03a2`
+  — `b0009-heavy-engine-fallback.json`
+
+This accepts the launcher split as a substantial reduction in temporary
+fallback overhead, not as a GPU speedup or a claim that wrapper overhead is
+zero. Larger unchanged pipelines amortize the remaining exec cost; closing
+catalog-native coverage remains the way to eliminate the fallback itself.
