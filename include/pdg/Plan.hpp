@@ -111,6 +111,12 @@ struct StageDescriptor
     double maximumRadius = 0.0;
     bool mutatesCoordinates = false;
     bool preservesOrder = true;
+    // Bytes returned to host to materialize non-column stage results at a
+    // spill boundary (for example a keep mask, permutation, or partition
+    // membership). These bytes are distinct from resident SoA columns and
+    // must not be hidden inside a fitted compute coefficient.
+    std::size_t deviceToHostBytesPerInputPoint = 0;
+    std::size_t deviceToHostFixedBytes = 0;
     FusionSemantics fusion;
 };
 

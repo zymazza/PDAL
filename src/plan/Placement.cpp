@@ -83,6 +83,7 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
 
     PlacementEstimate estimate;
     estimate.calibrationComplete = true;
+    estimate.calibrationEnvelopeSatisfied = true;
     estimate.layoutComplete = true;
     std::vector<std::size_t> packingStagingBytes(stageCount, 0U);
     bool hasDeviceStage = false;
@@ -104,6 +105,12 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
         hasDeviceStage = true;
         estimate.calibrationComplete =
             estimate.calibrationComplete && cost.calibrated;
+        estimate.calibrationEnvelopeSatisfied =
+            estimate.calibrationEnvelopeSatisfied &&
+            request.stageInputPointCounts[index] >=
+                cost.minimumDevicePointCount &&
+            request.stageInputPointCounts[index] <=
+                cost.maximumDevicePointCount;
         addCost(estimate.host.stageNanoseconds,
                 cost.hostFixedNanoseconds +
                     checkedCost(static_cast<double>(
@@ -174,9 +181,26 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
                 checkedAdd(estimate.hostToDeviceBytes, transferBytes,
                            "placement host-to-device byte estimate overflows");
         else
+        {
+            const PlannedStage& producer = plan.stages()[boundary.producer];
+            const std::size_t pointResultBytes = checkedProduct(
+                producer.descriptor.deviceToHostBytesPerInputPoint,
+                request.stageInputPointCounts[boundary.producer],
+                "placement stage-result byte estimate overflows");
+            const std::size_t resultBytes = checkedAdd(
+                pointResultBytes,
+                producer.descriptor.deviceToHostFixedBytes,
+                "placement stage-result byte estimate overflows");
+            estimate.stageResultBytes = checkedAdd(
+                estimate.stageResultBytes, resultBytes,
+                "placement stage-result byte estimate overflows");
+            transferBytes = checkedAdd(
+                transferBytes, resultBytes,
+                "placement device-to-host byte estimate overflows");
             estimate.deviceToHostBytes =
                 checkedAdd(estimate.deviceToHostBytes, transferBytes,
                            "placement device-to-host byte estimate overflows");
+        }
 
         if (recordBytes)
         {
@@ -218,6 +242,15 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
         std::size_t stageBytes =
             checkedProduct(residentBytesPerPoint, capacity,
                            "placement resident byte estimate overflows");
+        stageBytes = checkedAdd(
+            stageBytes,
+            checkedProduct(
+                stage.descriptor.deviceToHostBytesPerInputPoint, capacity,
+                "placement stage-result memory estimate overflows"),
+            "placement stage-result memory estimate overflows");
+        stageBytes = checkedAdd(
+            stageBytes, stage.descriptor.deviceToHostFixedBytes,
+            "placement stage-result memory estimate overflows");
         if (!request.stageScratchBytes.empty())
             stageBytes =
                 checkedAdd(stageBytes, request.stageScratchBytes[index],
@@ -263,11 +296,14 @@ evaluatePlacement(const Plan& plan, const PlacementRequest& request,
     if (!hasDeviceStage)
     {
         estimate.calibrationComplete = false;
+        estimate.calibrationEnvelopeSatisfied = false;
         estimate.deviceMemoryFeasible = false;
         estimate.reason = PlacementReason::NoDeviceStages;
     }
     else if (!estimate.calibrationComplete)
         estimate.reason = PlacementReason::UncalibratedStage;
+    else if (!estimate.calibrationEnvelopeSatisfied)
+        estimate.reason = PlacementReason::OutsideCalibrationEnvelope;
     else if (!estimate.layoutComplete)
         estimate.reason = PlacementReason::MissingRecordLayout;
     else if (!estimate.deviceMemoryFeasible)

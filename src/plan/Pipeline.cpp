@@ -3,6 +3,7 @@
 #include <pdg/stages/ColorMap.hpp>
 #include <pdg/stages/Crop.hpp>
 #include <pdg/stages/Expression.hpp>
+#include <pdg/stages/Information.hpp>
 #include <pdg/stages/Locate.hpp>
 #include <pdg/stages/Morton.hpp>
 #include <pdg/stages/Ordering.hpp>
@@ -2174,6 +2175,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.payload =
                     compileRobustStage(node, dimensions, stage.descriptor,
                                        mad ? RobustKind::Mad : RobustKind::Iqr);
+                stage.descriptor.deviceToHostBytesPerInputPoint =
+                    sizeof(std::uint8_t);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
@@ -2275,6 +2278,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload =
                     compileOrderingStage(node, dimensions, stage.descriptor);
+                stage.descriptor.deviceToHostBytesPerInputPoint =
+                    sizeof(std::uint64_t);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
@@ -2293,6 +2298,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileMortonStage(node, stage.descriptor);
+                stage.descriptor.deviceToHostBytesPerInputPoint =
+                    sizeof(std::uint64_t);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
@@ -2312,6 +2319,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload =
                     compileGroupByStage(node, dimensions, stage.descriptor);
+                stage.descriptor.deviceToHostBytesPerInputPoint =
+                    sizeof(std::uint64_t);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
@@ -2338,6 +2347,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileReturnsStage(node, stage.descriptor);
+                stage.descriptor.deviceToHostBytesPerInputPoint =
+                    sizeof(std::uint64_t);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
@@ -2365,6 +2376,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileDividerStage(node, stage.descriptor);
+                stage.descriptor.deviceToHostBytesPerInputPoint =
+                    sizeof(std::uint64_t);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
@@ -2401,6 +2414,8 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileSplitterStage(node, stage.descriptor);
+                stage.descriptor.deviceToHostBytesPerInputPoint =
+                    2U * sizeof(std::int32_t);
                 stage.preferredResidency =
                     buffer <= 0.0 ? MemoryKind::Device : MemoryKind::Host;
                 stage.native = true;
@@ -2669,6 +2684,9 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.preferredResidency = !program.advanced && deviceModes
                                                ? MemoryKind::Device
                                                : MemoryKind::Host;
+                if (stage.preferredResidency == MemoryKind::Device)
+                    stage.descriptor.deviceToHostFixedBytes =
+                        program.dimensions.size() * sizeof(SummaryState);
                 stage.native = true;
             }
             else
@@ -2696,6 +2714,9 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                     program.pointSpec.empty() && program.querySpec.empty()
                         ? MemoryKind::Device
                         : MemoryKind::Host;
+                if (stage.preferredResidency == MemoryKind::Device)
+                    stage.descriptor.deviceToHostFixedBytes =
+                        sizeof(BoundsResult);
                 stage.native = true;
             }
             else

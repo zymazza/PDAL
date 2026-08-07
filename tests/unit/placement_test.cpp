@@ -126,6 +126,53 @@ TEST(PlacementModel, UsesInputAndOutputCardinalityAtEachBoundary)
     EXPECT_DOUBLE_EQ(estimate.device.stageNanoseconds, 1000.0);
 }
 
+TEST(PlacementModel, AccountsForDescriptorDeclaredTopologyResults)
+{
+    pdg::DimensionRegistry orderingDimensions;
+    const pdg::Plan ordering = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.sort","dimension":"Z"},
+             "out.las"])",
+        orderingDimensions);
+    pdg::PlacementRequest orderingRequest = uniformRequest(ordering, 1000U);
+    orderingRequest.inputRecordBytes = 30U;
+    orderingRequest.outputRecordBytes = 36U;
+    orderingRequest.stageCosts[1].calibrated = true;
+    const pdg::PlacementEstimate orderingEstimate =
+        pdg::evaluatePlacement(ordering, orderingRequest, {});
+    EXPECT_EQ(orderingEstimate.stageResultBytes,
+              1000U * sizeof(std::uint64_t));
+    EXPECT_GE(orderingEstimate.deviceToHostBytes,
+              orderingEstimate.stageResultBytes);
+
+    pdg::DimensionRegistry robustDimensions;
+    const pdg::Plan robust = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.iqr","dimension":"Z"},
+             "out.las"])",
+        robustDimensions);
+    pdg::PlacementRequest robustRequest = uniformRequest(robust, 1000U);
+    robustRequest.stageOutputPointCounts = {1000U, 250U, 250U};
+    robustRequest.inputRecordBytes = 30U;
+    robustRequest.outputRecordBytes = 36U;
+    robustRequest.stageCosts[1].calibrated = true;
+    const pdg::PlacementEstimate robustEstimate =
+        pdg::evaluatePlacement(robust, robustRequest, {});
+    EXPECT_EQ(robustEstimate.stageResultBytes, 1000U);
+
+    pdg::DimensionRegistry statsDimensions;
+    const pdg::Plan stats = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.stats",
+             "dimensions":["X","Y","Z"]},"out.las"])",
+        statsDimensions);
+    pdg::PlacementRequest statsRequest = uniformRequest(stats, 1000U);
+    statsRequest.inputRecordBytes = 30U;
+    statsRequest.outputRecordBytes = 36U;
+    statsRequest.stageCosts[1].calibrated = true;
+    const pdg::PlacementEstimate statsEstimate =
+        pdg::evaluatePlacement(stats, statsRequest, {});
+    EXPECT_EQ(statsEstimate.stageResultBytes,
+              3U * sizeof(pdg::SummaryState));
+}
+
 TEST(PlacementModel, SmallColdWorkloadSelectsHostAndLargeSelectsDevice)
 {
     pdg::DimensionRegistry dimensions;
@@ -161,6 +208,15 @@ TEST(PlacementModel, SmallColdWorkloadSelectsHostAndLargeSelectsDevice)
         pdg::evaluatePlacement(plan, small, coefficients);
     EXPECT_EQ(warm.choice, pdg::PlacementChoice::Device);
     EXPECT_DOUBLE_EQ(warm.device.startupNanoseconds, 0.0);
+
+    small.cudaContextWarm = false;
+    small.stageCosts[1].minimumDevicePointCount = 1000U;
+    const pdg::PlacementEstimate outsideEnvelope =
+        pdg::evaluatePlacement(plan, small, coefficients);
+    EXPECT_FALSE(outsideEnvelope.calibrationEnvelopeSatisfied);
+    EXPECT_EQ(outsideEnvelope.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(outsideEnvelope.reason,
+              pdg::PlacementReason::OutsideCalibrationEnvelope);
 }
 
 TEST(PlacementModel, FailsClosedForMissingCalibrationLayoutAndBadInputs)

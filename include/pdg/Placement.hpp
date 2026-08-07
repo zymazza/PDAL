@@ -21,6 +21,7 @@ enum class PlacementReason
     HostFasterOrEqual,
     DeviceMemoryBudgetExceeded,
     UncalibratedStage,
+    OutsideCalibrationEnvelope,
     MissingRecordLayout,
     NoDeviceStages
 };
@@ -46,6 +47,9 @@ struct StagePlacementCost
     double deviceFixedNanoseconds = 0.0;
     double hostNanosecondsPerPoint = 0.0;
     double deviceNanosecondsPerPoint = 0.0;
+    std::size_t minimumDevicePointCount = 0;
+    std::size_t maximumDevicePointCount =
+        (std::numeric_limits<std::size_t>::max)();
     bool calibrated = false;
 };
 
@@ -89,9 +93,11 @@ struct PlacementEstimate
     std::size_t deviceToHostBytes = 0;
     std::size_t packingBytes = 0;
     std::size_t indexBuildBytes = 0;
+    std::size_t stageResultBytes = 0;
     std::size_t synchronizationCount = 0;
     std::size_t peakDeviceBytes = 0;
     bool calibrationComplete = false;
+    bool calibrationEnvelopeSatisfied = false;
     bool layoutComplete = false;
     bool deviceMemoryFeasible = false;
 };
