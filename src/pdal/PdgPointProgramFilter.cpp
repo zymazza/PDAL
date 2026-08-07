@@ -250,6 +250,10 @@ private:
                  "Internal resident neighborhood region identifier",
                  m_neighborhoodRegion, std::uint64_t(0))
             .setHidden();
+        args.add("pdg_neighborhood_region_last",
+                 "Internal terminal resident neighborhood bridge marker",
+                 m_neighborhoodRegionLast, true)
+            .setHidden();
     }
 
     void initialize() override
@@ -1353,6 +1357,8 @@ private:
         }
         if (m_operations.empty())
         {
+            if (m_neighborhoodRegion && m_neighborhoodRegionLast)
+                pdg_detail::clearCudaNeighborhood(*view);
             result.insert(view);
             return result;
         }
@@ -1371,7 +1377,9 @@ private:
 #if PDG_HAS_CUDA
         if (m_neighborhoodRegion && !m_hasPredicate && !m_hasTransformation)
             usedCuda = pdg_detail::tryCudaResidentAssignments(
-                *view, m_neighborhoodRegion, m_program, requireCuda);
+                *view,
+                {m_neighborhoodRegion, 0U, false, m_neighborhoodRegionLast},
+                m_program, requireCuda);
         bool deviceAvailable = false;
         if (!usedCuda && (forceCuda || automaticCuda))
         {
@@ -1417,6 +1425,7 @@ private:
 
     std::string m_programText;
     std::uint64_t m_neighborhoodRegion = 0;
+    bool m_neighborhoodRegionLast = true;
     Json m_stageNodes;
     std::unique_ptr<pdg::DimensionRegistry> m_dimensions;
     pdg::AssignProgram m_program;

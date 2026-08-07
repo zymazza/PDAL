@@ -15,10 +15,11 @@
 - **§14 gates override enthusiasm.** Risky bets (GPU LAZ, JIT, GPU Delaunay) live behind measurable go/no-go criteria.
 - **§13 is how you work.** Definition of done, profiling discipline, and what to do when the spec is ambiguous.
 - Prime directive: **maximum throughput on consumer NVIDIA hardware subject to
-  exact default compatibility**, reference device RTX 4090. When two exact
-  designs conflict, benchmark both and choose the faster one on the reference
-  device, recording the decision in `DECISIONS.md`. Semantically relaxed modes
-  must be explicit and never alter default output.
+  exact default compatibility**, with RTX 4090 as the performance reference
+  only, never the compatibility floor. When two exact designs conflict,
+  benchmark both and choose the faster one on the reference device, recording
+  the decision in `DECISIONS.md`. Semantically relaxed modes must be explicit
+  and never alter default output.
 
 ## 1. Mission
 
@@ -60,7 +61,7 @@ Principles, in priority order:
 
 ## 3. Target platform & stack
 
-**Reference device:** NVIDIA RTX 4090 — Ada, SM 8.9, 24 GB GDDR6X, ~1008 GB/s DRAM, 82.6 TFLOPS fp32, fp64 at 1/64 rate (~1.3 TFLOPS), 72 MB L2, PCIe 4.0 x16 (~25 GB/s effective H2D with pinned memory). Build for `CMAKE_CUDA_ARCHITECTURES="86;89;90"` plus PTX for forward compatibility. The fp64 ratio is a first-class design constraint — see §5.1.
+**Reference device:** NVIDIA RTX 4090 — Ada, SM 8.9, 24 GB GDDR6X, ~1008 GB/s DRAM, 82.6 TFLOPS fp32, fp64 at 1/64 rate (~1.3 TFLOPS), 72 MB L2, PCIe 4.0 x16 (~25 GB/s effective H2D with pinned memory). It is the performance reference, not the compatibility floor. Release builds target every real GPU architecture supported by their selected compiler and carry PTX for the compiler's newest target. The CUDA-12.x legacy-compatible artifact presently covers SM 50/52/53, 60/61/62, 70/72, 75, 80/86/87, 89, and 90; CUDA 13+ covers SM 75 and newer, including post-Hopper targets reported by that compiler. Because CUDA 13 removed pre-SM75 code generation, both artifacts are required for the maintained compatibility range. Architecture generation alone is not an exactness claim: physical per-SM bit differentials gate advertised runtime support, and the current physical qualification is SM 89 only. The fp64 ratio is a first-class design constraint — see §5.1.
 
 **Toolchain & dependencies:**
 

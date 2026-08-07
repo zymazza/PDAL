@@ -47,6 +47,10 @@ struct HybridPipelineRewrite
     bool linearPipeline = false;
     bool hasUnstableInputOrderRegion = false;
     bool standardModeRewriteIsExact = false;
+    // writers.las serializes every non-point-format dimension in prepared
+    // PointLayout order when extra_dims=all.  A rewrite must retain that
+    // order even when all point values themselves are exact.
+    bool preparedLayoutOrderObservable = false;
     bool standardModeRequiresPointCountValidation = false;
     bool hasPointCountDependentCudaCandidate = false;
     std::string automaticPointCountFilename;

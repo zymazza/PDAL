@@ -3,6 +3,7 @@ add_executable(pdg_unit_tests
     compaction_test.cpp
     coordinate_test.cpp
     crop_test.cpp
+    dispatcher_test.cpp
     dimension_test.cpp
     expression_test.cpp
     ferry_test.cpp
@@ -27,7 +28,7 @@ target_sources(pdg_unit_tests PRIVATE transformation_test.cpp)
 target_sources(pdg_unit_tests PRIVATE robust_test.cpp)
 target_compile_features(pdg_unit_tests PRIVATE cxx_std_20)
 target_link_libraries(pdg_unit_tests PRIVATE
-    PDG::core PDAL::PDAL GTest::gtest_main)
+    PDG::core PDAL::PDAL pdg_dispatch GTest::gtest_main)
 target_include_directories(pdg_unit_tests PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PDAL_VENDOR_EIGEN_DIR})
@@ -56,7 +57,7 @@ if(PDG_ENABLE_CUDA)
     set_target_properties(pdg_unit_tests PROPERTIES
         CUDA_STANDARD 20
         CUDA_STANDARD_REQUIRED ON
-        CUDA_ARCHITECTURES "86-real;89-real;90-real;90-virtual")
+        CUDA_ARCHITECTURES "${PDG_CUDA_ARCHITECTURES}")
 endif()
 
 include(GoogleTest)
@@ -70,3 +71,10 @@ add_test(NAME pdg_dimension_generator_is_current
         ${PROJECT_SOURCE_DIR}/scripts/pdg/generate_dimensions.py --check)
 set_tests_properties(pdg_dimension_generator_is_current
     PROPERTIES LABELS "pdg;unit")
+
+add_test(NAME pdg_dispatcher_process_boundary
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/dispatcher_process_test.py
+        $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdg_engine> $<TARGET_FILE:pdal>)
+set_tests_properties(pdg_dispatcher_process_boundary
+    PROPERTIES LABELS "pdg;unit;dispatcher;process")

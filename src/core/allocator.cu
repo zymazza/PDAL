@@ -78,6 +78,19 @@ struct PoolState
     }
 };
 
+struct ClassicState
+{
+    cudaStream_t stream = nullptr;
+
+    ~ClassicState()
+    {
+        if (stream)
+            PDG_CUDA_CHECK_NOEXCEPT(cudaStreamSynchronize(stream));
+        if (stream)
+            PDG_CUDA_CHECK_NOEXCEPT(cudaStreamDestroy(stream));
+    }
+};
+
 class CudaAllocation final : public Allocation
 {
 public:
@@ -189,6 +202,104 @@ private:
     std::shared_ptr<PoolState> m_state;
 };
 
+class ClassicCudaAllocation final : public Allocation
+{
+public:
+    ClassicCudaAllocation(std::shared_ptr<ClassicState> state, void* data,
+                          std::size_t size)
+        : m_state(std::move(state)), m_data(data), m_size(size)
+    {
+    }
+
+    ~ClassicCudaAllocation() override
+    {
+        if (m_data)
+        {
+            // cudaFree is not stream ordered. Synchronizing the allocator's
+            // stream first keeps the resource contract equivalent to the
+            // async-pool backend before the legacy free can reclaim storage.
+            PDG_CUDA_CHECK_NOEXCEPT(cudaStreamSynchronize(m_state->stream));
+            PDG_CUDA_CHECK_NOEXCEPT(cudaFree(m_data));
+        }
+    }
+
+    void* data() noexcept override
+    {
+        return m_data;
+    }
+
+    const void* data() const noexcept override
+    {
+        return m_data;
+    }
+
+    std::size_t size() const noexcept override
+    {
+        return m_size;
+    }
+
+    MemoryKind kind() const noexcept override
+    {
+        return MemoryKind::Device;
+    }
+
+private:
+    std::shared_ptr<ClassicState> m_state;
+    void* m_data;
+    std::size_t m_size;
+};
+
+class ClassicCudaMemoryResource final : public MemoryResource
+{
+public:
+    ClassicCudaMemoryResource() : m_state(std::make_shared<ClassicState>())
+    {
+        PDG_CUDA_CHECK(
+            cudaStreamCreateWithFlags(&m_state->stream, cudaStreamNonBlocking));
+    }
+
+    std::unique_ptr<Allocation> allocate(std::size_t bytes,
+                                         std::size_t alignment) override
+    {
+        if (!alignment || (alignment & (alignment - 1U)) != 0)
+            throw std::invalid_argument(
+                "CUDA allocation alignment must be a power of two");
+        if (alignment > 256)
+            throw std::invalid_argument(
+                "CUDA allocator cannot guarantee alignment above 256 bytes");
+        void* data = nullptr;
+        if (bytes)
+            PDG_CUDA_CHECK(cudaMalloc(&data, bytes));
+        return std::make_unique<ClassicCudaAllocation>(m_state, data, bytes);
+    }
+
+    MemoryKind kind() const noexcept override
+    {
+        return MemoryKind::Device;
+    }
+
+    void* nativeStreamHandle() const noexcept override
+    {
+        return m_state->stream;
+    }
+
+private:
+    std::shared_ptr<ClassicState> m_state;
+};
+
+bool forceLegacyCudaAllocator() noexcept
+{
+    return std::getenv("PDG_FORCE_LEGACY_CUDA_ALLOCATOR") != nullptr;
+}
+
+bool memoryPoolsSupported(int device)
+{
+    int supported = 0;
+    PDG_CUDA_CHECK(cudaDeviceGetAttribute(
+        &supported, cudaDevAttrMemoryPoolsSupported, device));
+    return supported != 0;
+}
+
 class CudaPinnedAllocation final : public Allocation
 {
 public:
@@ -274,7 +385,8 @@ std::vector<CudaDeviceSummary> cudaDevices()
         cudaDeviceProp properties{};
         PDG_CUDA_CHECK(cudaGetDeviceProperties(&properties, ordinal));
         devices.push_back({ordinal, properties.name, properties.major,
-                           properties.minor, properties.totalGlobalMem});
+                           properties.minor, properties.totalGlobalMem,
+                           memoryPoolsSupported(ordinal)});
     }
     return devices;
 }
@@ -282,6 +394,10 @@ std::vector<CudaDeviceSummary> cudaDevices()
 std::unique_ptr<MemoryResource>
 makeCudaMemoryResource(std::size_t releaseThresholdBytes)
 {
+    int device = 0;
+    PDG_CUDA_CHECK(cudaGetDevice(&device));
+    if (forceLegacyCudaAllocator() || !memoryPoolsSupported(device))
+        return std::make_unique<ClassicCudaMemoryResource>();
     return std::make_unique<CudaMemoryResource>(releaseThresholdBytes);
 }
 

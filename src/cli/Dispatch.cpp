@@ -1,0 +1,184 @@
+#include "Dispatch.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <exception>
+#include <string_view>
+
+namespace pdg::cli
+{
+
+namespace
+{
+using Json = nlohmann::json;
+
+constexpr std::array<std::string_view, 30> CandidateStages{
+    "filters.assign",
+    "filters.colorinterp",
+    "filters.covariancefeatures",
+    "filters.crop",
+    "filters.decimation",
+    "filters.divider",
+    "filters.eigenvalues",
+    "filters.expression",
+    "filters.expressionstats",
+    "filters.ferry",
+    "filters.groupby",
+    "filters.head",
+    "filters.info",
+    "filters.iqr",
+    "filters.locate",
+    "filters.mad",
+    "filters.merge",
+    "filters.mortonorder",
+    "filters.nndistance",
+    "filters.normal",
+    "filters.outlier",
+    "filters.radialdensity",
+    "filters.randomize",
+    "filters.range",
+    "filters.returns",
+    "filters.sort",
+    "filters.splitter",
+    "filters.stats",
+    "filters.tail",
+    "filters.transformation",
+};
+
+constexpr std::array<std::string_view, 27> EngineEnvironmentVariables{
+    "PDG_CUDA_CHUNK_POINTS",
+    "PDG_DEBUG_HYBRID",
+    "PDG_DISABLE_CUDA_HYBRID",
+    "PDG_DISABLE_CUDA_POINT_PROGRAM",
+    "PDG_DISABLE_HYBRID",
+    "PDG_DISABLE_NATIVE",
+    "PDG_EXPERIMENTAL_CUDA_HYBRID",
+    "PDG_EXPERIMENTAL_CUDA_POINT_PROGRAM",
+    "PDG_EXPERIMENTAL_CUDA_TRANSLATE",
+    "PDG_NATIVE_WORKERS",
+    "PDG_REQUIRE_CUDA_HYBRID",
+    "PDG_REQUIRE_CUDA_POINT_PROGRAM",
+    "PDG_REQUIRE_CUDA_TRANSLATE",
+    "PDG_REQUIRE_HYBRID",
+    "PDG_REQUIRE_NATIVE",
+    "PDG_REQUIRE_STREAMING_HYBRID",
+    "PDG_FORCE_MORTON_BVH",
+    "PDG_FORCE_LEGACY_CUDA_ALLOCATOR",
+    "PDG_FORCE_UNIFORM_GRID",
+    "PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE",
+    "PDG_REQUIRE_NEIGHBORHOOD_BRIDGE_REBUILD",
+    "PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE",
+    "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
+    "PDG_REQUIRE_NONTERMINAL_NEIGHBORHOOD_COLUMN_REUSE",
+    "PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR",
+    "PDG_REQUIRE_SPATIAL_TILING",
+    "PDG_SPATIAL_TILE_EDGE",
+};
+
+bool isCandidateStage(std::string_view type) noexcept
+{
+    return std::find(CandidateStages.begin(), CandidateStages.end(), type) !=
+           CandidateStages.end();
+}
+
+bool hasLasExtension(std::string_view filename) noexcept
+{
+    if (filename.size() < 4U)
+        return false;
+    const std::string_view extension = filename.substr(filename.size() - 4U);
+    return (extension[0] == '.' &&
+            (extension[1] == 'l' || extension[1] == 'L') &&
+            (extension[2] == 'a' || extension[2] == 'A') &&
+            (extension[3] == 's' || extension[3] == 'S'));
+}
+
+bool hasPotentialNativeLasIo(const Json& pipeline) noexcept
+{
+    bool reader = false;
+    bool writer = false;
+    for (std::size_t index = 0; index < pipeline.size(); ++index)
+    {
+        const Json& stage = pipeline.at(index);
+        if (stage.is_string())
+        {
+            const std::string& filename = stage.get_ref<const std::string&>();
+            if (hasLasExtension(filename))
+            {
+                reader = reader || index == 0U;
+                writer = writer || index + 1U == pipeline.size();
+            }
+            continue;
+        }
+        if (!stage.is_object())
+            continue;
+        const auto type = stage.find("type");
+        if (type == stage.end() || !type->is_string())
+            continue;
+        const std::string& name = type->get_ref<const std::string&>();
+        reader = reader || name == "readers.las";
+        writer = writer || name == "writers.las";
+    }
+    return reader && writer;
+}
+
+} // unnamed namespace
+
+DispatchRoute
+classifyPipelineForDispatch(std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json root = Json::parse(pipelineJson, nullptr, true, true);
+        const Json* pipeline = nullptr;
+        if (root.is_array())
+            pipeline = &root;
+        else if (root.is_object())
+        {
+            const auto position = root.find("pipeline");
+            if (position != root.end() && position->is_array())
+                pipeline = &*position;
+        }
+        if (!pipeline)
+            return DispatchRoute::Engine;
+
+        if (hasPotentialNativeLasIo(*pipeline))
+            return DispatchRoute::Engine;
+
+        for (const Json& stage : *pipeline)
+        {
+            if (!stage.is_object())
+                continue;
+            const auto type = stage.find("type");
+            if (type == stage.end() || !type->is_string())
+                return DispatchRoute::Engine;
+            if (isCandidateStage(type->get_ref<const std::string&>()))
+                return DispatchRoute::Engine;
+        }
+        return DispatchRoute::Oracle;
+    }
+    catch (const std::exception&)
+    {
+        return DispatchRoute::Engine;
+    }
+}
+
+bool dispatchEnvironmentRequiresEngine(
+    std::span<const std::string_view> presentVariables) noexcept
+{
+    const auto present = [&](std::string_view name)
+    {
+        return std::find(presentVariables.begin(), presentVariables.end(),
+                         name) != presentVariables.end();
+    };
+    return std::any_of(EngineEnvironmentVariables.begin(),
+                       EngineEnvironmentVariables.end(), present);
+}
+
+std::span<const std::string_view> dispatchEngineEnvironmentVariables() noexcept
+{
+    return EngineEnvironmentVariables;
+}
+
+} // namespace pdg::cli

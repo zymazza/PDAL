@@ -64,7 +64,10 @@ int doctor()
         for (const auto& device : devices)
             std::cout << device.ordinal << ' ' << device.name << " sm_"
                       << device.computeMajor << device.computeMinor << ' '
-                      << device.totalMemory << '\n';
+                      << device.totalMemory << " memory_pools "
+                      << (device.memoryPoolsSupported ? "supported"
+                                                      : "unsupported")
+                      << '\n';
         return devices.empty() ? 2 : 0;
     }
     catch (const std::exception& error)

@@ -51,6 +51,7 @@ struct CudaDeviceSummary
     int computeMajor = 0;
     int computeMinor = 0;
     std::size_t totalMemory = 0;
+    bool memoryPoolsSupported = false;
 };
 
 [[nodiscard]] bool cudaBackendCompiled() noexcept;

@@ -10,8 +10,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace
@@ -27,6 +30,60 @@ bool packedBatchDeviceAvailable()
     {
         return false;
     }
+}
+
+class ScopedLegacyAllocator final
+{
+public:
+    ScopedLegacyAllocator()
+    {
+        const char* previous = std::getenv("PDG_FORCE_LEGACY_CUDA_ALLOCATOR");
+        if (previous)
+        {
+            m_hadPrevious = true;
+            m_previous = previous;
+        }
+        if (setenv("PDG_FORCE_LEGACY_CUDA_ALLOCATOR", "1", 1) != 0)
+            throw std::runtime_error(
+                "could not force the legacy CUDA allocator for this test");
+    }
+
+    ~ScopedLegacyAllocator()
+    {
+        if (m_hadPrevious)
+            setenv("PDG_FORCE_LEGACY_CUDA_ALLOCATOR", m_previous.c_str(), 1);
+        else
+            unsetenv("PDG_FORCE_LEGACY_CUDA_ALLOCATOR");
+    }
+
+private:
+    bool m_hadPrevious = false;
+    std::string m_previous;
+};
+
+TEST(CudaMemoryResource, ForcesClassicAllocator)
+{
+    if (!packedBatchDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    ScopedLegacyAllocator legacy;
+    auto memory = pdg::makeCudaMemoryResource();
+    auto allocation = memory->allocate(4096, alignof(std::max_align_t));
+    ASSERT_NE(allocation->data(), nullptr);
+    EXPECT_EQ(allocation->kind(), pdg::MemoryKind::Device);
+
+    std::array<std::uint32_t, 4> expected{17U, 29U, 43U, 71U};
+    std::array<std::uint32_t, 4> actual{};
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(memory->nativeStreamHandle());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(allocation->data(), expected.data(),
+                                   sizeof(expected), cudaMemcpyHostToDevice,
+                                   stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(actual.data(), allocation->data(),
+                                   sizeof(actual), cudaMemcpyDeviceToHost,
+                                   stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    EXPECT_EQ(actual, expected);
 }
 
 TEST(CudaPackedPointBatch, PreservesUnalignedPhysicalFieldsAndMapping)

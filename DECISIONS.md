@@ -1726,3 +1726,99 @@ their historical text.
   stage-local reuse: the current path still gathers host columns and crosses
   the H2D/D2H boundary, so device-resident cross-stage composition remains an
   open optimization and no broader catalog coverage is implied.
+
+## D0045 — Exact resident multi-bridge neighborhood repair remains force-only
+
+- Date: 2026-08-07
+- Status: accepted; extends D0030 and D0035
+- Context: Whole-view neighborhood stages formerly discarded residency at an
+  adjacent assign/ferry boundary. Device kNN tie identity is observable through
+  covariance/eigen output, so treating tied rows as device-exact would violate
+  the oracle contract.
+- Decision: A coordinate-preserving
+  `normal -> bridge -> nndistance -> bridge -> eigenvalues` region retains
+  resident XYZ, Morton-BVH, and eigensystems.
+  For tied or incomplete eigensystem rows, one PDAL KD3 index recomputes the
+  ordered upstream `computeEigenSystem`; repaired systems/status are uploaded
+  before later device projections. Nndistance ties are value-invariant;
+  incomplete nndistance remains conservative fallback. The envelope is
+  force/experimental-only: no automatic selection is enabled.
+- Evidence: Forced Autzen and RMIT outputs are byte-identical. Five-sample
+  diagnostics of 2.42x and 3.44x are not a formal clean checkpoint. The final
+  pre-portability CUDA Release aggregate records 368 passes plus one opt-in
+  skip in 369 registrations. RMIT repair passes all four Compute Sanitizer
+  tools; deterministic-ties and increasing-k fallback pass memcheck.
+- Consequences: The repair is exact hybrid host KD3 work, not wholly
+  GPU-native neighborhood execution. Full-system repair D2H/H2D transfers
+  remain a performance risk; no 22M readiness, automatic gate, or promotion
+  follows.
+
+## D0046 — Keep untouched fallback out of the heavy engine and guard layout order
+
+- Date: 2026-08-07
+- Status: accepted; extends D0011 and D0045
+- Context: The public executable linked PDAL, GDAL, and CUDA before it could
+  decide that a command belonged entirely to unchanged PDAL. Separately, an
+  exact resident bridge could register custom dimensions in a different order
+  from the original graph. Most writers do not expose that order, but
+  `writers.las` with `extra_dims=all` serializes it into Extra Bytes layout.
+- Decision: Split the executable into a dependency-light `pdg` dispatcher and
+  the existing `pdg-engine`. Route candidate stages, plausible direct LAS
+  pipelines, internal controls, and every malformed or ambiguous request to
+  the engine; execute only parsed noncandidate commands directly through the
+  sibling pinned `pdal`. Before a rewritten LAS `extra_dims=all` graph runs,
+  compare its ordered `(dimension name, type)` layout with the original and
+  delegate if they differ.
+- Evidence: Unit and process-boundary tests cover every current candidate,
+  malformed and ambiguous pipelines, environment controls, sibling lookup,
+  custom install prefixes, and exit/stream behavior. The installed launcher
+  has no dynamic PDAL, GDAL, or CUDA dependency. The custom-ferry layout
+  differential is byte-identical only through pre-execution delegation, while
+  ordinary PLY and LAS writers remain eligible. Host Debug, ASan/UBSan, and
+  the final pre-portability CUDA Release aggregate pass at 261+skip/262,
+  261+skip/262, and 368+skip/369 registrations respectively.
+- Consequences: Untouched fallback no longer pays heavy-engine startup, but no
+  speedup is claimed until a clean process benchmark is recorded. The
+  dispatcher remains deliberately conservative; adding a candidate stage or
+  control requires updating its closed unit matrix. Ordered custom layout is
+  an observable exactness boundary only for writers that serialize it.
+
+## D0047 — Portability means compiler coverage plus physical per-SM exactness
+
+- Date: 2026-08-07
+- Status: accepted; extends D0002 and D0003
+- Context: The RTX 4090 is the available performance and sanitizer machine,
+  not the intended product floor. The previous SM 86/89/90 fatbin omitted
+  supported NVIDIA devices, stream-ordered memory pools are not universal,
+  and a successful cross-compile cannot prove bit identity for floating-point,
+  libdevice, Eigen, or CCCL behavior on another architecture. CUDA 13 also
+  removed pre-Turing offline compilation, so one current-toolkit artifact
+  cannot carry the maintained legacy matrix.
+- Decision: Release configuration uses `-arch=all`: real code for every
+  architecture supported by the selected compiler and PTX for its highest
+  major target. Publish a CUDA-12.x legacy-compatible artifact (currently SM
+  50 through SM 90 compiler targets) and a CUDA-13+ current artifact (SM 75+
+  and post-Hopper targets known to that compiler). Product CUDA translation
+  units disable FMA contraction and FTZ and require precise division and square
+  root. At runtime, query memory-pool support and use a synchronized classic
+  allocator where stream-ordered pools are unavailable. Architecture
+  generation is not runtime qualification: each advertised exact SM must pass
+  the compact fixed-bit oracle lane on physical hardware, including PTX-JIT
+  coverage where claimed.
+- Evidence: CUDA 13.3.73 reports SM 75/80/86/87/88/89/90/100/103/110/120/121;
+  a clean configure-only audit emits `-arch=all` and target-wide
+  `--fmad=false --ftz=false --prec-div=true --prec-sqrt=true`. NVIDIA's nvcc
+  help confirms that `-arch=all` builds every supported real architecture and
+  adds PTX for the highest major architecture. The forced classic allocator
+  allocation/copy regression and compact 22-test architecture bit lane pass on
+  the physical RTX 4090, and `pdg doctor` reports its memory-pool capability.
+  Focused Compute Sanitizer memcheck reports zero errors and zero leaked bytes
+  for the classic allocator path.
+  The resource-limited SM-89-only Release build passes 369 executions plus one
+  opt-in corpus skip in 370 registrations in 97.41 seconds. SM 89 remains the
+  only physically qualified target; no other runtime exactness claim is made.
+- Consequences: The 4090 continues to decide performance thresholds, while
+  compatibility artifacts are not Ada-only. Release CI must acquire or rent
+  the physical architecture matrix before labeling those targets exact. A
+  developer may explicitly disable the portable-architecture guard for a
+  smaller iteration build, but that artifact is not releasable.

@@ -34,15 +34,21 @@ and remaining-native counts separately until the remaining count is zero.
   2.10.0); `origin` is the hosted `zymazza/PDAL` fork, whose `master` points to
   the same commit.
 - Build spine: host debug, ASan/UBSan, CUDA debug, CUDA release, published
-  upstream PDAL tests, and CI presets exist. CUDA 13.3 compilation is green for
-  SM 86/89/90 plus compute-90 PTX. Host-access runs enumerate the installed
-  GeForce RTX 4090 as SM 8.9 with 25,280,839,680 bytes; managed workspace runs
-  require explicit host-device access because the default sandbox masks
+  upstream PDAL tests, and CI presets exist. Release configuration now requests
+  every real architecture supported by the selected CUDA compiler plus its
+  newest PTX target. CUDA 12.x is the legacy-compatible SM 50–90 builder;
+  CUDA 13+ is the current SM 75+ builder. The local CUDA 13.3 compiler reports
+  SM 75/80/86/87/88/89/90/100/103/110/120/121. Only the installed RTX 4090
+  (SM 8.9, 25,280,839,680 bytes) is physically exact-qualified today; build
+  coverage is not represented as cross-SM runtime proof. Managed workspace
+  runs require explicit host-device access because the default sandbox masks
   NVIDIA devices.
 - Core slice: the generated 132-dimension catalog, checked coordinate model,
   lazy SoA batch, host allocator, CUDA stream-ordered pool, LAS 1.0–1.4 header
   view, host/CUDA XYZ transpose/repack paths, and pinned CUDA staging allocator
-  are implemented.
+  are implemented. Devices without stream-ordered memory pools select a
+  lifetime-safe `cudaMalloc`/`cudaFree` allocator; a forced-classic regression
+  passes on the RTX 4090 and `pdg doctor` reports pool capability.
 - Full-PDAL execution shell: `pdg` exposes every command and all 122 drivers in
   the configured fork (84 filters, 24 readers, and 14 writers). Specialized
   whole-pipeline paths run first; otherwise compatible point-local regions are
@@ -53,7 +59,11 @@ and remaining-native counts separately until the remaining count is zero.
   separately, as required by D0011. Seven filters now have accepted automatic
   CUDA selection and 21 additional implemented CUDA filter envelopes await a
   positive automatic or resident-plan gate; neither count is catalog
-  completion.
+  completion. The public `pdg` launcher is now a dependency-light dispatcher:
+  commands and pipelines with no current PDG candidate go directly to sibling
+  `pdal`, while candidates and ambiguous inputs enter `pdg-engine`. This
+  removes PDAL/GDAL/CUDA startup from the common untouched-fallback path
+  without changing the conservative in-engine selector.
 - Exactness: the default LAS path maps input/output and converts formats 0–3
   and 6–8 to exact PDAL 2.10 default format-7 bytes. Canonical format-7/8
   records use an exact 36-byte copy-and-summary path. The hybrid executor fuses
@@ -65,7 +75,10 @@ and remaining-native counts separately until the remaining count is zero.
   CUDA LAS path also fuses
   ordered predicates, stable compaction, exact bounds/return recount, and
   final-size truncation. Unproven options, layout widening, reader order, or
-  conversion failures delegate before output is emitted.
+  conversion failures delegate before output is emitted. The resident
+  neighborhood bridge additionally compares the original and rewritten
+  ordered dimension layouts when `writers.las` serializes `extra_dims=all`;
+  a changed custom-dimension order delegates before execution.
 - Exact global reduction: `filters.locate` now compiles into a reusable typed
   first-tie arg-min/arg-max primitive. A linear, order-proven hybrid pipeline
   may place it between point-program regions; NaNs, infinities, PDAL's initial
@@ -109,7 +122,7 @@ and remaining-native counts separately until the remaining count is zero.
   views. CUDA uses stable CUB key/index permutations for both. Exact no-option
   `filters.merge` retains its persistent upstream output view and is the
   audited boundary that reopens later single-view native stages.
-- Validation: Host Debug registers 247 tests (246 pass and the
+- Validation: Host Debug registers 262 tests (261 pass and the
   opt-in local LAS corpus case skips). The 23-case ordinal, 15-case
   locate, nine-case transformation, 16-case robust-statistics, 20-case
   ordering, 15-case Morton, 16-case groupby, 29-case returns/merge, 35-case
@@ -123,12 +136,14 @@ and remaining-native counts separately until the remaining count is zero.
   with libasan preloaded into both oracle and candidate; stats, outlier,
   radialdensity, normal, eigenvalues, covariancefeatures, and nndistance do as
   well. The
-  ASan/UBSan leak lane passes 175 of 176 PDG-labelled registrations with the
-  opt-in corpus case skipped; the complete 247-test sanitizer tree is also
+  ASan/UBSan leak lane passes 187 of 188 PDG-labelled registrations with the
+  opt-in corpus case skipped; the complete 262-test sanitizer tree is also
   green with the managed-runner leak check disabled as prescribed by the
-  preset. CUDA Release
-  on the physical RTX 4090 registers 348 tests and passes 347 with that same
-  skip, including all 54 CUDA-labelled cases and all
+  preset. The post-portability SM-89 CUDA Release checkpoint on the physical
+  RTX 4090 registers 370 tests and passes 369 with that same skip in 97.41
+  seconds. Its compact 22-test architecture bit lane and forced classic
+  allocator regression pass separately as well. These CUDA trees include all
+  current CUDA-labelled cases and all
   current forced neighborhood process differentials. The CUDA build includes process
   differential entries across LAS/LAZ,
   BPF, PLY, PCD, text, and sorted COPC; ordered range/expression/crop cases;
@@ -286,8 +301,11 @@ execution architecture.
 ### P0.1 Build spine
 
 - Add opt-in `WITH_PDG` integration without breaking the upstream PDAL build.
-- Require CMake 3.28 for PDG targets, C++20, Ninja presets, CUDA >= 12.4, and
-  SM 86/89/90 real code plus PTX.
+- Require CMake 3.28 for PDG targets, C++20, Ninja presets, and CUDA >= 12.4.
+  Release fatbins use every real target supported by their selected compiler
+  plus newest-target PTX. Maintain CUDA-12.x legacy-compatible and CUDA-13+
+  current artifacts; run a compact oracle bit corpus on physical hardware for
+  every architecture before calling that SM exact-supported.
 - Add `libpdg`, `pdg`, unit tests, differential tests, and benchmark target
   groups. Make host-only validation possible when a GPU driver is unavailable.
 - Add formatting, warnings-as-errors for PDG, ASan/UBSan preset, CUDA compile
@@ -302,7 +320,8 @@ execution architecture.
 - Implement lazy structure-of-arrays `PointBatch` columns, capacity/size/ghost
   invariants, and explicit host/device residency.
 - Implement RAII streams/events, pinned buffers, and the stream-ordered device
-  pool. Add allocation accounting and a 20 GiB planning ceiling.
+  pool, with a safe classic allocator for devices that report no memory-pool
+  support. Add allocation accounting and a 20 GiB planning ceiling.
 
 ### P0.3 LAS oracle and GPU path
 
@@ -438,6 +457,13 @@ remaining P1 stage families and 70%-of-roofline exit gate are not complete;
   tree is dirty. Tiled multi-stage residency, adaptive exact kNN tiling,
   complete option coverage, clean-tree density-stratified trials, and accepted
   stage-level break-even gates remain pending in this checkpoint.
+
+  The current P2 implementation includes exact multi-bridge whole-view
+  residency: normal, nndistance, and eigenvalue clients may span
+  coordinate-preserving assign/ferry bridges. Ambiguous eigensystem rows are
+  repaired by the upstream KD3 order before reuse; this is
+  force/experimental-only, and full-system repair transfers must be
+  reduced/profiled before any automatic gate.
 
 1. Parse PDAL pipeline JSON into a typed DAG and stage descriptors.
 2. Implement dimension liveness, residency transitions, VRAM estimation,

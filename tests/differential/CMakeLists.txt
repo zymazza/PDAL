@@ -1,5 +1,25 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
+# The frozen-time shim is intentionally preloaded by differential.py so that
+# candidate and oracle metadata remain deterministic.  ASan requires its
+# runtime to appear before every other preloaded library, however.  Pass its
+# absolute path through the CTest environment and let differential.py add it
+# through its existing --{candidate,oracle}-preload ordering before the shim.
+set(PDG_DIFFERENTIAL_ASAN_RUNTIME "")
+if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=[^ ]*address" OR
+   CMAKE_EXE_LINKER_FLAGS MATCHES "(^| )-fsanitize=[^ ]*address")
+    execute_process(
+        COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libasan.so
+        OUTPUT_VARIABLE PDG_DIFFERENTIAL_ASAN_RUNTIME
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE PDG_DIFFERENTIAL_ASAN_RUNTIME_RESULT)
+    if(NOT PDG_DIFFERENTIAL_ASAN_RUNTIME_RESULT EQUAL 0 OR
+       NOT EXISTS "${PDG_DIFFERENTIAL_ASAN_RUNTIME}")
+        message(FATAL_ERROR
+            "ASan differential configuration could not locate libasan.so")
+    endif()
+endif()
+
 add_test(NAME pdg_benchmark_runner_multi_output_contract
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/benchmark_runner_test.py
@@ -582,6 +602,56 @@ set_tests_properties(pdg_hybrid_nndistance_resident_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;nndistance;normal;point-program;neighborhood;resident")
 
+add_test(NAME pdg_hybrid_neighborhood_two_bridges_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_DISABLE_NATIVE=1
+        PDG_REQUIRE_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_neighborhood_two_bridges_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-two-bridges.json
+        -- pipeline pipeline.json)
+set_tests_properties(pdg_hybrid_neighborhood_two_bridges_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;nndistance;normal;eigenvalues;point-program;neighborhood;resident;bridge")
+
+add_test(NAME pdg_hybrid_neighborhood_custom_ferry_layout_fallback_host_exact
+    COMMAND ${CMAKE_COMMAND} -E env
+        PDG_DISABLE_NATIVE=1
+        PDG_EXPERIMENTAL_CUDA_HYBRID=1
+        PDG_DISABLE_CUDA_HYBRID=1
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --case pdg_hybrid_neighborhood_custom_ferry_layout_fallback_host_exact
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-custom-ferry-layout.json
+        -- pipeline pipeline.json)
+set_tests_properties(
+    pdg_hybrid_neighborhood_custom_ferry_layout_fallback_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;normal;eigenvalues;point-program;neighborhood;bridge;ferry;custom-dimension;layout-fallback")
+
+add_test(NAME pdg_hybrid_neighborhood_custom_ferry_layout_guard_delegates
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/hybrid_layout_fallback_test.py
+        $<TARGET_FILE:pdg_cli>
+        ${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+        ${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-custom-ferry-layout.json)
+set_tests_properties(
+    pdg_hybrid_neighborhood_custom_ferry_layout_guard_delegates
+    PROPERTIES LABELS
+        "differential;hybrid;host;normal;eigenvalues;point-program;neighborhood;bridge;ferry;custom-dimension;layout-fallback;delegation")
+
 add_test(NAME pdg_hybrid_colorinterp_stream_host_exact
     COMMAND ${CMAKE_COMMAND} -E env
         PDG_DISABLE_NATIVE=1
@@ -960,6 +1030,143 @@ if(PDG_ENABLE_CUDA)
     set_tests_properties(pdg_hybrid_nndistance_resident_cuda_exact
         PROPERTIES LABELS
             "differential;hybrid;cuda;exact;nndistance;normal;point-program;neighborhood;spatial-index;knn;resident;reuse;column-reuse")
+
+    add_test(NAME pdg_hybrid_neighborhood_two_bridges_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_REQUIRE_NEIGHBORHOOD_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_neighborhood_two_bridges_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-two-bridges.json
+            -- pipeline pipeline.json)
+    set_tests_properties(pdg_hybrid_neighborhood_two_bridges_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;nndistance;normal;eigenvalues;point-program;neighborhood;spatial-index;knn;resident;reuse;column-reuse;bridge")
+
+    add_test(NAME pdg_hybrid_neighborhood_two_bridges_autzen_ties_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_REQUIRE_NEIGHBORHOOD_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_neighborhood_two_bridges_autzen_ties_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/autzen_trim.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-two-bridges.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_neighborhood_two_bridges_autzen_ties_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;nndistance;normal;eigenvalues;point-program;neighborhood;spatial-index;knn;resident;reuse;column-reuse;bridge;tie-repair;real-data")
+
+    add_test(NAME pdg_hybrid_neighborhood_deterministic_ties_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_REQUIRE_NEIGHBORHOOD_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_neighborhood_deterministic_ties_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.csv=${PROJECT_SOURCE_DIR}/test/data/pdg/neighborhood-points.csv
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-deterministic-ties.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_neighborhood_deterministic_ties_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;normal;eigenvalues;point-program;neighborhood;spatial-index;knn;resident;reuse;column-reuse;bridge;tie-repair;deterministic-ties")
+
+    add_test(NAME pdg_hybrid_neighborhood_varying_k_cache_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_REQUIRE_CUDA_HYBRID=1
+            PDG_REQUIRE_NEIGHBORHOOD_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE=1
+            PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE=6
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_neighborhood_varying_k_cache_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-varying-k-cache.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_neighborhood_varying_k_cache_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;normal;eigenvalues;covariancefeatures;point-program;neighborhood;spatial-index;knn;resident;reuse;column-reuse;eigensystem-cache;varying-k;bridge")
+
+    add_test(NAME pdg_hybrid_neighborhood_bridge_fallback_rebuild_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_EXPERIMENTAL_CUDA_HYBRID=1
+            PDG_REQUIRE_NEIGHBORHOOD_BRIDGE_REBUILD=1
+            PDG_FORCE_MORTON_BVH=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_neighborhood_bridge_fallback_rebuild_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.las=${PROJECT_SOURCE_DIR}/test/data/las/simple.las
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-bridge-fallback-rebuild.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_neighborhood_bridge_fallback_rebuild_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;normal;eigenvalues;point-program;neighborhood;spatial-index;knn;resident;bridge;fallback;rebuild;unsupported-expression;stale-state")
+
+    add_test(NAME pdg_hybrid_neighborhood_increasing_k_fallback_cuda_exact
+        COMMAND ${CMAKE_COMMAND} -E env
+            PDG_DISABLE_NATIVE=1
+            PDG_REQUIRE_HYBRID=1
+            PDG_EXPERIMENTAL_CUDA_HYBRID=1
+            PDG_FORCE_MORTON_BVH=1
+            PDG_REQUIRE_NONTERMINAL_NEIGHBORHOOD_COLUMN_REUSE=1
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --case pdg_hybrid_neighborhood_increasing_k_fallback_cuda_exact
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --seed-file input.csv=${PROJECT_SOURCE_DIR}/test/data/pdg/neighborhood-points.csv
+            --seed-file pipeline.json=${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-increasing-k-fallback.json
+            -- pipeline pipeline.json)
+    set_tests_properties(
+        pdg_hybrid_neighborhood_increasing_k_fallback_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;eigenvalues;point-program;neighborhood;resident;bridge;fallback;stale-column")
 
     add_test(NAME pdg_hybrid_covariancefeatures_cuda_exact
         COMMAND ${CMAKE_COMMAND} -E env
@@ -1662,3 +1869,16 @@ add_test(NAME pdg_fallback_version_matches_oracle
         -- --version)
 set_tests_properties(pdg_fallback_version_matches_oracle
     PROPERTIES LABELS "differential;fallback")
+
+if(PDG_DIFFERENTIAL_ASAN_RUNTIME)
+    get_property(PDG_DIFFERENTIAL_TESTS DIRECTORY PROPERTY TESTS)
+    foreach(PDG_DIFFERENTIAL_TEST IN LISTS PDG_DIFFERENTIAL_TESTS)
+        get_test_property(${PDG_DIFFERENTIAL_TEST} LABELS
+            PDG_DIFFERENTIAL_TEST_LABELS)
+        if("differential" IN_LIST PDG_DIFFERENTIAL_TEST_LABELS)
+            set_property(TEST ${PDG_DIFFERENTIAL_TEST} APPEND PROPERTY
+                ENVIRONMENT
+                "PDG_DIFFERENTIAL_ASAN_PRELOAD=${PDG_DIFFERENTIAL_ASAN_RUNTIME}")
+        endif()
+    endforeach()
+endif()

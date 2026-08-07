@@ -82,8 +82,13 @@ numeric-tolerance language in `spec.md`. See decision D0002.
 ## CUDA and C++ rules
 
 - C++20 host code and the nvcc-supported C++20 subset only.
-- CUDA 12.4 or newer. Production architecture set: real code for SM 86, 89,
-  and 90 plus PTX for forward compatibility.
+- CUDA 12.4 or newer. RTX 4090/SM 89 is the performance reference, never the
+  compatibility floor. Release builds use every real architecture supported
+  by their CUDA compiler plus PTX for its newest target. CUDA 12.x supplies the
+  legacy-compatible SM 50–90 artifact; CUDA 13+ supplies the current SM 75+
+  artifact, including post-Hopper targets known to that compiler. A generated
+  cubin is only build compatibility: claim exact runtime support for an SM only
+  after its compact bit-differential lane passes on physical hardware.
 - No raw `cudaMalloc`/`cudaFree` outside `src/core/allocator*`.
 - No managed/UVM allocation in a hot path.
 - Use RAII for streams, events, allocations, modules, and library handles.
@@ -92,6 +97,9 @@ numeric-tolerance language in `spec.md`. See decision D0002.
 - Prefer CUB/CCCL/libcu++; a custom primitive needs a benchmark showing why.
 - Keep fp64 out of neighborhood inner loops. Exact mode may use integer,
   fixed-order, or host computation when required to match the oracle.
+- Product CUDA translation units compile exact mode with FMA contraction and
+  FTZ disabled and precise division/square root enabled. A relaxed fast-mode
+  kernel belongs in a separately contracted translation unit or target.
 - Never synchronize the device merely to simplify ownership. Model lifetime
   with streams/events and test it.
 
@@ -124,6 +132,22 @@ numeric-tolerance language in `spec.md`. See decision D0002.
 - Update `BENCHMARKS.md` only with reproducible measured results; label machines,
   builds, datasets, modes, and commit SHAs.
 - Do not claim a phase exit until every stated exit test is green.
+
+## Local resource discipline
+
+- Check `free -h` before a CUDA build, sanitizer run, large differential, or
+  corpus benchmark. Do not start a heavy lane below 8 GiB `MemAvailable`, and
+  stop if available memory approaches that floor or swap use grows materially.
+- Run only one heavy lane at a time. Never overlap CUDA compilation, host
+  sanitizers, Compute Sanitizer, large-corpus hashing, or a benchmark.
+- Use one compile job for CUDA and at most two for ordinary host validation on
+  the reference workstation unless a fresh resource check justifies more.
+- Use a deliberately reduced architecture list with
+  `PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES=OFF` for iterative local builds.
+  Reserve `-arch=all` fatbin compilation for the serialized release/CI lane.
+- Bound test inputs, pinned queues, and temporary outputs. Check both host RAM
+  and VRAM before a large run; prefer focused tests until the final aggregate
+  gate is necessary.
 
 ## Initial commands
 

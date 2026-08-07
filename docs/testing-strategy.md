@@ -403,6 +403,11 @@ first while the frozen-time shim follows it. The Linux shim uses direct clock
 syscalls for non-realtime clocks so sanitizer initialization cannot recurse
 through `dlsym`.
 
+The CTest ASan/UBSan presets inject `libasan` automatically before the frozen
+time shim for oracle and candidate processes. Manual differential invocations
+must supply the equivalent explicit preload flags; do not rely on ambient
+`LD_PRELOAD` ordering.
+
 CUDA builds add a complete-output comparison against the exact host writer and
 a generated matrix for formats 0–3 and 6–8. The matrix crosses staging chunk
 boundaries, includes unregistered trailing record bytes and every int16 modern
@@ -786,3 +791,88 @@ kernel ran.
 
 CI publishes machine-readable manifests and failure bundles but never raw
 restricted input data.
+
+## Resident neighborhood tie-repair lane
+
+The force/experimental multi-bridge neighborhood lane differentially exercises
+ordered CUDA kNN followed by exact host KD3 repair of only tied or incomplete
+eigensystem rows. It includes deterministic ties, increasing-k stale-state
+fallback, and real Autzen/RMIT fixtures. RMIT two-bridge repair is required to
+pass memcheck, initcheck, synccheck, and racecheck; focused tie and increasing-k
+process differentials run under memcheck. These are compatibility gates, not
+automatic-selection evidence.
+
+Internal proof switches make the sensitive paths fail closed. The deterministic
+tie fixture sets `PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR`, which requires at least
+one tied or incomplete row to pass through exact KD3 repair. The varying-k
+fixture runs internal neighbor counts 6, 12, then 6 across two resident bridges;
+the existing index/column gates plus
+`PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE=6` prove that the final covariance
+client reused the first cache key. A `sqrt` assignment deliberately exceeds the
+exact resident device-expression envelope and falls back to the exact host
+bridge; `PDG_REQUIRE_NEIGHBORHOOD_BRIDGE_REBUILD` requires the following
+neighborhood client to observe no stale resident object and build a new
+batch/index. All switches are test-only environment controls recognized by the
+thin dispatcher and do not alter public PDAL options or default selection.
+
+## NVIDIA architecture qualification
+
+Release configuration generates real code for every architecture supported by
+the selected CUDA compiler and PTX for its highest major target. That proves
+only that the compiler accepted the source. Exact support for an SM requires a
+physical-device run of a compact, fixed-bit differential lane covering:
+
+- LAS field translation, ordered assign/ferry/ordinal conversion, signed zero,
+  subnormal, NaN payload, half-integer, and cast-limit boundaries;
+- point maps, stable radix ordering, selection, histogram, summary, and robust
+  reductions around warp, block, CUB, and chunk boundaries;
+- spatial cell/radius boundaries, equal-distance ties, near-repeated
+  eigensystems, resident publication, and deterministic tie repair; and
+- one integer-only translation/compaction control.
+
+Run the CUDA-12.x lane on each legacy-compatible real target (currently SM
+50/52/53, 60/61/62, 70/72, 75, 80/86/87, 89, and 90) and the CUDA-13+ lane on
+each current target advertised by that compiler. Exercise embedded PTX with
+`CUDA_FORCE_PTX_JIT=1` on compatible physical devices. Record toolkit, CCCL,
+driver, device, cubin-versus-PTX path, output hashes, and first differing bits.
+The full corpus, performance suite, and sanitizers may use representative
+machines, but this compact bit lane may not be skipped for an advertised exact
+architecture. SM 89 is the only physically qualified architecture at the
+current checkpoint.
+
+All product CUDA translation units pin `--fmad=false`, `--ftz=false`,
+`--prec-div=true`, and `--prec-sqrt=true`. These flags remove known compiler
+contraction/denormal variability but do not replace the physical matrix:
+libdevice, Eigen device code, and CCCL policies remain toolkit- and
+architecture-sensitive exactness surfaces.
+
+## NVIDIA architecture qualification
+
+Release configuration generates real code for every architecture supported by
+the selected CUDA compiler and PTX for its newest target. That proves only that
+the compiler accepted the source. Exact support for an SM requires a physical
+device run of a compact, fixed-bit differential lane covering:
+
+- LAS field translation, ordered assign/ferry/ordinal conversion, signed zero,
+  subnormal, NaN payload, half-integer, and cast-limit boundaries;
+- point maps, stable radix ordering, selection, histogram, summary, and robust
+  reductions around warp, block, CUB, and chunk boundaries;
+- spatial cell/radius boundaries, equal-distance ties, near-repeated
+  eigensystems, resident publication, and deterministic tie repair; and
+- one integer-only translation/compaction control.
+
+Run the CUDA-12.x lane on each legacy-compatible real target (currently SM
+50/52/53, 60/61/62, 70/72, 75, 80/86/87, 89, and 90) and the CUDA-13+ lane on
+each current target advertised by that compiler. Exercise embedded PTX with
+`CUDA_FORCE_PTX_JIT=1` on compatible physical devices. Record toolkit, CCCL,
+driver, device, cubin-versus-PTX path, output hashes, and first differing bits.
+The full corpus, performance suite, and sanitizers may use representative
+machines, but this compact bit lane may not be skipped for an advertised exact
+architecture. SM 89 is the only physically qualified architecture at the
+current checkpoint.
+
+All product CUDA translation units pin `--fmad=false`, `--ftz=false`,
+`--prec-div=true`, and `--prec-sqrt=true`. These flags remove known compiler
+contraction/denormal variability but do not replace the physical matrix:
+libdevice, Eigen device code, and CCCL policies remain toolkit- and
+architecture-sensitive exactness surfaces.

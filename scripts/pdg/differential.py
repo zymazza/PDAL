@@ -89,6 +89,24 @@ def environment(oracle: Path, frozen_time_library: Path | None,
     return result
 
 
+def sanitizer_preloads_from_environment() -> list[Path]:
+    """Return CTest-provided sanitizer libraries in required load order.
+
+    Differential tests normally prepend the frozen-time shim.  ASan must load
+    before that shim, so sanitizer builds pass the runtime here and main()
+    folds it into the existing explicit preload lists before constructing each
+    process environment.
+    """
+    value = os.environ.get("PDG_DIFFERENTIAL_ASAN_PRELOAD", "")
+    if not value:
+        return []
+    result = [Path(item) for item in value.split(":") if item]
+    for preload in result:
+        if not preload.is_file():
+            raise ValueError(f"sanitizer preload does not exist: {preload}")
+    return result
+
+
 def run(program: Path, command: list[str], directory: Path,
         env: dict[str, str]) -> dict[str, object]:
     completed = subprocess.run(
@@ -300,6 +318,13 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    try:
+        sanitizer_preloads = sanitizer_preloads_from_environment()
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
+    args.oracle_preload = [*sanitizer_preloads, *args.oracle_preload]
+    args.candidate_preload = [*sanitizer_preloads, *args.candidate_preload]
     for preload in (*args.oracle_preload, *args.candidate_preload):
         if not preload.is_file():
             print(f"preload does not exist: {preload}", file=sys.stderr)

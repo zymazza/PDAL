@@ -101,12 +101,12 @@ tryCudaEigenvalueColumns(PointView& view, std::uint32_t neighbors,
     pdg::EigenvalueMode mode, std::uint32_t features,
     std::shared_ptr<const CudaNeighborhoodResults>& result, bool requireCuda);
 
-// Execute a following assignment/ferry-only program directly against the
-// retained neighborhood PointBatch. Standard feature columns already on the
-// device are consumed without re-upload. The resident region is closed on
-// success or fallback.
+// Execute an assignment/ferry-only bridge directly against the retained
+// neighborhood PointBatch. Standard feature columns already on the device are
+// consumed without re-upload. A non-terminal bridge retains the device XYZ,
+// index, and columns for the following compatible neighborhood stage.
 [[nodiscard]] bool tryCudaResidentAssignments(PointView& view,
-                                              std::uint64_t region,
+                                              CudaNeighborhoodRegion region,
                                               const pdg::AssignProgram& program,
                                               bool requireCuda);
 void clearCudaNeighborhood(PointView& view);

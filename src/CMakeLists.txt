@@ -115,19 +115,31 @@ else()
 endif()
 
 if (PDG_ENABLE_CUDA)
+    # Exact mode must not depend on whether nvcc finds a contraction opportunity
+    # in a new translation unit or on an architecture's denormal policy.
+    target_compile_options(pdg_core PRIVATE
+        $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>
+        $<$<COMPILE_LANGUAGE:CUDA>:--ftz=false>
+        $<$<COMPILE_LANGUAGE:CUDA>:--prec-div=true>
+        $<$<COMPILE_LANGUAGE:CUDA>:--prec-sqrt=true>)
     set_source_files_properties(index/SpatialIndexKernels.cu PROPERTIES
         COMPILE_OPTIONS
-            "--fmad=false;--expt-relaxed-constexpr;-Xcompiler=-Wno-unknown-pragmas")
+            "--expt-relaxed-constexpr;-Xcompiler=-Wno-unknown-pragmas")
     set_source_files_properties(stages/NeighborhoodKernels.cu PROPERTIES
-        COMPILE_OPTIONS "--fmad=false;--expt-relaxed-constexpr")
+        COMPILE_OPTIONS "--expt-relaxed-constexpr")
     set_target_properties(pdg_core PROPERTIES
         CUDA_STANDARD 20
         CUDA_STANDARD_REQUIRED ON
-        CUDA_ARCHITECTURES "86-real;89-real;90-real;90-virtual")
+        CUDA_ARCHITECTURES "${PDG_CUDA_ARCHITECTURES}")
     target_link_libraries(pdg_core PUBLIC CUDA::cudart CUDA::nvtx3)
 endif()
 
-add_executable(pdg_cli
+add_library(pdg_dispatch STATIC
+    cli/Dispatch.cpp)
+target_compile_features(pdg_dispatch PUBLIC cxx_std_20)
+target_include_directories(pdg_dispatch PRIVATE ${NLOHMANN_INCLUDE_DIR})
+
+add_executable(pdg_engine
     cli/HybridPipeline.cpp
     cli/main.cpp
     pdal/PdgColorinterpFilter.cpp
@@ -158,15 +170,21 @@ add_executable(pdg_cli
     ${PROJECT_SOURCE_DIR}/filters/private/expr/Lexer.cpp
     ${PROJECT_SOURCE_DIR}/filters/private/expr/MathExpression.cpp
     ${PROJECT_SOURCE_DIR}/filters/private/expr/MathParser.cpp)
-target_sources(pdg_cli PRIVATE pdal/PdgSplitterFilter.cpp)
-set_target_properties(pdg_cli PROPERTIES OUTPUT_NAME pdg)
-target_compile_features(pdg_cli PRIVATE cxx_std_20)
-target_link_libraries(pdg_cli PRIVATE PDG::core PDAL::PDAL GDAL::GDAL)
-target_include_directories(pdg_cli PRIVATE ${NLOHMANN_INCLUDE_DIR})
-target_include_directories(pdg_cli PRIVATE
+target_sources(pdg_engine PRIVATE pdal/PdgSplitterFilter.cpp)
+set_target_properties(pdg_engine PROPERTIES OUTPUT_NAME pdg-engine)
+target_compile_features(pdg_engine PRIVATE cxx_std_20)
+target_link_libraries(pdg_engine PRIVATE PDG::core PDAL::PDAL GDAL::GDAL)
+target_include_directories(pdg_engine PRIVATE ${NLOHMANN_INCLUDE_DIR})
+target_include_directories(pdg_engine PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_BINARY_DIR}/include
     ${PDAL_VENDOR_EIGEN_DIR})
+
+add_executable(pdg_cli cli/DispatchMain.cpp)
+set_target_properties(pdg_cli PROPERTIES OUTPUT_NAME pdg)
+target_compile_features(pdg_cli PRIVATE cxx_std_20)
+target_link_libraries(pdg_cli PRIVATE pdg_dispatch)
+add_dependencies(pdg_cli pdg_engine)
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
@@ -177,7 +195,7 @@ if (Python3_Interpreter_FOUND)
         COMMENT "Checking PDG dimension table against upstream PDAL")
 endif()
 
-install(TARGETS pdg_core pdg_cli
+install(TARGETS pdg_core pdg_cli pdg_engine
     EXPORT PDGTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

@@ -1,5 +1,7 @@
 #include "PdgNeighborhood.hpp"
 
+#include <pdal/KDIndex.hpp>
+
 #include <pdg/Cuda.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
@@ -370,6 +372,101 @@ struct ResidentNeighborhood
         eigenSystems;
 };
 
+class NeighborhoodProofFailure final : public std::runtime_error
+{
+public:
+    explicit NeighborhoodProofFailure(const char* message)
+        : std::runtime_error(message)
+    {
+    }
+};
+
+thread_local std::optional<std::uint64_t> RequiredBridgeRebuildRegion;
+
+std::optional<std::uint32_t> requiredEigenSystemReuseNeighbors()
+{
+    const char* text =
+        std::getenv("PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE");
+    if (!text)
+        return std::nullopt;
+    errno = 0;
+    char* end = nullptr;
+    const unsigned long value = std::strtoul(text, &end, 10);
+    if (errno || end == text || *end != '\0' || value < 3U || value > 64U)
+        throw NeighborhoodProofFailure(
+            "PDG_REQUIRE_NEIGHBORHOOD_EIGENSYSTEM_REUSE must name an "
+            "internal neighbor count from 3 through 64");
+    return static_cast<std::uint32_t>(value);
+}
+
+bool requireBridgeRebuild(CudaNeighborhoodRegion region,
+                          const std::shared_ptr<ResidentNeighborhood>& resident)
+{
+    if (!std::getenv("PDG_REQUIRE_NEIGHBORHOOD_BRIDGE_REBUILD") ||
+        !region.reuseExpected)
+        return false;
+    if (!RequiredBridgeRebuildRegion ||
+        *RequiredBridgeRebuildRegion != region.id)
+        throw NeighborhoodProofFailure(
+            "required unsupported resident bridge fallback did not occur");
+    if (resident)
+        throw NeighborhoodProofFailure(
+            "resident neighborhood survived an unsupported bridge fallback");
+    return true;
+}
+
+void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
+                                 PointView& view,
+                                 CachedCudaEigenSystems& cached,
+                                 std::uint32_t neighbors)
+{
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
+    std::vector<std::uint8_t> status(resident.pointCount);
+    PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), cached.deviceStatus->data(),
+                                   status.size(), cudaMemcpyDeviceToHost,
+                                   stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    std::size_t repairCount = 0;
+    for (std::uint8_t value : status)
+        repairCount += static_cast<std::size_t>(
+            (value & (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) != 0U);
+    if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") && repairCount == 0U)
+        throw NeighborhoodProofFailure(
+            "required resident neighborhood tie repair did not occur");
+    if (repairCount == 0U)
+        return;
+    std::vector<pdg::EigenSystem3d> systems(resident.pointCount);
+    PDG_CUDA_CHECK(cudaMemcpyAsync(systems.data(), cached.deviceSystems->data(),
+                                   systems.size() * sizeof(pdg::EigenSystem3d),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    KD3Index& index = view.build3dIndex();
+    for (PointId point = 0; point < view.size(); ++point)
+    {
+        const std::size_t offset = static_cast<std::size_t>(point);
+        if ((status[offset] &
+             (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) == 0U)
+            continue;
+        const EigenResult result = computeEigenSystem(
+            view,
+            index.neighbors(point, static_cast<point_count_t>(neighbors)));
+        systems[offset] = result.system;
+        status[offset] = result.status == EigenStatus::CovarianceZero
+                             ? pdg::KnnCovarianceZero
+                         : result.status == EigenStatus::SolverFailure
+                             ? pdg::KnnEigenFailure
+                             : pdg::KnnExact;
+    }
+    PDG_CUDA_CHECK(cudaMemcpyAsync(cached.deviceSystems->data(), systems.data(),
+                                   systems.size() * sizeof(pdg::EigenSystem3d),
+                                   cudaMemcpyHostToDevice, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(cached.deviceStatus->data(), status.data(),
+                                   status.size(), cudaMemcpyHostToDevice,
+                                   stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
 class UnsupportedResidentAssignments final : public std::runtime_error
 {
 public:
@@ -636,6 +733,11 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
                         bool requireCuda)
 {
     result.reset();
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0)
+            ResidentPointViewAccess::clear(view);
+    };
     const auto closeRegion = [&]()
     {
         if (region.id != 0 && region.last)
@@ -644,7 +746,7 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
     if (neighbors < 3U || neighbors > 64U ||
         static_cast<std::size_t>(view.size()) < neighbors)
     {
-        closeRegion();
+        invalidateRegion();
         return false;
     }
 
@@ -664,6 +766,7 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
         !resident)
         throw std::runtime_error(
             "required resident neighborhood index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
 
     try
     {
@@ -671,20 +774,37 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
         {
             if (pdg::cudaDevices().empty())
             {
-                closeRegion();
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild had no CUDA "
+                        "device");
                 return false;
             }
             resident = makeResidentNeighborhood(view, region, neighbors);
             if (!resident)
             {
-                closeRegion();
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild was not "
+                        "created");
                 return false;
             }
             if (region.id != 0)
                 ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
         }
 
         auto cached = resident->eigenSystems.find(neighbors);
+        const std::optional<std::uint32_t> requiredReuse =
+            requiredEigenSystemReuseNeighbors();
+        if (region.reuseExpected && requiredReuse &&
+            neighbors == *requiredReuse &&
+            cached == resident->eigenSystems.end())
+            throw NeighborhoodProofFailure(
+                "required resident eigensystem cache reuse did not occur");
         if (cached == resident->eigenSystems.end())
         {
             auto entry = std::make_unique<CachedCudaEigenSystems>();
@@ -701,6 +821,7 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
                 *resident->index, neighbors,
                 static_cast<pdg::EigenSystem3d*>(entry->deviceSystems->data()),
                 static_cast<std::uint8_t*>(entry->deviceStatus->data()));
+            repairAmbiguousEigenSystems(*resident, view, *entry, neighbors);
             cached = resident->eigenSystems.emplace(neighbors, std::move(entry))
                          .first;
         }
@@ -720,12 +841,11 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
         {
             entry.exact = true;
             for (std::uint8_t pointStatus : entry.host->status)
+            {
                 if ((pointStatus &
                      (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) != 0U)
-                {
                     entry.exact = false;
-                    break;
-                }
+            }
             entry.statusKnown = true;
         }
         if (entry.exact)
@@ -737,20 +857,28 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
         }
         result = entry.host;
         const bool exact = entry.exact;
-        closeRegion();
+        if (exact)
+            closeRegion();
+        else
+            invalidateRegion();
         return exact;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
     }
     catch (const pdg::CudaError&)
     {
         ResidentPointViewAccess::clear(view);
-        if (requireCuda)
+        if (requireCuda || bridgeRebuild)
             throw;
         return false;
     }
     catch (const std::exception&)
     {
         ResidentPointViewAccess::clear(view);
-        if (requireCuda)
+        if (requireCuda || bridgeRebuild)
             throw;
         return false;
     }
@@ -826,6 +954,11 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                               CudaNeighborhoodRegion region,
                               pdg::KnnDistanceMode mode, bool requireCuda)
 {
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0)
+            ResidentPointViewAccess::clear(view);
+    };
     const auto closeRegion = [&]()
     {
         if (region.id != 0 && region.last)
@@ -834,7 +967,7 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
     if (neighbors < 2U || neighbors > 64U ||
         static_cast<std::size_t>(view.size()) < neighbors)
     {
-        closeRegion();
+        invalidateRegion();
         return false;
     }
 
@@ -854,6 +987,7 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         !resident)
         throw std::runtime_error(
             "required resident neighborhood index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
 
     try
     {
@@ -861,17 +995,27 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         {
             if (pdg::cudaDevices().empty())
             {
-                closeRegion();
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild had no CUDA "
+                        "device");
                 return false;
             }
             resident = makeResidentNeighborhood(view, region, neighbors);
             if (!resident)
             {
-                closeRegion();
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild was not "
+                        "created");
                 return false;
             }
             if (region.id != 0)
                 ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
         }
 
         prepareOutputColumns(*resident, view, NnDistanceColumns);
@@ -910,17 +1054,22 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         closeRegion();
         return true;
     }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
     catch (const pdg::CudaError&)
     {
         ResidentPointViewAccess::clear(view);
-        if (requireCuda)
+        if (requireCuda || bridgeRebuild)
             throw;
         return false;
     }
     catch (const std::exception&)
     {
         ResidentPointViewAccess::clear(view);
-        if (requireCuda)
+        if (requireCuda || bridgeRebuild)
             throw;
         return false;
     }
@@ -949,23 +1098,38 @@ bool tryCudaCovarianceFeatureColumns(
         mode, hostFeatures, result, requireCuda);
 }
 
-bool tryCudaResidentAssignments(PointView& view, std::uint64_t region,
+bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                                 const pdg::AssignProgram& program,
                                 bool requireCuda)
 {
+    // The resident spatial index is valid only for the original XYZ values.
+    // Reject an XYZ-mutating bridge before it can enqueue a device kernel;
+    // the caller then takes its existing exact host path, whose
+    // invalidateProducts() closes this region before any later neighborhood
+    // client is considered.
+    for (const pdg::DimensionId coordinate : {X, Y, Z})
+        if (std::find(program.writes.begin(), program.writes.end(),
+                      coordinate) != program.writes.end())
+            return false;
+
+    const bool requireColumnReuse =
+        std::getenv("PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE") ||
+        (!region.last &&
+         std::getenv("PDG_REQUIRE_NONTERMINAL_NEIGHBORHOOD_COLUMN_REUSE"));
+
     const std::shared_ptr<void> product = ResidentPointViewAccess::get(view);
     std::shared_ptr<ResidentNeighborhood> resident;
     if (product)
     {
         resident = std::static_pointer_cast<ResidentNeighborhood>(product);
-        if (!region || resident->region != region ||
+        if (!region.id || resident->region != region.id ||
             resident->pointCount != static_cast<std::size_t>(view.size()))
             resident.reset();
     }
     if (!resident)
     {
         ResidentPointViewAccess::clear(view);
-        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE"))
+        if (requireColumnReuse)
             throw std::runtime_error(
                 "required resident neighborhood column reuse did not occur");
         return false;
@@ -1093,13 +1257,17 @@ bool tryCudaResidentAssignments(PointView& view, std::uint64_t region,
                               source +
                                   static_cast<std::size_t>(point) * stride);
         }
-        ResidentPointViewAccess::clear(view);
+        if (region.last)
+            ResidentPointViewAccess::clear(view);
         return true;
     }
     catch (const UnsupportedResidentAssignments&)
     {
         ResidentPointViewAccess::clear(view);
-        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE"))
+        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_BRIDGE_REBUILD") &&
+            region.id != 0 && !region.last)
+            RequiredBridgeRebuildRegion = region.id;
+        if (requireColumnReuse)
             throw;
         return false;
     }
@@ -1158,7 +1326,7 @@ bool tryCudaCovarianceFeatureColumns(
     return false;
 }
 
-bool tryCudaResidentAssignments(PointView&, std::uint64_t,
+bool tryCudaResidentAssignments(PointView&, CudaNeighborhoodRegion,
                                 const pdg::AssignProgram&, bool)
 {
     return false;

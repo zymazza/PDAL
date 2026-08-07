@@ -68,12 +68,30 @@ dependency matrix remains an F0/P5 release task.
 | Mapped-host LAS | Exact default translation and exact assign/ferry programs where the specialized host path wins | Byte-identical canonical writer output | Generated LAS matrix and large process differentials |
 | Unchanged PDAL | Every other configured stage, option, application, plugin, graph shape, I/O format, and failure path | Original PDAL implementation receives the original command or remains an untouched stage in the hybrid graph | 142/142 published upstream PDAL tests plus fallback process differentials |
 
-The current aggregate gate records 246 executed passes plus one opt-in corpus
-skip in 247 Host Debug registrations, 347 passes plus the same skip in 348
-physical CUDA Release registrations, and a green 247-test ASan/UBSan tree
-(246 executions plus the skip). The leak-enabled PDG-labelled sanitizer subset
-contains 175 passes plus the skip in 176 registrations. These totals measure
-regression coverage, not catalog completion or performance qualification.
+Resident multi-bridge neighborhood composition is additionally implemented in a
+force/experimental envelope: coordinate-preserving bridges retain the index and
+eigensystem cache. Tied/incomplete eigensystem rows use exact host KD3 repair
+before later device projections; this is hybrid exact work and is not counted
+as wholly GPU-native. Autzen/RMIT diagnostic speedups (2.42x/3.44x) are not a
+promotion checkpoint.
+
+The current aggregate gate records 261 executed passes plus one opt-in corpus
+skip in 262 Host Debug registrations, 369 passes plus the skip in the
+370-registration post-portability physical CUDA Release checkpoint, 261 plus
+the skip in 262 ASan/UBSan registrations, and 187 plus the skip in the
+188-registration leak-enabled PDG subset. The CUDA aggregate is an explicitly
+SM-89-only iteration build; its compact 22-test architecture bit lane also
+passes. The published upstream PDAL procedure is 142/142. These totals measure
+regression coverage, not catalog completion, cross-SM qualification, or
+performance qualification.
+
+The public `pdg` executable is a thin dispatcher. Commands and parsed pipeline
+graphs with no current candidate stage execute sibling `pdal` directly,
+without loading the PDAL/GDAL/CUDA-linked `pdg-engine`; candidate, ambiguous,
+or internally forced requests enter the engine and retain the same conservative
+selection logic. When a LAS writer requests `extra_dims=all`, the hybrid
+rewriter also compares ordered input and rewritten dimension layouts. A custom
+layout-order change delegates before point or output side effects.
 
 The generic packed bridge exposes a `FixedPointTable` batch as one packed AoS
 transfer, transposes only touched dimensions on device, keeps custom

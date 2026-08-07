@@ -426,6 +426,74 @@ if (WITH_PDG)
     if (PDG_ENABLE_CUDA)
         enable_language(CUDA)
         find_package(CUDAToolkit 12.4 REQUIRED)
+
+        # CUDA 13 removed the legacy pre-Turing code-generation targets.
+        # A CUDA 12.x builder therefore produces the legacy-compatible release
+        # fatbin; newer toolchains produce a current-generation artifact.  The
+        # special `all` value asks CMake for every real architecture supported
+        # by the selected compiler and PTX for its newest architecture.
+        if (CUDAToolkit_VERSION VERSION_LESS 13.0)
+            set(_pdg_cuda_architectures_default "all")
+            set(_pdg_cuda_required_sass "50-real")
+            set(_pdg_cuda_architecture_policy
+                "CUDA 12.x legacy-compatible release (all compiler targets)")
+        else()
+            set(_pdg_cuda_architectures_default "all")
+            set(_pdg_cuda_required_sass "75-real")
+            set(_pdg_cuda_architecture_policy
+                "CUDA 13+ current release (all compiler targets)")
+        endif()
+
+        option(PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES
+            "Reject a reduced CUDA architecture override in release builds"
+            ON)
+        set(PDG_CUDA_ARCHITECTURES "${_pdg_cuda_architectures_default}"
+            CACHE STRING
+            "PDG CUDA fatbin targets; use all for every compiler-supported GPU")
+
+        # Keep explicit cache overrides honest.  A plain numeric entry creates
+        # both real and virtual code; an `all` build delegates the complete
+        # real-code matrix and newest PTX image to CMake.  Developers may turn
+        # the guard off deliberately for a small native-only iteration build.
+        if (PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES AND
+                NOT PDG_CUDA_ARCHITECTURES STREQUAL "all")
+            string(REGEX REPLACE "-real$" "" _pdg_cuda_required_number
+                "${_pdg_cuda_required_sass}")
+            list(FIND PDG_CUDA_ARCHITECTURES
+                "${_pdg_cuda_required_sass}"
+                _pdg_cuda_required_sass_index)
+            list(FIND PDG_CUDA_ARCHITECTURES
+                "${_pdg_cuda_required_number}"
+                _pdg_cuda_required_plain_index)
+            if (_pdg_cuda_required_sass_index EQUAL -1 AND
+                    _pdg_cuda_required_plain_index EQUAL -1)
+                message(FATAL_ERROR
+                    "PDG_CUDA_ARCHITECTURES must retain "
+                    "${_pdg_cuda_required_sass} for the "
+                    "${_pdg_cuda_architecture_policy} policy; set "
+                    "PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES=OFF only for "
+                    "an explicitly non-release developer build")
+            endif()
+
+            set(_pdg_cuda_has_virtual FALSE)
+            foreach(_pdg_cuda_architecture IN LISTS PDG_CUDA_ARCHITECTURES)
+                if (_pdg_cuda_architecture MATCHES "^[0-9]+(-virtual)?$")
+                    set(_pdg_cuda_has_virtual TRUE)
+                endif()
+            endforeach()
+            if (NOT _pdg_cuda_has_virtual)
+                message(FATAL_ERROR
+                    "PDG_CUDA_ARCHITECTURES must retain a PTX-generating "
+                    "numeric or -virtual entry for forward compatibility; "
+                    "set PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES=OFF only "
+                    "for an explicitly non-release developer build")
+            endif()
+        endif()
+        message(STATUS "PDG CUDA architecture policy: "
+            "${_pdg_cuda_architecture_policy}")
+        message(STATUS "PDG CUDA architectures: ${PDG_CUDA_ARCHITECTURES}")
+        message(STATUS "PDG portable-architecture guard: "
+            "${PDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES}")
     endif()
 
     if (PDG_BUILD_TESTS)

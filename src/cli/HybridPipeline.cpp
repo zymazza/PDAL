@@ -6,6 +6,7 @@
 #include <pdal/Log.hpp>
 #include <pdal/PDALUtils.hpp>
 #include <pdal/PipelineManager.hpp>
+#include <pdal/PointLayout.hpp>
 #include <pdal/util/FileUtils.hpp>
 
 #include <algorithm>
@@ -19,12 +20,27 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace pdg::cli
 {
 
 namespace
 {
+using LayoutSignature =
+    std::vector<std::pair<std::string, pdal::Dimension::Type>>;
+
+LayoutSignature layoutSignature(const pdal::PointLayoutPtr& layout)
+{
+    LayoutSignature signature;
+    signature.reserve(layout->dims().size());
+    for (const pdal::Dimension::Id dimension : layout->dims())
+        signature.emplace_back(layout->dimName(dimension),
+                               layout->dimType(dimension));
+    return signature;
+}
+
 std::optional<std::uint64_t> lasPointCount(const HybridPipelineRewrite& rewrite)
 {
     if (rewrite.automaticPointCountFilename.empty())
@@ -174,6 +190,7 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
         return std::nullopt;
 
     bool originalStreamable = false;
+    LayoutSignature originalLayout;
     try
     {
         // Validate the untouched pipeline without emitting warnings. If its
@@ -187,6 +204,7 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
             return std::nullopt;
         original.prepare();
         originalStreamable = original.pipelineStreamable();
+        originalLayout = layoutSignature(original.pointTable().layout());
     }
     catch (const std::exception& exception)
     {
@@ -221,6 +239,14 @@ std::optional<int> tryHybridPipeline(int argc, char** argv)
         if (!prepared.hasReader())
             return std::nullopt;
         prepared.prepare();
+        if (rewritten.preparedLayoutOrderObservable &&
+            layoutSignature(prepared.pointTable().layout()) != originalLayout)
+        {
+            if (std::getenv("PDG_DEBUG_HYBRID"))
+                std::cerr << "pdg: rewritten hybrid layout differs from the "
+                             "original pipeline\n";
+            return std::nullopt;
+        }
     }
     catch (const std::exception& exception)
     {

@@ -156,6 +156,117 @@ bool eligibleResidentPointStage(const Json& stage)
     return type == "filters.assign" || type == "filters.ferry";
 }
 
+std::string_view trimWhitespace(std::string_view text)
+{
+    while (!text.empty() &&
+           std::isspace(static_cast<unsigned char>(text.front())))
+        text.remove_prefix(1U);
+    while (!text.empty() &&
+           std::isspace(static_cast<unsigned char>(text.back())))
+        text.remove_suffix(1U);
+    return text;
+}
+
+bool coordinateDestination(std::string_view name)
+{
+    name = trimWhitespace(name);
+    return name.size() == 1U &&
+           (name.front() == 'X' || name.front() == 'x' || name.front() == 'Y' ||
+            name.front() == 'y' || name.front() == 'Z' || name.front() == 'z');
+}
+
+bool validDestinationName(std::string_view name)
+{
+    name = trimWhitespace(name);
+    if (name.empty())
+        return false;
+    const auto alpha = [](char character)
+    {
+        return (character >= 'A' && character <= 'Z') ||
+               (character >= 'a' && character <= 'z');
+    };
+    const auto alphaNumeric = [&](char character)
+    {
+        return alpha(character) || (character >= '0' && character <= '9') ||
+               character == '_';
+    };
+    return alpha(name.front()) &&
+           std::all_of(name.begin() + 1, name.end(), alphaNumeric);
+}
+
+// Region planning has no PointLayout, so it cannot compile an assign/ferry
+// program to discover its writes. Parse only its destination syntax and make
+// anything ambiguous a boundary. Read-only XYZ references remain eligible;
+// the runtime repeats the definitive compiled write-set check before launch.
+bool assignPreservesCoordinates(std::string_view specification)
+{
+    const std::size_t separator = specification.find('=');
+    if (separator == std::string_view::npos)
+        return false;
+    const std::string_view destination =
+        trimWhitespace(specification.substr(0, separator));
+    if (!validDestinationName(destination) ||
+        (separator + 1U < specification.size() &&
+         specification[separator + 1U] == '='))
+        return false;
+    return !coordinateDestination(destination);
+}
+
+bool ferryPreservesCoordinates(std::string_view specification)
+{
+    const std::size_t separator = specification.find('=');
+    if (separator == std::string_view::npos)
+        return false;
+    const std::string_view source =
+        trimWhitespace(specification.substr(0, separator));
+    std::string_view destination =
+        trimWhitespace(specification.substr(separator + 1U));
+    if (!destination.empty() && destination.front() == '>')
+        destination = trimWhitespace(destination.substr(1U));
+    if ((!source.empty() && !validDestinationName(source)) ||
+        !validDestinationName(destination))
+        return false;
+    return !coordinateDestination(destination);
+}
+
+bool allFerryDestinationsPreserveCoordinates(std::string_view specifications)
+{
+    std::size_t begin = 0;
+    while (begin <= specifications.size())
+    {
+        const std::size_t comma = specifications.find(',', begin);
+        const std::size_t end =
+            comma == std::string_view::npos ? specifications.size() : comma;
+        if (!ferryPreservesCoordinates(
+                trimWhitespace(specifications.substr(begin, end - begin))))
+            return false;
+        if (comma == std::string_view::npos)
+            return true;
+        begin = comma + 1U;
+    }
+    return false;
+}
+
+bool residentPointStagePreservesCoordinates(const Json& stage)
+{
+    if (!eligibleResidentPointStage(stage))
+        return false;
+    const bool assign = stage.at("type").get<std::string>() == "filters.assign";
+    const auto option = assign ? stage.find("value") : stage.find("dimensions");
+    if (option == stage.end())
+        return true;
+    if (option->is_string())
+        return assign ? assignPreservesCoordinates(option->get<std::string>())
+                      : allFerryDestinationsPreserveCoordinates(
+                            option->get<std::string>());
+    for (const Json& value : *option)
+        if (!(assign ? assignPreservesCoordinates(value.get<std::string>())
+                     : allFerryDestinationsPreserveCoordinates(
+                           value.get<std::string>())))
+            return false;
+    return true;
+}
+
 bool eligibleLocateStage(const Json& stage)
 {
     if (!stage.is_object() ||
@@ -715,6 +826,23 @@ bool exactModeWriter(std::string_view type)
     return type == "writers.las";
 }
 
+bool preparedLayoutOrderObservable(const Json& stage)
+{
+    const auto option = stage.find("extra_dims");
+    if (option == stage.end())
+        return false;
+    const auto isAll = [](const Json& value)
+    {
+        return value.is_string() &&
+               trimWhitespace(value.get_ref<const std::string&>()) == "all";
+    };
+    if (isAll(*option))
+        return true;
+    if (!option->is_array())
+        return false;
+    return std::any_of(option->begin(), option->end(), isAll);
+}
+
 bool exactModeWriterFilename(std::string filename)
 {
     filename = lowercase(std::move(filename));
@@ -762,7 +890,6 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
     bool automaticInputCardinalityKnown = false;
     std::size_t readerCount = 0;
     std::size_t writerCount = 0;
-    std::uint64_t pendingNeighborhoodRegion = 0;
     std::size_t index = 0;
     while (index < pipeline->size())
     {
@@ -846,41 +973,92 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         if (enableExperimentalReplacements &&
             eligibleNeighborhoodStage(pipeline->at(index)))
         {
-            std::size_t end = index;
+            // An assign/ferry point program whose destination syntax proves
+            // that it preserves membership, order, and XYZ is a bridge rather
+            // than an ownership boundary. A later compatible neighborhood
+            // client can then reuse the same device XYZ/index and resident
+            // result columns. Predicates, ordinal stages, coordinate writes,
+            // transformations, and every other stage remain hard boundaries.
+            std::size_t regionEnd = index;
             std::uint32_t maximumNeighbors = 0;
-            while (end < pipeline->size() &&
-                   eligibleNeighborhoodStage(pipeline->at(end)))
+            for (;;)
             {
-                maximumNeighbors =
-                    (std::max)(maximumNeighbors,
-                               neighborhoodRequest(pipeline->at(end)));
-                ++end;
+                const std::size_t neighborhoodStart = regionEnd;
+                while (regionEnd < pipeline->size() &&
+                       eligibleNeighborhoodStage(pipeline->at(regionEnd)))
+                {
+                    maximumNeighbors = (std::max)(maximumNeighbors,
+                                                  neighborhoodRequest(
+                                                      pipeline->at(regionEnd)));
+                    ++regionEnd;
+                }
+                if (regionEnd == neighborhoodStart ||
+                    regionEnd == pipeline->size() ||
+                    !residentPointStagePreservesCoordinates(
+                        pipeline->at(regionEnd)))
+                    break;
+
+                while (regionEnd < pipeline->size() &&
+                       residentPointStagePreservesCoordinates(
+                           pipeline->at(regionEnd)))
+                    ++regionEnd;
+
+                // A terminal bridge is part of the region.  Otherwise the
+                // next loop consumes the following neighborhood run and
+                // extends the maximum kNN envelope before anything is
+                // emitted.
+                if (regionEnd == pipeline->size() ||
+                    !eligibleNeighborhoodStage(pipeline->at(regionEnd)))
+                    break;
             }
             // Zero is reserved for an unplanned one-stage invocation.  The
             // source position makes this identifier deterministic while only
             // needing to be unique within one rewritten pipeline execution.
             const std::uint64_t region = static_cast<std::uint64_t>(index) + 1U;
-            const bool retainForPointProgram =
-                end < pipeline->size() &&
-                eligibleResidentPointStage(pipeline->at(end));
-            for (std::size_t stageIndex = index; stageIndex < end; ++stageIndex)
+            bool firstNeighborhood = true;
+            while (index < regionEnd)
             {
-                Json replacement = pipeline->at(stageIndex);
-                replacement["type"] =
-                    neighborhoodReplacement(pipeline->at(stageIndex));
-                replacement["pdg_region_id"] = region;
-                replacement["pdg_region_neighbors"] = maximumNeighbors;
-                replacement["pdg_region_reuse"] = stageIndex != index;
-                replacement["pdg_region_last"] =
-                    stageIndex + 1U == end && !retainForPointProgram;
+                if (eligibleNeighborhoodStage(pipeline->at(index)))
+                {
+                    Json replacement = pipeline->at(index);
+                    replacement["type"] =
+                        neighborhoodReplacement(pipeline->at(index));
+                    replacement["pdg_region_id"] = region;
+                    replacement["pdg_region_neighbors"] = maximumNeighbors;
+                    replacement["pdg_region_reuse"] = !firstNeighborhood;
+                    replacement["pdg_region_last"] = index + 1U == regionEnd;
+                    rewritten.push_back(std::move(replacement));
+                    firstNeighborhood = false;
+                    ++index;
+                    ++result.replacementRegions;
+                    ++result.fusedStages;
+                    continue;
+                }
+
+                const std::size_t bridgeStart = index;
+                Json bridge = Json::array();
+                while (
+                    index < regionEnd &&
+                    residentPointStagePreservesCoordinates(pipeline->at(index)))
+                {
+                    bridge.push_back(pipeline->at(index));
+                    ++index;
+                }
+                if (bridge.empty())
+                    throw std::logic_error(
+                        "resident neighborhood region contains an "
+                        "unsupported bridge");
+                Json replacement{
+                    {"type", HybridPointProgramStage},
+                    {"program", bridge.dump()},
+                    {"pdg_neighborhood_region_id", region},
+                    {"pdg_neighborhood_region_last", index == regionEnd}};
                 rewritten.push_back(std::move(replacement));
                 ++result.replacementRegions;
-                ++result.fusedStages;
+                ++result.pointProgramRegions;
+                result.fusedStages += index - bridgeStart;
             }
-            pendingNeighborhoodRegion =
-                retainForPointProgram ? region : std::uint64_t(0);
             automaticInputCardinalityKnown = false;
-            index = end;
             continue;
         }
 
@@ -1132,6 +1310,8 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                         ++writerCount;
                         exactWriter =
                             writerCount == 1U && exactModeWriter(name);
+                        result.preparedLayoutOrderObservable =
+                            exactWriter && preparedLayoutOrderObservable(stage);
                     }
                 }
                 else
@@ -1204,12 +1384,6 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         ++result.pointProgramRegions;
         Json replacement{{"type", HybridPointProgramStage},
                          {"program", region.dump()}};
-        if (pendingNeighborhoodRegion)
-        {
-            replacement["pdg_neighborhood_region_id"] =
-                pendingNeighborhoodRegion;
-            pendingNeighborhoodRegion = 0;
-        }
         rewritten.push_back(std::move(replacement));
     }
 

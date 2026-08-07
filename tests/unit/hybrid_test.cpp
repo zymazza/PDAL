@@ -532,7 +532,7 @@ TEST(HybridPipeline, GatesSharedIndexCovarianceFeaturesReplacement)
     }
 }
 
-TEST(HybridPipeline, MarksOneResidentRegionAcrossEigenNeighborhoodConsumers)
+TEST(HybridPipeline, MarksOneResidentRegionAcrossNeighborhoodAndPointBridges)
 {
     const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
         R"(["in.las",
@@ -554,19 +554,22 @@ TEST(HybridPipeline, MarksOneResidentRegionAcrossEigenNeighborhoodConsumers)
     EXPECT_EQ(occurrences(rewritten.json, pdg::HybridCovarianceFeaturesStage),
               1U);
 
-    const pdg::HybridPipelineRewrite separated = pdg::rewriteHybridPipeline(
+    const pdg::HybridPipelineRewrite bridged = pdg::rewriteHybridPipeline(
         R"(["in.las",
           {"type":"filters.normal","knn":8},
-          {"type":"filters.assign","value":"Classification = 2"},
+          {"type":"filters.assign","value":"Classification = X"},
           {"type":"filters.eigenvalues","knn":8},
           "out.las"])",
         false, true);
-    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_reuse\":true"), 0U);
-    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_last\":true"), 1U);
-    EXPECT_EQ(occurrences(separated.json, "\"pdg_neighborhood_region_id\":2"),
+    EXPECT_EQ(occurrences(bridged.json, "\"pdg_region_id\":2"), 2U);
+    EXPECT_EQ(occurrences(bridged.json, "\"pdg_region_reuse\":true"), 1U);
+    EXPECT_EQ(occurrences(bridged.json, "\"pdg_region_last\":true"), 1U);
+    EXPECT_EQ(occurrences(bridged.json, "\"pdg_neighborhood_region_id\":2"),
               1U);
-    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_id\":2"), 1U);
-    EXPECT_EQ(occurrences(separated.json, "\"pdg_region_id\":4"), 1U);
+    EXPECT_EQ(
+        occurrences(bridged.json, "\"pdg_neighborhood_region_last\":false"),
+        1U);
+    EXPECT_EQ(occurrences(bridged.json, "\"pdg_region_id\":4"), 0U);
 }
 
 TEST(HybridPipeline, ExtendsNeighborhoodColumnsIntoAdjacentPointProgram)
@@ -615,7 +618,154 @@ TEST(HybridPipeline, SharesNnDistanceAndRetainsItsColumnForPointPrograms)
     EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_last\":false"), 2U);
     EXPECT_EQ(occurrences(rewritten.json, "\"pdg_neighborhood_region_id\":2"),
               1U);
+    EXPECT_EQ(
+        occurrences(rewritten.json, "\"pdg_neighborhood_region_last\":true"),
+        1U);
     EXPECT_EQ(occurrences(rewritten.json, pdg::HybridNnDistanceStage), 1U);
+}
+
+TEST(HybridPipeline, ExtendsResidentNeighborhoodAcrossMultipleBridges)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.ferry","dimensions":"X=>GpsTime"},
+          {"type":"filters.nndistance","mode":"kth","k":12},
+          {"type":"filters.assign","value":"Classification = NNDistance * 10"},
+          {"type":"filters.eigenvalues","knn":8},
+          "out.las"])",
+        false, true);
+
+    EXPECT_EQ(rewritten.replacementRegions, 5U);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_id\":2"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_neighbors\":13"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_reuse\":true"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_neighborhood_region_id\":2"),
+              2U);
+    EXPECT_EQ(
+        occurrences(rewritten.json, "\"pdg_neighborhood_region_last\":false"),
+        2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_last\":true"), 1U);
+}
+
+TEST(HybridPipeline, MarksOnlyLasExtraDimsAllAsLayoutOrderObservable)
+{
+    const pdg::HybridPipelineRewrite ordinary = pdg::rewriteHybridPipeline(
+        R"(["in.ply",
+          {"type":"filters.assign","value":"Scratch = X"},
+          {"type":"writers.las","filename":"out.las"}])",
+        false, true);
+    EXPECT_FALSE(ordinary.preparedLayoutOrderObservable);
+
+    const pdg::HybridPipelineRewrite explicitDimension =
+        pdg::rewriteHybridPipeline(
+            R"(["in.ply",
+          {"type":"filters.assign","value":"Scratch = X"},
+          {"type":"writers.las","filename":"out.las",
+           "extra_dims":"Scratch=double"}])",
+            false, true);
+    EXPECT_FALSE(explicitDimension.preparedLayoutOrderObservable);
+
+    const pdg::HybridPipelineRewrite all = pdg::rewriteHybridPipeline(
+        R"(["in.ply",
+          {"type":"filters.assign","value":"Scratch = X"},
+          {"type":"writers.las","filename":"out.las",
+           "extra_dims":[" all "]}])",
+        false, true);
+    EXPECT_TRUE(all.preparedLayoutOrderObservable);
+}
+
+TEST(HybridPipeline, PlansVaryingNeighborCachesAcrossResidentBridges)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":5},
+          {"type":"filters.ferry","dimensions":"NormalZ=>GpsTime"},
+          {"type":"filters.eigenvalues","knn":11},
+          {"type":"filters.ferry","dimensions":"Eigenvalue2=>GpsTime"},
+          {"type":"filters.covariancefeatures","knn":5,
+           "feature_set":"dimensionality","mode":"raw"},
+          "out.las"])",
+        false, true);
+
+    EXPECT_EQ(rewritten.replacementRegions, 5U);
+    EXPECT_EQ(rewritten.pointProgramRegions, 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_id\":2"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_neighbors\":12"), 3U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_reuse\":true"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_neighborhood_region_id\":2"),
+              2U);
+    EXPECT_EQ(
+        occurrences(rewritten.json, "\"pdg_neighborhood_region_last\":false"),
+        2U);
+}
+
+TEST(HybridPipeline, RetainsRuntimeCheckedUnsupportedBridgeInResidentPlan)
+{
+    const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(
+        R"json(["in.las",
+          {"type":"filters.normal","knn":5},
+          {"type":"filters.assign","value":"GpsTime = sqrt(Intensity)"},
+          {"type":"filters.eigenvalues","knn":5},
+          "out.las"])json",
+        false, true);
+
+    EXPECT_EQ(rewritten.replacementRegions, 3U);
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_id\":2"), 2U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_region_reuse\":true"), 1U);
+    EXPECT_EQ(occurrences(rewritten.json, "\"pdg_neighborhood_region_id\":2"),
+              1U);
+    EXPECT_EQ(
+        occurrences(rewritten.json, "\"pdg_neighborhood_region_last\":false"),
+        1U);
+}
+
+TEST(HybridPipeline, ClosesResidentRegionAtCoordinateOrPredicateBridge)
+{
+    const pdg::HybridPipelineRewrite coordinate = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.assign","value":"X = X + 1"},
+          {"type":"filters.eigenvalues","knn":8},
+          "out.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(coordinate.json, "pdg_neighborhood_region_id"), 0U);
+    EXPECT_EQ(occurrences(coordinate.json, "\"pdg_region_reuse\":true"), 0U);
+
+    const pdg::HybridPipelineRewrite ferryCoordinate =
+        pdg::rewriteHybridPipeline(
+            R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.ferry","dimensions":"Intensity=>Z"},
+          {"type":"filters.eigenvalues","knn":8},
+          "out.las"])",
+            false, true);
+    EXPECT_EQ(occurrences(ferryCoordinate.json, "pdg_neighborhood_region_id"),
+              0U);
+    EXPECT_EQ(occurrences(ferryCoordinate.json, "\"pdg_region_reuse\":true"),
+              0U);
+
+    const pdg::HybridPipelineRewrite ambiguous = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.assign","value":"Classification == X"},
+          {"type":"filters.eigenvalues","knn":8},
+          "out.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(ambiguous.json, "pdg_neighborhood_region_id"), 0U);
+    EXPECT_EQ(occurrences(ambiguous.json, "\"pdg_region_reuse\":true"), 0U);
+
+    const pdg::HybridPipelineRewrite predicate = pdg::rewriteHybridPipeline(
+        R"(["in.las",
+          {"type":"filters.normal","knn":8},
+          {"type":"filters.range","limits":"Classification[2:2]"},
+          {"type":"filters.eigenvalues","knn":8},
+          "out.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(predicate.json, "pdg_neighborhood_region_id"), 0U);
+    EXPECT_EQ(occurrences(predicate.json, "\"pdg_region_reuse\":true"), 0U);
 }
 
 TEST(HybridPipeline, GatesMetadataReplacementsAndPreservesHostBridges)
