@@ -9,13 +9,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p1.5/resident-boundary-packing`
-- Boundary-packing checkpoint: `3e3e45e20` (D0062/B0013 records) on
-  implementation checkpoint `2b2597b7f`
+- Branch: `p1.5/endpoint-fusion`
+- Endpoint-fusion checkpoint: `66d0bfd23` (D0063/B0014 records) on
+  implementation checkpoint `e48e67ad6`
 - Parent checkpoints:
+  - `3e3e45e20` — D0062/B0013 row-backed boundary packing
   - `85200da9b` — B0012 first resident B2 acceptance lanes
   - `a564faf18` — D0061 cardinality-changing resident expression (V1)
-  - `2885f7379` — D0060 natural over-budget resident tiling (V5/E3)
 - Nothing from this branch has been merged. No catalog-wide stage port was
   added.
 - No build, test, sanitizer, profiler, or corpus process was left running.
@@ -134,7 +134,7 @@ product behavior changed.
 1. Confirm the branch tip and a clean worktree:
 
    ```sh
-   git switch p1.5/resident-boundary-packing
+   git switch p1.5/endpoint-fusion
    git status --short
    git log -3 --oneline
    ```
@@ -163,7 +163,14 @@ product behavior changed.
    code 77 if the required physical fixture/profile is unavailable.
 
 4. Start the next test-first branch, suggested name:
-   `p1.5/v2-resident-shared-index`.
+   `p1.5/d4-fused-endpoint-calibration`. Per the accepted sequencing
+   (D0063), D4 calibration of the fused-endpoint `direct_ordered_las`
+   executor precedes V2: append measured residuals to the SM-89 profile
+   under D0054/D0055 discipline using the retained B0013/B0014 raw reports
+   plus any required clean supplemental rows, extend the audit, and make
+   `selected_device_calibration_matches_executor` true for that executor
+   without touching the frozen 52-row matrix. Only then begin
+   `p1.5/v2-resident-shared-index` (scope unchanged).
 
 5. Complete V2: approximatecoplanar and the shared neighborhood family
    through the resident shared-index interface, requalifying

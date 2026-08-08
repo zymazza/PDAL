@@ -638,9 +638,18 @@ host packing against 2 ms of device waits. Clean B0013 re-runs the same
 lanes byte-identically: the mixed class moves to 2.879x, the expression
 class to 1.448x, and the direct control to 19.577x.
 
-Next, complete V2 and V3 through the resident shared-index and shared-kNN
-interfaces, then V6, E1, E4, E6, E7, and B1/B2 for the remaining loads. No
-catalog-wide stage port may bypass this interface.
+D0063 fuses native LAS endpoints: a declared compacting writer-prologue
+fusion candidate routes the terminal expression chain onto the validated
+ordered direct sink, lifting that B2 class from 1.448x to 18.038x (B0014)
+while mixed pipelines keep their host middle stages and the generic
+keep-mask executor stays covered by the v1 gate's randomize control. The
+ordered executor's compute residual is explicitly uncalibrated.
+
+Next, in order: calibrate D4 against the fused-endpoint executor so
+placement predicts with measured residuals; then complete V2 and V3 through
+the resident shared-index and shared-kNN interfaces (scope unchanged), then
+V6, E1, E4, E6, E7, and B1/B2 for the remaining loads. No catalog-wide
+stage port may bypass this interface.
 
 ## P2 — Shared spatial engine and feature family
 
