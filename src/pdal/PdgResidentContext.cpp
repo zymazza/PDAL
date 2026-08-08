@@ -33,6 +33,12 @@ namespace
 
 thread_local ResidentExecutionContext* ActiveResidentContext = nullptr;
 
+// Executor-declared per-point device scratch of the whole-view shared-index
+// machinery on top of the planner's column/index estimate: the 96-byte cached
+// eigensystem, the 48-byte transient covariance build scratch, and two
+// one-byte status streams.
+constexpr std::size_t NeighborhoodExecutorScratchBytesPerPoint = 146U;
+
 #if PDG_HAS_CUDA
 class NvtxRange
 {
@@ -156,6 +162,7 @@ public:
             throw std::invalid_argument(
                 "resident execution preflight selected a duplicate region");
         std::optional<std::size_t> cardinalityChangingRegion;
+        bool delegatedPlan = false;
         for (std::size_t region : m_selectedRegions)
         {
             if (region >= m_plan->summary().residentRegions)
@@ -237,6 +244,19 @@ public:
                             "resident execution preflight rejected the exact "
                             "predicate envelope");
                 }
+                else if (std::holds_alternative<
+                             pdg::ApproximateCoplanarProgram>(stage->payload))
+                {
+                    // A whole-view shared-index payload; its region-level
+                    // envelope is verified below.
+                    if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors < 3U ||
+                        stage->descriptor.index.neighbors > 64U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared kNN index request");
+                    delegatedPlan = true;
+                }
                 else
                     throw std::invalid_argument(
                         "resident execution preflight found no supported "
@@ -254,6 +274,42 @@ public:
             throw std::invalid_argument(
                 "resident cardinality change must terminate the selected "
                 "resident chain");
+
+        if (delegatedPlan)
+        {
+            // Whole-view shared-index execution: one region, no context
+            // tiles. The planner estimate carries columns and persistent
+            // index bytes; the attach machinery's eigensystem cache,
+            // covariance scratch, and per-point statuses are the declared
+            // executor scratch on top of it.
+            if (m_selectedRegions.size() != 1U)
+                throw std::invalid_argument(
+                    "resident shared-index execution supports exactly one "
+                    "selected region");
+            if (cardinalityChangingRegion)
+                throw std::invalid_argument(
+                    "resident shared-index execution cannot change "
+                    "cardinality");
+            const std::size_t scratchBytes = checkedProduct(
+                m_pointCount, NeighborhoodExecutorScratchBytesPerPoint,
+                "resident shared-index scratch estimate overflows");
+            const std::size_t wholeViewBytes = checkedAdd(
+                m_plan->estimatedDeviceBytes(m_pointCount), scratchBytes,
+                "resident shared-index working set overflows");
+            if (wholeViewBytes > m_deviceMemoryBudgetBytes)
+                throw std::invalid_argument(
+                    "resident shared-index working set exceeds the planner "
+                    "VRAM budget");
+            m_delegatedPlan = true;
+            m_schedule = {};
+            m_schedule.itemCount = m_pointCount;
+            m_schedule.tileItemCapacity = m_pointCount;
+            m_schedule.tileCount = 1U;
+            m_schedule.configuredLaneCount = 1U;
+            m_schedule.activeLaneCount = 1U;
+            m_schedule.peakLaneBytes = wholeViewBytes;
+            return;
+        }
 
         initializeLanes();
         for (const std::unique_ptr<Lane>& lane : m_lanes)
@@ -307,8 +363,11 @@ public:
                 throw std::logic_error(
                     "resident cardinality change must terminate resident "
                     "execution");
+            // A delegated shared-index region transfers its planned logical
+            // live columns rather than complete physical rows.
             const std::size_t packedBytes = checkedProduct(
-                m_pointCount, m_pointStride,
+                m_pointCount,
+                m_delegatedPlan ? boundary.bytesPerPoint : m_pointStride,
                 "resident full-record transfer byte count overflows");
             m_activeRegion = residentRegion;
             m_state = State::AwaitingRegion;
@@ -333,7 +392,8 @@ public:
                                             ? m_completedRegionInputCount
                                             : m_pointCount;
         std::size_t packedBytes = checkedProduct(
-            spillPoints, m_pointStride,
+            spillPoints,
+            m_delegatedPlan ? boundary.bytesPerPoint : m_pointStride,
             "resident full-record transfer byte count overflows");
         if (m_completedRegionHadPredicate)
             packedBytes =
@@ -350,12 +410,48 @@ public:
         m_state = State::HostMaterialized;
     }
 
+    void beginDelegatedRegion(PointView& view, std::size_t residentRegion)
+    {
+        ensureView(view);
+        if (!m_delegatedPlan)
+            throw std::logic_error(
+                "resident delegated region was not accepted by preflight");
+        if (m_state == State::RegionActive && residentRegion == m_activeRegion)
+            return;
+        if (m_state != State::AwaitingRegion ||
+            residentRegion != m_activeRegion)
+            throw std::logic_error(
+                "resident delegated region has no matching upload boundary");
+        if (!std::binary_search(m_selectedRegions.begin(),
+                                m_selectedRegions.end(), residentRegion))
+            throw std::invalid_argument(
+                "resident delegated region was not accepted by preflight");
+        m_state = State::RegionActive;
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::DeviceRegionBegin, residentRegion);
+    }
+
+    void endDelegatedRegion(PointView& view, std::size_t residentRegion)
+    {
+        ensureView(view);
+        if (!m_delegatedPlan || m_state != State::RegionActive ||
+            residentRegion != m_activeRegion)
+            throw std::logic_error(
+                "resident delegated region ended out of execution order");
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::DeviceRegionEnd, residentRegion);
+        m_state = State::RegionComplete;
+    }
+
     void beginRegion(PointView& view, std::size_t residentRegion,
                      std::span<const pdg::PackedPointColumn> columns,
                      PointView* compactionOutput)
     {
 #if PDG_HAS_CUDA
         ensureView(view);
+        if (m_delegatedPlan)
+            throw std::logic_error(
+                "resident delegated plan has no tile regions");
         if (m_state != State::AwaitingRegion ||
             residentRegion != m_activeRegion)
             throw std::logic_error(
@@ -1367,6 +1463,7 @@ private:
     std::size_t m_completedRegionInputCount = 0U;
     std::vector<PhysicalColumn> m_physicalColumns;
     ResidentPhaseSeconds m_phaseSeconds;
+    bool m_delegatedPlan = false;
     bool m_completedRegionHadPredicate = false;
     bool m_cardinalityChanged = false;
     bool m_layoutBound = false;
@@ -1420,6 +1517,18 @@ pdg::PointBatch& ResidentExecutionContext::acquireTile(PointView& view,
 std::uint8_t* ResidentExecutionContext::tileKeepMask(std::size_t tileIndex)
 {
     return m_impl->tileKeepMask(tileIndex);
+}
+
+void ResidentExecutionContext::beginDelegatedRegion(PointView& view,
+                                                    std::size_t residentRegion)
+{
+    m_impl->beginDelegatedRegion(view, residentRegion);
+}
+
+void ResidentExecutionContext::endDelegatedRegion(PointView& view,
+                                                  std::size_t residentRegion)
+{
+    m_impl->endDelegatedRegion(view, residentRegion);
 }
 
 void ResidentExecutionContext::beginStage(std::size_t tileIndex,

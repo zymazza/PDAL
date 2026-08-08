@@ -221,8 +221,13 @@ spill. Its CUDA twin uses the stream-ordered allocator on physical hardware and
 runs under all four Compute Sanitizer tools. V4 later adds a process
 differential and reported boundary counts; V5 adds a working set above the
 selected VRAM budget; V6 checks predicted versus reported index rebuilds; and
-V7 is the placement model's mandatory small-host negative control. Planner
-metadata alone does not satisfy those process gates.
+V7 is the placement model's mandatory small-host negative control. V2's gate
+runs a shared-index neighborhood region (approximatecoplanar plus a ferry
+bridge) over the full hash-pinned fixture and asserts the
+`planner_resident_shared_index` executor, the single-tile
+`whole_view_neighborhood` schedule with its scratch-inclusive budget check,
+region bracket events, and byte-exact output against the pinned oracle.
+Planner metadata alone does not satisfy those process gates.
 
 The current reader matrix runs the same ordered
 assign/expression/range/crop/ferry region through LAS/LAZ, BPF, PLY, PCD, and

@@ -645,11 +645,22 @@ while mixed pipelines keep their host middle stages and the generic
 keep-mask executor stays covered by the v1 gate's randomize control. The
 ordered executor's compute residual is explicitly uncalibrated.
 
-Next, in order: calibrate D4 against the fused-endpoint executor so
-placement predicts with measured residuals; then complete V2 and V3 through
-the resident shared-index and shared-kNN interfaces (scope unchanged), then
-V6, E1, E4, E6, E7, and B1/B2 for the remaining loads. No catalog-wide
-stage port may bypass this interface.
+D0064 calibrates the ordered executor as the measured
+`ordered-point-program` model (clean linear fits, audit 58/58, the
+calibration-match flag flipped true the proper way); D0065 records the
+provenance waiver for the seven reboot-lost D0049 reports and fixes report
+storage under `build/benchmarks/`. D0066 completes V2: the planner admits
+single-stage shared-index neighborhood regions (approximatecoplanar first)
+anchored on their measured model with point-program bridges at zero
+incremental cost, and the resident executor runs them as delegated
+whole-view regions on the exact D0045 shared-index path — validated
+byte-exact over the 21.9M-point fixture by the `v2` process gate
+(`planner_resident_shared_index`, `whole_view_neighborhood`, peak lane
+5.45 GB within budget).
+
+Next, in order: V3 through the same shared-kNN interface, then V6, E1,
+E4, E6, E7, and B1/B2 for the remaining loads. No catalog-wide stage port
+may bypass this interface.
 
 ## P2 — Shared spatial engine and feature family
 

@@ -68,6 +68,12 @@ public:
     void beginRegion(PointView& view, std::size_t residentRegion,
                      std::span<const pdg::PackedPointColumn> columns,
                      PointView* compactionOutput = nullptr);
+    // A shared-index neighborhood region executes whole-view through the
+    // validated attach machinery rather than context tiles; the context still
+    // owns its boundaries, planner budget verification, schedule facts, and
+    // region events.
+    void beginDelegatedRegion(PointView& view, std::size_t residentRegion);
+    void endDelegatedRegion(PointView& view, std::size_t residentRegion);
     [[nodiscard]] std::size_t tileCount() const noexcept;
     pdg::PointBatch& acquireTile(PointView& view, std::size_t tileIndex);
     // Device storage for the declared keep mask of the acquired tile. Valid

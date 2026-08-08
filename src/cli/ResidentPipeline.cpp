@@ -56,6 +56,8 @@ struct LasHeaderFacts
     std::size_t recordBytes = 0;
 };
 
+bool planDeclaresNeighborhoodRegion(const Plan& plan);
+
 std::optional<std::size_t>
 residentValidationBudgetOverride(std::size_t defaultBudgetBytes)
 {
@@ -248,6 +250,11 @@ bool regionSelected(const PlanPlacementEstimate& estimate,
 bool residentPointViewExecutorSupports(std::string_view pipelineJson,
                                        const Plan& plan)
 {
+    // The PointView row facts describe the tile executor; a shared-index
+    // neighborhood plan executes through the whole-view attach machinery and
+    // keeps calibration-default accounting.
+    if (planDeclaresNeighborhoodRegion(plan))
+        return false;
     PlanPlacementEstimate allRegions;
     allRegions.choice = PlacementChoice::Device;
     for (std::size_t regionId = 0; regionId < plan.summary().residentRegions;
@@ -286,6 +293,18 @@ bool planDeclaresResidentCardinalityChange(const Plan& plan)
         {
             return stage.residentRegion != NoResidentRegion &&
                    !stage.descriptor.fusion.cardinalityPreserving;
+        });
+}
+
+bool planDeclaresNeighborhoodRegion(const Plan& plan)
+{
+    return std::any_of(
+        plan.stages().begin(), plan.stages().end(),
+        [](const PlannedStage& stage)
+        {
+            return stage.residentRegion != NoResidentRegion &&
+                   std::holds_alternative<ApproximateCoplanarProgram>(
+                       stage.payload);
         });
 }
 
@@ -689,7 +708,9 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     else if (residentSchedule)
     {
         execution = {
-            {"executor", "planner_resident_boundary_batch"},
+            {"executor", planDeclaresNeighborhoodRegion(plan)
+                             ? "planner_resident_shared_index"
+                             : "planner_resident_boundary_batch"},
             {"selected_device_calibration_matches_executor", false},
             {"boundary_accounting_matches_prediction",
              boundaryAccountingMatches.value_or(false)},
@@ -702,7 +723,9 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"selected_regions", rewrite.selectedRegions},
             {"selected_stage_ids", rewrite.selectedStageIds},
             {"schedule",
-             {{"pipeline_class", planDeclaresResidentCardinalityChange(plan)
+             {{"pipeline_class", planDeclaresNeighborhoodRegion(plan)
+                                     ? "whole_view_neighborhood"
+                                 : planDeclaresResidentCardinalityChange(plan)
                                      ? "ordered_point_program"
                                      : "fused_point_program"},
               {"tile_count", residentSchedule->tileCount},

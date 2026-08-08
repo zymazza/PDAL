@@ -99,7 +99,7 @@ set_tests_properties(pdg_resident_pipeline_process
     PROPERTIES LABELS "pdg;unit;resident;process")
 
 if(PDG_ENABLE_CUDA)
-    foreach(validation IN ITEMS v7 v4 v5 v1 direct)
+    foreach(validation IN ITEMS v7 v4 v5 v2 v1 direct)
         add_test(NAME pdg_resident_placement_${validation}_gpu
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/resident_placement_gpu_test.py
@@ -113,4 +113,7 @@ if(PDG_ENABLE_CUDA)
                 SKIP_RETURN_CODE 77
                 TIMEOUT 300)
     endforeach()
+    # The v2 gate runs the shared-index oracle (host KD3 kNN over the full
+    # 21.9M-point fixture), which alone exceeds the standard budget.
+    set_tests_properties(pdg_resident_placement_v2_gpu PROPERTIES TIMEOUT 900)
 endif()

@@ -32,6 +32,7 @@
 #include <pdg/index/SpatialIndex.hpp>
 
 #include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <pdal/Filter.hpp>
 #include <pdal/KDIndex.hpp>
@@ -81,6 +82,14 @@ private:
             .setHidden();
         args.add("pdg_region_last", "Internal resident-region final marker",
                  m_region.last, true)
+            .setHidden();
+        args.add("pdg_resident_context",
+                 "Internal planner-owned resident execution marker",
+                 m_residentContext, false)
+            .setHidden();
+        args.add("pdg_execution_region",
+                 "Internal planner-owned execution region identifier",
+                 m_executionRegion, std::uint64_t(0))
             .setHidden();
     }
 
@@ -153,6 +162,41 @@ private:
 
     void filter(PointView& view) override
     {
+        if (m_residentContext)
+        {
+            // Planner-selected shared-index execution: the resident context
+            // owns the region boundaries and budget, and the exact CUDA path
+            // is mandatory rather than best-effort.
+            pdg_detail::ResidentExecutionContext& context =
+                pdg_detail::requireResidentExecutionContext();
+            const auto region = static_cast<std::size_t>(m_executionRegion);
+            context.beginDelegatedRegion(view, region);
+            std::shared_ptr<const pdg_detail::CudaNeighborhoodResults> results;
+            std::vector<std::uint8_t> priorCoplanar(
+                static_cast<std::size_t>(view.size()));
+            for (PointId point = 0; point < view.size(); ++point)
+                priorCoplanar[static_cast<std::size_t>(point)] =
+                    view.getFieldAs<std::uint8_t>(Dimension::Id::Coplanar,
+                                                  point);
+            const bool eligible =
+                m_knn >= 3 && m_knn <= 64 && view.hasDim(Dimension::Id::X) &&
+                view.hasDim(Dimension::Id::Y) &&
+                view.hasDim(Dimension::Id::Z) &&
+                view.layout()->dimType(Dimension::Id::Coplanar) ==
+                    Dimension::Type::Unsigned8;
+            const bool usedCuda =
+                eligible && pdg_detail::tryCudaApproximateCoplanarColumn(
+                                view, static_cast<std::uint32_t>(m_knn),
+                                m_region, m_threshold1, m_threshold2, results,
+                                /*requireCuda=*/true);
+            if (!usedCuda)
+                throwError("planner-selected resident shared-index "
+                           "approximatecoplanar path was not used");
+            handleCudaStatus(view, *results, priorCoplanar);
+            if (m_region.last)
+                context.endDelegatedRegion(view, region);
+            return;
+        }
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requireAutomatic =
             std::getenv("PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA");
@@ -207,6 +251,8 @@ private:
     double m_threshold1 = 25.0;
     double m_threshold2 = 6.0;
     bool m_autoCuda = false;
+    bool m_residentContext = false;
+    std::uint64_t m_executionRegion = 0;
     pdg_detail::CudaNeighborhoodRegion m_region;
 };
 

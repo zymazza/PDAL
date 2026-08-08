@@ -9,17 +9,20 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p1.5/endpoint-fusion`
-- Endpoint-fusion checkpoint: `66d0bfd23` (D0063/B0014 records) on
-  implementation checkpoint `e48e67ad6`
+- Branch: `p1.5/v2-resident-shared-index`
+- V2 checkpoint: the branch tip (D0066 records) on planner-half checkpoint
+  `56d943c26`
 - Parent checkpoints:
+  - `66d0bfd23` — D0063/B0014 endpoint fusion, on implementation checkpoint
+    `e48e67ad6`; D0064/D0065 (ordered-point-program calibration and the
+    provenance waiver) follow it on the same branch line
   - `3e3e45e20` — D0062/B0013 row-backed boundary packing
   - `85200da9b` — B0012 first resident B2 acceptance lanes
   - `a564faf18` — D0061 cardinality-changing resident expression (V1)
 - Nothing from this branch has been merged. No catalog-wide stage port was
   added.
 - No build, test, sanitizer, profiler, or corpus process was left running.
-- The next implementation slice has not been started.
+- The next implementation slice (V3) has not been started.
 
 Create the next branch from the handoff branch tip. Do not resume breadth-first
 stage ports before P1.5 closes.
@@ -28,186 +31,176 @@ stage ports before P1.5 closes.
 
 - D1: the planner/allocator liveness contract is implemented and exercised
   across a real spill/resume boundary (D0058).
-- D2: the cardinality-preserving fusion slice (D0052) and the declared
-  cardinality-changing expression case (D0061) are implemented. Feature-kernel
-  prologue/epilogue fusion into neighborhood producers/consumers remains open.
-- D3: implemented for current pipeline classes with fixed, benchmark-selected
-  two-lane defaults; the cardinality-changing region uses the
-  `OrderedPointProgram` class with the same default.
-- D4: the frozen calibration matrix remains 52/52 and E5 is satisfied for that
-  matrix, but D4 remains open. The generic boundary executor deliberately
-  reports `selected_device_calibration_matches_executor=false`, and the
-  predicate's compute residual is explicitly unmeasured.
-- V1: satisfied. Both the assign/ferry chain and the cardinality-changing
-  expression case run through the resident interface (D0052 + D0061).
+- D2: cardinality-preserving fusion (D0052), the declared cardinality-changing
+  expression case (D0061), and declared compacting writer-prologue endpoint
+  fusion (D0063) are implemented. Feature-kernel prologue/epilogue fusion into
+  neighborhood producers/consumers remains open.
+- D3: implemented for current pipeline classes. Point-program regions use
+  fixed, benchmark-selected two-lane defaults; delegated shared-index
+  neighborhood regions use a planner-verified single-tile/one-lane
+  `whole_view_neighborhood` schedule (D0066). The kNN scheduler class stays
+  prohibited until exact tiling exists.
+- D4: the frozen 52-row matrix is untouched; D0064 adds the measured
+  `ordered-point-program` residual for the fused-endpoint executor (audit
+  58/58, `selected_device_calibration_matches_executor` true for that
+  executor). The generic boundary executor and the shared-index neighborhood
+  executor still honestly report `false` pending their own calibrations.
+- V1: satisfied (D0052 + D0061). V2: satisfied (D0066) — shared-index
+  neighborhood regions execute under the resident planner byte-exactly.
 - V4/E2: satisfied by D0059. V5/E3: satisfied by D0060. V7: satisfied.
-- Still open: V2, V3, V6, E1, E4, E6, E7, B1, B2, and D4 closure.
-  Shared-index neighborhood and kNN tiling are not qualified by D0060 or
-  D0061.
+- E5: satisfied for the frozen matrix and the D0064 extension.
+- Still open: V3, V6, E1, E4, E6, E7, B1, B2. kNN tiling remains unqualified.
 
 P1.5 remains open. Production defaults remain unchanged/off for the diagnostic
 `pdg resident` path, and no new automatic-selection or public GPU-native
-coverage claim follows from D0061, D0062, B0012, or B0013.
+coverage claim follows from D0061–D0066 or B0012–B0014.
 
-## D0062/B0013 result
+## D0064/D0065 result
 
-B0012 recorded the first B2 acceptance lanes for the resident interface and
-showed the mixed class losing at 0.885x; planner-owned
-`host_boundary_phase_seconds` attributed 16.1 s of the 41.0 s candidate to
-per-field host packing against about 2 ms of device waits. D0062 rebuilds
-the boundary on physical rows: resident-selected executions run against a
-dedicated row-backed `pdal::PointTable` (the manager's `ColumnPointTable`
-rewrites dimension offsets into column ordinals at finalize), the packed
-tile layout is the physical row layout behind a fail-closed
-offset-partition guard in `bindLayout`, and lanes serialize one row per
-point with a single copy. Clean B0013 re-runs the three lanes with
-byte-identical artifacts: direct control 19.577x, expression class 1.448x,
-and mixed class 2.879x (from 0.885x), with `upload_pack` at 0.807 s and
-`spill_publish` at 1.169 s on the diagnostic mixed run. The host was
-power-cycled between B0012 and B0013 after the RTX 4090 dropped off the
-PCI bus on a reboot; check `lspci -d 10de:` before treating a failed
-`nvidia-smi` as sandbox masking.
+D0064 calibrates the fused-endpoint ordered executor as the measured
+`ordered-point-program` placement model (host_fixed ≈ 9.73 ms,
+host_ns_per_point ≈ 366.6, minimum_device_points 1,000,000) from clean
+`ordered-expression-{1m..22m}` rows whose raw reports live under
+`build/benchmarks/`. The audit is 58/58 and the calibration-match flag for
+`direct_ordered_las` flipped true the proper way. D0065 marks the seven
+reboot-destroyed D0049 raw reports
+`physical_file: lost-to-environment-2026-08-08-host-reboots`;
+`verify_placement_calibration.py --require-all` reports
+`verified 57/64 unique raw reports; missing 0; waived-lost 7` and still fails
+on any unmarked missing file. Raw reports must be stored under
+`build/benchmarks/`, never `/tmp`.
 
-## D0061 result
+## D0066 result (V2)
 
-The V1 process uses the hash-pinned local fixture:
+The planner rewrites a declared approximatecoplanar region into a
+`HybridApproximateCoplanarStage` wrapper plus Ferry/Assign point-program
+bridges carrying `pdg_resident_context`/`pdg_execution_region`; runtime
+placement anchors the region on the measured `approximatecoplanar` model with
+point-program bridge content at zero incremental cost (D0055 rule). The
+resident context runs the region delegated: whole-view budget
+`estimatedDeviceBytes(N) + N × 146` scratch bytes (96 cached eigensystem +
+48 covariance scratch + 2 status), a hand-built single-tile/one-lane
+schedule, region bracket events, and logical `boundary.bytesPerPoint`
+boundary accounting. The exact D0045 shared-index path is mandatory — no
+host fallback.
+
+The v2 process gate (reader → approximatecoplanar(knn=8) →
+ferry(Coplanar=>UserData) → writer over the hash-pinned fixture below)
+reported executor `planner_resident_shared_index`, pipeline class
+`whole_view_neighborhood`, item count 21,970,934, one tile, one lane, peak
+lane 5,448,791,632 bytes within the 18,386,190,336-byte budget, and output
+byte-exact against the pinned oracle (sha256
+`46d9fc9f6df539f6da96b1f8c2d3cf8b298e2974a10256e03429e81be51fc142`,
+point-in-time evidence — `writers.las` embeds the UTC creation day-of-year).
+Per-transfer H2D/D2H observation at the neighborhood executor's memcpy sites
+is deliberately deferred (D0066); the stats stay honest rather than
+synthesized.
+
+Fixture:
 
 - Path: `build/bench-data/download-3101-nosrs.las`
 - SHA-256: `2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`
 - Size: 790,953,999 bytes
 - Points: 21,970,934
 
-One resident region runs the fused assign/ferry chain, a declared
-`Intensity <= 10000` expression, and one post-predicate assignment. Reported
-facts were:
+## Validation already completed (this slice)
 
-- input cardinality 21,970,934; observed output cardinality 14,671,481, equal
-  to the pinned oracle's survivor count
-- 168 tiles of 131,072 points; two configured/active lanes; 166 lane reuses
-- predicted peak 21,233,664 bytes; observed peak 19,922,944 bytes
-- every planned boundary byte equals its observation; the spill prediction is
-  exactly one keep-mask byte per input point above the upload prediction
-- output SHA-256:
-  `6c1d5110402adcd869547ed9071d8f87186e134d21733b44c35d6d932951fc74`
-
-The complete LAS, stdout, stderr, and exit status matched pinned PDAL exactly
-in two physical runs (16.31 and 16.28 seconds; validation timings, not B1/B2
-evidence). A where/where_merge-bearing expression control on the small fixture
-is rejected by declared descriptor semantics
-(`non_cardinality_preserving_stage`) and delegates exactly.
-
-Recorded process-gate output hashes are point-in-time evidence: `writers.las`
-embeds the UTC file-creation day-of-year, so candidate and pinned-oracle bytes
-drift together across a UTC midnight while byte-identity assertions stay
-valid. This run recorded UTC day 220; D0060's V5 hash was day-219 bytes.
-
-## Validation already completed
-
-- Host Debug: full 325-test tree passes with the expected corpus skip.
-- Physical SM-89 CUDA Release: full 457-test tree passes with only the corpus
-  and fixture-gated process skips; the four resident context tests include
-  the new cardinality-changing regression (survivor ordering across lane
-  reuse, an empty-survivor tile, the unpublished dead intermediate, and
-  mask-inclusive lane/probe/peak accounting).
+- Host Debug: full 328-test tree passes with the expected corpus skip.
+- Physical SM-89 CUDA Release: full suite passes (460 passing tests) with the
+  corpus and fixture-gated skips. One caveat: exporting the 790 MB gate
+  fixture as `PDG_LOCAL_LAS_FILE` to the whole suite activates the optional
+  ≤128 MiB corpus smoke test and fails it by design; run the corpus test
+  without that export (it then skips) and the GPU gates with it.
+- All six GPU process gates pass in one serial run: v7 0.62 s, v4 51.3 s,
+  v5 51.7 s, v2 148.0 s, v1 47.8 s, direct control included (total 309.5 s).
 - Compute Sanitizer memcheck, initcheck, racecheck, and synccheck: clean for
-  all four resident context tests.
-- Leak-disabled ASan/UBSan tree: 318 registrations pass with the expected
-  corpus skip.
-- Frozen placement audit: 52/52; calibration manifest: 58/58 raw reports.
-- V1 exact process: clean, 15.19 seconds at the D0062 checkpoint.
-- V4 mixed-boundary exact process: clean, 45.30 seconds (was 74.71).
-- V5 natural over-budget exact process: clean, 46.40 seconds (was 76.17).
-- Direct exact control: clean, 10.07 seconds. V7 host negative control:
-  clean, 0.64 seconds.
-- Clean B0013 lanes: exact artifacts identical to B0012 under frozen time.
-- Final post-test checks: Python byte-compilation, clang-format validation,
-  and `git diff --check` all clean.
-
-`pdg_resident_pipeline_process` previously asserted `profile_not_exact` for
-its two-assignment control; that reason only occurs without a usable CUDA
-profile, and the exact SM-89 machine reports the same fail-closed decision as
-`outside_calibration_envelope`. The assertion now accepts both (D0061); no
-product behavior changed.
+  the four `ResidentExecutionContextCuda` tests.
+- Leak-disabled ASan/UBSan tree: builds and passes with the expected corpus
+  skip.
+- Frozen placement audit: 58/58. Calibration provenance:
+  `verified 57/64 unique raw reports; missing 0; waived-lost 7`.
+- Python byte-compilation, clang-format validation, and `git diff --check`
+  all clean.
 
 ## Resume recipe
 
 1. Confirm the branch tip and a clean worktree:
 
    ```sh
-   git switch p1.5/endpoint-fusion
+   git switch p1.5/v2-resident-shared-index
    git status --short
    git log -3 --oneline
    ```
 
-2. Recheck resources before any heavy lane. Use approved host-device access
-   for `nvidia-smi`; a sandbox-local `cudaErrorNoDevice` or failed
-   `nvidia-smi` is not evidence that the RTX 4090 is absent.
+2. Recheck resources before any heavy lane. A failed `nvidia-smi` after a
+   reboot may be real hardware absence — check `lspci -d 10de:` first; the
+   RTX 4090 dropped off the PCI bus once on 2026-08-08 and required a
+   power cycle.
 
    ```sh
    free -h
    nvidia-smi
    ```
 
-3. If revalidation is needed, run one heavy lane at a time. The physical V1
+3. If revalidation is needed, run one heavy lane at a time. The physical V2
    gate can be reproduced with:
 
    ```sh
    PDG_LOCAL_LAS_FILE="$PWD/build/bench-data/download-3101-nosrs.las" \
    PDG_LOCAL_LAS_SHA256=2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9 \
    ctest --test-dir build/pdg-cuda-release \
-     -R '^pdg_resident_placement_v1_gpu$' --output-on-failure
+     -R '^pdg_resident_placement_v2_gpu$' --output-on-failure
    ```
 
-   The same CTest binary registers `v7`, `v4`, `v5`, `v1`, and `direct`
-   process gates. They are serialized, have resource guards, and skip with
-   code 77 if the required physical fixture/profile is unavailable.
+   The same CTest binary registers `v7`, `v4`, `v5`, `v2`, `v1`, and
+   `direct` process gates. They are serialized, have resource guards, and
+   skip with code 77 if the required physical fixture/profile is
+   unavailable. The v2 gate has a 900 s timeout (its host oracle runs full
+   KD3 kNN over the 21.9M-point fixture).
 
 4. Start the next test-first branch, suggested name:
-   `p1.5/d4-fused-endpoint-calibration`. Per the accepted sequencing
-   (D0063), D4 calibration of the fused-endpoint `direct_ordered_las`
-   executor precedes V2: append measured residuals to the SM-89 profile
-   under D0054/D0055 discipline using the retained B0013/B0014 raw reports
-   plus any required clean supplemental rows, extend the audit, and make
-   `selected_device_calibration_matches_executor` true for that executor
-   without touching the frozen 52-row matrix. Only then begin
-   `p1.5/v2-resident-shared-index` (scope unchanged).
+   `p1.5/v3-resident-shared-knn`. V3 runs LOF only through the resident
+   shared-kNN interface, reusing the delegated-region machinery from D0066.
+   The planner's shared-index lifetime accounting (D0051) and the resumable
+   boundary contract (D0058) must own index residency; do not add
+   stage-local index rebuilds or an avoidable host round trip.
 
-5. Complete V2: approximatecoplanar and the shared neighborhood family
-   through the resident shared-index interface, requalifying
-   approximatecoplanar under resident execution toward E6. The planner's
-   shared-index lifetime accounting (D0051) and the resumable boundary
-   contract (D0058) must own index residency; do not add stage-local index
-   rebuilds or an avoidable host round trip. Keep V7, the direct terminal
-   bridge, and the V1 expression gate as controls.
+5. Toward E6, requalify approximatecoplanar break-even under resident
+   execution with a B lane once its acceptance definition can be met; the
+   v2 gate is validation evidence, not B1/B2 evidence.
 
-6. After V2, complete V3 (LOF only through resident shared-kNN), then V6
-   dirty-index rebuild accounting. Profile and record B1/B2 only when their
-   acceptance definitions can be met; standalone round-trip data remains D4
-   calibration only.
+6. After V3: V6 dirty-index rebuild accounting, then E1, E4, E7, and the
+   remaining B1/B2 lanes.
 
 ## Known guardrails and traps
 
-- A declared cardinality change must terminate the selected resident chain:
-  later tiles address original-view offsets. The rewrite, runtime placement,
-  and preflight all enforce this from descriptor flags and payload shape,
-  never stage names.
+- A declared cardinality change must terminate the selected resident chain;
+  the rewrite, runtime placement, and preflight enforce this from descriptor
+  flags and payload shape, never stage names.
 - One declared predicate per region; dropped rows publish nothing, and dead
   in-region writes are planner-released before the spill and never published.
-- The keep mask is planner-owned lane storage: one byte per tile point in
-  the lane allocation, the preflight probe, the spill boundary fact
-  (transfer and staging = record stride + 1), and the placement peak. Keep
-  the context and placement sides symmetric if either changes.
-- The generic executor's executor-declared boundary facts and lane-aware VRAM
-  estimate must remain distinct from the frozen direct-LAS calibration; the
-  predicate compute residual is explicitly uncalibrated and D4 stays open.
-- `untiled_device_bytes` is diagnostic; bounded active-lane peak memory still
-  determines placement.
-- D0061 closes generic point-program cardinality change only. Do not infer
-  approximatecoplanar, shared-neighborhood, or LOF residency from it.
+- The keep mask is planner-owned lane storage: one byte per tile point in the
+  lane allocation, the preflight probe, the spill boundary fact, and the
+  placement peak. Keep the context and placement sides symmetric.
+- Delegated neighborhood regions are whole-view: exactly one selected region,
+  no cardinality change, no context lanes, and the scratch constant
+  (`NeighborhoodExecutorScratchBytesPerPoint = 146`) must track the executor
+  if its per-point footprint changes.
+- Model anchoring: one measured non-point-program model per region;
+  point-program content joins at zero incremental cost; two measured models
+  in one region are `mixed_calibration_models` by design.
+- `ColumnPointTable::finalize()` rewrites dimension offsets into column
+  ordinals; resident-selected executions must keep running against the
+  dedicated row-backed `pdal::PointTable` behind the fail-closed
+  offset-partition guard.
+- The shared-index neighborhood executor's
+  `selected_device_calibration_matches_executor=false` is honest, not a bug;
+  do not synthesize observation events to flip it.
 - Do not update placement coefficients or bless outputs without the evidence
   required by `spec.md` and `DECISIONS.md`.
 - Keep the large fixture local and hash-registered. Never commit, upload,
   rename, or modify it.
 - Preserve the one-heavy-lane rule, CUDA `-j1`, ordinary host `-j2` maximum,
-  8-GiB `MemAvailable` floor, and bounded temporary outputs.
+  8-GiB `MemAvailable` floor, and bounded temporary outputs. Raw reports
+  live under `build/benchmarks/`, never `/tmp` (D0065).
 - No Vast.ai budget has been spent for this slice.

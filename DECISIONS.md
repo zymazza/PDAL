@@ -2883,3 +2883,50 @@ their historical text.
   loss explicit rather than silent. Regenerating the seven reports at
   their recorded revision remains possible under a future decision; until
   then their digest-only status is visible in every verification run.
+
+## D0066 — V2: shared-index neighborhood regions execute under the resident planner
+
+- Date: 2026-08-08
+- Status: accepted, physically validated on the RTX 4090 environment
+- Decision: The resident planner admits single-stage shared-index
+  neighborhood regions (filters.approximatecoplanar first) selected by the
+  measured `approximatecoplanar` model, and the resident executor runs them
+  as a delegated whole-view region: the planner emits a
+  `HybridApproximateCoplanarStage` wrapper (plus Ferry/Assign bridge
+  point-program stages) carrying `pdg_resident_context` and
+  `pdg_execution_region`, and `ResidentExecutionContext` verifies the
+  whole-view budget as `estimatedDeviceBytes(N) + N × 146` scratch bytes
+  per point (96 cached eigensystem + 48 covariance scratch + 2 status),
+  hand-builds a single-tile/one-lane `whole_view_neighborhood` schedule,
+  and brackets execution with `DeviceRegionBegin`/`DeviceRegionEnd`
+  events. Delegated boundaries account logical `boundary.bytesPerPoint`,
+  not the physical row stride. The exact D0045-validated
+  `tryCudaApproximateCoplanarColumn` path (with host KD3 ambiguous-eigen
+  repair) is mandatory in this mode — no host fallback; failure closes the
+  pipeline.
+- Decision: Model anchoring in runtime placement follows the D0055
+  residual-per-region rule: exactly one measured non-point-program model
+  anchors a region; point-program bridge content joins at zero incremental
+  cost; two distinct measured models in one region remain
+  `mixed_calibration_models`.
+- Decision: Per-transfer H2D/D2H observation events at the neighborhood
+  executor's memcpy sites are deliberately deferred; the stats report the
+  region bracket only and
+  `selected_device_calibration_matches_executor` stays `false` for this
+  executor class until a dedicated calibration exists (the D0056
+  wrapper-era pattern). This keeps the accounting honest rather than
+  synthesized.
+- Evidence: `pdg_resident_placement_v2_gpu` — reader →
+  approximatecoplanar(knn=8) → ferry(Coplanar=>UserData) → writer over the
+  hash-pinned 21,970,934-point fixture; executor
+  `planner_resident_shared_index`, pipeline class
+  `whole_view_neighborhood`, one tile/one lane, peak lane 5,448,791,632
+  bytes within the 18,386,190,336-byte budget, output byte-exact against
+  the pinned oracle (candidate sha256
+  46d9fc9f6df539f6da96b1f8c2d3cf8b298e2974a10256e03429e81be51fc142).
+  Host tree 328/328; full CUDA suite green with all six GPU gates.
+- Consequences: V2 is complete: the resident planner/executor interface
+  now spans point programs, cardinality-changing expressions, fused
+  endpoints, and shared-index neighborhood work. V3 (LOF through the same
+  shared-kNN interface) and E6 (approximatecoplanar break-even) build
+  directly on this slice.

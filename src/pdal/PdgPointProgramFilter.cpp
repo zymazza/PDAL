@@ -1418,7 +1418,27 @@ private:
         PointViewPtr output = m_hasPredicate ? view->makeNew() : view;
         bool usedCuda = false;
 #if PDG_HAS_CUDA
-        if (m_residentContext)
+        if (m_residentContext && m_neighborhoodRegion)
+        {
+            // Planner-selected shared-index bridge: consume resident
+            // neighborhood columns in place and close the delegated region at
+            // its final stage. The exact CUDA path is mandatory.
+            if (m_hasPredicate || m_hasTransformation || m_writesCoordinates)
+                throwError("planner-owned resident neighborhood bridge is "
+                           "outside the exact envelope");
+            usedCuda = pdg_detail::tryCudaResidentAssignments(
+                *view,
+                {m_neighborhoodRegion, 0U, false, m_neighborhoodRegionLast},
+                m_program, /*requireCuda=*/true);
+            if (!usedCuda)
+                throwError("planner-selected resident shared-index bridge "
+                           "path was not used");
+            if (m_neighborhoodRegionLast)
+                pdg_detail::requireResidentExecutionContext()
+                    .endDelegatedRegion(
+                        *view, static_cast<std::size_t>(m_executionRegion));
+        }
+        else if (m_residentContext)
         {
             try
             {
