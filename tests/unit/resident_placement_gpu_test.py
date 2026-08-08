@@ -97,6 +97,19 @@ def write_neighborhood_pipeline(path, source, destination):
     return path
 
 
+def write_lof_pipeline(path, source, destination):
+    """V3: a shared-kNN LOF region whose LocalOutlierFactor output is
+    consumed by a resident assign bridge so the result is observable through
+    the default writer."""
+    stages = [{"type": "readers.las", "filename": str(source)},
+              {"type": "filters.lof", "minpts": 10},
+              {"type": "filters.assign",
+               "value": "UserData = 1 WHERE LocalOutlierFactor >= 1.2"},
+              {"type": "writers.las", "filename": str(destination)}]
+    path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
+    return path
+
+
 def write_where_expression_pipeline(path, source, destination):
     stages = [{"type": "readers.las", "filename": str(source)}]
     stages.extend(fused_chain())
@@ -356,7 +369,8 @@ def fixed_direct_scheduler_environment():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode",
-                        choices=("direct", "v1", "v2", "v4", "v5", "v7"))
+                        choices=("direct", "v1", "v2", "v3", "v4", "v5",
+                                 "v7"))
     parser.add_argument("pdg", type=pathlib.Path)
     parser.add_argument("oracle", type=pathlib.Path)
     parser.add_argument("small_input", type=pathlib.Path)
@@ -525,6 +539,74 @@ def main():
                         "observed_peak_lane_bytes"],
                     "untiled_device_bytes": predicted[
                         "untiled_device_bytes"],
+                    "output_sha256": sha256(candidate_output),
+                }
+            }, sort_keys=True))
+
+            memory_after = linux_memory_bytes()
+            swap_used_after = (
+                memory_after["SwapTotal"] - memory_after["SwapFree"])
+            assert swap_used_after <= swap_used_before + 256 * 1024 * 1024, (
+                swap_used_before, swap_used_after)
+            return 0
+
+        if args.mode == "v3":
+            resident = root / "lof"
+            resident.mkdir()
+            environment = fixed_direct_scheduler_environment()
+            candidate_output = resident / "candidate.las"
+            oracle_output = resident / "oracle.las"
+            stats_path = resident / "stats.json"
+            candidate_pipeline = write_lof_pipeline(
+                resident / "candidate.json", large_input, candidate_output)
+            oracle_pipeline = write_lof_pipeline(
+                resident / "oracle.json", large_input, oracle_output)
+            candidate = run([str(args.pdg), "resident",
+                             str(candidate_pipeline), "--stats",
+                             str(stats_path)], environment)
+            assert candidate.returncode == 0, candidate.stderr
+            stats = json.loads(stats_path.read_text(encoding="utf-8"))
+            placement = stats["placement"]
+            assert placement["available"] is True, placement
+            assert placement["choice"] == "device", placement
+            assert placement["boundary_accounting_model"] == (
+                "calibration_default"), placement
+            assert placement["selected_region_count"] == 1, placement
+
+            execution = stats["execution"]
+            assert execution["executor"] == (
+                "planner_resident_shared_index"), execution
+            assert (
+                execution["selected_device_calibration_matches_executor"]
+                is False
+            ), execution
+            assert execution["rewrite_executable"] is True, execution
+            assert execution["resident_preflight"]["accepted"] is True, (
+                execution)
+            assert execution["selected_regions"] == [0], execution
+            point_count = las_point_count(large_input)
+            schedule = execution["schedule"]
+            assert schedule["pipeline_class"] == (
+                "whole_view_neighborhood"), schedule
+            assert schedule["item_count"] == point_count, schedule
+            assert schedule["tile_count"] == 1, schedule
+            assert schedule["configured_lane_count"] == 1, schedule
+            kinds = [event["kind"] for event in execution["events"]]
+            assert "device_region_begin" in kinds, execution["events"]
+            assert "device_region_end" in kinds, execution["events"]
+
+            reference = run([
+                str(args.oracle), "pipeline", str(oracle_pipeline),
+            ])
+            assert_exact(candidate, reference, candidate_output, oracle_output)
+
+            print(json.dumps({
+                "v3": {
+                    "point_count": point_count,
+                    "executor": execution["executor"],
+                    "pipeline_class": schedule["pipeline_class"],
+                    "peak_lane_bytes": schedule["peak_lane_bytes"],
+                    "memory_budget_bytes": schedule["memory_budget_bytes"],
                     "output_sha256": sha256(candidate_output),
                 }
             }, sort_keys=True))

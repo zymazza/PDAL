@@ -227,6 +227,12 @@ bridge) over the full hash-pinned fixture and asserts the
 `planner_resident_shared_index` executor, the single-tile
 `whole_view_neighborhood` schedule with its scratch-inclusive budget check,
 region bracket events, and byte-exact output against the pinned oracle.
+V3's gate does the same for filters.lof with an assign bridge reading the
+LocalOutlierFactor column; its unit-level exactness rests on wrapper
+differentials that pin bit-equality against upstream on the host and CUDA
+paths — including a forced distance-tie dataset exercising the closure
+repair and upstream's stateful per-call minpts increment — plus
+host/device engine comparisons across both index backends.
 Planner metadata alone does not satisfy those process gates.
 
 The current reader matrix runs the same ordered

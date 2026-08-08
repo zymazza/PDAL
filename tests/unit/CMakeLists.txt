@@ -44,7 +44,9 @@ if(PDG_ENABLE_CUDA)
     target_compile_definitions(pdg_unit_tests PRIVATE PDG_UNIT_TESTING=1)
     target_sources(pdg_unit_tests PRIVATE
         approximatecoplanar_pdal_test.cpp
+        lof_pdal_test.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgLofFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborhood.cpp
         color_map_cuda_test.cu
         compaction_cuda_test.cu
@@ -99,7 +101,7 @@ set_tests_properties(pdg_resident_pipeline_process
     PROPERTIES LABELS "pdg;unit;resident;process")
 
 if(PDG_ENABLE_CUDA)
-    foreach(validation IN ITEMS v7 v4 v5 v2 v1 direct)
+    foreach(validation IN ITEMS v7 v4 v5 v3 v2 v1 direct)
         add_test(NAME pdg_resident_placement_${validation}_gpu
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/resident_placement_gpu_test.py
@@ -113,7 +115,9 @@ if(PDG_ENABLE_CUDA)
                 SKIP_RETURN_CODE 77
                 TIMEOUT 300)
     endforeach()
-    # The v2 gate runs the shared-index oracle (host KD3 kNN over the full
-    # 21.9M-point fixture), which alone exceeds the standard budget.
+    # The v2/v3 gates run their shared-index oracles (host KD3 kNN over the
+    # full 21.9M-point fixture; v3 adds upstream LOF's adjacency map), which
+    # alone exceed the standard budget.
     set_tests_properties(pdg_resident_placement_v2_gpu PROPERTIES TIMEOUT 900)
+    set_tests_properties(pdg_resident_placement_v3_gpu PROPERTIES TIMEOUT 3600)
 endif()

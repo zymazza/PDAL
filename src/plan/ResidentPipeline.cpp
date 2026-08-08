@@ -44,6 +44,19 @@ ResidentPipelineRewrite unavailable(std::string reason)
     return result;
 }
 
+bool isNeighborhoodProducer(const StagePayload& payload)
+{
+    return std::holds_alternative<ApproximateCoplanarProgram>(payload) ||
+           std::holds_alternative<LofProgram>(payload);
+}
+
+std::string_view neighborhoodWrapperType(const StagePayload& payload)
+{
+    return std::holds_alternative<LofProgram>(payload)
+               ? HybridLofStage
+               : HybridApproximateCoplanarStage;
+}
+
 // Emits one shared-index neighborhood region: wrapper nodes for declared
 // kNN payloads and point-program bridge nodes for assign/ferry consumers,
 // all bound to one neighborhood region identifier so resident columns are
@@ -77,7 +90,7 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
             return unavailableRegion(
                 "selected resident neighborhood region is outside the "
                 "declared exact envelope");
-        if (std::holds_alternative<ApproximateCoplanarProgram>(stage.payload))
+        if (isNeighborhoodProducer(stage.payload))
         {
             if (stage.descriptor.index.kind != IndexKind::Knn ||
                 stage.descriptor.index.neighbors == 0U)
@@ -104,11 +117,11 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
         static_cast<std::uint64_t>(region) + 1U;
     while (index < regionEnd)
     {
-        if (std::holds_alternative<ApproximateCoplanarProgram>(
-                plan.stages()[index].payload))
+        if (isNeighborhoodProducer(plan.stages()[index].payload))
         {
             Json replacement = pipeline.at(index);
-            replacement["type"] = HybridApproximateCoplanarStage;
+            replacement["type"] =
+                neighborhoodWrapperType(plan.stages()[index].payload);
             replacement["pdg_region_id"] = neighborhoodId;
             replacement["pdg_region_neighbors"] = maximumNeighbors;
             replacement["pdg_region_reuse"] = false;
@@ -123,8 +136,7 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
         }
         Json bridge = Json::array();
         while (index < regionEnd &&
-               !std::holds_alternative<ApproximateCoplanarProgram>(
-                   plan.stages()[index].payload))
+               !isNeighborhoodProducer(plan.stages()[index].payload))
         {
             bridge.push_back(pipeline.at(index));
             result.selectedStageIds.push_back(index);
@@ -272,8 +284,7 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
                  stageId < plan.stages().size() && selectedStage[stageId] &&
                  plan.stages()[stageId].residentRegion == region;
                  ++stageId)
-                if (std::holds_alternative<ApproximateCoplanarProgram>(
-                        plan.stages()[stageId].payload))
+                if (isNeighborhoodProducer(plan.stages()[stageId].payload))
                     return true;
             return false;
         }();

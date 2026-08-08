@@ -147,6 +147,13 @@
    "host_ns_per_point": 366.606724345247,
    "device_ns_per_point": 0.0,
    "minimum_device_points": 1000000
+  },
+  "lof": {
+   "host_fixed_ns": 0.0,
+   "device_fixed_ns": 583604713.6057608,
+   "host_ns_per_point": 7519.611842803201,
+   "device_ns_per_point": 0.0,
+   "minimum_device_points": 250000
   }
  },
  "pipelines": {
@@ -385,6 +392,14 @@
     "type": "writers.las",
     "filename": "output.las"
    }
+  ],
+  "lof": [
+   "input.las",
+   {
+    "type": "filters.lof",
+    "minpts": 10
+   },
+   "output.las"
   ]
  },
  "cases": [
@@ -1310,6 +1325,102 @@
     "path": "build/benchmarks/ordered-cal-22m-e48e67ad6.json",
     "sha256": "af31e4430d3a0143e5073dd59ca82422e698578a51b77e3c3a6c9d8320cc7f49",
     "status": "clean-forced-ordered-cuda"
+   }
+  },
+  {
+   "id": "lof-250k",
+   "model": "lof",
+   "pipeline": "lof",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 2.090419401,
+   "device_seconds": 0.820468336,
+   "report": {
+    "path": "build/benchmarks/lof-cal-250k-86f2aeaf2.json",
+    "sha256": "4044d7d404983a5a5983f408b3bb74d17502389425b047dd653aec68e7a1b79f",
+    "status": "clean-forced-hybrid-cuda"
+   }
+  },
+  {
+   "id": "lof-1m",
+   "model": "lof",
+   "pipeline": "lof",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 8.4773541215,
+   "device_seconds": 1.9867402484999999,
+   "report": {
+    "path": "build/benchmarks/lof-cal-1m-86f2aeaf2.json",
+    "sha256": "7c8d46da8767a9cc5d7a801e803ed5a4fefd131b8ff1d81c6cc318d9d66236f5",
+    "status": "clean-forced-hybrid-cuda"
+   }
+  },
+  {
+   "id": "lof-2m",
+   "model": "lof",
+   "pipeline": "lof",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 17.4972018385,
+   "device_seconds": 3.295713266,
+   "report": {
+    "path": "build/benchmarks/lof-cal-2m-86f2aeaf2.json",
+    "sha256": "ea021372b3c6820dee6e80554c7909bf814d70f68d9f715a67839df18cb108f2",
+    "status": "clean-forced-hybrid-cuda"
+   }
+  },
+  {
+   "id": "lof-4m",
+   "model": "lof",
+   "pipeline": "lof",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 35.656022228,
+   "device_seconds": 7.1042743779999995,
+   "report": {
+    "path": "build/benchmarks/lof-cal-4m-86f2aeaf2.json",
+    "sha256": "9b850e44bd116179a8fbfae17085707a1f26b494b2cebe6647f56b0c13475a2f",
+    "status": "clean-forced-hybrid-cuda"
+   }
+  },
+  {
+   "id": "lof-8m",
+   "model": "lof",
+   "pipeline": "lof",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 73.46047315300001,
+   "device_seconds": 14.2154312875,
+   "report": {
+    "path": "build/benchmarks/lof-cal-8m-86f2aeaf2.json",
+    "sha256": "a812bb4c1a1720eb70cfbf3594590ebea43e6a8e2e737dcad191f44598663876",
+    "status": "clean-forced-hybrid-cuda"
+   }
+  },
+  {
+   "id": "lof-16m",
+   "model": "lof",
+   "pipeline": "lof",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 148.81938272399998,
+   "device_seconds": 29.1590733485,
+   "report": {
+    "path": "build/benchmarks/lof-cal-16m-86f2aeaf2.json",
+    "sha256": "d52a3ecb941ecdd7a4681147a81baa2d34c9048118a78b37022859c19be96121",
+    "status": "clean-forced-hybrid-cuda"
    }
   }
  ]

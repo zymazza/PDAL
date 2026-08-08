@@ -163,6 +163,7 @@ public:
                 "resident execution preflight selected a duplicate region");
         std::optional<std::size_t> cardinalityChangingRegion;
         bool delegatedPlan = false;
+        std::size_t delegatedScratchBytesPerPoint = 0;
         for (std::size_t region : m_selectedRegions)
         {
             if (region >= m_plan->summary().residentRegions)
@@ -256,6 +257,30 @@ public:
                             "resident execution preflight rejected the "
                             "declared kNN index request");
                     delegatedPlan = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   NeighborhoodExecutorScratchBytesPerPoint);
+                }
+                else if (std::holds_alternative<pdg::LofProgram>(
+                             stage->payload))
+                {
+                    // A whole-view shared-kNN payload retaining its full
+                    // adjacency: per point, `neighbors` id/squared-distance
+                    // pairs plus the two status streams.
+                    if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors < 2U ||
+                        stage->descriptor.index.neighbors > 64U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared kNN index request");
+                    delegatedPlan = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   static_cast<std::size_t>(
+                                       stage->descriptor.index.neighbors) *
+                                           (sizeof(std::uint32_t) +
+                                            sizeof(double)) +
+                                       2U);
                 }
                 else
                     throw std::invalid_argument(
@@ -291,7 +316,7 @@ public:
                     "resident shared-index execution cannot change "
                     "cardinality");
             const std::size_t scratchBytes = checkedProduct(
-                m_pointCount, NeighborhoodExecutorScratchBytesPerPoint,
+                m_pointCount, delegatedScratchBytesPerPoint,
                 "resident shared-index scratch estimate overflows");
             const std::size_t wholeViewBytes = checkedAdd(
                 m_plan->estimatedDeviceBytes(m_pointCount), scratchBytes,

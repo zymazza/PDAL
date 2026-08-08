@@ -2930,3 +2930,67 @@ their historical text.
   endpoints, and shared-index neighborhood work. V3 (LOF through the same
   shared-kNN interface) and E6 (approximatecoplanar break-even) build
   directly on this slice.
+
+## D0067 — V3: LOF executes through the resident shared-kNN interface
+
+- Date: 2026-08-08
+- Status: accepted, physically validated on the RTX 4090 environment
+- Decision: The shared spatial engine gains an exact local-outlier-factor
+  primitive: `knnLofValues` computes filters.lof's three passes on one
+  retained k-nearest adjacency (k-distance, inverse ordered-online-mean
+  reachability density, ordered-online-mean factor) with upstream's literal
+  binary64 operation order, as three CUDA kernels over the shared
+  `knnGather` adjacency and an identical host mirror. Because the passes
+  observe neighbor identities one and two hops out, the primitive reports a
+  per-row `neighborStatus` — the OR of the row's neighbor statuses — so
+  consumers can repair exactly the affected closure: an ambiguous own row
+  (distance tie) rebuilds its density and factor on the compatibility
+  KD3Index in nanoflann order; a row that merely reaches an ambiguous row
+  rebuilds only its factor from the repaired densities. The k-distance is
+  distance-valued and tie-invariant. Any incomplete search fails the device
+  path closed. `tryCudaLofColumns` publishes the three columns and patches
+  the device columns after repair so a retained region's bridges stay
+  canonical.
+- Decision: `PdgLofFilter` (`filters.pdg_lof`) is the exact compatibility
+  wrapper: its host fallback replicates upstream LOFFilter's arithmetic —
+  including the deliberately stateful per-filter()-call `minpts` increment,
+  which the wrapper reproduces across multiple views — and its CUDA path is
+  the shared-kNN client above. The planner compiles `filters.lof` into a
+  `LofProgram` payload on the measured `lof` placement model with a
+  declared kNN index request of `minpts + 1` (the self-inclusive
+  increment), emits it through the same shared-index neighborhood region
+  rewrite as V2 (wrapper node plus assign/ferry bridges), and the resident
+  context admits it as a delegated whole-view region whose executor scratch
+  is the retained adjacency: `neighbors × 12 + 2` bytes per point, taking
+  the maximum against the eigensystem family's 146 when composed.
+- Decision: The measured `lof` stage model is appended to the SM-89
+  profile from six clean forced hybrid-CUDA rows at 250k, 1M, 2M, 4M, 8M,
+  and 16M points (complete pinned-PDAL process versus the forced wrapper
+  lane, prefix fixtures of the hash-pinned source, frozen time,
+  byte-identical outputs on every run; raw reports
+  `build/benchmarks/lof-cal-*-86f2aeaf2.json`): `device_fixed_ns
+  583604713.605761`, `host_ns_per_point 7519.611843`, envelope floor
+  `minimum_device_points 250,000`. A 50k probe measured the device 1.33x
+  ahead but sits below the declared floor and outside the frozen matrix;
+  its report is retained. The audit stands at 64/64 with the six rows.
+- Evidence: `pdg_resident_placement_v3_gpu` — reader → lof(minpts=10) →
+  assign(`UserData = 1 WHERE LocalOutlierFactor >= 1.2`) → writer over the
+  hash-pinned 21,970,934-point fixture; executor
+  `planner_resident_shared_index`, `whole_view_neighborhood`, one tile/one
+  lane, peak lane 5,668,500,972 bytes within the 18,360,188,928-byte
+  budget, output byte-exact against the pinned oracle (candidate sha256
+  e21bbbec2aab920a0c05a3e7550d7a30046c525c1489f312ee59256b59839c9f).
+  Wrapper differentials pin bit-equality against upstream on host and CUDA
+  paths including a forced tie-repair dataset with duplicate points, and
+  the stateful minpts increment across two views. Engine host/device LOF
+  values compare bit-identical across both index backends. Host tree
+  331/331; ASan/UBSan tree 331/331; full 468-test CUDA suite green;
+  memcheck/initcheck/racecheck/synccheck clean over the resident-context,
+  LOF wrapper, and shared-kNN engine tests; all seven GPU gates pass in
+  one serial run (v7 0.65 s, v4 51.95 s, v5 52.80 s, v3 259.03 s, v2
+  146.19 s, v1 48.12 s, direct 10.14 s; 568.9 s total); calibration lanes
+  measured 2.8x (250k) to 5.2x (steady state) over pinned PDAL.
+- Consequences: V3 is complete; the resident shared-kNN interface now
+  serves both declared neighborhood families. LOF's B2 acceptance lane and
+  E6-style break-even requalification remain future benchmark work; V6
+  (dirty-index rebuild accounting) is the next open load.

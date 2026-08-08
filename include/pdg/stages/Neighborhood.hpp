@@ -35,6 +35,13 @@ struct NnDistanceProgram
     KnnDistanceMode mode = KnnDistanceMode::Kth;
 };
 
+// filters.lof declares its un-incremented `minpts` option; the executing
+// stage replicates upstream's self-inclusive increment when it queries.
+struct LofProgram
+{
+    std::int32_t minimumPoints = 10;
+};
+
 struct NormalProgram
 {
     std::int32_t neighbors = 8;

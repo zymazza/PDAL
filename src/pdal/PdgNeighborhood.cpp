@@ -591,6 +591,14 @@ constexpr OutputColumn ApproximateCoplanarColumns[]{
      Dimension::Id::Coplanar, pdg::DimensionType::Unsigned8,
      Dimension::Type::Unsigned8}};
 
+constexpr OutputColumn LofColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::NNDistance),
+     Dimension::Id::NNDistance},
+    {pdg::DimensionId(pdg::StandardDimension::LocalReachabilityDistance),
+     Dimension::Id::LocalReachabilityDistance},
+    {pdg::DimensionId(pdg::StandardDimension::LocalOutlierFactor),
+     Dimension::Id::LocalOutlierFactor}};
+
 void prepareOutputColumns(ResidentNeighborhood& resident, PointView& view,
                           std::span<const OutputColumn> columns)
 {
@@ -1162,6 +1170,228 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
     }
 }
 
+bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
+                       CudaNeighborhoodRegion region, bool requireCuda)
+{
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0 && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (neighbors < 2U || neighbors > 64U ||
+        static_cast<std::size_t>(view.size()) < neighbors)
+    {
+        invalidateRegion();
+        return false;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matches(*resident, view, region, neighbors))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident neighborhood index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild had no CUDA "
+                        "device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, neighbors);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild was not "
+                        "created");
+                return false;
+            }
+            if (region.id != 0)
+                ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        prepareOutputColumns(*resident, view, LofColumns);
+        const pdg::DimensionId nnDistance(pdg::StandardDimension::NNDistance);
+        const pdg::DimensionId reachability(
+            pdg::StandardDimension::LocalReachabilityDistance);
+        const pdg::DimensionId outlierFactor(
+            pdg::StandardDimension::LocalOutlierFactor);
+        std::unique_ptr<pdg::Allocation> deviceStatus =
+            resident->deviceMemory->allocate(resident->pointCount,
+                                             alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceNeighborStatus =
+            resident->deviceMemory->allocate(resident->pointCount,
+                                             alignof(std::uint8_t));
+        pdg::knnLofValues(
+            *resident->index, neighbors,
+            resident->device->data<double>(nnDistance),
+            resident->device->data<double>(reachability),
+            resident->device->data<double>(outlierFactor),
+            static_cast<std::uint8_t*>(deviceStatus->data()),
+            static_cast<std::uint8_t*>(deviceNeighborStatus->data()));
+
+        std::vector<std::uint8_t> status(resident->pointCount);
+        std::vector<std::uint8_t> neighborStatus(resident->pointCount);
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        for (const pdg::DimensionId column :
+             {nnDistance, reachability, outlierFactor})
+            PDG_CUDA_CHECK(
+                cudaMemcpyAsync(resident->host->rawData(column),
+                                resident->device->rawData(column),
+                                resident->pointCount * sizeof(double),
+                                cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
+                                       resident->pointCount,
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            neighborStatus.data(), deviceNeighborStatus->data(),
+            resident->pointCount, cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        const bool complete =
+            std::none_of(status.begin(), status.end(), [](std::uint8_t value)
+                         { return (value & pdg::KnnSearchIncomplete) != 0U; });
+        if (!complete)
+        {
+            ResidentPointViewAccess::clear(view);
+            return false;
+        }
+
+        // Host closure repair. The k-distance is tie-invariant and needs no
+        // repair once the search is complete. An ambiguous own row rebuilds
+        // its reachability density and factor from the compatibility index;
+        // any row reaching an ambiguous row rebuilds only its factor, using
+        // the repaired densities.
+        std::size_t ambiguousRows = 0;
+        std::size_t affectedRows = 0;
+        for (std::size_t point = 0; point < resident->pointCount; ++point)
+        {
+            ambiguousRows += static_cast<std::size_t>(
+                (status[point] & pdg::KnnDistanceTie) != 0U);
+            affectedRows += static_cast<std::size_t>(
+                ((status[point] | neighborStatus[point]) &
+                 pdg::KnnDistanceTie) != 0U);
+        }
+        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") &&
+            ambiguousRows == 0U)
+            throw NeighborhoodProofFailure(
+                "required resident neighborhood tie repair did not occur");
+        if (ambiguousRows != 0U)
+        {
+            double* hostDensities = resident->host->data<double>(reachability);
+            double* hostFactors = resident->host->data<double>(outlierFactor);
+            const double* hostKDistances =
+                resident->host->data<double>(nnDistance);
+            KD3Index& index = view.build3dIndex();
+            const auto onlineLofPasses =
+                [&](PointId point, const auto& contribution)
+            {
+                PointIdList indices(neighbors);
+                std::vector<double> squaredDistances(neighbors);
+                index.knnSearch(point, neighbors, &indices, &squaredDistances);
+                double mean = 0.0;
+                for (std::size_t item = 0;
+                     item < static_cast<std::size_t>(neighbors); ++item)
+                    mean +=
+                        (contribution(indices[item], squaredDistances[item]) -
+                         mean) /
+                        static_cast<double>(item + 1U);
+                return mean;
+            };
+            for (PointId point = 0; point < view.size(); ++point)
+            {
+                if ((status[static_cast<std::size_t>(point)] &
+                     pdg::KnnDistanceTie) == 0U)
+                    continue;
+                const double mean = onlineLofPasses(
+                    point,
+                    [&](PointId neighbor, double squaredDistance)
+                    {
+                        const double distance = std::sqrt(squaredDistance);
+                        return (
+                            std::max)(hostKDistances[static_cast<std::size_t>(
+                                          neighbor)],
+                                      distance);
+                    });
+                hostDensities[static_cast<std::size_t>(point)] = 1.0 / mean;
+            }
+            for (PointId point = 0; point < view.size(); ++point)
+            {
+                const std::size_t offset = static_cast<std::size_t>(point);
+                if (((status[offset] | neighborStatus[offset]) &
+                     pdg::KnnDistanceTie) == 0U)
+                    continue;
+                const double density = hostDensities[offset];
+                hostFactors[offset] = onlineLofPasses(
+                    point,
+                    [&](PointId neighbor, double)
+                    {
+                        return hostDensities[static_cast<std::size_t>(
+                                   neighbor)] /
+                               density;
+                    });
+            }
+            // Keep device columns canonical for a retained region's bridges.
+            for (const pdg::DimensionId column : {reachability, outlierFactor})
+                PDG_CUDA_CHECK(
+                    cudaMemcpyAsync(resident->device->rawData(column),
+                                    resident->host->rawData(column),
+                                    resident->pointCount * sizeof(double),
+                                    cudaMemcpyHostToDevice, stream));
+            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        }
+        publishOutputColumns(*resident, view, LofColumns);
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+}
+
 bool tryCudaCovarianceFeatureColumns(
     PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
     pdg::EigenvalueMode mode, std::uint32_t features,
@@ -1417,6 +1647,11 @@ bool tryCudaApproximateCoplanarColumn(
 
 bool tryCudaNnDistanceColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
                               pdg::KnnDistanceMode, bool)
+{
+    return false;
+}
+
+bool tryCudaLofColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion, bool)
 {
     return false;
 }

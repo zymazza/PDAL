@@ -65,6 +65,10 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                           Covariance3d* covariances, std::uint8_t* status);
 void knnEigenSystemsDevice(const SpatialIndex& index, std::uint32_t neighbors,
                            EigenSystem3d* systems, std::uint8_t* status);
+void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                        double* kDistances, double* reachabilityDensities,
+                        double* outlierFactors, std::uint8_t* status,
+                        std::uint8_t* neighborStatus);
 } // namespace detail
 
 inline constexpr std::uint8_t KnnExact = 0U;
@@ -188,6 +192,10 @@ private:
                                               std::uint32_t neighbors,
                                               EigenSystem3d* systems,
                                               std::uint8_t* status);
+    friend void detail::knnLofValuesDevice(
+        const SpatialIndex& index, std::uint32_t neighbors, double* kDistances,
+        double* reachabilityDensities, double* outlierFactors,
+        std::uint8_t* status, std::uint8_t* neighborStatus);
     friend void radiusCounts(const SpatialIndex& index, double radius,
                              std::uint32_t* counts);
     friend void radiusScaledValues(const SpatialIndex& index, double radius,
@@ -207,6 +215,10 @@ private:
     friend void knnEigenSystems(const SpatialIndex& index,
                                 std::uint32_t neighbors, EigenSystem3d* systems,
                                 std::uint8_t* status);
+    friend void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
+                             double* kDistances, double* reachabilityDensities,
+                             double* outlierFactors, std::uint8_t* status,
+                             std::uint8_t* neighborStatus);
 
     PointBatch* m_batch = nullptr;
     UniformGridConfig m_config;
@@ -275,5 +287,23 @@ void knnCovariances(const SpatialIndex& index, std::uint32_t neighbors,
 // bits; each stage preserves its corresponding upstream skip/error behavior.
 void knnEigenSystems(const SpatialIndex& index, std::uint32_t neighbors,
                      EigenSystem3d* systems, std::uint8_t* status);
+
+// Reproduces filters.lof's three passes over one retained k-nearest
+// adjacency: the k-distance (sqrt of the last retained squared distance), the
+// local reachability density (inverse of the ordered online mean of
+// reachability distances against each neighbor's k-distance), and the local
+// outlier factor (ordered online mean of neighbor/query density ratios).
+// `neighbors` includes the query point and is therefore the stage's
+// incremented minpts. The passes observe neighbor identities one and two hops
+// out: a row is exact only when its own status and every neighbor row's
+// status are clean. `neighborStatus` receives the OR of the row's neighbor
+// statuses so consumers can repair exactly the affected closure — an
+// ambiguous own row invalidates the density and the factor, while an
+// ambiguous neighbor row alone invalidates only the factor. The k-distance is
+// distance-valued and therefore tie-invariant.
+void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
+                  double* kDistances, double* reachabilityDensities,
+                  double* outlierFactors, std::uint8_t* status,
+                  std::uint8_t* neighborStatus);
 
 } // namespace pdg

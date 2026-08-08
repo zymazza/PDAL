@@ -1352,6 +1352,100 @@ void knnCovariances(const SpatialIndex& index, std::uint32_t neighbors,
     }
 }
 
+void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
+                  double* kDistances, double* reachabilityDensities,
+                  double* outlierFactors, std::uint8_t* status,
+                  std::uint8_t* neighborStatus)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before querying");
+    validateKnnNeighbors(neighbors);
+    if (neighbors < 2U)
+        throw std::invalid_argument(
+            "local outlier factor requires at least one non-query neighbor");
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0)
+        return;
+    if (batch.size() < static_cast<std::size_t>(neighbors))
+        throw std::invalid_argument(
+            "local outlier factor requires at least k + 1 input points");
+    if (!kDistances || !reachabilityDensities || !outlierFactors || !status ||
+        !neighborStatus)
+        throw std::invalid_argument(
+            "local outlier factor outputs cannot be null");
+    if (batch.memoryKind() == MemoryKind::Device)
+    {
+        detail::knnLofValuesDevice(index, neighbors, kDistances,
+                                   reachabilityDensities, outlierFactors,
+                                   status, neighborStatus);
+        return;
+    }
+
+    const std::size_t resultCount =
+        batch.size() * static_cast<std::size_t>(neighbors);
+    std::vector<std::uint32_t> pointIds(resultCount);
+    std::vector<double> squaredDistances(resultCount);
+    knnGather(index, neighbors, pointIds.data(), squaredDistances.data(),
+              status);
+    // An incomplete row carries sentinel neighbor entries and must not be
+    // dereferenced; its consumer repairs it from its own status bit. The
+    // values written here for such rows are placeholders.
+    const auto complete = [&](std::size_t point)
+    { return (status[point] & KnnSearchIncomplete) == 0U; };
+    for (std::size_t point = 0; point < batch.size(); ++point)
+    {
+        const std::size_t row = point * static_cast<std::size_t>(neighbors);
+        kDistances[point] =
+            complete(point) ? std::sqrt(squaredDistances[row + neighbors - 1U])
+                            : (std::numeric_limits<double>::quiet_NaN)();
+    }
+    for (std::size_t point = 0; point < batch.size(); ++point)
+    {
+        if (!complete(point))
+        {
+            reachabilityDensities[point] =
+                (std::numeric_limits<double>::quiet_NaN)();
+            continue;
+        }
+        const std::size_t row = point * static_cast<std::size_t>(neighbors);
+        double mean = 0.0;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const double distance = std::sqrt(squaredDistances[row + item]);
+            const double kDistance = kDistances[pointIds[row + item]];
+            // std::max: the second argument wins only when strictly greater.
+            const double reachability =
+                kDistance < distance ? distance : kDistance;
+            mean += (reachability - mean) /
+                    static_cast<double>(static_cast<std::size_t>(item) + 1U);
+        }
+        reachabilityDensities[point] = 1.0 / mean;
+    }
+    for (std::size_t point = 0; point < batch.size(); ++point)
+    {
+        if (!complete(point))
+        {
+            outlierFactors[point] = (std::numeric_limits<double>::quiet_NaN)();
+            neighborStatus[point] = KnnSearchIncomplete;
+            continue;
+        }
+        const std::size_t row = point * static_cast<std::size_t>(neighbors);
+        const double density = reachabilityDensities[point];
+        double mean = 0.0;
+        std::uint8_t observed = KnnExact;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const std::uint32_t neighbor = pointIds[row + item];
+            observed = static_cast<std::uint8_t>(observed | status[neighbor]);
+            const double ratio = reachabilityDensities[neighbor] / density;
+            mean += (ratio - mean) /
+                    static_cast<double>(static_cast<std::size_t>(item) + 1U);
+        }
+        outlierFactors[point] = mean;
+        neighborStatus[point] = observed;
+    }
+}
+
 void knnEigenSystems(const SpatialIndex& index, std::uint32_t neighbors,
                      EigenSystem3d* systems, std::uint8_t* status)
 {

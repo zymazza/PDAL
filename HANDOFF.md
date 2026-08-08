@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p1.5/v2-resident-shared-index`
-- V2 checkpoint: the branch tip (D0066 records) on planner-half checkpoint
-  `56d943c26`
+- Branch: `p1.5/v3-resident-shared-knn`
+- V3 checkpoint: the branch tip (D0067 records) on V2 checkpoint
+  `86f2aeaf2`
 - Parent checkpoints:
   - `66d0bfd23` — D0063/B0014 endpoint fusion, on implementation checkpoint
     `e48e67ad6`; D0064/D0065 (ordered-point-program calibration and the
@@ -22,7 +22,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 - Nothing from this branch has been merged. No catalog-wide stage port was
   added.
 - No build, test, sanitizer, profiler, or corpus process was left running.
-- The next implementation slice (V3) has not been started.
+- The next implementation slice (V6) has not been started.
 
 Create the next branch from the handoff branch tip. Do not resume breadth-first
 stage ports before P1.5 closes.
@@ -45,15 +45,17 @@ stage ports before P1.5 closes.
   58/58, `selected_device_calibration_matches_executor` true for that
   executor). The generic boundary executor and the shared-index neighborhood
   executor still honestly report `false` pending their own calibrations.
-- V1: satisfied (D0052 + D0061). V2: satisfied (D0066) — shared-index
-  neighborhood regions execute under the resident planner byte-exactly.
+- V1: satisfied (D0052 + D0061). V2: satisfied (D0066). V3: satisfied
+  (D0067) — both shared neighborhood families (approximatecoplanar and
+  LOF) execute under the resident planner byte-exactly through the
+  delegated whole-view shared-index/shared-kNN interface.
 - V4/E2: satisfied by D0059. V5/E3: satisfied by D0060. V7: satisfied.
 - E5: satisfied for the frozen matrix and the D0064 extension.
-- Still open: V3, V6, E1, E4, E6, E7, B1, B2. kNN tiling remains unqualified.
+- Still open: V6, E1, E4, E6, E7, B1, B2. kNN tiling remains unqualified.
 
 P1.5 remains open. Production defaults remain unchanged/off for the diagnostic
 `pdg resident` path, and no new automatic-selection or public GPU-native
-coverage claim follows from D0061–D0066 or B0012–B0014.
+coverage claim follows from D0061–D0067 or B0012–B0014.
 
 ## D0064/D0065 result
 
@@ -103,22 +105,42 @@ Fixture:
 - Size: 790,953,999 bytes
 - Points: 21,970,934
 
+## D0067 result (V3)
+
+The engine primitive `knnLofValues` reproduces filters.lof's three passes
+over one retained shared-kNN adjacency in upstream's literal binary64
+operation order and reports per-row `neighborStatus` so consumers repair
+exactly the two-hop tie closure on the compatibility KD3Index.
+`PdgLofFilter` replicates upstream bit-for-bit on both paths — including
+the stateful per-filter()-call minpts increment — and the planner compiles
+`filters.lof` onto the measured `lof` model (`device_fixed_ns 583604713.6`,
+`host_ns_per_point 7519.6`, floor 250,000 points; audit 64/64; six clean
+forced-hybrid rows `build/benchmarks/lof-cal-*-86f2aeaf2.json`, 2.8–5.2x
+over pinned PDAL). The v3 gate (reader → lof(minpts=10) →
+assign(`UserData = 1 WHERE LocalOutlierFactor >= 1.2`) → writer over the
+fixture below) reported `planner_resident_shared_index`,
+`whole_view_neighborhood`, one tile/one lane, peak lane 5,668,500,972
+bytes within budget, byte-exact output (sha256
+`e21bbbec2aab920a0c05a3e7550d7a30046c525c1489f312ee59256b59839c9f`,
+point-in-time). The v3 oracle needs roughly 22 GB host RAM (upstream's
+adjacency map at 21.9M points) and a 3600 s CTest budget.
+
 ## Validation already completed (this slice)
 
-- Host Debug: full 328-test tree passes with the expected corpus skip.
-- Physical SM-89 CUDA Release: full suite passes (460 passing tests) with the
-  corpus and fixture-gated skips. One caveat: exporting the 790 MB gate
-  fixture as `PDG_LOCAL_LAS_FILE` to the whole suite activates the optional
-  ≤128 MiB corpus smoke test and fails it by design; run the corpus test
-  without that export (it then skips) and the GPU gates with it.
-- All six GPU process gates pass in one serial run: v7 0.62 s, v4 51.3 s,
-  v5 51.7 s, v2 148.0 s, v1 47.8 s, direct control included (total 309.5 s).
-- Compute Sanitizer memcheck, initcheck, racecheck, and synccheck: clean for
-  the four `ResidentExecutionContextCuda` tests.
+- Host Debug: full 331-test tree passes with the expected corpus skip.
+- Physical SM-89 CUDA Release: full 468-test suite passes with the corpus
+  and fixture-gated skips. Caveat: exporting the 790 MB gate fixture as
+  `PDG_LOCAL_LAS_FILE` to the whole suite activates the optional ≤128 MiB
+  corpus smoke test and fails it by design; run the corpus test without
+  that export (it then skips) and the GPU gates with it.
+- All seven GPU process gates pass in one serial run (v7, v4, v5, v3, v2,
+  v1, direct; exact per-gate timings in the D0067 records).
+- Compute Sanitizer memcheck, initcheck, racecheck, and synccheck: clean
+  over the resident-context, LOF wrapper, and shared-kNN engine tests.
 - Leak-disabled ASan/UBSan tree: builds and passes with the expected corpus
   skip.
-- Frozen placement audit: 58/58. Calibration provenance:
-  `verified 57/64 unique raw reports; missing 0; waived-lost 7`.
+- Frozen placement audit: 64/64 with the six LOF rows. Calibration
+  provenance: `verified 63/70 unique raw reports; missing 0; waived-lost 7`.
 - Python byte-compilation, clang-format validation, and `git diff --check`
   all clean.
 
@@ -142,35 +164,35 @@ Fixture:
    nvidia-smi
    ```
 
-3. If revalidation is needed, run one heavy lane at a time. The physical V2
+3. If revalidation is needed, run one heavy lane at a time. The physical V3
    gate can be reproduced with:
 
    ```sh
    PDG_LOCAL_LAS_FILE="$PWD/build/bench-data/download-3101-nosrs.las" \
    PDG_LOCAL_LAS_SHA256=2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9 \
    ctest --test-dir build/pdg-cuda-release \
-     -R '^pdg_resident_placement_v2_gpu$' --output-on-failure
+     -R '^pdg_resident_placement_v3_gpu$' --output-on-failure
    ```
 
-   The same CTest binary registers `v7`, `v4`, `v5`, `v2`, `v1`, and
-   `direct` process gates. They are serialized, have resource guards, and
-   skip with code 77 if the required physical fixture/profile is
-   unavailable. The v2 gate has a 900 s timeout (its host oracle runs full
-   KD3 kNN over the 21.9M-point fixture).
+   The same CTest binary registers `v7`, `v4`, `v5`, `v3`, `v2`, `v1`,
+   and `direct` process gates. They are serialized, have resource guards,
+   and skip with code 77 if the required physical fixture/profile is
+   unavailable. The v2 gate has a 900 s timeout and v3 a 3600 s timeout
+   (their host oracles run full KD3 kNN over the 21.9M-point fixture; the
+   v3 oracle also builds upstream LOF's ~22 GB adjacency map).
 
 4. Start the next test-first branch, suggested name:
-   `p1.5/v3-resident-shared-knn`. V3 runs LOF only through the resident
-   shared-kNN interface, reusing the delegated-region machinery from D0066.
-   The planner's shared-index lifetime accounting (D0051) and the resumable
-   boundary contract (D0058) must own index residency; do not add
-   stage-local index rebuilds or an avoidable host round trip.
+   `p1.5/v6-dirty-index-rebuild`. V6 places an XYZ-mutating stage between
+   two neighborhood stages and must show predicted-versus-reported index
+   rebuild counts in `--stats` (spec V6), on top of the planner's
+   shared-index lifetime accounting (D0051) and invalidation contract.
 
 5. Toward E6, requalify approximatecoplanar break-even under resident
    execution with a B lane once its acceptance definition can be met; the
-   v2 gate is validation evidence, not B1/B2 evidence.
+   v2/v3 gates are validation evidence, not B1/B2 evidence. The retained
+   LOF calibration lanes (2.8–5.2x) are D4 calibration data, not B2.
 
-6. After V3: V6 dirty-index rebuild accounting, then E1, E4, E7, and the
-   remaining B1/B2 lanes.
+6. After V6: E1, E4, E7, and the remaining B1/B2 lanes.
 
 ## Known guardrails and traps
 

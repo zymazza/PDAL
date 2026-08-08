@@ -776,10 +776,29 @@ bool eligibleCovarianceFeaturesStage(const Json& stage)
     return false;
 }
 
+bool eligibleLofStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "minpts"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.lof")
+        return false;
+    // The stage's self-inclusive increment must stay within the 64-neighbor
+    // exact envelope.
+    const std::int64_t minimumPoints =
+        stage.contains("minpts") && isSigned32Integer(stage.at("minpts"))
+            ? stage.at("minpts").get<std::int64_t>()
+            : 10;
+    return (!stage.contains("minpts") ||
+            isSigned32Integer(stage.at("minpts"))) &&
+           minimumPoints >= 1 && minimumPoints <= 63;
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
-           eligibleApproximateCoplanarStage(stage) ||
+           eligibleApproximateCoplanarStage(stage) || eligibleLofStage(stage) ||
            eligibleEigenvaluesStage(stage) ||
            eligibleCovarianceFeaturesStage(stage);
 }
@@ -798,6 +817,13 @@ std::uint32_t neighborhoodRequest(const Json& stage)
         const std::int64_t neighbors =
             stage.contains("knn") ? stage.at("knn").get<std::int64_t>() : 8;
         return static_cast<std::uint32_t>(neighbors);
+    }
+    if (type == "filters.lof")
+    {
+        const std::int64_t minimumPoints =
+            stage.contains("minpts") ? stage.at("minpts").get<std::int64_t>()
+                                     : 10;
+        return static_cast<std::uint32_t>(minimumPoints) + 1U;
     }
     const std::int64_t defaultNeighbors =
         type == "filters.covariancefeatures" ? 10 : 8;
@@ -818,6 +844,8 @@ std::string_view neighborhoodReplacement(const Json& stage)
         return HybridEigenvaluesStage;
     if (type == "filters.approximatecoplanar")
         return HybridApproximateCoplanarStage;
+    if (type == "filters.lof")
+        return HybridLofStage;
     return HybridCovarianceFeaturesStage;
 }
 

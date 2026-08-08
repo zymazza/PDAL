@@ -41,6 +41,7 @@ inline constexpr std::string_view HybridCovarianceFeaturesStage =
     "filters.pdg_covariancefeatures";
 inline constexpr std::string_view HybridApproximateCoplanarStage =
     "filters.pdg_approximatecoplanar";
+inline constexpr std::string_view HybridLofStage = "filters.pdg_lof";
 inline constexpr std::uint64_t AutomaticApproximateCoplanarCudaMinimumPoints =
     262144U;
 

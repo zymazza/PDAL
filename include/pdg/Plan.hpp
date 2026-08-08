@@ -197,9 +197,9 @@ using StagePayload =
                  ReturnsProgram, MergeProgram, DividerProgram, SplitterProgram,
                  ColorinterpProgram, StatsProgram, InfoProgram,
                  ExpressionStatsProgram, OutlierProgram, RadialDensityProgram,
-                 NnDistanceProgram, NormalProgram, ApproximateCoplanarProgram,
-                 EigenvaluesProgram, CovarianceFeaturesProgram,
-                 FallbackStagePlan>;
+                 NnDistanceProgram, LofProgram, NormalProgram,
+                 ApproximateCoplanarProgram, EigenvaluesProgram,
+                 CovarianceFeaturesProgram, FallbackStagePlan>;
 
 struct PlannedStage
 {

@@ -100,6 +100,13 @@ tryCudaEigenvalueColumns(PointView& view, std::uint32_t neighbors,
                                             CudaNeighborhoodRegion region,
                                             pdg::KnnDistanceMode mode,
                                             bool requireCuda);
+// `neighbors` is the stage's already-incremented minpts (self-inclusive).
+// Distance ties are repaired on host over the exact affected closure: an
+// ambiguous own row rebuilds its density and factor from the compatibility
+// index, and any row that reaches an ambiguous row rebuilds its factor.
+[[nodiscard]] bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
+                                     CudaNeighborhoodRegion region,
+                                     bool requireCuda);
 [[nodiscard]] bool tryCudaCovarianceFeatureColumns(
     PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
     pdg::EigenvalueMode mode, std::uint32_t features,

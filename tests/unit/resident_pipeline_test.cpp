@@ -285,6 +285,38 @@ TEST(ResidentPipeline, MaterializesASharedIndexNeighborhoodRegion)
     EXPECT_EQ(document.at("pipeline").at(4U).at("pdg_boundary_kind"), "spill");
 }
 
+TEST(ResidentPipeline, MaterializesASharedKnnLofRegion)
+{
+    // V3: filters.lof declares the same shared-kNN region shape as the V2
+    // neighborhood family and rewrites to its own wrapper stage.
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.lof","minpts":10},
+      {"type":"filters.ferry","dimensions":"LocalOutlierFactor=>UserData"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json document = Json::parse(rewritten.json);
+    ASSERT_EQ(document.at("pipeline").size(), 6U);
+    const Json& neighborhood = document.at("pipeline").at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridLofStage);
+    EXPECT_EQ(neighborhood.at("minpts"), 10);
+    // The wrapper's kNN envelope carries upstream's self-inclusive increment.
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 11U);
+    EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
+    EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
+    const Json& consumer = document.at("pipeline").at(3U);
+    EXPECT_EQ(consumer.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_EQ(consumer.at("pdg_neighborhood_region_id"),
+              neighborhood.at("pdg_region_id"));
+    EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
+}
+
 TEST(ResidentPipeline, LeavesHostDecisionUntouched)
 {
     constexpr std::string_view Pipeline = R"([

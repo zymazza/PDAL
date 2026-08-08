@@ -658,9 +658,16 @@ byte-exact over the 21.9M-point fixture by the `v2` process gate
 (`planner_resident_shared_index`, `whole_view_neighborhood`, peak lane
 5.45 GB within budget).
 
-Next, in order: V3 through the same shared-kNN interface, then V6, E1,
-E4, E6, E7, and B1/B2 for the remaining loads. No catalog-wide stage port
-may bypass this interface.
+D0067 completes V3: the engine gains the exact three-pass LOF primitive
+over one retained shared-kNN adjacency with closure-exact host tie repair,
+`filters.lof` compiles onto the measured `lof` model (250k-floor envelope,
+audit 64/64), and the v3 gate validates the 21.9M-point fixture byte-exact
+through the same delegated whole-view region machinery as V2, with
+calibration lanes measuring 2.8–5.2x over pinned PDAL.
+
+Next, in order: V6 dirty-index rebuild accounting, then E1, E4, E6, E7,
+and B1/B2 for the remaining loads. No catalog-wide stage port may bypass
+this interface.
 
 ## P2 — Shared spatial engine and feature family
 

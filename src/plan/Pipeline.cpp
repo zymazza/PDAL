@@ -727,6 +727,26 @@ compileApproximateCoplanarStage(const Json& node, StageDescriptor& descriptor)
     return program;
 }
 
+LofProgram compileLofStage(const Json& node, StageDescriptor& descriptor)
+{
+    LofProgram program;
+    program.minimumPoints = signed32Option(node, "minpts", 10);
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {
+        DimensionId(StandardDimension::NNDistance),
+        DimensionId(StandardDimension::LocalReachabilityDistance),
+        DimensionId(StandardDimension::LocalOutlierFactor)};
+    descriptor.index.kind = IndexKind::Knn;
+    // The executing stage replicates upstream's self-inclusive increment.
+    descriptor.index.neighbors =
+        static_cast<std::uint32_t>(program.minimumPoints) + 1U;
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
 NnDistanceProgram compileNnDistanceStage(const Json& node,
                                          StageDescriptor& descriptor)
 {
@@ -2601,6 +2621,33 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                     compileApproximateCoplanarStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.descriptor.placementModel = "approximatecoplanar";
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.lof")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes = !node.contains("minpts") ||
+                                     isSigned32Integer(node.at("minpts"));
+            const std::int64_t minimumPoints =
+                node.contains("minpts") && isSigned32Integer(node.at("minpts"))
+                    ? node.at("minpts").get<std::int64_t>()
+                    : 10;
+            // The self-inclusive increment must stay inside the 64-neighbor
+            // exact envelope.
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "minpts"}) &&
+                optionTypes && minimumPoints >= 1 && minimumPoints <= 63;
+            if (supportedOptions)
+            {
+                stage.payload = compileLofStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "lof";
                 stage.native = true;
             }
             else

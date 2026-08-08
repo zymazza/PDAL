@@ -163,6 +163,7 @@ add_executable(pdg_engine
     pdal/PdgGroupByFilter.cpp
     pdal/PdgInfoFilter.cpp
     pdal/PdgLocateFilter.cpp
+    pdal/PdgLofFilter.cpp
     pdal/PdgMergeFilter.cpp
     pdal/PdgMortonOrderFilter.cpp
     pdal/PdgNNDistanceFilter.cpp

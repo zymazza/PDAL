@@ -923,6 +923,89 @@ __global__ void bvhKnnGatherKernel(
     }
 }
 
+__global__ void lofKDistanceKernel(const double* squaredDistances,
+                                   const std::uint8_t* status, std::size_t size,
+                                   std::uint32_t neighbors, double* kDistances)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        kDistances[query] = (status[query] & KnnSearchIncomplete) == 0U
+                                ? sqrt(squaredDistances[row + neighbors - 1U])
+                                : CUDART_NAN;
+    }
+}
+
+__global__ void lofReachabilityKernel(const std::uint32_t* pointIds,
+                                      const double* squaredDistances,
+                                      const double* kDistances,
+                                      const std::uint8_t* status,
+                                      std::size_t size, std::uint32_t neighbors,
+                                      double* densities)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        if ((status[query] & KnnSearchIncomplete) != 0U)
+        {
+            densities[query] = CUDART_NAN;
+            continue;
+        }
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        double mean = 0.0;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const double distance = sqrt(squaredDistances[row + item]);
+            const double kDistance = kDistances[pointIds[row + item]];
+            // std::max: the second argument wins only when strictly greater.
+            const double reachability =
+                kDistance < distance ? distance : kDistance;
+            mean += (reachability - mean) /
+                    static_cast<double>(static_cast<std::size_t>(item) + 1U);
+        }
+        densities[query] = 1.0 / mean;
+    }
+}
+
+__global__ void lofFactorKernel(const std::uint32_t* pointIds,
+                                const double* densities,
+                                const std::uint8_t* status, std::size_t size,
+                                std::uint32_t neighbors, double* factors,
+                                std::uint8_t* neighborStatus)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        if ((status[query] & KnnSearchIncomplete) != 0U)
+        {
+            factors[query] = CUDART_NAN;
+            neighborStatus[query] = KnnSearchIncomplete;
+            continue;
+        }
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        const double density = densities[query];
+        double mean = 0.0;
+        std::uint8_t observed = KnnExact;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const std::uint32_t neighbor = pointIds[row + item];
+            observed = static_cast<std::uint8_t>(observed | status[neighbor]);
+            const double ratio = densities[neighbor] / density;
+            mean += (ratio - mean) /
+                    static_cast<double>(static_cast<std::size_t>(item) + 1U);
+        }
+        factors[query] = mean;
+        neighborStatus[query] = observed;
+    }
+}
+
 __global__ void eigenSystemsKernel(const Covariance3d* covariances,
                                    std::size_t size, EigenSystem3d* systems,
                                    std::uint8_t* status)
@@ -1377,6 +1460,47 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
         neighbors, nullptr, nullptr, nullptr, nullptr, KnnDistanceMode::Kth,
         covariances, status);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                        double* kDistances, double* reachabilityDensities,
+                        double* outlierFactors, std::uint8_t* status,
+                        std::uint8_t* neighborStatus)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA local outlier factor requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+
+    NvtxRange range(index.m_config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_lof_values"
+                        : "pdg::index.uniform_grid.knn_lof_values");
+    MemoryResource& memory = batch.memoryResource();
+    const std::size_t resultCount =
+        batch.size() * static_cast<std::size_t>(neighbors);
+    std::unique_ptr<Allocation> pointIds = memory.allocate(
+        resultCount * sizeof(std::uint32_t), alignof(std::uint32_t));
+    std::unique_ptr<Allocation> squaredDistances =
+        memory.allocate(resultCount * sizeof(double), alignof(double));
+    knnGatherDevice(index, neighbors,
+                    static_cast<std::uint32_t*>(pointIds->data()),
+                    static_cast<double*>(squaredDistances->data()), status);
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    lofKDistanceKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        static_cast<const double*>(squaredDistances->data()), status,
+        batch.size(), neighbors, kDistances);
+    lofReachabilityKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        static_cast<const std::uint32_t*>(pointIds->data()),
+        static_cast<const double*>(squaredDistances->data()), kDistances,
+        status, batch.size(), neighbors, reachabilityDensities);
+    lofFactorKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        static_cast<const std::uint32_t*>(pointIds->data()),
+        reachabilityDensities, status, batch.size(), neighbors, outlierFactors,
+        neighborStatus);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

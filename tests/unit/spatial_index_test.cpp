@@ -359,6 +359,99 @@ TEST(SpatialIndex, KnnGatherFlagsEveryObservableDistanceTie)
     EXPECT_EQ(status[4] & pdg::KnnDistanceTie, pdg::KnnDistanceTie);
 }
 
+TEST(SpatialIndex, KnnLofValuesMatchUpstreamThreePassAlgorithm)
+{
+    SpatialFixture fixture;
+    pdg::PointBatch batch = fixture.makeBatch({{0.0, 0.0, 0.0},
+                                               {0.31, 0.07, 0.02},
+                                               {1.13, 0.21, 0.05},
+                                               {2.71, 0.11, 0.41},
+                                               {5.33, 0.29, 0.17},
+                                               {-1.79, 0.37, 0.23},
+                                               {8.17, 0.53, 0.31}});
+    constexpr std::uint32_t Neighbors = 4;
+    const pdg::UniformGridConfig config =
+        pdg::makeKnnGridConfig(batch, 3, Neighbors);
+    pdg::SpatialIndex index(batch, config);
+    index.build();
+
+    std::vector<double> kDistances(batch.size());
+    std::vector<double> densities(batch.size());
+    std::vector<double> factors(batch.size());
+    std::vector<std::uint8_t> status(batch.size());
+    std::vector<std::uint8_t> neighborStatus(batch.size());
+    pdg::knnLofValues(index, Neighbors, kDistances.data(), densities.data(),
+                      factors.data(), status.data(), neighborStatus.data());
+
+    // Reference: filters.lof's exact three passes over the brute-force
+    // adjacency, including the ordered online means.
+    std::vector<double> expectedKDistances(batch.size());
+    for (std::size_t query = 0; query < batch.size(); ++query)
+        expectedKDistances[query] =
+            std::sqrt(bruteNeighbors(batch, query)[Neighbors - 1U].distance);
+    std::vector<double> expectedDensities(batch.size());
+    for (std::size_t query = 0; query < batch.size(); ++query)
+    {
+        const std::vector<BruteNeighbor> expected =
+            bruteNeighbors(batch, query);
+        double mean = 0.0;
+        for (std::size_t item = 0; item < Neighbors; ++item)
+        {
+            const double distance = std::sqrt(expected[item].distance);
+            const double reachability =
+                (std::max)(expectedKDistances[expected[item].point], distance);
+            mean += (reachability - mean) / static_cast<double>(item + 1U);
+        }
+        expectedDensities[query] = 1.0 / mean;
+    }
+    for (std::size_t query = 0; query < batch.size(); ++query)
+    {
+        EXPECT_EQ(status[query], pdg::KnnExact) << query;
+        EXPECT_EQ(neighborStatus[query], pdg::KnnExact) << query;
+        EXPECT_DOUBLE_EQ(kDistances[query], expectedKDistances[query]) << query;
+        EXPECT_DOUBLE_EQ(densities[query], expectedDensities[query]) << query;
+        const std::vector<BruteNeighbor> expected =
+            bruteNeighbors(batch, query);
+        double mean = 0.0;
+        for (std::size_t item = 0; item < Neighbors; ++item)
+        {
+            const double ratio = expectedDensities[expected[item].point] /
+                                 expectedDensities[query];
+            mean += (ratio - mean) / static_cast<double>(item + 1U);
+        }
+        EXPECT_DOUBLE_EQ(factors[query], mean) << query;
+    }
+}
+
+TEST(SpatialIndex, KnnLofValuesReportAmbiguousNeighborRows)
+{
+    SpatialFixture fixture;
+    // Point 3 sits exactly between points 2 and 4, so its row carries a
+    // distance tie. Point 4's own row (itself, 3, 2) is strictly ordered, but
+    // it reaches point 3's ambiguous row, so only its factor needs repair.
+    pdg::PointBatch batch = fixture.makeBatch({{0.0, 0.0, 0.0},
+                                               {0.0, 0.0, 0.0},
+                                               {2.0, 0.0, 0.0},
+                                               {5.0, 0.0, 0.0},
+                                               {8.0, 0.0, 0.0}});
+    const pdg::UniformGridConfig config = pdg::makeKnnGridConfig(batch, 3, 3);
+    pdg::SpatialIndex index(batch, config);
+    index.build();
+    std::vector<double> kDistances(batch.size());
+    std::vector<double> densities(batch.size());
+    std::vector<double> factors(batch.size());
+    std::vector<std::uint8_t> status(batch.size());
+    std::vector<std::uint8_t> neighborStatus(batch.size());
+    pdg::knnLofValues(index, 3, kDistances.data(), densities.data(),
+                      factors.data(), status.data(), neighborStatus.data());
+    EXPECT_EQ(status[4] & pdg::KnnDistanceTie, 0U);
+    EXPECT_EQ(neighborStatus[4] & pdg::KnnDistanceTie, pdg::KnnDistanceTie);
+    // The equidistant midpoint and the duplicate pair are ambiguous outright.
+    EXPECT_EQ(status[3] & pdg::KnnDistanceTie, pdg::KnnDistanceTie);
+    EXPECT_EQ(status[0] & pdg::KnnDistanceTie, pdg::KnnDistanceTie);
+    EXPECT_EQ(status[1] & pdg::KnnDistanceTie, pdg::KnnDistanceTie);
+}
+
 TEST(SpatialIndex, KnnEnvelopeRejectsUnsupportedNeighborCounts)
 {
     SpatialFixture fixture;

@@ -443,6 +443,56 @@ TEST(CudaSpatialIndex, KnnGatherMatchesUniqueHostOrder)
             EXPECT_EQ(actualValues, expectedValues);
         }
 
+        std::vector<double> expectedKDistances(Count);
+        std::vector<double> expectedDensities(Count);
+        std::vector<double> expectedFactors(Count);
+        std::vector<std::uint8_t> expectedLofStatus(Count);
+        std::vector<std::uint8_t> expectedNeighborStatus(Count);
+        pdg::knnLofValues(hostIndex, Neighbors, expectedKDistances.data(),
+                          expectedDensities.data(), expectedFactors.data(),
+                          expectedLofStatus.data(),
+                          expectedNeighborStatus.data());
+        std::unique_ptr<pdg::Allocation> deviceKDistances =
+            deviceMemory->allocate(Count * sizeof(double), alignof(double));
+        std::unique_ptr<pdg::Allocation> deviceDensities =
+            deviceMemory->allocate(Count * sizeof(double), alignof(double));
+        std::unique_ptr<pdg::Allocation> deviceFactors =
+            deviceMemory->allocate(Count * sizeof(double), alignof(double));
+        std::unique_ptr<pdg::Allocation> deviceNeighborStatus =
+            deviceMemory->allocate(Count, alignof(std::uint8_t));
+        pdg::knnLofValues(
+            deviceIndex, Neighbors,
+            static_cast<double*>(deviceKDistances->data()),
+            static_cast<double*>(deviceDensities->data()),
+            static_cast<double*>(deviceFactors->data()),
+            static_cast<std::uint8_t*>(deviceStatus->data()),
+            static_cast<std::uint8_t*>(deviceNeighborStatus->data()));
+        std::vector<double> actualKDistances(Count);
+        std::vector<double> actualDensities(Count);
+        std::vector<double> actualFactors(Count);
+        std::vector<std::uint8_t> actualNeighborStatus(Count);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            actualKDistances.data(), deviceKDistances->data(),
+            Count * sizeof(double), cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            actualDensities.data(), deviceDensities->data(),
+            Count * sizeof(double), cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            actualFactors.data(), deviceFactors->data(), Count * sizeof(double),
+            cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(actualStatus.data(),
+                                       deviceStatus->data(), Count,
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(actualNeighborStatus.data(),
+                                       deviceNeighborStatus->data(), Count,
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        EXPECT_EQ(actualStatus, expectedLofStatus);
+        EXPECT_EQ(actualNeighborStatus, expectedNeighborStatus);
+        EXPECT_EQ(actualKDistances, expectedKDistances);
+        EXPECT_EQ(actualDensities, expectedDensities);
+        EXPECT_EQ(actualFactors, expectedFactors);
+
         std::vector<pdg::Covariance3d> expectedCovariances(Count);
         pdg::knnCovariances(hostIndex, Neighbors, expectedCovariances.data(),
                             expectedMeanStatus.data());
