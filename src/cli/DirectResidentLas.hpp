@@ -23,6 +23,11 @@ struct DirectResidentLasResult
     TiledSchedule schedule;
     std::size_t hostToDeviceBytes = 0;
     std::size_t deviceToHostBytes = 0;
+    // True when the declared compacting chain ran through the ordered
+    // decode/predicate/pack sink. B0005 calibrated only the fused executor,
+    // so an ordered result must keep reporting its calibration mismatch.
+    bool orderedExecutor = false;
+    std::size_t outputPointCount = 0;
 };
 
 // Executes only one terminal, whole-program-fused LAS region through the

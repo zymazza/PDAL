@@ -93,6 +93,10 @@ struct FusionSemantics
     // declares the corresponding entry point.
     bool acceptsFusedPrologue = false;
     bool acceptsFusedEpilogue = false;
+    // An anchor whose prologue machinery performs declared stable compaction
+    // and final-size truncation may host a cardinality-changing chain; the
+    // ordered LAS pack/summarize sink is the first such anchor.
+    bool acceptsCompactingPrologue = false;
     bool deterministicSafe = false;
     // Most feature prologues may run independent point work but cannot consume
     // a value just written by that work. Writer pack kernels explicitly can.

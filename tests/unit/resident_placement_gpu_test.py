@@ -73,6 +73,18 @@ def write_pipeline(path, source, destination, mixed=False, expression=False):
     return path
 
 
+def write_randomize_expression_pipeline(path, source, destination):
+    """Keep the generic keep-mask executor covered: the host randomize stage
+    blocks endpoint fusion, so the expression region runs through the
+    planner-owned PointView boundary executor."""
+    stages = [{"type": "readers.las", "filename": str(source)}]
+    stages.append({"type": "filters.randomize", "seed": 17})
+    stages.extend(expression_chain())
+    stages.append({"type": "writers.las", "filename": str(destination)})
+    path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
+    return path
+
+
 def write_where_expression_pipeline(path, source, destination):
     stages = [{"type": "readers.las", "filename": str(source)}]
     stages.extend(fused_chain())
@@ -521,58 +533,25 @@ def main():
             placement = stats["placement"]
             assert placement["available"] is True, placement
             assert placement["choice"] == "device", placement
-            assert placement["boundary_accounting_model"] == (
-                "executor_declared"), placement
-            assert placement["validation_budget_override_bytes"] is None, (
-                placement)
             assert placement["selected_region_count"] == 1, placement
 
+            # The declared writer-prologue fusion candidate routes the
+            # terminal expression chain onto the ordered direct executor;
+            # its compute residual stays explicitly uncalibrated.
             execution = stats["execution"]
-            assert execution["executor"] == (
-                "planner_resident_boundary_batch"), execution
+            assert execution["executor"] == "direct_ordered_las", execution
             assert (
                 execution["selected_device_calibration_matches_executor"]
                 is False
             ), execution
-            assert execution["rewrite_executable"] is True, execution
-            assert execution["resident_preflight"]["attempted"] is True
-            assert execution["resident_preflight"]["accepted"] is True
-            assert execution["selected_regions"] == [0], execution
-            assert_boundary_accounting(placement, execution)
-
-            planned = placement["planned_boundaries"]
-            upload = next(boundary for boundary in planned
-                          if boundary["kind"] == "upload")
-            spill = next(boundary for boundary in planned
-                         if boundary["kind"] == "spill")
             point_count = las_point_count(large_input)
-            assert upload["point_count"] == point_count, upload
-            assert spill["point_count"] == point_count, spill
-            # The declared cardinality change spills the complete input tile
-            # plus one keep-mask byte per input point.
-            record_stride = upload["predicted_transfer_bytes"] // point_count
-            assert upload["predicted_transfer_bytes"] == (
-                record_stride * point_count), upload
-            assert spill["predicted_transfer_bytes"] == (
-                (record_stride + 1) * point_count), spill
-
             schedule = execution["schedule"]
             assert schedule["pipeline_class"] == (
                 "ordered_point_program"), schedule
             assert schedule["item_count"] == point_count, schedule
-            assert schedule["tile_item_capacity"] == 131_072, schedule
             assert schedule["configured_lane_count"] == 2, schedule
             assert schedule["active_lane_count"] == 2, schedule
             assert schedule["memory_limited"] is False, schedule
-            assert 0 < schedule["observed_peak_lane_bytes"] <= schedule[
-                "peak_lane_bytes"], schedule
-            predicted = placement["predicted"]
-            assert schedule["peak_lane_bytes"] == predicted[
-                "peak_device_bytes"], (schedule, predicted)
-            assert predicted["configured_device_lane_count"] == schedule[
-                "configured_lane_count"], (schedule, predicted)
-            assert predicted["active_device_lane_count"] == schedule[
-                "active_lane_count"], (schedule, predicted)
 
             reference = run([
                 str(args.oracle), "pipeline", str(oracle_pipeline),
@@ -582,6 +561,68 @@ def main():
             assert 0 < survivors < point_count, (survivors, point_count)
             assert schedule["observed_output_item_count"] == survivors, (
                 schedule, survivors)
+
+            # The generic keep-mask executor remains covered: a host
+            # randomize stage before the expression region blocks endpoint
+            # fusion, so the region crosses the planner-owned PointView
+            # boundary with its declared one-byte mask.
+            generic = root / "generic-control"
+            generic.mkdir()
+            generic_output = generic / "candidate.las"
+            generic_oracle_output = generic / "oracle.las"
+            generic_stats_path = generic / "stats.json"
+            generic_pipeline = write_randomize_expression_pipeline(
+                generic / "candidate.json", large_input, generic_output)
+            generic_oracle_pipeline = write_randomize_expression_pipeline(
+                generic / "oracle.json", large_input, generic_oracle_output)
+            generic_candidate = run(
+                [str(args.pdg), "resident", str(generic_pipeline),
+                 "--stats", str(generic_stats_path)], environment)
+            assert generic_candidate.returncode == 0, generic_candidate.stderr
+            generic_stats = json.loads(
+                generic_stats_path.read_text(encoding="utf-8"))
+            generic_placement = generic_stats["placement"]
+            assert generic_placement["available"] is True, generic_placement
+            assert generic_placement["choice"] == "device", generic_placement
+            assert generic_placement["boundary_accounting_model"] == (
+                "executor_declared"), generic_placement
+            generic_execution = generic_stats["execution"]
+            assert generic_execution["executor"] == (
+                "planner_resident_boundary_batch"), generic_execution
+            assert generic_execution["rewrite_executable"] is True, (
+                generic_execution)
+            assert generic_execution["resident_preflight"]["accepted"] is True
+            assert_boundary_accounting(generic_placement, generic_execution)
+            planned = generic_placement["planned_boundaries"]
+            upload = next(boundary for boundary in planned
+                          if boundary["kind"] == "upload")
+            spill = next(boundary for boundary in planned
+                         if boundary["kind"] == "spill")
+            assert upload["point_count"] == point_count, upload
+            assert spill["point_count"] == point_count, spill
+            # The declared cardinality change spills the complete input tile
+            # plus one keep-mask byte per input point.
+            record_stride = upload["predicted_transfer_bytes"] // point_count
+            assert upload["predicted_transfer_bytes"] == (
+                record_stride * point_count), upload
+            assert spill["predicted_transfer_bytes"] == (
+                (record_stride + 1) * point_count), spill
+            generic_schedule = generic_execution["schedule"]
+            assert generic_schedule["pipeline_class"] == (
+                "ordered_point_program"), generic_schedule
+            assert generic_schedule["tile_item_capacity"] == 131_072, (
+                generic_schedule)
+            assert 0 < generic_schedule["observed_peak_lane_bytes"] <= (
+                generic_schedule["peak_lane_bytes"]), generic_schedule
+            generic_reference = run([
+                str(args.oracle), "pipeline", str(generic_oracle_pipeline),
+            ])
+            assert_exact(generic_candidate, generic_reference, generic_output,
+                         generic_oracle_output)
+            generic_survivors = las_point_count(generic_oracle_output)
+            assert 0 < generic_survivors < point_count, generic_survivors
+            assert generic_schedule["observed_output_item_count"] == (
+                generic_survivors), (generic_schedule, generic_survivors)
 
             # Declared where/where_merge semantics keep the resident path
             # closed: the stage contract, not option names, rejects the
@@ -619,6 +660,7 @@ def main():
                 "v1": {
                     "point_count": point_count,
                     "survivors": survivors,
+                    "executor": execution["executor"],
                     "tile_count": schedule["tile_count"],
                     "tile_item_capacity": schedule["tile_item_capacity"],
                     "configured_lane_count": schedule[
@@ -626,8 +668,8 @@ def main():
                     "active_lane_count": schedule["active_lane_count"],
                     "lane_reuse_count": schedule["lane_reuse_count"],
                     "peak_lane_bytes": schedule["peak_lane_bytes"],
-                    "observed_peak_lane_bytes": schedule[
-                        "observed_peak_lane_bytes"],
+                    "generic_control_executor": generic_execution["executor"],
+                    "generic_control_survivors": generic_survivors,
                     "output_sha256": sha256(candidate_output),
                 }
             }, sort_keys=True))

@@ -79,11 +79,17 @@ TiledSchedule translateDefaultPointProgramCudaToSink(
 // Executes an ordered assign/ferry/predicate program, returning the exact
 // number of stable survivors written to the sink. The caller may allocate the
 // input-sized upper bound and truncate after the 375-byte header is emitted.
+// A nonzero memoryBudgetBytes bounds the scheduler exactly as the fused
+// variant does. Metrics accumulate the explicit cudaMemcpy payloads issued by
+// this function; survivor-dependent output transfers make them run-observed
+// rather than analytic, and stable-compaction internals are not included.
 [[nodiscard]] std::uint64_t translateDefaultOrderedPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const OrderedPointProgram& program, DimensionRegistry& dimensions,
     const CudaTranslationSink& sink, std::size_t chunkPoints = 1U << 17U,
-    std::size_t schedulerLanes = 0);
+    std::size_t schedulerLanes = 0, std::size_t memoryBudgetBytes = 0,
+    CudaTranslationMetrics* metrics = nullptr,
+    TiledSchedule* scheduleOut = nullptr);
 
 } // namespace pdg::las
 #endif

@@ -79,7 +79,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--require-resident-executor",
-        choices=("planner_resident_boundary_batch", "direct_fused_las"),
+        choices=("planner_resident_boundary_batch", "direct_fused_las",
+                 "direct_ordered_las"),
         help=(
             "fail unless every resident candidate run reports this executor "
             "with device placement and an accepted preflight"

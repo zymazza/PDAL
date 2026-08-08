@@ -202,11 +202,13 @@ void declareFusablePointStage(StageDescriptor& descriptor, bool prologue,
 
 void declareFusionAnchor(StageDescriptor& descriptor, bool prologue,
                          bool epilogue,
-                         bool prologueConsumesPointWrites = false) noexcept
+                         bool prologueConsumesPointWrites = false,
+                         bool compactingPrologue = false) noexcept
 {
     descriptor.fusion.acceptsFusedPrologue = prologue;
     descriptor.fusion.acceptsFusedEpilogue = epilogue;
     descriptor.fusion.prologueConsumesPointWrites = prologueConsumesPointWrites;
+    descriptor.fusion.acceptsCompactingPrologue = compactingPrologue;
     descriptor.fusion.deterministicSafe = true;
 }
 
@@ -468,6 +470,10 @@ PredicateProgram compileExpression(const Json& node,
     descriptor.reads = program.reads;
     descriptor.preservesOrder = true;
     declarePureStage(descriptor, false);
+    // A declared stable predicate may be embedded in a consumer prologue
+    // whose anchor declares compaction support; it is never a producer
+    // epilogue.
+    declareFusablePointStage(descriptor, true, false);
     return program;
 }
 
@@ -1483,9 +1489,18 @@ void finishPlan(std::vector<PlannedStage>& stages,
     const auto isPointProgram = [](const PlannedStage& stage)
     {
         const FusionSemantics& fusion = stage.descriptor.fusion;
+        // A declared cardinality change may join a chain only when its
+        // contract also declares purity, determinism, and stable order; the
+        // folded chain semantics keep cardinalityPreserving=false so anchor
+        // legality decides whether any consumer can host it.
+        const bool declaredCardinalityContract =
+            fusion.cardinalityPreserving ||
+            (stage.descriptor.preservesOrder && !fusion.hasWhere &&
+             fusion.whereMerge == WhereMergeMode::NotApplicable);
         return stage.native && stage.preferredResidency == MemoryKind::Device &&
-               stage.descriptor.kind == StageKind::Pointwise && fusion.pure &&
-               fusion.cardinalityPreserving &&
+               (stage.descriptor.kind == StageKind::Pointwise ||
+                stage.descriptor.kind == StageKind::Split) &&
+               fusion.pure && declaredCardinalityContract &&
                (fusion.fusableAsPrologue || fusion.fusableAsEpilogue);
     };
     std::vector<bool> pointStageVisited(stages.size(), false);
@@ -1797,9 +1812,14 @@ bool pointFusionLegal(const FusionSemantics& pointProgram,
                       const FusionSemantics& anchor, FusionPlacement placement,
                       bool deterministic) noexcept
 {
-    if (!pointProgram.pure || !pointProgram.cardinalityPreserving ||
-        pointProgram.hasWhere ||
+    if (!pointProgram.pure || pointProgram.hasWhere ||
         pointProgram.whereMerge != WhereMergeMode::NotApplicable)
+        return false;
+    // A cardinality-changing chain is legal only as the consumer prologue of
+    // an anchor that declares stable compaction support.
+    if (!pointProgram.cardinalityPreserving &&
+        (placement != FusionPlacement::ConsumerPrologue ||
+         !anchor.acceptsCompactingPrologue))
         return false;
     if (deterministic &&
         (!pointProgram.deterministicSafe || !anchor.deterministicSafe))
@@ -1977,7 +1997,11 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 if (stage.role == StageRole::Reader)
                     declareFusionAnchor(stage.descriptor, false, true);
                 else
-                    declareFusionAnchor(stage.descriptor, true, false, true);
+                    // The ordered LAS sink performs declared stable
+                    // compaction and final-size truncation inside the
+                    // writer-side pack/summarize machinery.
+                    declareFusionAnchor(stage.descriptor, true, false, true,
+                                        true);
             }
         }
         else if (type == "filters.ferry")

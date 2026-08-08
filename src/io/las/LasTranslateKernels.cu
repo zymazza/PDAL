@@ -1557,8 +1557,13 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const OrderedPointProgram& program, DimensionRegistry& dimensions,
     const CudaTranslationSink& sink, std::size_t chunkPoints,
-    std::size_t schedulerLanes)
+    std::size_t schedulerLanes, std::size_t memoryBudgetBytes,
+    CudaTranslationMetrics* metrics, TiledSchedule* scheduleOut)
 {
+    if (metrics)
+        *metrics = {};
+    if (scheduleOut)
+        *scheduleOut = {};
     if (!supportsDefaultCudaPointProgram(input, program, dimensions))
         throw Error("ordered LAS point program is outside the exact CUDA "
                     "envelope");
@@ -1724,8 +1729,11 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
                            .itemCount = pointCount,
                            .tileItems = chunkPoints,
                            .bytesPerLane = deviceCapacity,
+                           .memoryBudgetBytes = memoryBudgetBytes,
                            .requestedLanes = schedulerLanes,
                            .serialDependency = hasOrdinal});
+    if (scheduleOut)
+        *scheduleOut = schedule;
     const std::size_t laneCount = schedule.activeLaneCount;
     std::vector<std::unique_ptr<OrderedCudaLane>> lanes;
     lanes.reserve(laneCount);
@@ -1733,6 +1741,8 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
         lanes.push_back(makeLane());
 
     HostSummary summary;
+    std::size_t hostToDeviceBytes = 0;
+    std::size_t deviceToHostBytes = 0;
     std::vector<std::optional<OrdinalState>> ordinalStates(
         program.operations.size());
     std::uint64_t ordinalInputTotal = inputCount;
@@ -1799,6 +1809,9 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             lane.deviceSummary->data(), lane.pinnedSummary->data(),
             sizeof(RawSummary), cudaMemcpyHostToDevice, lane.stream));
+        hostToDeviceBytes = checkedAdd(
+            hostToDeviceBytes, checkedAdd(inputBytes, sizeof(RawSummary), ""),
+            "ordered CUDA H2D metric overflows size_t");
         translateKernel<<<gridSize(chunkCount), BlockSize, 0, lane.stream>>>(
             static_cast<const std::uint8_t*>(lane.deviceInput->data()),
             inputStride, input.header().pointFormat, chunkCount,
@@ -1864,6 +1877,9 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             lane.deviceSummary->data(), lane.pinnedSummary->data(),
             sizeof(RawSummary), cudaMemcpyHostToDevice, lane.stream));
+        hostToDeviceBytes =
+            checkedAdd(hostToDeviceBytes, sizeof(RawSummary),
+                       "ordered CUDA H2D metric overflows size_t");
         if (active->size())
         {
             summarizeCanonicalRecordsKernel<<<gridSize(active->size()),
@@ -1876,10 +1892,16 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
                 lane.pinnedOutput->data(), lane.deviceFiltered->data(),
                 active->size() * OutputPointBytes, cudaMemcpyDeviceToHost,
                 lane.stream));
+            deviceToHostBytes = checkedAdd(
+                deviceToHostBytes, active->size() * OutputPointBytes,
+                "ordered CUDA D2H metric overflows size_t");
         }
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             lane.pinnedSummary->data(), lane.deviceSummary->data(),
             sizeof(RawSummary), cudaMemcpyDeviceToHost, lane.stream));
+        deviceToHostBytes =
+            checkedAdd(deviceToHostBytes, sizeof(RawSummary),
+                       "ordered CUDA D2H metric overflows size_t");
         lane.sequence = sequence;
         lane.count = active->size();
         lane.pending = true;
@@ -1898,6 +1920,11 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
 
     writeHeader(header, emittedPointCount, summary, metadata);
     sink(0, header);
+    if (metrics)
+    {
+        metrics->hostToDeviceBytes = hostToDeviceBytes;
+        metrics->deviceToHostBytes = deviceToHostBytes;
+    }
     return emittedPointCount;
 }
 } // unnamed namespace
@@ -1964,11 +1991,12 @@ std::uint64_t translateDefaultOrderedPointProgramCudaToSink(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     const OrderedPointProgram& program, DimensionRegistry& dimensions,
     const CudaTranslationSink& sink, std::size_t chunkPoints,
-    std::size_t schedulerLanes)
+    std::size_t schedulerLanes, std::size_t memoryBudgetBytes,
+    CudaTranslationMetrics* metrics, TiledSchedule* scheduleOut)
 {
-    return translateDefaultOrderedCudaToSinkImpl(input, metadata, program,
-                                                 dimensions, sink, chunkPoints,
-                                                 schedulerLanes);
+    return translateDefaultOrderedCudaToSinkImpl(
+        input, metadata, program, dimensions, sink, chunkPoints,
+        schedulerLanes, memoryBudgetBytes, metrics, scheduleOut);
 }
 
 } // namespace pdg::las

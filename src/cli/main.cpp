@@ -1076,6 +1076,17 @@ tryDirectResidentLasImpl(const pdg::Plan& plan,
         const MappedInput mappedInput(inputPath);
         const pdg::las::FileView input(mappedInput.bytes());
         pdg::AssignProgram program;
+        pdg::AssignProgram pendingAssignments;
+        pdg::las::OrderedPointProgram orderedProgram;
+        const auto flushAssignments = [&]
+        {
+            if (!pendingAssignments.assignments.empty())
+            {
+                orderedProgram.operations.emplace_back(
+                    std::move(pendingAssignments));
+                pendingAssignments = {};
+            }
+        };
         for (std::size_t index : middleStages)
         {
             if (const auto* ferry =
@@ -1084,18 +1095,65 @@ tryDirectResidentLasImpl(const pdg::Plan& plan,
                 if (!pdg::las::supportsDefaultFerry(input, *ferry, dimensions))
                     return std::nullopt;
                 pdg::appendFerry(program, *ferry);
+                pdg::appendFerry(pendingAssignments, *ferry);
             }
             else if (const auto* assignments = std::get_if<pdg::AssignProgram>(
                          &stages[index].payload))
+            {
                 pdg::appendAssignments(program, *assignments);
+                pdg::appendAssignments(pendingAssignments, *assignments);
+            }
+            else if (const auto* predicate = std::get_if<pdg::PredicateProgram>(
+                         &stages[index].payload))
+            {
+                flushAssignments();
+                orderedProgram.operations.emplace_back(*predicate);
+                orderedProgram.filtersPoints = true;
+            }
             else
                 return std::nullopt;
         }
-        if (program.assignments.empty() ||
-            !pdg::las::supportsDefaultPointProgram(input, program,
-                                                   dimensions) ||
-            !pdg::las::supportsDefaultFusedCudaPointProgram(input, program,
-                                                            dimensions))
+        flushAssignments();
+        orderedProgram.ordinalMode = pdg::OrdinalMode::Streaming;
+        for (const pdg::las::PointOperation& operation :
+             orderedProgram.operations)
+        {
+            const auto appendUniqueDimension =
+                [](std::vector<pdg::DimensionId>& ids, pdg::DimensionId id)
+            {
+                if (std::find(ids.begin(), ids.end(), id) == ids.end())
+                    ids.push_back(id);
+            };
+            if (const auto* assignments =
+                    std::get_if<pdg::AssignProgram>(&operation))
+            {
+                for (pdg::DimensionId id : assignments->reads)
+                    appendUniqueDimension(orderedProgram.reads, id);
+                for (pdg::DimensionId id : assignments->writes)
+                    appendUniqueDimension(orderedProgram.writes, id);
+            }
+            else if (const auto* predicate =
+                         std::get_if<pdg::PredicateProgram>(&operation))
+                for (pdg::DimensionId id : predicate->reads)
+                    appendUniqueDimension(orderedProgram.reads, id);
+        }
+        if (program.assignments.empty())
+            return std::nullopt;
+        if (orderedProgram.filtersPoints)
+        {
+            // The declared compacting chain runs through the validated
+            // ordered decode/predicate/pack sink; the writer-prologue fusion
+            // candidate covering the whole chain is the declared proof.
+            if (!pdg::las::supportsDefaultPointProgram(input, orderedProgram,
+                                                       dimensions) ||
+                !pdg::las::supportsDefaultCudaPointProgram(
+                    input, orderedProgram, dimensions))
+                return std::nullopt;
+        }
+        else if (!pdg::las::supportsDefaultPointProgram(input, program,
+                                                        dimensions) ||
+                 !pdg::las::supportsDefaultFusedCudaPointProgram(input, program,
+                                                                 dimensions))
             return std::nullopt;
         directEligible = true;
 
@@ -1125,11 +1183,32 @@ tryDirectResidentLasImpl(const pdg::Plan& plan,
         pdg::ExecutionObservationScope::record(
             pdg::ExecutionEventKind::DeviceRegionBegin,
             selected->residentRegion);
-        result.schedule = pdg::las::translateDefaultPointProgramCudaToSink(
-            input, translationMetadata(), program, dimensions,
-            [&](std::size_t offset, std::span<const std::byte> bytes)
-            { output.writeAt(offset, bytes); }, chunkPoints, schedulerLanes,
-            deviceMemoryBudgetBytes, &metrics);
+        if (orderedProgram.filtersPoints)
+        {
+            result.orderedExecutor = true;
+            const std::uint64_t survivors =
+                pdg::las::translateDefaultOrderedPointProgramCudaToSink(
+                    input, translationMetadata(), orderedProgram, dimensions,
+                    [&](std::size_t offset, std::span<const std::byte> bytes)
+                    { output.writeAt(offset, bytes); }, chunkPoints,
+                    schedulerLanes, deviceMemoryBudgetBytes, &metrics,
+                    &result.schedule);
+            if (survivors >
+                (std::numeric_limits<std::size_t>::max() - 375U) / 36U)
+                throw pdg::las::Error(
+                    "filtered LAS output size overflows size_t");
+            result.outputPointCount = static_cast<std::size_t>(survivors);
+        }
+        else
+        {
+            result.schedule = pdg::las::translateDefaultPointProgramCudaToSink(
+                input, translationMetadata(), program, dimensions,
+                [&](std::size_t offset, std::span<const std::byte> bytes)
+                { output.writeAt(offset, bytes); }, chunkPoints, schedulerLanes,
+                deviceMemoryBudgetBytes, &metrics);
+            result.outputPointCount =
+                static_cast<std::size_t>(input.header().pointCount);
+        }
         result.hostToDeviceBytes = metrics.hostToDeviceBytes;
         result.deviceToHostBytes = metrics.deviceToHostBytes;
         pdg::ExecutionObservationScope::record(
@@ -1140,7 +1219,10 @@ tryDirectResidentLasImpl(const pdg::Plan& plan,
             result.deviceToHostBytes);
         pdg::ExecutionObservationScope::record(
             pdg::ExecutionEventKind::DeviceRegionEnd, selected->residentRegion);
-        output.close();
+        if (orderedProgram.filtersPoints)
+            output.close(375U + result.outputPointCount * 36U);
+        else
+            output.close();
 
         if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
             throw std::system_error(errno, std::generic_category(),

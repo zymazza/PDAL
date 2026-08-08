@@ -196,14 +196,78 @@ TEST(PipelinePlan, ExpressionDeclaresSplitCardinalityAndWhereSemantics)
     EXPECT_TRUE(fusion.pure);
     EXPECT_FALSE(fusion.cardinalityPreserving);
     EXPECT_TRUE(fusion.deterministicSafe);
-    EXPECT_FALSE(fusion.fusableAsPrologue);
+    EXPECT_TRUE(fusion.fusableAsPrologue);
     EXPECT_FALSE(fusion.fusableAsEpilogue);
     EXPECT_FALSE(fusion.hasWhere);
     EXPECT_EQ(fusion.whereMerge, pdg::WhereMergeMode::NotApplicable);
     EXPECT_TRUE(
         std::holds_alternative<pdg::PredicateProgram>(expression.payload));
-    // A declared cardinality change never enters anchor fusion candidates.
-    EXPECT_TRUE(plan.summary().fusionCandidates.empty());
+    // A declared cardinality change may fuse only as a consumer prologue of
+    // an anchor that declares compaction support; it never fuses as a
+    // producer epilogue.
+    ASSERT_EQ(plan.summary().fusionCandidates.size(), 1U);
+    EXPECT_EQ(plan.summary().fusionCandidates[0].anchorStage, 2U);
+    EXPECT_EQ(plan.summary().fusionCandidates[0].placement,
+              pdg::FusionPlacement::ConsumerPrologue);
+    EXPECT_EQ(plan.summary().fusionCandidates[0].pointStages,
+              (std::vector<std::size_t>{1U}));
+}
+
+TEST(PipelinePlan, DeclaresCompactingWriterPrologueForTheExpressionChain)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"([{"type":"readers.las","filename":"input.las"},
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+             {"type":"filters.expression","expression":"Intensity <= 10000"},
+             {"type":"filters.assign","value":[
+               "UserData = 3 WHERE Classification == 7"]},
+             {"type":"writers.las","filename":"output.las"}])",
+        dimensions, {.strict = false, .deterministic = true});
+
+    ASSERT_EQ(plan.stages().size(), 6U);
+    EXPECT_TRUE(plan.stages()[5].descriptor.fusion.acceptsCompactingPrologue);
+    EXPECT_FALSE(plan.stages()[0].descriptor.fusion.acceptsCompactingPrologue);
+    // The complete compacting middle chain fuses as the writer's prologue;
+    // the reader epilogue must not host a cardinality change.
+    const std::vector<std::size_t> middle{1U, 2U, 3U, 4U};
+    bool writerPrologue = false;
+    for (const pdg::FusionCandidate& candidate :
+         plan.summary().fusionCandidates)
+    {
+        EXPECT_FALSE(candidate.anchorStage == 0U &&
+                     candidate.pointStages == middle);
+        if (candidate.anchorStage == 5U &&
+            candidate.placement == pdg::FusionPlacement::ConsumerPrologue &&
+            candidate.pointStages == middle)
+        {
+            writerPrologue = true;
+            EXPECT_TRUE(candidate.deterministicSafe);
+        }
+    }
+    EXPECT_TRUE(writerPrologue);
+
+    // The where-bearing form is a host fallback and declares no candidate
+    // covering the chain.
+    pdg::DimensionRegistry whereDimensions;
+    const pdg::Plan whereForm = pdg::compilePipeline(
+        R"([{"type":"readers.las","filename":"input.las"},
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+             {"type":"filters.expression","expression":"Intensity <= 10000",
+              "where":"ReturnNumber >= 1"},
+             {"type":"filters.assign","value":[
+               "UserData = 3 WHERE Classification == 7"]},
+             {"type":"writers.las","filename":"output.las"}])",
+        whereDimensions);
+    for (const pdg::FusionCandidate& candidate :
+         whereForm.summary().fusionCandidates)
+        EXPECT_NE(candidate.pointStages, middle);
 }
 
 TEST(PipelinePlan, ExpressionDeclaresWhereSemanticsOnTheHostFallback)
