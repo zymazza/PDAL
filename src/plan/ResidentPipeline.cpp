@@ -44,6 +44,107 @@ ResidentPipelineRewrite unavailable(std::string reason)
     return result;
 }
 
+// Emits one shared-index neighborhood region: wrapper nodes for declared
+// kNN payloads and point-program bridge nodes for assign/ferry consumers,
+// all bound to one neighborhood region identifier so resident columns are
+// consumed without a host round trip. Admission is descriptor-declared.
+ResidentPipelineRewrite
+emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
+                       const std::vector<bool>& selectedStage,
+                       std::size_t region, std::size_t& index, Json& rewritten,
+                       ResidentPipelineRewrite& result)
+{
+    const auto unavailableRegion = [](std::string reason)
+    {
+        ResidentPipelineRewrite failure;
+        failure.reason = std::move(reason);
+        return failure;
+    };
+    std::size_t regionEnd = index;
+    std::uint32_t maximumNeighbors = 0U;
+    while (regionEnd < plan.stages().size() && selectedStage[regionEnd] &&
+           plan.stages()[regionEnd].residentRegion == region)
+    {
+        const PlannedStage& stage = plan.stages()[regionEnd];
+        if (!stage.native || stage.preferredResidency != MemoryKind::Device ||
+            !stage.descriptor.fusion.pure ||
+            !stage.descriptor.fusion.cardinalityPreserving ||
+            !stage.descriptor.fusion.deterministicSafe ||
+            !stage.descriptor.preservesOrder ||
+            stage.descriptor.mutatesCoordinates ||
+            stage.descriptor.fusion.hasWhere ||
+            stage.descriptor.fusion.whereMerge != WhereMergeMode::NotApplicable)
+            return unavailableRegion(
+                "selected resident neighborhood region is outside the "
+                "declared exact envelope");
+        if (std::holds_alternative<ApproximateCoplanarProgram>(stage.payload))
+        {
+            if (stage.descriptor.index.kind != IndexKind::Knn ||
+                stage.descriptor.index.neighbors == 0U)
+                return unavailableRegion(
+                    "selected resident neighborhood stage declares no kNN "
+                    "index request");
+            maximumNeighbors =
+                (std::max)(maximumNeighbors, stage.descriptor.index.neighbors);
+        }
+        else if (!std::holds_alternative<FerryProgram>(stage.payload) &&
+                 !std::holds_alternative<AssignProgram>(stage.payload))
+            return unavailableRegion(
+                "selected resident neighborhood region contains an "
+                "unsupported bridge");
+        if (!pipeline.at(regionEnd).is_object())
+            return unavailableRegion(
+                "selected resident neighborhood stage is not an object");
+        ++regionEnd;
+    }
+    if (region + 1U > (std::numeric_limits<std::uint64_t>::max)())
+        return unavailableRegion("resident region identifier exceeds uint64");
+    // Zero is reserved for an unplanned one-stage invocation.
+    const std::uint64_t neighborhoodId =
+        static_cast<std::uint64_t>(region) + 1U;
+    while (index < regionEnd)
+    {
+        if (std::holds_alternative<ApproximateCoplanarProgram>(
+                plan.stages()[index].payload))
+        {
+            Json replacement = pipeline.at(index);
+            replacement["type"] = HybridApproximateCoplanarStage;
+            replacement["pdg_region_id"] = neighborhoodId;
+            replacement["pdg_region_neighbors"] = maximumNeighbors;
+            replacement["pdg_region_reuse"] = false;
+            replacement["pdg_region_last"] = index + 1U == regionEnd;
+            replacement["pdg_resident_context"] = true;
+            replacement["pdg_execution_region"] =
+                static_cast<std::uint64_t>(region);
+            rewritten.push_back(std::move(replacement));
+            result.selectedStageIds.push_back(index);
+            ++index;
+            continue;
+        }
+        Json bridge = Json::array();
+        while (index < regionEnd &&
+               !std::holds_alternative<ApproximateCoplanarProgram>(
+                   plan.stages()[index].payload))
+        {
+            bridge.push_back(pipeline.at(index));
+            result.selectedStageIds.push_back(index);
+            ++index;
+        }
+        rewritten.push_back(
+            {{"type", HybridPointProgramStage},
+             {"program", bridge.dump()},
+             {"pdg_plan_cuda", true},
+             {"pdg_resident_context", true},
+             {"pdg_execution_region", static_cast<std::uint64_t>(region)},
+             {"pdg_neighborhood_region_id", neighborhoodId},
+             {"pdg_neighborhood_region_last", index == regionEnd}});
+    }
+    ++result.pointProgramRegions;
+    ResidentPipelineRewrite emitted;
+    emitted.executable = true;
+    return emitted;
+}
+
 Json boundaryMarker(std::size_t id, const ResidencyBoundary& boundary,
                     std::size_t residentRegion)
 {
@@ -165,6 +266,26 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
 
         const std::size_t region = plan.stages()[index].residentRegion;
         const std::size_t begin = index;
+        const bool neighborhoodRegion = [&]
+        {
+            for (std::size_t stageId = index;
+                 stageId < plan.stages().size() && selectedStage[stageId] &&
+                 plan.stages()[stageId].residentRegion == region;
+                 ++stageId)
+                if (std::holds_alternative<ApproximateCoplanarProgram>(
+                        plan.stages()[stageId].payload))
+                    return true;
+            return false;
+        }();
+        if (neighborhoodRegion)
+        {
+            const ResidentPipelineRewrite emitted =
+                emitNeighborhoodRegion(plan, *pipeline, selectedStage, region,
+                                       index, rewritten, result);
+            if (!emitted.executable)
+                return emitted;
+            continue;
+        }
         std::size_t declaredCardinalityChanges = 0U;
         Json program = Json::array();
         while (index < plan.stages().size() && selectedStage[index] &&

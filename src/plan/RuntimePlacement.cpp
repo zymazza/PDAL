@@ -174,11 +174,19 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
             return unavailable(
                 RuntimePlacementUnavailableReason::MissingCalibrationModel);
         std::string_view& model = regionModels[stage.residentRegion];
-        if (!model.empty() && model != stage.descriptor.placementModel)
+        // Point-program stages may join a region anchored by one measured
+        // non-point-program model: D0055 charges that residual once at the
+        // region's first device stage and the point-program remainder is
+        // zero-incremental. Two distinct measured models stay a mixed-model
+        // rejection.
+        if (!model.empty() && model != stage.descriptor.placementModel &&
+            model != "point-program" &&
+            stage.descriptor.placementModel != "point-program")
             return unavailable(
                 RuntimePlacementUnavailableReason::MixedCalibrationModels);
-        model = stage.descriptor.placementModel;
-        if (model == "point-program")
+        if (model.empty() || model == "point-program")
+            model = stage.descriptor.placementModel;
+        if (stage.descriptor.placementModel == "point-program")
         {
             ++pointProgramStages[stage.residentRegion];
             if (const auto* assignments =

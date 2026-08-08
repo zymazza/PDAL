@@ -249,6 +249,42 @@ TEST(ResidentPipeline, RejectsDeclaredWhereSemanticsByDescriptorFlags)
               "order");
 }
 
+TEST(ResidentPipeline, MaterializesASharedIndexNeighborhoodRegion)
+{
+    // V2: a declared kNN neighborhood stage with a trailing point-program
+    // consumer forms one resident region between one upload/spill boundary
+    // pair. The neighborhood stage rewrites to its shared-index wrapper and
+    // the consumer to a point-program node bound to the same neighborhood
+    // region so resident columns are consumed without a host round trip.
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.approximatecoplanar","knn":8},
+      {"type":"filters.ferry","dimensions":"Coplanar=>UserData"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json document = Json::parse(rewritten.json);
+    ASSERT_EQ(document.at("pipeline").size(), 6U);
+    EXPECT_EQ(document.at("pipeline").at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& neighborhood = document.at("pipeline").at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridApproximateCoplanarStage);
+    EXPECT_EQ(neighborhood.at("knn"), 8);
+    EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
+    EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
+    const Json& consumer = document.at("pipeline").at(3U);
+    EXPECT_EQ(consumer.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_TRUE(consumer.at("pdg_resident_context").get<bool>());
+    EXPECT_EQ(consumer.at("pdg_neighborhood_region_id"),
+              neighborhood.at("pdg_region_id"));
+    EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
+    EXPECT_EQ(document.at("pipeline").at(4U).at("pdg_boundary_kind"), "spill");
+}
+
 TEST(ResidentPipeline, LeavesHostDecisionUntouched)
 {
     constexpr std::string_view Pipeline = R"([
@@ -267,9 +303,11 @@ TEST(ResidentPipeline, LeavesHostDecisionUntouched)
 
 TEST(ResidentPipeline, FailsClosedForUnsupportedSelectedRegion)
 {
+    // filters.normal carries a neighborhood payload without a V2 resident
+    // emission yet; its selected region must keep failing closed.
     constexpr std::string_view Pipeline = R"([
       {"type":"readers.las","filename":"in.las"},
-      {"type":"filters.approximatecoplanar"},
+      {"type":"filters.normal","knn":8},
       {"type":"writers.las","filename":"out.las"}
     ])";
     const pdg::Plan plan = compile(Pipeline);

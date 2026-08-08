@@ -469,6 +469,53 @@ TEST(RuntimePlacement, KeepsUncomposedOrRepeatedCardinalityChangesUnavailable)
         pdg::RuntimePlacementUnavailableReason::NonCardinalityPreservingStage);
 }
 
+TEST(RuntimePlacement, AnchorsAComposedNeighborhoodRegionOnItsMeasuredModel)
+{
+    // V2: a shared-index neighborhood stage with trailing point-program
+    // consumers forms one resident region. Per D0055, the region charges the
+    // one measured non-point-program residual at its first device stage;
+    // the point-program remainder is zero-incremental, not a mixed-model
+    // rejection.
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.approximatecoplanar","knn":8},
+             {"type":"filters.ferry","dimensions":"Coplanar=>UserData"},
+             "out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 21'970'934U), sm89Profile());
+    ASSERT_TRUE(result.available());
+    ASSERT_EQ(result.regionCalibrations.size(), 1U);
+    EXPECT_EQ(result.regionCalibrations[0].model, "approximatecoplanar");
+    EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
+
+    // Below the measured envelope floor the region fails closed to host.
+    const pdg::RuntimePlacementResult small = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 37'566U), sm89Profile());
+    ASSERT_TRUE(small.available());
+    EXPECT_EQ(small.estimate.choice, pdg::PlacementChoice::Host);
+
+    // Two distinct measured models in one region remain a mixed-model
+    // rejection.
+    pdg::DimensionRegistry mixedDimensions;
+    const pdg::Plan mixedBase = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.approximatecoplanar","knn":8},
+             {"type":"filters.ferry","dimensions":"Coplanar=>UserData"},
+             "out.las"])",
+        mixedDimensions);
+    std::vector<pdg::PlannedStage> stages = mixedBase.stages();
+    stages[2].descriptor.placementModel = "transformation";
+    const pdg::Plan mixed(std::move(stages), mixedBase.summary());
+    const pdg::RuntimePlacementResult mixedResult = pdg::buildRuntimePlacement(
+        mixed, factsFor(mixed, 21'970'934U), sm89Profile());
+    EXPECT_FALSE(mixedResult.available());
+    EXPECT_EQ(mixedResult.unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels);
+}
+
 TEST(RuntimePlacement, RejectsMissingAndMixedDescriptorModels)
 {
     pdg::DimensionRegistry dimensions;
@@ -489,7 +536,11 @@ TEST(RuntimePlacement, RejectsMissingAndMixedDescriptorModels)
              {"type":"filters.ferry","dimensions":"Tmp=>Classification"},
              "out.las"])",
         mixedDimensions);
+    // Two distinct measured (non-point-program) models in one region reject;
+    // a point-program stage joining one measured model anchors instead
+    // (D0055, covered separately).
     std::vector<pdg::PlannedStage> stages = base.stages();
+    stages[1].descriptor.placementModel = "transformation";
     stages[2].descriptor.placementModel = "approximatecoplanar";
     const pdg::Plan mixed(std::move(stages), base.summary());
     const pdg::RuntimePlacementResult mixedResult = pdg::buildRuntimePlacement(
