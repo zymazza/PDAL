@@ -13,6 +13,8 @@
 #include <pdal/Log.hpp>
 #include <pdal/PDALUtils.hpp>
 #include <pdal/PipelineManager.hpp>
+#include <pdal/PointTable.hpp>
+#include <pdal/Stage.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -388,6 +390,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const DirectResidentLasResult* direct,
                const TiledSchedule* residentSchedule,
                std::optional<std::size_t> residentOutputPointCount,
+               const pdal::pdg_detail::ResidentPhaseSeconds* residentPhases,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -699,6 +702,12 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
               {"memory_budget_bytes", runtime.request.deviceMemoryBudgetBytes},
               {"memory_limited", residentSchedule->memoryLimited},
               {"serial_dependency", residentSchedule->serialDependency}}},
+            {"host_boundary_phase_seconds",
+             residentPhases
+                 ? Json{{"upload_pack", residentPhases->uploadPack},
+                        {"spill_wait", residentPhases->spillWait},
+                        {"spill_publish", residentPhases->spillPublish}}
+                 : Json(nullptr)},
             {"observed_crossings", std::move(observedCrossings)},
             {"events", std::move(events)},
             {"totals", std::move(totals)}};
@@ -945,6 +954,7 @@ int runResidentPipeline(int argc, char** argv)
         ExecutionStatsSnapshot actual;
         std::optional<TiledSchedule> residentSchedule;
         std::optional<std::size_t> residentOutputPointCount;
+        std::optional<pdal::pdg_detail::ResidentPhaseSeconds> residentPhases;
         if (direct)
         {
             rewrite.executable = true;
@@ -1026,15 +1036,31 @@ int runResidentPipeline(int argc, char** argv)
             if (!manager.hasReader())
                 throw pdal::pdal_error(
                     "Pipeline does not start with a reader.");
-            const pdal::PipelineManager::ExecResult execution =
-                manager.execute(pdal::ExecMode::Standard);
-            if (execution.m_mode == pdal::ExecMode::None)
-                throw pdal::pdal_error("Couldn't run resident pipeline.");
             if (residentScope)
             {
+                // The resident boundary contract packs complete physical
+                // rows, so execution must use a row-backed table whose
+                // dimension offsets are byte offsets. The manager's default
+                // column table rewrites those offsets into per-dimension
+                // column ordinals when it finalizes.
+                manager.validateStageOptions();
+                pdal::Stage* terminal = manager.getStage();
+                if (!terminal)
+                    throw pdal::pdal_error("Couldn't run resident pipeline.");
+                pdal::PointTable rowTable;
+                terminal->prepare(rowTable);
+                terminal->execute(rowTable);
                 residentSchedule = residentScope->context().schedule();
                 residentOutputPointCount =
                     residentScope->context().observedOutputPointCount();
+                residentPhases = residentScope->context().phaseSeconds();
+            }
+            else
+            {
+                const pdal::PipelineManager::ExecResult execution =
+                    manager.execute(pdal::ExecMode::Standard);
+                if (execution.m_mode == pdal::ExecMode::None)
+                    throw pdal::pdal_error("Couldn't run resident pipeline.");
             }
             actual = observation.snapshot();
         }
@@ -1045,7 +1071,9 @@ int runResidentPipeline(int argc, char** argv)
                 statsJson(plan, runtime, profile, rewrite, actual,
                           direct ? &*direct : nullptr,
                           residentSchedule ? &*residentSchedule : nullptr,
-                          residentOutputPointCount, validationBudgetOverride)))
+                          residentOutputPointCount,
+                          residentPhases ? &*residentPhases : nullptr,
+                          validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;
     }

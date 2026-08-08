@@ -238,7 +238,7 @@ TEST(ResidentExecutionContextCuda,
     ASSERT_NE(secondRegion, pdg::NoResidentRegion);
     ASSERT_NE(firstRegion, secondRegion);
 
-    pdal::ColumnPointTable table;
+    pdal::PointTable table;
     const auto layout = table.layout();
     layout->registerDim(pdal::Dimension::Id::Intensity,
                         pdal::Dimension::Type::Unsigned16);
@@ -544,7 +544,7 @@ TEST(ResidentExecutionContextCuda,
         boundaryId(plan, pdg::ResidencyBoundaryKind::Spill, 3U, 4U);
     const auto& boundaries = plan.summary().residencyBoundaries;
 
-    pdal::ColumnPointTable table;
+    pdal::PointTable table;
     const auto layout = table.layout();
     layout->registerDim(pdal::Dimension::Id::Intensity,
                         pdal::Dimension::Type::Unsigned16);
@@ -748,7 +748,7 @@ TEST(ResidentExecutionContextCuda, RejectsPhysicalLayoutBeforeBoundaryExecution)
     const std::size_t region = plan.stages().at(1U).residentRegion;
     ASSERT_NE(region, pdg::NoResidentRegion);
 
-    pdal::ColumnPointTable table;
+    pdal::PointTable table;
     const auto layout = table.layout();
     // The planner's standard Intensity type is Unsigned16.  A Float layout is
     // invalid for exact resident packing and must fail in preflight.
@@ -801,7 +801,7 @@ TEST(ResidentExecutionContextCuda, ExecutesThePlannedLiveColumnPeak)
     const std::size_t finalSpill =
         boundaryId(plan, pdg::ResidencyBoundaryKind::Spill, 3U, 4U);
 
-    pdal::ColumnPointTable table;
+    pdal::PointTable table;
     const auto layout = table.layout();
     layout->registerDim(pdal::Dimension::Id::Intensity,
                         pdal::Dimension::Type::Unsigned16);

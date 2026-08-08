@@ -14,8 +14,10 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -90,6 +92,16 @@ pdg::DimensionType toPdgType(Dimension::Type type)
         return pdg::DimensionType::None;
     }
     return pdg::DimensionType::None;
+}
+
+void addPhaseSeconds(double* accumulator,
+                     std::chrono::steady_clock::time_point started)
+{
+    if (!accumulator)
+        return;
+    *accumulator += std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - started)
+                        .count();
 }
 
 bool sameLayout(const DimTypeList& left, const DimTypeList& right) noexcept
@@ -433,7 +445,7 @@ public:
         Lane& lane = *m_lanes[tileIndex % m_lanes.size()];
         lane.drain(view, m_dimensions, m_activeOutput);
         lane.releaseBoundary(*m_activeSpillBoundary);
-        lane.acquire(view, m_dimTypes, m_pointStride,
+        lane.acquire(view, m_physicalColumns, m_pointStride,
                      tileIndex * m_tilePointCapacity, m_activeStages.size(),
                      tileIndex);
         m_hostToDeviceBytes =
@@ -617,6 +629,11 @@ public:
         return m_pointCount;
     }
 
+    [[nodiscard]] const ResidentPhaseSeconds& phaseSeconds() const noexcept
+    {
+        return m_phaseSeconds;
+    }
+
 private:
     enum class State
     {
@@ -625,6 +642,17 @@ private:
         RegionActive,
         RegionComplete,
         HostMaterialized
+    };
+
+    // One physical PointView dimension: the packed tile layout is the row
+    // layout, so these offsets serve both whole-row copies and the
+    // field-by-field fallback for tables without row storage.
+    struct PhysicalColumn
+    {
+        Dimension::Id id = Dimension::Id::Unknown;
+        Dimension::Type type = Dimension::Type::None;
+        std::size_t offset = 0U;
+        std::size_t size = 0U;
     };
 
 #if PDG_HAS_CUDA
@@ -725,7 +753,8 @@ private:
             pdg::releaseSpilledDeviceColumns(*m_batch, boundary);
         }
 
-        void acquire(PointView& view, const DimTypeList& dimTypes,
+        void acquire(PointView& view,
+                     const std::vector<PhysicalColumn>& physicalColumns,
                      std::size_t pointStride, std::size_t offset,
                      std::size_t stageCount, std::size_t tileIndex)
         {
@@ -743,16 +772,31 @@ private:
                 checkedProduct(m_count, pointStride,
                                "resident tile transfer byte count overflows");
             m_spillBytes = 0U;
-            // getPackedPoint() serializes one complete physical record for
-            // every transferred point.  Count the bytes processed by that
-            // explicit packing operation independently from PCIe volume.
+            // Serializing one complete physical record for every transferred
+            // point is explicit packing work; count its bytes independently
+            // from PCIe volume.
             m_uploadPackingBytes = m_bytes;
             m_spillPackingBytes = 0U;
             auto* packed = static_cast<std::byte*>(m_hostPacked->data());
+            const auto packStarted = std::chrono::steady_clock::now();
             for (std::size_t point = 0; point < m_count; ++point)
-                view.getPackedPoint(
-                    dimTypes, static_cast<PointId>(offset + point),
-                    reinterpret_cast<char*>(packed + point * pointStride));
+            {
+                const auto pointId = static_cast<PointId>(offset + point);
+                std::byte* destination = packed + point * pointStride;
+                // The packed tile layout is the physical row layout, so a
+                // row-backed table serializes with one copy. Tables without
+                // row storage fall back to field-by-field access at the same
+                // physical offsets.
+                if (const char* row = view.getPoint(pointId))
+                    std::memcpy(destination, row, pointStride);
+                else
+                    for (const PhysicalColumn& column : physicalColumns)
+                        view.getField(reinterpret_cast<char*>(destination +
+                                                              column.offset),
+                                      column.id, column.type, pointId);
+            }
+            addPhaseSeconds(m_phases ? &m_phases->uploadPack : nullptr,
+                            packStarted);
             PDG_CUDA_CHECK(cudaMemcpyAsync(m_devicePacked->data(),
                                            m_hostPacked->data(), m_bytes,
                                            cudaMemcpyHostToDevice, m_stream));
@@ -870,7 +914,10 @@ private:
             if (!m_pending)
                 return;
             NvtxRange range("pdg.resident.drain");
+            const auto waitStarted = std::chrono::steady_clock::now();
             PDG_CUDA_CHECK(cudaEventSynchronize(m_completion));
+            addPhaseSeconds(m_phases ? &m_phases->spillWait : nullptr,
+                            waitStarted);
             if (m_maskValid != (output != nullptr))
                 throw std::logic_error(
                     "resident drain output does not match the submitted keep "
@@ -886,6 +933,7 @@ private:
                 Dimension::Id pdalId = Dimension::Id::Unknown;
                 Dimension::Type pdalType = Dimension::Type::None;
                 std::size_t offset = 0U;
+                std::size_t size = 0U;
             };
             std::vector<BoundColumn> bound;
             bound.reserve(m_writtenColumns.size());
@@ -904,8 +952,10 @@ private:
                 if (toPdgType(pdalType) != column.physicalType)
                     throw std::invalid_argument(
                         "resident result dimension changed physical type");
-                bound.push_back({pdalId, pdalType, column.offset});
+                bound.push_back({pdalId, pdalType, column.offset,
+                                 pdg::dimensionTypeSize(column.physicalType)});
             }
+            const auto publishStarted = std::chrono::steady_clock::now();
             for (std::size_t point = 0; point < m_count; ++point)
             {
                 // Dropped points publish nothing: they leave the pipeline at
@@ -915,13 +965,25 @@ private:
                     continue;
                 const PointId viewPoint =
                     static_cast<PointId>(m_offset + point);
-                for (const BoundColumn& column : bound)
-                    view.setField(column.pdalId, column.pdalType, viewPoint,
-                                  packed + point * m_pointStride +
-                                      column.offset);
+                // The packed column offset equals the physical row offset,
+                // so written columns copy directly into a row-backed table;
+                // tables without row storage keep the field-wise path.
+                if (char* row = view.getPoint(viewPoint))
+                    for (const BoundColumn& column : bound)
+                        std::memcpy(row + column.offset,
+                                    packed + point * m_pointStride +
+                                        column.offset,
+                                    column.size);
+                else
+                    for (const BoundColumn& column : bound)
+                        view.setField(column.pdalId, column.pdalType, viewPoint,
+                                      packed + point * m_pointStride +
+                                          column.offset);
                 if (output)
                     output->appendPoint(view, viewPoint);
             }
+            addPhaseSeconds(m_phases ? &m_phases->spillPublish : nullptr,
+                            publishStarted);
             m_writtenColumns.clear();
             m_maskValid = false;
             m_pending = false;
@@ -985,6 +1047,11 @@ private:
             m_pointStride = value;
         }
 
+        void setPhaseAccumulator(ResidentPhaseSeconds* value) noexcept
+        {
+            m_phases = value;
+        }
+
     private:
         [[nodiscard]] std::size_t fixedDeviceBytes() const
         {
@@ -1005,6 +1072,7 @@ private:
         cudaStream_t m_stream = nullptr;
         cudaEvent_t m_completion = nullptr;
         std::vector<pdg::PackedPointColumn> m_writtenColumns;
+        ResidentPhaseSeconds* m_phases = nullptr;
         std::size_t m_pointStride = 0U;
         std::size_t m_offset = 0U;
         std::size_t m_pendingTileIndex = 0U;
@@ -1054,6 +1122,8 @@ private:
             throw std::invalid_argument(
                 "resident PointView has an empty physical layout");
         std::size_t packedStride = 0U;
+        m_physicalColumns.clear();
+        m_physicalColumns.reserve(m_dimTypes.size());
         for (const DimType& dim : m_dimTypes)
         {
             const pdg::DimensionType type = toPdgType(dim.m_type);
@@ -1061,8 +1131,16 @@ private:
                 throw std::invalid_argument(
                     "resident PointView contains an unsupported dimension "
                     "type");
-            packedStride = checkedAdd(packedStride, Dimension::size(dim.m_type),
+            const std::size_t size = Dimension::size(dim.m_type);
+            packedStride = checkedAdd(packedStride, size,
                                       "resident packed point stride overflows");
+            const std::size_t physicalOffset = layout.dimOffset(dim.m_id);
+            if (physicalOffset > layout.pointSize() ||
+                size > layout.pointSize() - physicalOffset)
+                throw std::invalid_argument(
+                    "resident PointView dimension lies outside its record");
+            m_physicalColumns.push_back(
+                {dim.m_id, dim.m_type, physicalOffset, size});
             const std::string name = layout.dimName(dim.m_id);
             const pdg::DimensionDefinition* existing = m_dimensions.find(name);
             if (!existing)
@@ -1074,6 +1152,28 @@ private:
         if (packedStride != m_pointStride)
             throw std::invalid_argument(
                 "resident PointView packed stride is inconsistent");
+        // The packed tile layout is the physical row layout, so the declared
+        // dimension offsets must partition the record exactly. A layout whose
+        // offsets are not byte offsets — for example a column table that
+        // rewrote them into per-dimension ordinals — must fail closed here,
+        // before any boundary executes.
+        std::vector<PhysicalColumn> ordered = m_physicalColumns;
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const PhysicalColumn& left, const PhysicalColumn& right)
+                  { return left.offset < right.offset; });
+        std::size_t expectedOffset = 0U;
+        for (const PhysicalColumn& column : ordered)
+        {
+            if (column.offset != expectedOffset)
+                throw std::invalid_argument(
+                    "resident PointView dimension offsets are not physical "
+                    "row offsets");
+            expectedOffset += column.size;
+        }
+        if (expectedOffset != m_pointStride)
+            throw std::invalid_argument(
+                "resident PointView dimension offsets are not physical row "
+                "offsets");
         for (pdg::DimensionId id : m_plan->summary().touchedDimensions)
         {
             const pdg::DimensionDefinition& planned =
@@ -1120,23 +1220,10 @@ private:
                 throw std::invalid_argument(
                     "resident point-program packed layout differs from the "
                     "PointView");
-            std::size_t packedOffset = 0U;
-            bool found = false;
-            for (const DimType& dim : m_dimTypes)
-            {
-                if (dim.m_id == pdalId)
-                {
-                    found = true;
-                    break;
-                }
-                packedOffset =
-                    checkedAdd(packedOffset, Dimension::size(dim.m_type),
-                               "resident packed column offset overflows");
-            }
-            if (!found)
-                throw std::invalid_argument(
-                    "resident point-program dimension is absent from the "
-                    "packed PointView order");
+            // The packed tile layout is the PointView's physical row layout,
+            // so a row-backed table can serialize and publish records with
+            // whole-row copies instead of field-by-field access.
+            const std::size_t packedOffset = view.layout()->dimOffset(pdalId);
             const std::size_t size =
                 pdg::dimensionTypeSize(column.physicalType);
             if (!size || packedOffset > m_pointStride ||
@@ -1246,6 +1333,7 @@ private:
                                                    m_dimensions, bytesPerLane,
                                                    maskNeeded ? capacity : 0U);
             instance->setPointStride(m_pointStride);
+            instance->setPhaseAccumulator(&m_phaseSeconds);
             m_lanes.push_back(std::move(instance));
         }
 #endif
@@ -1277,6 +1365,8 @@ private:
     std::size_t m_hostToDevicePackingBytes = 0U;
     std::size_t m_deviceToHostPackingBytes = 0U;
     std::size_t m_completedRegionInputCount = 0U;
+    std::vector<PhysicalColumn> m_physicalColumns;
+    ResidentPhaseSeconds m_phaseSeconds;
     bool m_completedRegionHadPredicate = false;
     bool m_cardinalityChanged = false;
     bool m_layoutBound = false;
@@ -1360,6 +1450,12 @@ void ResidentExecutionContext::endRegion(PointView& view,
 const pdg::TiledSchedule& ResidentExecutionContext::schedule() const noexcept
 {
     return m_impl->schedule();
+}
+
+const ResidentPhaseSeconds&
+ResidentExecutionContext::phaseSeconds() const noexcept
+{
+    return m_impl->phaseSeconds();
 }
 
 std::size_t ResidentExecutionContext::observedOutputPointCount() const noexcept

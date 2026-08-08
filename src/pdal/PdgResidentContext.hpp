@@ -25,6 +25,19 @@ enum class ResidentBoundaryDirection
     Spill
 };
 
+// Aggregate wall time the executor spent on each host-side boundary phase.
+// This is diagnostic observability for the D4 boundary surface; it is never
+// compared against oracle output.
+struct ResidentPhaseSeconds
+{
+    // Serializing PointView records into pinned upload tiles.
+    double uploadPack = 0.0;
+    // Blocking on lane completion events before a drain may read.
+    double spillWait = 0.0;
+    // Publishing written columns and survivor appends into the PointView.
+    double spillPublish = 0.0;
+};
+
 // Planner-scoped execution state shared by private resident boundary filters
 // and the point-program executor. The implementation owns bounded pinned and
 // device tile lanes; no state is attached to PointView's neighborhood product.
@@ -71,6 +84,7 @@ public:
     // Cardinality observed after the most recently completed region; equals
     // the input cardinality until a declared cardinality change executes.
     [[nodiscard]] std::size_t observedOutputPointCount() const noexcept;
+    [[nodiscard]] const ResidentPhaseSeconds& phaseSeconds() const noexcept;
 
 private:
     class Impl;
