@@ -317,6 +317,45 @@ TEST(ResidentPipeline, MaterializesASharedKnnLofRegion)
     EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
 }
 
+TEST(ResidentPipeline, RewritesTwoNeighborhoodRegionsAroundACoordinateMutator)
+{
+    // V6: an XYZ-mutating host stage between two neighborhood stages splits
+    // the plan into two shared-index regions whose indices cannot be shared;
+    // the planner predicts one physical build per region.
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.approximatecoplanar","knn":8},
+      {"type":"filters.ferry","dimensions":"Coplanar=>UserData"},
+      {"type":"filters.reprojection","in_srs":"EPSG:32615",
+       "out_srs":"EPSG:32616","error_on_failure":true},
+      {"type":"filters.lof","minpts":10},
+      {"type":"filters.assign",
+       "value":"UserData = 1 WHERE LocalOutlierFactor >= 1.2"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
+    EXPECT_EQ(plan.summary().indexBuilds, 2U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json document = Json::parse(rewritten.json);
+    std::vector<std::string> wrappers;
+    for (const Json& node : document.at("pipeline"))
+        if (node.contains("pdg_region_id"))
+            wrappers.push_back(node.at("type").get<std::string>());
+    EXPECT_EQ(wrappers, (std::vector<std::string>{
+                            std::string(pdg::HybridApproximateCoplanarStage),
+                            std::string(pdg::HybridLofStage)}));
+    // The coordinate mutator stays a host stage between the two regions.
+    bool sawReprojection = false;
+    for (const Json& node : document.at("pipeline"))
+        sawReprojection =
+            sawReprojection ||
+            node.at("type").get<std::string>() == "filters.reprojection";
+    EXPECT_TRUE(sawReprojection);
+}
+
 TEST(ResidentPipeline, LeavesHostDecisionUntouched)
 {
     constexpr std::string_view Pipeline = R"([

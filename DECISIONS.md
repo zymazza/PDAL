@@ -2994,3 +2994,52 @@ their historical text.
   serves both declared neighborhood families. LOF's B2 acceptance lane and
   E6-style break-even requalification remain future benchmark work; V6
   (dirty-index rebuild accounting) is the next open load.
+
+## D0068 — V6/E4: dirty-index rebuild accounting under the resident planner
+
+- Date: 2026-08-08
+- Status: accepted, physically validated on the RTX 4090 environment
+- Decision: The resident executor supports a sequence of delegated
+  whole-view neighborhood regions in one execution. Preflight admits a plan
+  whose selected regions are all neighborhood regions (a plan mixing
+  delegated and tiled point-program regions stays fail-closed); regions run
+  in order through their planned upload/spill boundaries, and after a spill
+  publishes every device result to host rows the context releases its
+  PointView binding — a host stage between regions may legitimately
+  republish the same points through a new PointView (upstream filters
+  often do), while identity stays enforced within each upload/region/spill
+  span.
+- Decision: Physical shared-index builds are observed facts: the attach
+  machinery records one IndexBuild event per `SpatialIndex::build()` with
+  the planner-owned region identifier and the index's allocated bytes.
+  `pdg resident --stats` reports `execution.index_builds` with the
+  planner's prediction (selected regions charged a build), the observed
+  event count, and a match flag. E4's exit holds: the observed rebuild
+  count equals the planner's prediction and both appear in --stats.
+- Decision: `filters.reprojection` gains a declared fallback contract: it
+  stays the original PDAL host implementation, is a declared coordinate
+  mutator (spatial-index invalidator), and declares the one-view
+  cardinality contract only under `error_on_failure: true` — upstream
+  silently drops points whose transform fails, so without that option the
+  contract remains undeclared and placement fails closed.
+- Evidence: `pdg_resident_placement_v6_gpu` — reader →
+  approximatecoplanar(knn=8) → ferry(Coplanar=>UserData) →
+  reprojection(EPSG:32615→32616, error_on_failure) → lof(minpts=10) →
+  assign(`UserData = 1 WHERE LocalOutlierFactor >= 1.2`) → writer over the
+  hash-pinned 21,970,934-point fixture. Placement selects both
+  neighborhood regions with `predicted.index_build_count = 2`; execution
+  reports two delegated regions, two IndexBuild events
+  (`index_builds: {predicted: 2, observed: 2, matches_prediction: true}`),
+  and byte-exact output against the pinned oracle (candidate sha256
+  6a7cee88c61771901f4550c48f37d9964872d53428417db06b3ed1be25452dc4). The
+  planner-half regression pins the two-region rewrite (two wrapper nodes
+  around the untouched host reprojection, `summary.indexBuilds == 2`).
+  Host tree 332/332; ASan/UBSan tree 332/332; full CUDA suite green; four
+  Compute Sanitizer tools clean; all eight GPU gates pass in one serial
+  run (v7 0.71 s, v4 47.38 s, v5 47.92 s, v6 408.33 s, v3 255.60 s, v2
+  147.33 s, v1 48.63 s, direct included; 966.15 s total).
+- Consequences: V6 and E4 are satisfied. B0015 records the resident B2
+  acceptance lanes for both neighborhood families (approximatecoplanar
+  1.809x, LOF 4.576x, byte-exact under the planner executor), satisfying
+  E6's break-even exit. Remaining P1.5 items: E1, E7, and B1, which
+  require the ncu roofline/occupancy lanes.

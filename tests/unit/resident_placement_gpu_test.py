@@ -97,6 +97,22 @@ def write_neighborhood_pipeline(path, source, destination):
     return path
 
 
+def write_dirty_index_pipeline(path, source, destination):
+    """V6: an XYZ-mutating host reprojection between two shared-index
+    neighborhood regions forces one physical index build per region."""
+    stages = [{"type": "readers.las", "filename": str(source)},
+              {"type": "filters.approximatecoplanar", "knn": 8},
+              {"type": "filters.ferry", "dimensions": "Coplanar=>UserData"},
+              {"type": "filters.reprojection", "in_srs": "EPSG:32615",
+               "out_srs": "EPSG:32616", "error_on_failure": True},
+              {"type": "filters.lof", "minpts": 10},
+              {"type": "filters.assign",
+               "value": "UserData = 1 WHERE LocalOutlierFactor >= 1.2"},
+              {"type": "writers.las", "filename": str(destination)}]
+    path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
+    return path
+
+
 def write_lof_pipeline(path, source, destination):
     """V3: a shared-kNN LOF region whose LocalOutlierFactor output is
     consumed by a resident assign bridge so the result is observable through
@@ -370,7 +386,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode",
                         choices=("direct", "v1", "v2", "v3", "v4", "v5",
-                                 "v7"))
+                                 "v6", "v7"))
     parser.add_argument("pdg", type=pathlib.Path)
     parser.add_argument("oracle", type=pathlib.Path)
     parser.add_argument("small_input", type=pathlib.Path)
@@ -539,6 +555,70 @@ def main():
                         "observed_peak_lane_bytes"],
                     "untiled_device_bytes": predicted[
                         "untiled_device_bytes"],
+                    "output_sha256": sha256(candidate_output),
+                }
+            }, sort_keys=True))
+
+            memory_after = linux_memory_bytes()
+            swap_used_after = (
+                memory_after["SwapTotal"] - memory_after["SwapFree"])
+            assert swap_used_after <= swap_used_before + 256 * 1024 * 1024, (
+                swap_used_before, swap_used_after)
+            return 0
+
+        if args.mode == "v6":
+            resident = root / "dirty-index"
+            resident.mkdir()
+            environment = fixed_direct_scheduler_environment()
+            candidate_output = resident / "candidate.las"
+            oracle_output = resident / "oracle.las"
+            stats_path = resident / "stats.json"
+            candidate_pipeline = write_dirty_index_pipeline(
+                resident / "candidate.json", large_input, candidate_output)
+            oracle_pipeline = write_dirty_index_pipeline(
+                resident / "oracle.json", large_input, oracle_output)
+            candidate = run([str(args.pdg), "resident",
+                             str(candidate_pipeline), "--stats",
+                             str(stats_path)], environment)
+            assert candidate.returncode == 0, candidate.stderr
+            stats = json.loads(stats_path.read_text(encoding="utf-8"))
+            placement = stats["placement"]
+            assert placement["available"] is True, placement
+            assert placement["choice"] == "device", placement
+            assert placement["selected_region_count"] == 2, placement
+            assert placement["predicted"]["index_build_count"] == 2, placement
+
+            execution = stats["execution"]
+            assert execution["executor"] == (
+                "planner_resident_shared_index"), execution
+            assert execution["rewrite_executable"] is True, execution
+            assert execution["resident_preflight"]["accepted"] is True, (
+                execution)
+            assert execution["selected_regions"] == [0, 1], execution
+            schedule = execution["schedule"]
+            assert schedule["pipeline_class"] == (
+                "whole_view_neighborhood"), schedule
+            # E4: the observed physical index builds equal the planner's
+            # prediction and both appear in --stats.
+            builds = execution["index_builds"]
+            assert builds["predicted"] == 2, builds
+            assert builds["observed"] == 2, builds
+            assert builds["matches_prediction"] is True, builds
+            kinds = [event["kind"] for event in execution["events"]]
+            assert kinds.count("index_build") == 2, execution["events"]
+            assert kinds.count("device_region_begin") == 2, kinds
+            assert kinds.count("device_region_end") == 2, kinds
+
+            reference = run([
+                str(args.oracle), "pipeline", str(oracle_pipeline),
+            ])
+            assert_exact(candidate, reference, candidate_output, oracle_output)
+
+            print(json.dumps({
+                "v6": {
+                    "point_count": las_point_count(large_input),
+                    "executor": execution["executor"],
+                    "index_builds": builds,
                     "output_sha256": sha256(candidate_output),
                 }
             }, sort_keys=True))

@@ -750,6 +750,18 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                         {"spill_wait", residentPhases->spillWait},
                         {"spill_publish", residentPhases->spillPublish}}
                  : Json(nullptr)},
+            {"index_builds",
+             {{"predicted", selectedIndexBuildCount(plan, runtime.estimate)},
+              {"observed", actual
+                               .totals[static_cast<std::size_t>(
+                                   ExecutionEventKind::IndexBuild)]
+                               .count},
+              {"matches_prediction",
+               selectedIndexBuildCount(plan, runtime.estimate) ==
+                   actual
+                       .totals[static_cast<std::size_t>(
+                           ExecutionEventKind::IndexBuild)]
+                       .count}}},
             {"observed_crossings", std::move(observedCrossings)},
             {"events", std::move(events)},
             {"totals", std::move(totals)}};

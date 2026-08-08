@@ -3,6 +3,7 @@
 #include <pdal/KDIndex.hpp>
 
 #include <pdg/Cuda.hpp>
+#include <pdg/ExecutionStats.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
 #include <pdg/Scheduler.hpp>
@@ -545,6 +546,13 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     resident->index =
         std::make_unique<pdg::SpatialIndex>(*resident->device, config);
     resident->index->build();
+    // Observed physical build of the shared spatial index. Planner-selected
+    // regions carry their resident-region identifier; an unplanned one-stage
+    // invocation reports region zero. record() is a no-op without a scope.
+    pdg::ExecutionObservationScope::record(
+        pdg::ExecutionEventKind::IndexBuild,
+        region.id ? static_cast<std::size_t>(region.id) - 1U : 0U,
+        resident->index->allocatedBytes());
     return resident;
 }
 

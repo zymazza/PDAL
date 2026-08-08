@@ -79,7 +79,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--require-resident-executor",
-        choices=("planner_resident_boundary_batch", "direct_fused_las",
+        choices=("planner_resident_boundary_batch",
+                 "planner_resident_shared_index", "direct_fused_las",
                  "direct_ordered_las"),
         help=(
             "fail unless every resident candidate run reports this executor "
@@ -469,7 +470,8 @@ def validate_resident_stats(stats_path: Path,
                 + str(execution.get("executor"))
                 + f", required {required_executor}"
             )
-        if required_executor == "planner_resident_boundary_batch":
+        if required_executor in ("planner_resident_boundary_batch",
+                                 "planner_resident_shared_index"):
             preflight = execution.get("resident_preflight", {})
             if (execution.get("rewrite_executable") is not True
                     or preflight.get("accepted") is not True):
@@ -477,10 +479,18 @@ def validate_resident_stats(stats_path: Path,
                     "resident preflight was not accepted: "
                     + str(preflight.get("reason"))
                 )
+        if required_executor == "planner_resident_boundary_batch":
             if execution.get(
                     "boundary_accounting_matches_prediction") is not True:
                 raise BenchmarkError(
                     "resident boundary accounting did not match prediction"
+                )
+        if required_executor == "planner_resident_shared_index":
+            schedule = execution.get("schedule", {})
+            if schedule.get("pipeline_class") != "whole_view_neighborhood":
+                raise BenchmarkError(
+                    "resident schedule class was "
+                    + str(schedule.get("pipeline_class"))
                 )
     return {
         "executor": execution.get("executor"),

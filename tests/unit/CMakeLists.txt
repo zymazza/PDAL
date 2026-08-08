@@ -101,7 +101,7 @@ set_tests_properties(pdg_resident_pipeline_process
     PROPERTIES LABELS "pdg;unit;resident;process")
 
 if(PDG_ENABLE_CUDA)
-    foreach(validation IN ITEMS v7 v4 v5 v3 v2 v1 direct)
+    foreach(validation IN ITEMS v7 v4 v5 v6 v3 v2 v1 direct)
         add_test(NAME pdg_resident_placement_${validation}_gpu
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/resident_placement_gpu_test.py
@@ -120,4 +120,5 @@ if(PDG_ENABLE_CUDA)
     # alone exceed the standard budget.
     set_tests_properties(pdg_resident_placement_v2_gpu PROPERTIES TIMEOUT 900)
     set_tests_properties(pdg_resident_placement_v3_gpu PROPERTIES TIMEOUT 3600)
+    set_tests_properties(pdg_resident_placement_v6_gpu PROPERTIES TIMEOUT 3600)
 endif()

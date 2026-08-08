@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p1.5/v3-resident-shared-knn`
-- V3 checkpoint: the branch tip (D0067 records) on V2 checkpoint
-  `86f2aeaf2`
+- Branch: `p1.5/v6-dirty-index-rebuild`
+- V6/E4/E6 checkpoint: the branch tip (D0068 and B0015 records) on V3
+  checkpoint `032af19bf`
 - Parent checkpoints:
   - `66d0bfd23` — D0063/B0014 endpoint fusion, on implementation checkpoint
     `e48e67ad6`; D0064/D0065 (ordered-point-program calibration and the
@@ -22,7 +22,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 - Nothing from this branch has been merged. No catalog-wide stage port was
   added.
 - No build, test, sanitizer, profiler, or corpus process was left running.
-- The next implementation slice (V6) has not been started.
+- The remaining P1.5 items are E1, E7, and B1 (ncu roofline/occupancy
+  lanes; profiling access arrives through the R610 capability grant —
+  `/dev/nvidia-caps/nvidia-cap4324` — with `RmProfilingAdminOnly=1`
+  expectedly still set).
 
 Create the next branch from the handoff branch tip. Do not resume breadth-first
 stage ports before P1.5 closes.
@@ -49,9 +52,14 @@ stage ports before P1.5 closes.
   (D0067) — both shared neighborhood families (approximatecoplanar and
   LOF) execute under the resident planner byte-exactly through the
   delegated whole-view shared-index/shared-kNN interface.
+- V6/E4: satisfied (D0068) — a host reprojection between two delegated
+  neighborhood regions runs byte-exactly with predicted == observed == 2
+  index builds reported in --stats.
 - V4/E2: satisfied by D0059. V5/E3: satisfied by D0060. V7: satisfied.
-- E5: satisfied for the frozen matrix and the D0064 extension.
-- Still open: V6, E1, E4, E6, E7, B1, B2. kNN tiling remains unqualified.
+- E5: satisfied for the frozen matrix and the D0064/D0067 extensions
+  (audit 64/64). E6: satisfied (B0015 — resident approximatecoplanar
+  1.809x and LOF 4.576x, byte-exact).
+- Still open: E1, E7, B1. kNN tiling remains unqualified.
 
 P1.5 remains open. Production defaults remain unchanged/off for the diagnostic
 `pdg resident` path, and no new automatic-selection or public GPU-native

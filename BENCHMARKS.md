@@ -1153,3 +1153,41 @@ Raw reports and SHA-256 values:
 These rows are the acceptance inputs for the pending D4 calibration of the
 fused-endpoint executor. B1 roofline evidence, E1, E4, E6, E7, and the
 remaining validation loads stay open.
+
+## B0015 — Resident shared-index neighborhood acceptance lanes (E6)
+
+- Recorded: 2026-08-08 (evening lanes)
+- Clean source checkpoint: `032af19bf` (LOF through the resident shared-kNN
+  interface, D0067) with the D0068 V6 executor half in the working tree;
+  pinned upstream `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4; exact Release, real SM 89 code
+- Protocol: one warmup and three measured samples per executable,
+  alternating order, frozen time, byte-identical artifacts on every run,
+  and per-run stats-based executor proof requiring
+  `planner_resident_shared_index` with device placement, an accepted
+  preflight, and the `whole_view_neighborhood` schedule class.
+- Classification: B2 exact end-to-end pipeline measurements for the two
+  shared neighborhood families under planner-selected resident execution
+  over the hash-pinned 21,970,934-point fixture. No production default,
+  selector, or coverage claim changes.
+
+| B2 class | Pinned PDAL median (min–max) | PDG median (min–max) | PDG/PDAL |
+| --- | ---: | ---: | ---: |
+| resident approximatecoplanar+ferry (V2 class) | 94.603079 s (94.409428–96.998633) | 52.017956 s (51.319811–52.368893) | **1.809x** |
+| resident lof+assign (V3 class) | 213.080943 s (208.198051–214.676183) | 46.851354 s (46.600401–48.106239) | **4.576x** |
+
+E6's break-even exit is satisfied with byte-exact outputs (stronger than
+the Tier-N requirement): approximatecoplanar clears the standing 2.16x
+forced-hybrid evidence's break-even bar end-to-end under the planner at
+1.809x, and LOF lands at 4.576x against upstream's adjacency-map host
+implementation. The resident candidate's remaining wall time is dominated
+by the host-side whole-view attach gather and publish loops, which are the
+next optimization surface, not a correctness gap.
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-coplanar-22m-032af19bf.json`:
+  `4ab7e687f278638cb2648d4d0f315ff44830662cddee33b687de54332de13c9d`;
+- `build/benchmarks/resident-lof-22m-032af19bf.json`:
+  `dd432d23aae037cb1602a702f945c0c6908c3dcc08c2bab23b3a980e66e985f5`.

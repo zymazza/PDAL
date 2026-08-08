@@ -163,6 +163,7 @@ public:
                 "resident execution preflight selected a duplicate region");
         std::optional<std::size_t> cardinalityChangingRegion;
         bool delegatedPlan = false;
+        std::size_t delegatedRegions = 0;
         std::size_t delegatedScratchBytesPerPoint = 0;
         for (std::size_t region : m_selectedRegions)
         {
@@ -181,6 +182,7 @@ public:
                 m_dimensions, memory);
             probe.setSize(1U);
             std::size_t declaredCardinalityChanges = 0U;
+            bool regionDelegated = false;
             for (const pdg::PlannedStage* stage : stages)
             {
                 // The admission contract is descriptor-declared: purity,
@@ -256,7 +258,7 @@ public:
                         throw std::invalid_argument(
                             "resident execution preflight rejected the "
                             "declared kNN index request");
-                    delegatedPlan = true;
+                    regionDelegated = true;
                     delegatedScratchBytesPerPoint =
                         (std::max)(delegatedScratchBytesPerPoint,
                                    NeighborhoodExecutorScratchBytesPerPoint);
@@ -273,7 +275,7 @@ public:
                         throw std::invalid_argument(
                             "resident execution preflight rejected the "
                             "declared kNN index request");
-                    delegatedPlan = true;
+                    regionDelegated = true;
                     delegatedScratchBytesPerPoint =
                         (std::max)(delegatedScratchBytesPerPoint,
                                    static_cast<std::size_t>(
@@ -290,6 +292,11 @@ public:
             }
             if (declaredCardinalityChanges)
                 cardinalityChangingRegion = region;
+            if (regionDelegated)
+            {
+                delegatedPlan = true;
+                ++delegatedRegions;
+            }
             pdg::releaseSpilledDeviceColumns(probe, spillBoundary(region));
         }
         // Later tiles are addressed by original-view offsets, so a shrunken
@@ -302,15 +309,17 @@ public:
 
         if (delegatedPlan)
         {
-            // Whole-view shared-index execution: one region, no context
-            // tiles. The planner estimate carries columns and persistent
-            // index bytes; the attach machinery's eigensystem cache,
-            // covariance scratch, and per-point statuses are the declared
-            // executor scratch on top of it.
-            if (m_selectedRegions.size() != 1U)
+            // Whole-view shared-index execution: no context tiles. The
+            // planner estimate carries columns and persistent index bytes;
+            // the attach machinery's adjacency/eigensystem caches and
+            // per-point statuses are the declared executor scratch on top of
+            // it. Regions run sequentially through their planned
+            // upload/spill boundaries, so a plan mixing delegated and tiled
+            // point-program regions stays fail-closed.
+            if (delegatedRegions != m_selectedRegions.size())
                 throw std::invalid_argument(
-                    "resident shared-index execution supports exactly one "
-                    "selected region");
+                    "resident shared-index execution cannot mix delegated "
+                    "and tiled point-program regions");
             if (cardinalityChangingRegion)
                 throw std::invalid_argument(
                     "resident shared-index execution cannot change "
@@ -433,6 +442,12 @@ public:
                 pdg::ExecutionEventKind::FallbackBoundary, boundaryId,
                 packedBytes);
         m_state = State::HostMaterialized;
+        // Every device result is now published to host rows, so the context
+        // is view-agnostic until the next upload boundary rebinds. A host
+        // stage between regions may legitimately republish the same points
+        // through a new PointView (upstream filters often do); identity
+        // stays enforced within each upload/region/spill span.
+        m_view = nullptr;
     }
 
     void beginDelegatedRegion(PointView& view, std::size_t residentRegion)

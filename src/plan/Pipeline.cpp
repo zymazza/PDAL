@@ -2888,6 +2888,24 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
             }
         }
+        else if (type == "filters.reprojection")
+        {
+            // Keep the original PDAL host implementation. Reprojection
+            // rewrites coordinates, which is an explicit residency boundary
+            // and a declared spatial-index invalidator. Upstream silently
+            // drops points whose transform fails, so the one-view
+            // cardinality contract is declarable only under
+            // error_on_failure, where every point either reprojects or the
+            // stage throws.
+            stage.descriptor.kind = StageKind::Cpu;
+            stage.descriptor.mutatesCoordinates = true;
+            stage.descriptor.fusion.cardinalityPreserving =
+                node.contains("error_on_failure") &&
+                node.at("error_on_failure").is_boolean() &&
+                node.at("error_on_failure").get<bool>();
+            stage.preferredResidency = MemoryKind::Host;
+            stage.payload = FallbackStagePlan{sourceNode.dump()};
+        }
         else if (type == "filters.randomize")
         {
             // Keep the original PDAL host implementation. Its point-order
