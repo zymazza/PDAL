@@ -2743,3 +2743,58 @@ their historical text.
   are untouched; D4 still requires a measured compute residual for the
   generic executor, and V2/V3, V6, E1, E4, E6, E7, and B1 remain open. No
   automatic-selection or public coverage claim follows from this decision.
+
+## D0063 — Fuse native LAS endpoints under declared compacting anchors
+
+- Date: 2026-08-08
+- Status: accepted endpoint-fusion checkpoint; the terminal expression class
+  runs on the validated ordered direct sink; D4 calibration of that executor
+  is the next required step and P1.5 remains open
+- Context: After D0062, the generic executor won every measured B2 class,
+  but the expression class (1.448x) still paid the PDAL reader, PDAL
+  writer, and PointView boundary for a pipeline whose endpoints are native
+  LAS files with proven layouts, while the direct fused control demonstrated
+  19x on the same hardware. The ordered decode/predicate/pack sink that
+  D0011 validated for `pdg pipeline` automatic selection already executes
+  declared assign/ferry/predicate chains with stable compaction and
+  final-size truncation, but the resident command's direct branch declined
+  every predicate payload, and the planner never formed a fusion candidate
+  across a cardinality change.
+- Decision: Fusion legality stays declarative. `writers.las` declares
+  `acceptsCompactingPrologue` because its ordered pack/summarize machinery
+  performs declared stable compaction; a declared stable predicate is
+  `fusableAsPrologue` and never an epilogue; chain assembly admits a
+  declared pure, deterministic-safe, order-preserving cardinality change;
+  and `pointFusionLegal` accepts a non-cardinality-preserving chain only as
+  the consumer prologue of a compacting anchor. The resulting
+  writer-prologue `fusionCandidate` covering the complete middle chain is
+  the declared proof the resident direct branch requires before lowering
+  the chain into an `OrderedPointProgram` and executing the ordered sink,
+  which now consumes the planner budget and reports transfer metrics and
+  its D3 schedule exactly as the fused variant does.
+- Decision: Honest calibration state is preserved. The ordered executor is
+  reported as `direct_ordered_las` with
+  `selected_device_calibration_matches_executor=false`: B0005 calibrated
+  only the fused executor, and the ordered compute residual becomes a
+  calibration term only through the pending D4 measurement. Mixed pipelines
+  keep their host middle stages — a host stage between regions blocks
+  endpoint fusion by construction — and the v1 gate now proves the
+  fused-endpoint route byte-identically while a randomize-prefixed control
+  keeps the generic keep-mask executor covered end to end.
+- Evidence: Host Debug passes 326/326 registrations with the expected
+  corpus skip. The physical SM-89 CUDA Release suite is green in 101.9
+  seconds; the four resident context tests remain clean under Compute
+  Sanitizer memcheck, initcheck, racecheck, and synccheck. All five
+  hash-pinned gates pass (V7 0.58 s, V4 47.85 s, V5 48.32 s, V1 49.12 s
+  including its new generic control, direct 10.22 s). Clean B0014 records
+  the fused-endpoint expression chain at 18.038x pinned PDAL (0.452977 s
+  versus 8.170843 s) with byte-identical artifacts and the required
+  `direct_ordered_las` proof on every run, the fused direct control at
+  19.231x, and the unchanged generic mixed class at 2.941x.
+- Consequences: The expression class reaches the direct executor's
+  performance envelope without giving up planner-declared legality or exact
+  fallback. Before V2 begins, D4 must calibrate the fused-endpoint executor
+  so placement predicts with measured residuals instead of borrowed ones;
+  the V2/V3 shared-index scope itself is unchanged (D0050 froze breadth,
+  not depth). No automatic-selection, production-default, or public
+  coverage claim follows from this decision.

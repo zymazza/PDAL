@@ -1105,3 +1105,51 @@ Raw reports and SHA-256 values:
 These rows remain executor acceptance data for the still-open D4 closure;
 B1 roofline evidence, E1, E4, E6, E7, and the remaining validation loads
 stay open.
+
+## B0014 — Fused native LAS endpoint acceptance lanes
+
+- Recorded: 2026-08-08 15:02:18 UTC
+- Clean source checkpoint: `e48e67ad6` (declared compacting-prologue
+  endpoint fusion, D0063) on `54a1a9e69`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4, CPU governor `powersave`; exact
+  Release, GCC 16.1.1, real SM 89 code, `-O3 -DNDEBUG`
+- Protocol: identical to B0012/B0013 — one warmup and five measured samples
+  per executable, alternating order, frozen time, complete per-invocation
+  status/stream/artifact identity, and per-run stats-based executor proof.
+  The expression lane now requires the `direct_ordered_las` executor.
+- Classification: B2 exact end-to-end pipeline measurements re-running the
+  same three lanes after D0063 routed the declared terminal expression chain
+  onto the validated ordered decode/predicate/pack sink. No production
+  default, selector, or coverage claim changes.
+
+All artifacts are byte-identical to their B0012/B0013 counterparts.
+
+| B2 class | Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL | B0013 | B0012 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| direct calibrated fused chain (control) | 8.443868 s (8.396246–8.460615) | 0.439079 s (0.411155–0.449040) | **19.231x** | 19.577x | 16.668x |
+| fused-endpoint expression chain (V1 class, `direct_ordered_las`) | 8.170843 s (8.166638–8.176713) | 0.452977 s (0.409244–0.478767) | **18.038x** | 1.448x | 1.254x |
+| resident mixed unsupported-stage boundary (V4 class, generic executor) | 34.265147 s (33.729346–34.705253) | 11.651594 s (11.595396–11.705155) | **2.941x** | 2.879x | 0.885x |
+
+The declared writer-prologue fusion lifts the expression class from 1.448x
+to 18.038x — within 6% of the fused direct control's wall time — because the
+PDAL reader/writer and PointView boundary disappear entirely for the
+terminal topology. The mixed class is unchanged within noise: its host
+randomize stage correctly blocks endpoint fusion and it remains the
+generic executor's acceptance lane. The ordered executor reports
+`selected_device_calibration_matches_executor=false` in every expression
+run: its compute residual is not yet a measured calibration term.
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-direct-22m-e48e67ad6.json`:
+  `067c5f6766d0ec41ec990fed6ecbc8003444308b4d4e896d752f75e9226d05ee`;
+- `build/benchmarks/resident-expression-22m-e48e67ad6.json`:
+  `d164a3cec8335a96bf7612654d52eadf27cd1a0ab18205dafc75768df75a63c1`;
+- `build/benchmarks/resident-mixed-22m-e48e67ad6.json`:
+  `cf79dc6bebe6d57f011dc22c33659f5e5520c5e5f95a304138741545d62693dc`.
+
+These rows are the acceptance inputs for the pending D4 calibration of the
+fused-endpoint executor. B1 roofline evidence, E1, E4, E6, E7, and the
+remaining validation loads stay open.
