@@ -214,15 +214,22 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         if (regionModels[region] != "point-program")
             continue;
         // At most one exact declared predicate may join a fused point-program
-        // region. Its compute residual is not separately measured: the frozen
-        // fused-point-program residual shapes only the placement request, and
-        // the executor continues to report its calibration mismatch until D4
-        // closes.
+        // region. A region with a predicate resolves to the measured
+        // ordered-point-program residual (D0064); the assignment content must
+        // stay inside the bounded program envelope that the measured class
+        // used.
         if (predicateStages[region] > 1U || !predicatesExact[region])
             return unavailable(
                 RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
-        if (predicateStages[region] == 0U && pointProgramStages[region] == 1U &&
-            ferryStages[region] == 1U && ferryCopies[region] == 1U)
+        if (predicateStages[region] == 1U)
+        {
+            if (!fusedPointProgramCalibrationEnvelope(pointPrograms[region]))
+                return unavailable(RuntimePlacementUnavailableReason::
+                                       OutsideCalibrationEnvelope);
+            regionModels[region] = "ordered-point-program";
+        }
+        else if (pointProgramStages[region] == 1U &&
+                 ferryStages[region] == 1U && ferryCopies[region] == 1U)
             regionModels[region] = "simple-ferry";
         else if (fusedPointProgramCalibrationEnvelope(pointPrograms[region]))
             regionModels[region] = "fused-point-program";

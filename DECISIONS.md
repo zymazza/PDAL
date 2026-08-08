@@ -2798,3 +2798,64 @@ their historical text.
   the V2/V3 shared-index scope itself is unchanged (D0050 froze breadth,
   not depth). No automatic-selection, production-default, or public
   coverage claim follows from this decision.
+
+## D0064 — Calibrate the ordered-point-program residual for the fused-endpoint executor
+
+- Date: 2026-08-08
+- Status: accepted D4 calibration checkpoint for the fused-endpoint
+  `direct_ordered_las` executor; the frozen 52-row matrix is untouched and
+  audits with the six appended rows at 58/58; one pre-existing provenance
+  loss is recorded below and P1.5 remains open
+- Context: D0063 routed the terminal expression chain onto the ordered
+  decode/predicate/pack sink while explicitly reporting
+  `selected_device_calibration_matches_executor=false`, because no measured
+  residual existed for that executor. The accepted sequencing places this
+  calibration before V2.
+- Decision: Append the measured `ordered-point-program` stage model to the
+  frozen SM-89 profile. Six clean forced ordered-CUDA rows at 1M, 2M, 4M,
+  8M, 16M, and 21,970,934 points — complete pinned-PDAL process versus the
+  same ordered sink through the forced `pdg pipeline` lane, prefix fixtures
+  derived from the hash-pinned source, frozen time, byte-identical outputs
+  on every run — feed the audit's own `--suggest-models` regression:
+  `host_fixed_ns 9733181.294258`, `host_ns_per_point 366.606724`, zero
+  device residual (the infrastructure terms model the flat device profile),
+  `minimum_device_points 1,000,000` as the fail-closed envelope floor. The
+  measured host curve is linear to within sampling noise across the full
+  domain and the device side is flat at the startup-dominated cost, so the
+  bounded linear model form fits the class without revision pressure.
+- Decision: A point-program region containing the single declared predicate
+  now resolves to `ordered-point-program` (its assignment content must stay
+  inside the bounded fused program envelope the measured class used);
+  assign/ferry-only regions keep their existing resolution. The direct
+  ordered executor reports `selected_device_calibration_matches_executor=
+  true` when its selected region resolved to the measured model. The
+  generic PointView executor continues to report false everywhere: its
+  keep-mask boundary work is a different executor and remains explicitly
+  uncalibrated.
+- Recorded provenance loss: the seven D0049 approximate-coplanar raw
+  reports were retained under `/tmp` and were destroyed by the two host
+  reboots of 2026-08-08 (the GPU PCI dropout and its power-cycle repair).
+  Their SHA-256 digests remain recorded in the manifest and their audit
+  decisions still verify, but
+  `verify_placement_calibration.py --require-all` now fails on those seven
+  physical files. This predates this decision's changes; regeneration would
+  require rerunning the D0049 qualification lanes at their recorded
+  revision. Disposition is deliberately left to a follow-up decision rather
+  than silently relaxing the provenance gate.
+- Evidence: Host Debug passes 246 registrations with the expected corpus
+  skip. The placement audit predicts 58/58 winners (100%), including host
+  selection below the envelope and device selection across the six measured
+  ordered rows; the manifest carries the six new reports with verified
+  digests under `build/benchmarks/ordered-cal-*-e48e67ad6.json`. The full
+  physical CUDA suite is green; all five hash-pinned gates pass with the v1
+  gate now asserting the ordered executor's calibration match (V7 0.62 s,
+  V4 47.61 s, V5 49.45 s, V1 48.18 s, direct 10.24 s). The 21,970,934-point
+  fused-endpoint expression run reports `direct_ordered_las` with
+  `selected_device_calibration_matches_executor=true` and remains
+  byte-identical to pinned PDAL.
+- Consequences: D4's executable-placement obligation is satisfied for the
+  fused, simple-ferry, and ordered direct classes; the generic PointView
+  executor's residual remains the explicitly open D4 surface, and E5 now
+  stands at 58/58 for the extended matrix. V2 proceeds next through the
+  resident shared-index interface with unchanged scope, subject to the
+  provenance-loss disposition above.

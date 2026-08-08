@@ -330,11 +330,9 @@ TEST(RuntimePlacement, AdmitsOneDeclaredExpressionInsideAFusedRegion)
         plan, factsFor(plan, 20'000'000U), sm89Profile());
     ASSERT_TRUE(result.available());
     ASSERT_EQ(result.regionCalibrations.size(), 1U);
-    // The declared predicate joins the region's placement request under the
-    // frozen fused-point-program residual; its own compute residual remains
-    // explicitly uncalibrated and the executor keeps reporting the
-    // calibration mismatch.
-    EXPECT_EQ(result.regionCalibrations[0].model, "fused-point-program");
+    // A declared-predicate region resolves to the measured
+    // ordered-point-program residual (D0064).
+    EXPECT_EQ(result.regionCalibrations[0].model, "ordered-point-program");
     EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
 
     pdg::RuntimePlacementFacts residentFacts = factsFor(plan, 20'000'000U);
@@ -394,7 +392,8 @@ TEST(RuntimePlacement, AdmitsOneDeclaredExpressionInsideAFusedRegion)
             processChain, factsFor(processChain, 21'970'934U), sm89Profile());
     ASSERT_TRUE(processResult.available());
     ASSERT_EQ(processResult.regionCalibrations.size(), 1U);
-    EXPECT_EQ(processResult.regionCalibrations[0].model, "fused-point-program");
+    EXPECT_EQ(processResult.regionCalibrations[0].model,
+              "ordered-point-program");
     EXPECT_EQ(processResult.estimate.choice, pdg::PlacementChoice::Device);
 }
 

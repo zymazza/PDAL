@@ -536,13 +536,14 @@ def main():
             assert placement["selected_region_count"] == 1, placement
 
             # The declared writer-prologue fusion candidate routes the
-            # terminal expression chain onto the ordered direct executor;
-            # its compute residual stays explicitly uncalibrated.
+            # terminal expression chain onto the ordered direct executor,
+            # whose measured ordered-point-program residual now matches the
+            # selected calibration (D0064).
             execution = stats["execution"]
             assert execution["executor"] == "direct_ordered_las", execution
             assert (
                 execution["selected_device_calibration_matches_executor"]
-                is False
+                is True
             ), execution
             point_count = las_point_count(large_input)
             schedule = execution["schedule"]

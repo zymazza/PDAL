@@ -638,14 +638,24 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     if (direct)
     {
         const TiledSchedule& schedule = direct->schedule;
+        // The fused executor is B0005's calibrated class; the ordered
+        // executor matches its calibration once the selected region resolved
+        // to the measured ordered-point-program residual (D0064).
+        const bool calibrationMatchesExecutor =
+            !direct->orderedExecutor ||
+            std::any_of(runtime.regionCalibrations.begin(),
+                        runtime.regionCalibrations.end(),
+                        [&](const PlacementRegionCalibration& calibration)
+                        {
+                            return calibration.residentRegion ==
+                                       direct->residentRegion &&
+                                   calibration.model == "ordered-point-program";
+                        });
         execution = {
             {"executor", direct->orderedExecutor ? "direct_ordered_las"
                                                  : "direct_fused_las"},
-            // B0005 calibrated the fused executor only; the ordered
-            // decode/predicate/pack sink stays explicitly uncalibrated until
-            // D4 measures it.
             {"selected_device_calibration_matches_executor",
-             !direct->orderedExecutor},
+             calibrationMatchesExecutor},
             {"boundary_accounting_matches_prediction",
              boundaryAccountingMatches ? Json(*boundaryAccountingMatches)
                                        : Json(nullptr)},

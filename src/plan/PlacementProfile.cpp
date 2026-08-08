@@ -10,10 +10,19 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 19> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 20> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
+      .calibrated = true}},
+    // Fitted by pdg_placement_audit --suggest-models over the six clean
+    // forced ordered-CUDA rows ordered-cal-{1m..22m}-e48e67ad6; complete
+    // pinned-PDAL process versus the ordered decode/predicate/pack sink,
+    // valid only from the smallest measured cardinality.
+    {"ordered-point-program",
+     {.hostFixedNanoseconds = 9733181.294258117676,
+      .hostNanosecondsPerPoint = 366.606724345247,
+      .minimumDevicePointCount = 1000000U,
       .calibrated = true}},
     {"simple-ferry",
      {.deviceNanosecondsPerPoint = 1.015529713932, .calibrated = true}},
