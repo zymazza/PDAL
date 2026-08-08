@@ -1116,7 +1116,8 @@
    "report": {
     "path": "/tmp/pdg-approx-bench-37566-e0486c78e.json",
     "sha256": "9ec3efde6b0e0f00d655662f779b08f97bf87c21cb1444caa7bc08072574e682",
-    "status": "clean-proposed"
+    "status": "clean-proposed",
+    "physical_file": "lost-to-environment-2026-08-08-host-reboots"
    }
   },
   {
@@ -1131,7 +1132,8 @@
    "report": {
     "path": "/tmp/pdg-approx-bench-131072-e0486c78e.json",
     "sha256": "2050fb2e1345f63789aa11cff429b4caa3cd1d154af61e6b4c9d3fa21760dcd1",
-    "status": "clean-proposed"
+    "status": "clean-proposed",
+    "physical_file": "lost-to-environment-2026-08-08-host-reboots"
    }
   },
   {
@@ -1146,7 +1148,8 @@
    "report": {
     "path": "/tmp/pdg-approx-bench-262144-e0486c78e.json",
     "sha256": "38108bcf429c02888145671a28fe23483fd06b9ad1fd012225104c4afb982586",
-    "status": "clean-proposed"
+    "status": "clean-proposed",
+    "physical_file": "lost-to-environment-2026-08-08-host-reboots"
    }
   },
   {
@@ -1161,7 +1164,8 @@
    "report": {
     "path": "/tmp/pdg-approx-bench-549276-e0486c78e.json",
     "sha256": "0a02edf0420c1ff1ce4adb86c6ccf2ccd949692108b3b40c5e4cc6028c214611",
-    "status": "clean-proposed"
+    "status": "clean-proposed",
+    "physical_file": "lost-to-environment-2026-08-08-host-reboots"
    }
   },
   {
@@ -1176,7 +1180,8 @@
    "report": {
     "path": "/tmp/pdg-approx-bench-1798092-e0486c78e.json",
     "sha256": "ff39838f645041d668112e6aab20446e728d51bc9ef3afea6c7a4375add3fdbc",
-    "status": "clean-proposed"
+    "status": "clean-proposed",
+    "physical_file": "lost-to-environment-2026-08-08-host-reboots"
    }
   },
   {
@@ -1191,7 +1196,8 @@
    "report": {
     "path": "/tmp/pdg-approx-bench-5114283-e0486c78e.json",
     "sha256": "cc12a91104cb03f334e8e6f366f96b5a783fdada1bedea5dfd72928e16e58161",
-    "status": "clean-proposed"
+    "status": "clean-proposed",
+    "physical_file": "lost-to-environment-2026-08-08-host-reboots"
    }
   },
   {
@@ -1206,7 +1212,8 @@
    "report": {
     "path": "/tmp/pdg-approx-bench-pf8-262144-e0486c78e.json",
     "sha256": "ed597e4ad41d42fea78889ddb1b38d598d2b79f763b394fed88e9bfa9c12ef00",
-    "status": "clean-proposed"
+    "status": "clean-proposed",
+    "physical_file": "lost-to-environment-2026-08-08-host-reboots"
    }
   },
   {

@@ -1066,7 +1066,14 @@ ctest --test-dir build/pdg-cuda-release \
   -R '^pdg_placement_model_matrix_audit$' --output-on-failure
 ```
 
-The first gate validates every locally retained raw-report hash. The second
+The first gate validates every locally retained raw-report hash. Raw
+calibration and benchmark reports must be retained under
+`build/benchmarks/`, never `/tmp` or another volatile location: the seven
+D0049 approximate-coplanar reports stored in `/tmp` were destroyed by the
+2026-08-08 host reboots and survive only as recorded digests under an
+explicit `physical_file: lost-to-environment` waiver (D0065). The waiver is
+narrow — an unmarked missing report still fails `--require-all`, and a
+restored file must match its recorded digest. The second
 executes the C++ placement model and requires at least 90% measured-winner
 accuracy. A missing calibration, unknown layout, out-of-envelope count, or
 VRAM excess must select host. Result bytes that are not point columns—keep

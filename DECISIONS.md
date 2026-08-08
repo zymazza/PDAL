@@ -2859,3 +2859,27 @@ their historical text.
   stands at 58/58 for the extended matrix. V2 proceeds next through the
   resident shared-index interface with unchanged scope, subject to the
   provenance-loss disposition above.
+
+## D0065 — Waive lost D0049 report files by explicit status and fix report storage
+
+- Date: 2026-08-08
+- Status: accepted disposition of the provenance loss recorded in D0064
+- Decision: The seven D0049 approximate-coplanar raw reports destroyed by
+  the 2026-08-08 host reboots are marked
+  `physical_file: lost-to-environment-2026-08-08-host-reboots` in the
+  calibration manifest. `verify_placement_calibration.py` exempts only
+  explicitly marked reports from `--require-all`, reports them separately
+  as waived, still fails on any unmarked missing file, and still requires a
+  restored file to match its recorded digest. The rows' measured values,
+  digests, and audit decisions are unchanged; the frozen matrix remains
+  frozen and the fitted models are untouched.
+- Decision: Raw calibration and benchmark reports must be retained under
+  `build/benchmarks/`, never `/tmp` or another volatile location. Every
+  report referenced by D0064's ordered-point-program rows already follows
+  this rule.
+- Evidence: `verified 57/64 unique raw reports; missing 0; waived-lost 7`
+  under `--require-all`, and the placement audit remains 58/58.
+- Consequences: Provenance verification is again a passing gate with the
+  loss explicit rather than silent. Regenerating the seven reports at
+  their recorded revision remains possible under a future decision; until
+  then their digest-only status is visible in every verification run.

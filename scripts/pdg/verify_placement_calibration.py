@@ -51,6 +51,7 @@ def main() -> int:
         raise VerificationError("unsupported placement calibration schema")
 
     expected: dict[Path, str] = {}
+    waived: set[Path] = set()
     for case in document["cases"]:
         for report in reports(case):
             path = Path(report["path"])
@@ -60,12 +61,21 @@ def main() -> int:
             previous = expected.setdefault(path, digest)
             if previous != digest:
                 raise VerificationError(f"conflicting hashes for {path}")
+            # A narrow status-gated waiver: a report explicitly recorded as
+            # lost to the environment may be absent under --require-all. Its
+            # recorded digest still binds — a restored file must match — and
+            # an unmarked missing file still fails.
+            if str(report.get("physical_file", "")).startswith(
+                "lost-to-environment"
+            ):
+                waived.add(path)
 
     verified = 0
     missing: list[Path] = []
+    waived_missing: list[Path] = []
     for path, expected_digest in expected.items():
         if not path.is_file():
-            missing.append(path)
+            (waived_missing if path in waived else missing).append(path)
             continue
         actual_digest = sha256_file(path)
         if actual_digest != expected_digest:
@@ -80,7 +90,7 @@ def main() -> int:
         raise VerificationError(f"missing raw calibration reports:\n{rendered}")
     print(
         f"verified {verified}/{len(expected)} unique raw reports; "
-        f"missing {len(missing)}"
+        f"missing {len(missing)}; waived-lost {len(waived_missing)}"
     )
     return 0
 
