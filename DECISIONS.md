@@ -3043,3 +3043,49 @@ their historical text.
   1.809x, LOF 4.576x, byte-exact under the planner executor), satisfying
   E6's break-even exit. Remaining P1.5 items: E1, E7, and B1, which
   require the ncu roofline/occupancy lanes.
+
+## D0069 — First ncu evidence: B1 and E7 measured; E1 fails as written
+
+- Date: 2026-08-08
+- Status: recorded measurements; E1 disposition deliberately escalated
+- Context: Nsight Compute became available on the physical host (R610
+  capability grant `/dev/nvidia-caps/nvidia-cap4324`;
+  `RmProfilingAdminOnly=1` remains set and is overridden by the
+  capability). All lanes ran unprivileged with the GPU otherwise idle.
+- B1 (resident kernel throughput, 4M-point whole-view lanes, roofline
+  set): `eigenSystemsKernel` runs compute-bound at 85.3% SM;
+  `lofReachabilityKernel` and `lofFactorKernel` run compute-bound at
+  88.2% and 90.1% SM; `lofKDistanceKernel` streams its retained adjacency
+  at 93.9% of DRAM peak — the shared engine saturates DRAM when access
+  is coalesced. `knnGatherKernel` is latency-bound (26.8–36.7% SM,
+  ~0.8–0.9 ns/pt at k=9/11) — fast in absolute terms; its bound is
+  traversal latency, not bandwidth. Reports:
+  `build/benchmarks/ncu-b1-{coplanar,lof}.ncu-rep`.
+- E7 (marginal fused-op cost, direct fused executor, 8.4M-point chunks):
+  within the fused envelope an added admissible op costs zero registers
+  (56/thread flat), no occupancy loss (59.0% → 59.6% achieved), zero
+  added DRAM traffic within noise (the kernel reads and writes the whole
+  packed record regardless of which fields an op touches: ~302 MB read /
+  ~316 MB written per chunk in every variant), and ~150 µs per chunk of
+  added execution time (~0.018 ns/pt/op). An op writing a dim outside
+  the fused envelope does not grow the kernel — it routes the chain to a
+  different executor by declared legality. Marginal cost is therefore
+  measured, not assumed, and is execution-time-only inside the envelope.
+  Reports: `build/benchmarks/ncu-e7-*.csv`.
+- E1 (fused chains ≥ 70% of DRAM roofline on resident data): measured
+  and NOT met. With 302 MB device-resident chunks (four times the RTX
+  4090's 72 MB L2), `fusedTranslatePointProgramKernel` achieves 5.4% of
+  DRAM peak, 8.2% SM, and 58.8% of the L1 subsystem — it is
+  L1-transaction-bound on byte-granular packed 36-byte record accesses
+  at ~1.4 ns/pt. Reaching the criterion requires restructuring record
+  access (coalesced staging through shared memory or a transpose pass) —
+  roughly a 20x kernel-level headroom. End-to-end context: at 22M points
+  the direct fused pipeline spends ~30 ms in this kernel inside a ~1 s
+  wall dominated by storage and PCIe, so kernel-level DRAM saturation
+  would not visibly move B2. Report:
+  `build/benchmarks/ncu-e1-fused-chain-8m.ncu-rep`.
+- Consequences: B1 and E7 hold with recorded evidence. E1 fails as
+  written; the honest options — a measured kernel-optimization slice
+  targeting coalesced record staging, or a spec-level revision of the
+  criterion against the measured end-to-end reality — change scope and
+  are escalated rather than decided here. P1.5 remains open on E1 alone.
