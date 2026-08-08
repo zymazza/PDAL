@@ -3146,3 +3146,40 @@ their historical text.
   program-specialization slice, or a spec-level revision against the
   measured end-to-end reality — and P1.5 remains open on that single
   decision.
+
+## D0071 — E1 satisfied: fused programs specialize to straight-line kernels
+
+- Date: 2026-08-08
+- Status: accepted; E1 closes and with it every P1.5 validation load,
+  exit criterion, and benchmark class
+- Decision: Each admitted FusedPointProgram is compiled once at run time
+  with NVRTC into a straight-line specialized kernel (`pdgJitFusedKernel`)
+  with the program, record format, and stride baked in as constants. The
+  generator walks the same instruction stream as the interpreter with a
+  codegen-time operand stack, emitting the same exactly-rounded intrinsics
+  in the same order (immediates and range bounds as hexadecimal float
+  literals), the same store semantics per dimension type, and per-dimension
+  literal decode/pack statements; conditions evaluate uniformly with a
+  predicated store. Compilation is cached by generated source; any
+  generation or compile failure falls back to the D0070 staged interpreter
+  kernel (`PDG_DISABLE_FUSED_JIT` disables, `PDG_REQUIRE_FUSED_JIT` is the
+  test hook). Specialization covers identity record formats 7 and 8 at the
+  packed 36-byte stride — the measured E1 class; other shapes keep the
+  interpreter. `pdg_core` now links `CUDA::nvrtc` and `CUDA::cuda_driver`.
+- E1 evidence: on the 8.4M-point device-resident chunk the specialized
+  kernel runs 654.7 µs at **89.4% of DRAM peak** (Memory Throughput equals
+  DRAM Throughput — purely streaming-bound; SM 71.7%), against the 70%
+  exit bar and the interpreter series' 52.4% ceiling (D0070). Report:
+  `build/benchmarks/ncu-e1-jit-8m.ncu-rep`. Net kernel progression
+  11.77 ms → 0.655 ms (18.0x) with byte-exact outputs at every step.
+- Validation: host tree 332/332; full CUDA suite green (--rerun-failed
+  re-ran only the expected corpus skip); memcheck/initcheck/racecheck/
+  synccheck clean over the LAS/fused/translate tests; all eight GPU gates
+  pass; the forced-JIT B2 lane over the 21,970,934-point fixture is
+  byte-exact at 18.568x
+  (`build/benchmarks/jit-assign-ferry-fused-22m-6f5fd6e45.json`,
+  85b28222e4c0cae0aaec6fb52f8e6e9b1a5896cc82720573fed3459e6982d233).
+- Consequences: P1.5 is complete: V1–V7, E1–E7, and B1/B2/B3 all hold
+  with recorded physical evidence. Catalog-wide stage ports may resume
+  strictly through the resident interface per the milestone's closing
+  rule.

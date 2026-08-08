@@ -22,10 +22,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 - Nothing from this branch has been merged. No catalog-wide stage port was
   added.
 - No build, test, sanitizer, profiler, or corpus process was left running.
-- The remaining P1.5 items are E1, E7, and B1 (ncu roofline/occupancy
-  lanes; profiling access arrives through the R610 capability grant —
-  `/dev/nvidia-caps/nvidia-cap4324` — with `RmProfilingAdminOnly=1`
-  expectedly still set).
+- P1.5 is complete (D0071): every validation load, exit criterion, and
+  benchmark class holds with recorded evidence. ncu profiling runs
+  unprivileged through the R610 capability grant
+  (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set).
 
 Create the next branch from the handoff branch tip. Do not resume breadth-first
 stage ports before P1.5 closes.
@@ -59,7 +59,10 @@ stage ports before P1.5 closes.
 - E5: satisfied for the frozen matrix and the D0064/D0067 extensions
   (audit 64/64). E6: satisfied (B0015 — resident approximatecoplanar
   1.809x and LOF 4.576x, byte-exact).
-- Still open: E1, E7, B1. kNN tiling remains unqualified.
+- E1: satisfied (D0071) — NVRTC-specialized fused kernels stream at
+  89.4% of DRAM peak, byte-exact. E7/B1: recorded (D0069/D0070/D0071).
+- Nothing in P1.5 remains open. kNN tiling stays prohibited until exact
+  tiling exists (unchanged; it was never a P1.5 item).
 
 P1.5 remains open. Production defaults remain unchanged/off for the diagnostic
 `pdg resident` path, and no new automatic-selection or public GPU-native

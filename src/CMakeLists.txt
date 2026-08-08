@@ -143,7 +143,8 @@ if (PDG_ENABLE_CUDA)
         CUDA_STANDARD 20
         CUDA_STANDARD_REQUIRED ON
         CUDA_ARCHITECTURES "${PDG_CUDA_ARCHITECTURES}")
-    target_link_libraries(pdg_core PUBLIC CUDA::cudart CUDA::nvtx3)
+    target_link_libraries(pdg_core PUBLIC CUDA::cudart CUDA::nvtx3
+        CUDA::nvrtc CUDA::cuda_driver)
 endif()
 
 add_library(pdg_dispatch STATIC

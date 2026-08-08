@@ -7,6 +7,13 @@
 #include <pdg/io/LasPointProgram.hpp>
 #include <pdg/io/LasTranslateCuda.hpp>
 
+#include <cuda.h>
+#include <nvrtc.h>
+
+#include <cstdio>
+#include <map>
+#include <mutex>
+
 #include <nvtx3/nvToolsExt.h>
 
 #include <algorithm>
@@ -1179,6 +1186,644 @@ bool fusedExpressionOperation(ExpressionOp op) noexcept
     return false;
 }
 
+// ---------------------------------------------------------------------------
+// Fused-program specialization (D0071): each admitted FusedPointProgram is
+// compiled once with NVRTC into a straight-line kernel with the program,
+// record format, and stride baked in as constants. The generated arithmetic
+// walks the same instruction stream with the same exactly-rounded intrinsics
+// in the same order as the interpreter, so results are byte-identical; every
+// existing differential and process gate runs through this path when it is
+// active. Any generation or compilation failure falls back to the staged
+// interpreter kernel. Specialization currently covers the identity record
+// formats (7 and 8) at the packed 36-byte stride, which is the measured E1
+// class; other shapes keep the interpreter.
+namespace
+{
+
+std::string hexDouble(double value)
+{
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%a", value);
+    return buffer;
+}
+
+const char* jitCType(DimensionType type)
+{
+    switch (type)
+    {
+    case DimensionType::Signed8:
+        return "signed char";
+    case DimensionType::Signed16:
+        return "short";
+    case DimensionType::Signed32:
+        return "int";
+    case DimensionType::Signed64:
+        return "long long";
+    case DimensionType::Unsigned8:
+        return "unsigned char";
+    case DimensionType::Unsigned16:
+        return "unsigned short";
+    case DimensionType::Unsigned32:
+        return "unsigned int";
+    case DimensionType::Unsigned64:
+        return "unsigned long long";
+    default:
+        return nullptr;
+    }
+}
+
+bool jitIntegralRange(DimensionType type, double& lowest, double& maximum)
+{
+    switch (type)
+    {
+    case DimensionType::Signed8:
+        lowest = -128.0;
+        maximum = 127.0;
+        return true;
+    case DimensionType::Signed16:
+        lowest = -32768.0;
+        maximum = 32767.0;
+        return true;
+    case DimensionType::Signed32:
+        lowest = -2147483648.0;
+        maximum = 2147483647.0;
+        return true;
+    case DimensionType::Signed64:
+        lowest = -0x1p63;
+        maximum = 0x1p63;
+        return true;
+    case DimensionType::Unsigned8:
+        lowest = 0.0;
+        maximum = 255.0;
+        return true;
+    case DimensionType::Unsigned16:
+        lowest = 0.0;
+        maximum = 65535.0;
+        return true;
+    case DimensionType::Unsigned32:
+        lowest = 0.0;
+        maximum = 4294967295.0;
+        return true;
+    case DimensionType::Unsigned64:
+        lowest = 0.0;
+        maximum = 0x1p64;
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Mirrors decodeCanonicalValue for one dimension with literal offsets; the
+// differential tests pin this against the interpreter bit-for-bit.
+bool jitDecodeExpression(std::uint32_t id, std::string& expression)
+{
+    const auto standard = [&](StandardDimension dimension)
+    { return id == standardId(dimension); };
+    if (id >= standardId(StandardDimension::X) &&
+        id <= standardId(StandardDimension::Z))
+    {
+        const std::uint32_t axis = id - standardId(StandardDimension::X);
+        expression = "__dmul_rn((double)jitLoadLe32(record + " +
+                     std::to_string(axis * 4U) + "), " +
+                     hexDouble(OutputScale) + ")";
+        return true;
+    }
+    const auto le16 = [&](unsigned offset)
+    {
+        expression =
+            "(double)jitLoadLe16(record + " + std::to_string(offset) + ")";
+        return true;
+    };
+    if (standard(StandardDimension::Intensity))
+        return le16(12U);
+    if (standard(StandardDimension::PointSourceId))
+        return le16(20U);
+    if (standard(StandardDimension::Red))
+        return le16(30U);
+    if (standard(StandardDimension::Green))
+        return le16(32U);
+    if (standard(StandardDimension::Blue))
+        return le16(34U);
+    if (standard(StandardDimension::GpsTime))
+    {
+        expression = "jitLoadLeDouble(record + 22)";
+        return true;
+    }
+    if (standard(StandardDimension::ScanAngleRank))
+    {
+        expression = "(double)__double2float_rn(__dmul_rn("
+                     "(double)jitLoadLeSigned16(record + 18), " +
+                     hexDouble(0.006) + "))";
+        return true;
+    }
+    if (standard(StandardDimension::ReturnNumber))
+    {
+        expression = "(double)(record[14] & 0x0fU)";
+        return true;
+    }
+    if (standard(StandardDimension::NumberOfReturns))
+    {
+        expression = "(double)((record[14] >> 4U) & 0x0fU)";
+        return true;
+    }
+    if (standard(StandardDimension::Synthetic))
+    {
+        expression = "(double)(record[15] & 0x01U)";
+        return true;
+    }
+    if (standard(StandardDimension::KeyPoint))
+    {
+        expression = "(double)((record[15] >> 1U) & 0x01U)";
+        return true;
+    }
+    if (standard(StandardDimension::Withheld))
+    {
+        expression = "(double)((record[15] >> 2U) & 0x01U)";
+        return true;
+    }
+    if (standard(StandardDimension::Overlap))
+    {
+        expression = "(double)((record[15] >> 3U) & 0x01U)";
+        return true;
+    }
+    if (standard(StandardDimension::ScanChannel))
+    {
+        expression = "(double)((record[15] >> 4U) & 0x03U)";
+        return true;
+    }
+    if (standard(StandardDimension::ScanDirectionFlag))
+    {
+        expression = "(double)((record[15] >> 6U) & 0x01U)";
+        return true;
+    }
+    if (standard(StandardDimension::EdgeOfFlightLine))
+    {
+        expression = "(double)((record[15] >> 7U) & 0x01U)";
+        return true;
+    }
+    if (standard(StandardDimension::Classification))
+    {
+        expression = "(double)record[16]";
+        return true;
+    }
+    if (standard(StandardDimension::UserData))
+    {
+        expression = "(double)record[17]";
+        return true;
+    }
+    return false;
+}
+
+// Mirrors packCanonicalValue for one dimension with literal offsets.
+bool jitPackStatement(std::uint32_t id, const std::string& value,
+                      std::string& statement)
+{
+    const auto standard = [&](StandardDimension dimension)
+    { return id == standardId(dimension); };
+    const auto le16 = [&](unsigned offset)
+    {
+        statement = "jitStoreLe16(record + " + std::to_string(offset) +
+                    ", (unsigned short)" + value + ");";
+        return true;
+    };
+    if (standard(StandardDimension::Intensity))
+        return le16(12U);
+    if (standard(StandardDimension::PointSourceId))
+        return le16(20U);
+    if (standard(StandardDimension::Red))
+        return le16(30U);
+    if (standard(StandardDimension::Green))
+        return le16(32U);
+    if (standard(StandardDimension::Blue))
+        return le16(34U);
+    if (standard(StandardDimension::GpsTime))
+    {
+        statement = "jitStoreLeDouble(record + 22, " + value + ");";
+        return true;
+    }
+    const std::string byte = "((unsigned char)" + value + ")";
+    if (standard(StandardDimension::ReturnNumber))
+    {
+        statement = "record[14] = (unsigned char)((record[14] & 0xf0U) | (" +
+                    byte + " & 0x0fU));";
+        return true;
+    }
+    if (standard(StandardDimension::NumberOfReturns))
+    {
+        statement = "record[14] = (unsigned char)((record[14] & 0x0fU) | ((" +
+                    byte + " & 0x0fU) << 4U));";
+        return true;
+    }
+    if (standard(StandardDimension::Classification))
+    {
+        statement = "record[16] = " + byte + ";";
+        return true;
+    }
+    if (standard(StandardDimension::UserData))
+    {
+        statement = "record[17] = " + byte + ";";
+        return true;
+    }
+    unsigned shift = 0;
+    unsigned mask = 0x01U;
+    if (standard(StandardDimension::Synthetic))
+        shift = 0;
+    else if (standard(StandardDimension::KeyPoint))
+        shift = 1;
+    else if (standard(StandardDimension::Withheld))
+        shift = 2;
+    else if (standard(StandardDimension::Overlap))
+        shift = 3;
+    else if (standard(StandardDimension::ScanChannel))
+    {
+        shift = 4;
+        mask = 3;
+    }
+    else if (standard(StandardDimension::ScanDirectionFlag))
+        shift = 6;
+    else if (standard(StandardDimension::EdgeOfFlightLine))
+        shift = 7;
+    else
+        return false;
+    const unsigned shifted = mask << shift;
+    statement = "record[15] = (unsigned char)((record[15] & " +
+                std::to_string(0xffU & ~shifted) + "U) | ((" + byte + " & " +
+                std::to_string(mask) + "U) << " + std::to_string(shift) +
+                "U));";
+    return true;
+}
+
+bool jitExpression(const FusedPointProgram& program, std::uint16_t begin,
+                   std::uint16_t count, std::string& body, int& temporary,
+                   std::string& result)
+{
+    std::vector<std::string> stack;
+    const auto temp = [&](const std::string& expression)
+    {
+        const std::string name = "t" + std::to_string(temporary++);
+        body += "        const double " + name + " = " + expression + ";\n";
+        stack.push_back(name);
+    };
+    const auto binary = [&](const std::string& expression)
+    {
+        if (stack.size() < 2U)
+            return false;
+        const std::string b = stack.back();
+        stack.pop_back();
+        const std::string a = stack.back();
+        stack.pop_back();
+        std::string text = expression;
+        std::size_t position;
+        while ((position = text.find("$A")) != std::string::npos)
+            text.replace(position, 2, a);
+        while ((position = text.find("$B")) != std::string::npos)
+            text.replace(position, 2, b);
+        temp(text);
+        return true;
+    };
+    const auto unary = [&](const std::string& expression)
+    {
+        if (stack.empty())
+            return false;
+        const std::string a = stack.back();
+        stack.pop_back();
+        std::string text = expression;
+        std::size_t position;
+        while ((position = text.find("$A")) != std::string::npos)
+            text.replace(position, 2, a);
+        temp(text);
+        return true;
+    };
+    for (std::uint16_t index = 0; index < count; ++index)
+    {
+        const FusedInstruction& instruction =
+            program.instructions[begin + index];
+        bool ok = true;
+        switch (instruction.op)
+        {
+        case ExpressionOp::PushConstant:
+            temp(hexDouble(instruction.immediate));
+            break;
+        case ExpressionOp::PushFalse:
+            temp("0.0");
+            break;
+        case ExpressionOp::PushTrue:
+            temp("1.0");
+            break;
+        case ExpressionOp::LoadDimension:
+            stack.push_back("v" + std::to_string(instruction.dimension));
+            break;
+        case ExpressionOp::Add:
+            ok = binary("__dadd_rn($A, $B)");
+            break;
+        case ExpressionOp::Subtract:
+            ok = binary("__dsub_rn($A, $B)");
+            break;
+        case ExpressionOp::Multiply:
+            ok = binary("__dmul_rn($A, $B)");
+            break;
+        case ExpressionOp::Divide:
+            ok = binary("($B == 0.0 ? jitQuietNan() : __ddiv_rn($A, $B))");
+            break;
+        case ExpressionOp::Negative:
+            ok = unary("__longlong_as_double((long long)(((unsigned long "
+                       "long)__double_as_longlong($A)) ^ "
+                       "0x8000000000000000ULL))");
+            break;
+        case ExpressionOp::Equal:
+            ok = binary("(double)($A == $B)");
+            break;
+        case ExpressionOp::NotEqual:
+            ok = binary("(double)($A != $B)");
+            break;
+        case ExpressionOp::Greater:
+            ok = binary("(double)($A > $B)");
+            break;
+        case ExpressionOp::GreaterEqual:
+            ok = binary("(double)($A >= $B)");
+            break;
+        case ExpressionOp::Less:
+            ok = binary("(double)($A < $B)");
+            break;
+        case ExpressionOp::LessEqual:
+            ok = binary("(double)($A <= $B)");
+            break;
+        case ExpressionOp::LogicalNot:
+            ok = unary("(double)(!$A)");
+            break;
+        case ExpressionOp::LogicalAnd:
+            ok = binary("(double)($A != 0.0 && $B != 0.0)");
+            break;
+        case ExpressionOp::LogicalOr:
+            ok = binary("(double)($A != 0.0 || $B != 0.0)");
+            break;
+        case ExpressionOp::IsNan:
+            ok = unary("(double)(isnan($A))");
+            break;
+        case ExpressionOp::IsMaximum:
+            ok = unary("(double)($A == " + hexDouble(0x1.fffffffffffffp+1023) +
+                       ")");
+            break;
+        case ExpressionOp::IsMinimum:
+            ok = unary("(double)($A == " + hexDouble(-0x1.fffffffffffffp+1023) +
+                       ")");
+            break;
+        default:
+            return false;
+        }
+        if (!ok)
+            return false;
+    }
+    if (stack.size() != 1U)
+        return false;
+    result = stack.back();
+    return true;
+}
+
+std::optional<std::string>
+generateFusedKernelSource(const FusedPointProgram& program)
+{
+    std::string body;
+    int temporary = 0;
+    for (std::uint16_t index = 0; index < program.dimensionCount; ++index)
+    {
+        const FusedDimension& dimension = program.dimensions[index];
+        std::string initializer = "0.0";
+        if (dimension.decode && !jitDecodeExpression(dimension.id, initializer))
+            return std::nullopt;
+        body += "        double v" + std::to_string(index) + " = " +
+                initializer + ";\n";
+    }
+    for (std::uint16_t index = 0; index < program.assignmentCount; ++index)
+    {
+        const FusedAssignment& assignment = program.assignments[index];
+        if (!assignment.valueCount)
+            continue;
+        std::string apply = "true";
+        if (assignment.conditionCount)
+        {
+            std::string condition;
+            if (!jitExpression(program, assignment.conditionBegin,
+                               assignment.conditionCount, body, temporary,
+                               condition))
+                return std::nullopt;
+            apply = condition + " != 0.0";
+        }
+        std::string value;
+        if (!jitExpression(program, assignment.valueBegin,
+                           assignment.valueCount, body, temporary, value))
+            return std::nullopt;
+        const FusedDimension& destination =
+            program.dimensions[assignment.destination];
+        const std::string slot = "v" + std::to_string(assignment.destination);
+        double lowest = 0.0;
+        double maximum = 0.0;
+        if (const char* ctype = jitCType(destination.type);
+            ctype && jitIntegralRange(destination.type, lowest, maximum))
+        {
+            body += "        { const double r = jitSymmetricRound(" + value +
+                    "); if ((" + apply + ") && r >= " + hexDouble(lowest) +
+                    " && r <= " + hexDouble(maximum) + ") " + slot +
+                    " = (double)(" + ctype + ")r; }\n";
+        }
+        else if (destination.type == DimensionType::Float)
+            body += "        if ((" + apply + ") && (isnan(" + value +
+                    ") || (" + value + " >= " + hexDouble(-0x1.fffffep+127) +
+                    " && " + value + " <= " + hexDouble(0x1.fffffep+127) +
+                    "))) " + slot + " = (double)__double2float_rn(" + value +
+                    ");\n";
+        else if (destination.type == DimensionType::Double)
+            body +=
+                "        if (" + apply + ") " + slot + " = " + value + ";\n";
+        else
+            return std::nullopt;
+    }
+    for (std::uint16_t index = 0; index < program.dimensionCount; ++index)
+    {
+        const FusedDimension& dimension = program.dimensions[index];
+        if (!dimension.pack)
+            continue;
+        std::string statement;
+        if (!jitPackStatement(dimension.id, "v" + std::to_string(index),
+                              statement))
+            return std::nullopt;
+        body += "        " + statement + "\n";
+    }
+
+    std::string source = R"(
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
+typedef unsigned long long u64; typedef long long s64;
+struct JitSummary { int minimum[3]; int maximum[3]; u64 returns[15]; };
+__device__ __forceinline__ u16 jitLoadLe16(const u8* b)
+{ return (u16)((u32)b[0] | ((u32)b[1] << 8U)); }
+__device__ __forceinline__ short jitLoadLeSigned16(const u8* b)
+{ u16 v = jitLoadLe16(b); return v <= 0x7fffU ? (short)v
+      : (short)(-1 - (int)(0xffffU - v)); }
+__device__ __forceinline__ int jitLoadLe32(const u8* b)
+{ u32 v = (u32)b[0] | ((u32)b[1] << 8U) | ((u32)b[2] << 16U)
+      | ((u32)b[3] << 24U);
+  return v <= 0x7fffffffU ? (int)v : -1 - (int)(0xffffffffU - v); }
+__device__ __forceinline__ double jitLoadLeDouble(const u8* b)
+{ u64 bits = 0;
+  for (unsigned s = 0; s < 64U; s += 8U) bits |= (u64)b[s / 8U] << s;
+  return __longlong_as_double((s64)bits); }
+__device__ __forceinline__ void jitStoreLe16(u8* b, u16 v)
+{ b[0] = (u8)v; b[1] = (u8)(v >> 8U); }
+__device__ __forceinline__ void jitStoreLeDouble(u8* b, double v)
+{ u64 bits = (u64)__double_as_longlong(v);
+  for (unsigned s = 0; s < 64U; s += 8U) b[s / 8U] = (u8)(bits >> s); }
+__device__ __forceinline__ double jitQuietNan()
+{ return __longlong_as_double(0x7ff8000000000000LL); }
+__device__ __forceinline__ double jitSymmetricRound(double v)
+{ return v > 0.0 ? floor(v + 0.5) : ceil(v - 0.5); }
+__device__ void jitBlockCopy(u8* d, const u8* s, u64 bytes)
+{
+    unsigned long long a = ((unsigned long long)(size_t)d) |
+                           ((unsigned long long)(size_t)s) | bytes;
+    if ((a & 15U) == 0U)
+    {
+        const uint4* in = (const uint4*)s; uint4* out = (uint4*)d;
+        u64 quads = bytes / 16U;
+        for (u64 q = threadIdx.x; q < quads; q += blockDim.x) out[q] = in[q];
+        return;
+    }
+    if ((a & 3U) == 0U)
+    {
+        const u32* in = (const u32*)s; u32* out = (u32*)d;
+        u64 words = bytes / 4U;
+        for (u64 w = threadIdx.x; w < words; w += blockDim.x) out[w] = in[w];
+        return;
+    }
+    for (u64 i = threadIdx.x; i < bytes; i += blockDim.x) d[i] = s[i];
+}
+extern "C" __global__ void __launch_bounds__(256, 5) pdgJitFusedKernel(
+    const u8* input, u64 pointCount, u8* output, JitSummary* summary)
+{
+    __shared__ int sharedMinimum[3];
+    __shared__ int sharedMaximum[3];
+    __shared__ u64 sharedReturns[15];
+    extern __shared__ u8 staged[];
+    if (threadIdx.x < 3U)
+    { sharedMinimum[threadIdx.x] = 0x7fffffff;
+      sharedMaximum[threadIdx.x] = -0x7fffffff - 1; }
+    if (threadIdx.x < 15U) sharedReturns[threadIdx.x] = 0ULL;
+    const u64 blockPoints = blockDim.x;
+    for (u64 base = (u64)blockIdx.x * blockPoints; base < pointCount;
+         base += (u64)gridDim.x * blockPoints)
+    {
+        const u64 count = pointCount - base < blockPoints
+                              ? pointCount - base : blockPoints;
+        jitBlockCopy(staged, input + base * 36U, count * 36U);
+        __syncthreads();
+        if (threadIdx.x < count)
+        {
+            u8* record = staged + (u64)threadIdx.x * 36U;
+%BODY%
+            const int px = jitLoadLe32(record);
+            const int py = jitLoadLe32(record + 4);
+            const int pz = jitLoadLe32(record + 8);
+            atomicMin(sharedMinimum, px);
+            atomicMin(sharedMinimum + 1, py);
+            atomicMin(sharedMinimum + 2, pz);
+            atomicMax(sharedMaximum, px);
+            atomicMax(sharedMaximum + 1, py);
+            atomicMax(sharedMaximum + 2, pz);
+            const u8 returnNumber = record[14] & 0x0fU;
+            if (returnNumber >= 1U && returnNumber <= 15U)
+                atomicAdd(sharedReturns + returnNumber - 1U, 1ULL);
+        }
+        __syncthreads();
+        jitBlockCopy(output + base * 36U, staged, count * 36U);
+        __syncthreads();
+    }
+    if (threadIdx.x < 3U && sharedMinimum[threadIdx.x] != 0x7fffffff)
+        atomicMin(summary->minimum + threadIdx.x, sharedMinimum[threadIdx.x]);
+    if (threadIdx.x < 3U && sharedMaximum[threadIdx.x] != -0x7fffffff - 1)
+        atomicMax(summary->maximum + threadIdx.x, sharedMaximum[threadIdx.x]);
+    if (threadIdx.x < 15U && sharedReturns[threadIdx.x])
+        atomicAdd(summary->returns + threadIdx.x, sharedReturns[threadIdx.x]);
+}
+)";
+    const std::string token = "%BODY%";
+    source.replace(source.find(token), token.size(), body);
+    return source;
+}
+
+// One compiled specialization per generated source; a failed compilation is
+// cached as null so the interpreter fallback is chosen without retrying.
+CUfunction jitFusedKernel(const FusedPointProgram& program,
+                          std::uint8_t inputFormat, std::size_t inputStride)
+{
+    if ((inputFormat != 7U && inputFormat != 8U) ||
+        inputStride != OutputPointBytes || std::getenv("PDG_DISABLE_FUSED_JIT"))
+        return nullptr;
+    const std::optional<std::string> source =
+        generateFusedKernelSource(program);
+    if (!source)
+        return nullptr;
+    static std::mutex mutex;
+    static std::map<std::size_t, CUfunction> cache;
+    const std::size_t key = std::hash<std::string>{}(*source);
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto existing = cache.find(key);
+    if (existing != cache.end())
+        return existing->second;
+    const auto fail = [&]() -> CUfunction
+    {
+        cache.emplace(key, nullptr);
+        return nullptr;
+    };
+    int device = 0;
+    int major = 0;
+    int minor = 0;
+    if (cudaGetDevice(&device) != cudaSuccess ||
+        cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor,
+                               device) != cudaSuccess ||
+        cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor,
+                               device) != cudaSuccess)
+        return fail();
+    nvrtcProgram compiled = nullptr;
+    if (nvrtcCreateProgram(&compiled, source->c_str(), "pdg_jit_fused.cu", 0,
+                           nullptr, nullptr) != NVRTC_SUCCESS)
+        return fail();
+    const std::string architecture = "--gpu-architecture=compute_" +
+                                     std::to_string(major) +
+                                     std::to_string(minor);
+    const char* options[] = {architecture.c_str(), "--std=c++17"};
+    const bool built =
+        nvrtcCompileProgram(compiled, 2, options) == NVRTC_SUCCESS;
+    std::string ptx;
+    if (built)
+    {
+        std::size_t bytes = 0;
+        if (nvrtcGetPTXSize(compiled, &bytes) == NVRTC_SUCCESS && bytes)
+        {
+            ptx.resize(bytes);
+            if (nvrtcGetPTX(compiled, ptx.data()) != NVRTC_SUCCESS)
+                ptx.clear();
+        }
+    }
+    nvrtcDestroyProgram(&compiled);
+    if (ptx.empty())
+        return fail();
+    CUmodule module = nullptr;
+    CUfunction function = nullptr;
+    if (cuModuleLoadData(&module, ptx.c_str()) != CUDA_SUCCESS)
+        return fail();
+    if (cuModuleGetFunction(&function, module, "pdgJitFusedKernel") !=
+        CUDA_SUCCESS)
+    {
+        cuModuleUnload(module);
+        return fail();
+    }
+    (void)cuFuncSetAttribute(
+        function, CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT, 100);
+    cache.emplace(key, function);
+    return function;
+}
+
+} // unnamed namespace
+
 std::optional<FusedPointProgram>
 makeFusedPointProgram(const AssignProgram& source,
                       const DimensionRegistry& dimensions)
@@ -1724,7 +2369,29 @@ TiledSchedule translateDefaultCudaIntoImpl(
         const bool staged = stagedSharedBytes <= 48U * 1024U;
         if (fusedProgram)
         {
-            if (staged)
+            const CUfunction jit = jitFusedKernel(
+                *fusedProgram, input.header().pointFormat, inputStride);
+            if (std::getenv("PDG_REQUIRE_FUSED_JIT") && !jit)
+                throw std::runtime_error(
+                    "required fused-program specialization was unavailable");
+            if (jit)
+            {
+                const void* jitInput = lane.deviceInput->data();
+                void* jitOutput = lane.deviceOutput->data();
+                void* jitSummary = lane.deviceSummary->data();
+                unsigned long long jitCount = chunkCount;
+                void* jitParameters[] = {&jitInput, &jitCount, &jitOutput,
+                                         &jitSummary};
+                if (cuLaunchKernel(jit,
+                                   static_cast<unsigned>(gridSize(chunkCount)),
+                                   1U, 1U, StagedBlockSize, 1U, 1U,
+                                   static_cast<unsigned>(stagedSharedBytes),
+                                   reinterpret_cast<CUstream>(lane.stream),
+                                   jitParameters, nullptr) != CUDA_SUCCESS)
+                    throw std::runtime_error(
+                        "fused-program specialization launch failed");
+            }
+            else if (staged)
                 fusedTranslatePointProgramStagedKernel<<<
                     gridSize(chunkCount), StagedBlockSize, stagedSharedBytes,
                     lane.stream>>>(
