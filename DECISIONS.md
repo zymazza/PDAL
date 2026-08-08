@@ -3089,3 +3089,60 @@ their historical text.
   targeting coalesced record staging, or a spec-level revision of the
   criterion against the measured end-to-end reality — change scope and
   are escalated rather than decided here. P1.5 remains open on E1 alone.
+
+## D0070 — Staged fused-chain kernels: E1 measured to its interpreter floor
+
+- Date: 2026-08-08
+- Status: accepted kernel-optimization slice; E1 remains open at a
+  measured, attributed gap
+- Decision: The direct LAS translate kernels stage each block's contiguous
+  packed-record span through shared memory with coalesced vectorized
+  copies; formats 7 and 8 with a packed 36-byte stride mutate their staged
+  input in place (the canonical record is byte-identical) and skip both
+  the output staging span and the per-point record move. Point summaries
+  aggregate per block in shared memory — integer minimum/maximum and
+  counter addition are commutative and associative, so one merge per block
+  is exactly the per-point global atomics' value. The fused expression
+  interpreter keeps its top two stack elements and all eight dimension
+  values in registers (a switch-indexed value file), evaluates conditions
+  and values uniformly with a predicated store, and walks its instruction
+  stream by pointer. The unstaged kernels remain the fallback for record
+  strides whose staging exceeds the shared budget, and
+  `__launch_bounds__(256, 5)` with the maximum shared-memory carveout
+  fixes the occupancy/spill trade measured best on SM 89.
+- Measured progression on the 8.4M-point device-resident chunk
+  (`fusedTranslatePointProgramStagedKernel`, reports under
+  `build/benchmarks/ncu-e1-*.ncu-rep`): 11.77 ms at 5.4% of DRAM peak
+  (L1-transaction-bound baseline) → 6.43 ms at 9.5% (staging; then
+  latency-bound on per-point global atomics) → 1.68 ms at 36.8%
+  (block-local summaries; then local-memory-bound on interpreter spill:
+  5.9 GB of local sectors against 604 MB of data) → 1.49 ms at 39.2%
+  (register interpreter state; local traffic eliminated) → 1.13 ms at
+  52.4% (occupancy tuning). Net 10.4x kernel improvement, byte-exact
+  throughout.
+- E1 disposition: the ≥70% DRAM-roofline exit remains unmet. The
+  remaining 1.34x is measured, not assumed: the kernel issues ~80 warp
+  instructions per point, and at the SM 89 issue ceiling that instruction
+  volume alone floors the kernel at ~0.86 ms — exactly the 70% line — so
+  every real inefficiency lands below it. The cost is the interpreted
+  expression VM's dispatch and bookkeeping; closing E1 requires
+  compiling fused programs to specialized straight-line kernels (a JIT or
+  ahead-of-time program-specialization slice), which is new scope and is
+  escalated rather than begun unilaterally.
+- Evidence: host tree 332/332; full CUDA suite green; four Compute
+  Sanitizer tools clean over the LAS/fused/translate tests; all eight
+  GPU gates pass in one serial run (968.5 s). Re-run B2 lanes over the
+  optimized kernels are byte-exact and slightly ahead end-to-end —
+  direct fused control 19.721x (B0014: 19.231x), fused-endpoint
+  expression 18.166x (B0014: 18.038x) — confirming the pipeline class
+  stays storage/PCIe-bound end-to-end:
+  `build/benchmarks/staged-assign-ferry-fused-22m-55573582d.json`
+  (336078fa7d2a784ba0fc04096cc5389049b81cdd53de1eba9818e508494c01a1),
+  `build/benchmarks/staged-resident-expression-22m-55573582d.json`
+  (0f0329a9b843128ac1064402e936627b9d43856363c08eebdb6b93ad01acf165).
+- Consequences: every P1.5 validation load, benchmark class, and exit
+  except E1 is satisfied with recorded evidence. E1's residual is now a
+  precise engineering statement with two dispositions — a
+  program-specialization slice, or a spec-level revision against the
+  measured end-to-end reality — and P1.5 remains open on that single
+  decision.

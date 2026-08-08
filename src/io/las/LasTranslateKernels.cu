@@ -36,6 +36,10 @@ constexpr std::size_t OutputHeaderBytes = 375;
 constexpr std::size_t OutputPointBytes = 36;
 constexpr double OutputScale = 0.01;
 constexpr int BlockSize = 256;
+// The staged translate kernels use wider blocks: per-point work is short, so
+// amortizing the stage barriers over more points wins as long as the staging
+// spans stay inside the default dynamic shared budget.
+constexpr int StagedBlockSize = 256;
 constexpr std::size_t MaximumFusedDimensions = 8;
 constexpr std::size_t MaximumFusedAssignments = 8;
 constexpr std::size_t MaximumFusedInstructions = 96;
@@ -445,110 +449,170 @@ __device__ double quietNan()
     return __longlong_as_double(0x7ff8000000000000LL);
 }
 
+// Register-backed value file for the eight fused dimensions. Dynamic
+// indexing through the switch keeps every slot in registers instead of
+// spilled local memory, which the profiler showed dominating L2 traffic.
+struct FusedValueFile
+{
+    double v0, v1, v2, v3, v4, v5, v6, v7;
+
+    __device__ double get(std::size_t index) const
+    {
+        switch (index)
+        {
+        case 0:
+            return v0;
+        case 1:
+            return v1;
+        case 2:
+            return v2;
+        case 3:
+            return v3;
+        case 4:
+            return v4;
+        case 5:
+            return v5;
+        case 6:
+            return v6;
+        default:
+            return v7;
+        }
+    }
+
+    __device__ void set(std::size_t index, double value)
+    {
+        switch (index)
+        {
+        case 0:
+            v0 = value;
+            break;
+        case 1:
+            v1 = value;
+            break;
+        case 2:
+            v2 = value;
+            break;
+        case 3:
+            v3 = value;
+            break;
+        case 4:
+            v4 = value;
+            break;
+        case 5:
+            v5 = value;
+            break;
+        case 6:
+            v6 = value;
+            break;
+        default:
+            v7 = value;
+            break;
+        }
+    }
+};
+
+// Stack interpreter with the top two elements cached in registers, so an
+// expression whose depth never exceeds two touches no local memory at all;
+// deeper expressions spill only their third-and-below elements.
 __device__ double evaluateFused(const FusedPointProgram& program,
                                 std::uint16_t begin, std::uint16_t count,
-                                const double* values,
-                                double (&stack)[MaximumFusedStackDepth])
+                                const FusedValueFile& values)
 {
-    std::size_t size = 0;
-    const std::size_t end = static_cast<std::size_t>(begin) + count;
-    for (std::size_t position = begin; position < end; ++position)
+    // Two scratch slots in front of the live spill area make the spill store
+    // and reload unconditional: at logical depths below three they land in
+    // (or read from) the scratch slots, whose values are never consumed.
+    double spillStorage[MaximumFusedStackDepth + 2U];
+    double* spill = spillStorage + 2U;
+    double top = 0.0;
+    double next = 0.0;
+    std::uint32_t size = 0;
+    const auto push = [&](double value)
     {
-        const FusedInstruction& instruction = program.instructions[position];
+        spill[static_cast<std::int32_t>(size) - 2] = next;
+        next = top;
+        top = value;
+        ++size;
+    };
+    const auto reduce = [&](double value)
+    {
+        top = value;
+        --size;
+        next = spill[static_cast<std::int32_t>(size) - 2];
+    };
+    const FusedInstruction* instructionCursor = program.instructions + begin;
+    for (std::uint32_t position = 0; position < count;
+         ++position, ++instructionCursor)
+    {
+        const FusedInstruction& instruction = *instructionCursor;
         switch (instruction.op)
         {
         case ExpressionOp::PushConstant:
-            stack[size++] = instruction.immediate;
+            push(instruction.immediate);
             break;
         case ExpressionOp::PushFalse:
-            stack[size++] = 0.0;
+            push(0.0);
             break;
         case ExpressionOp::PushTrue:
-            stack[size++] = 1.0;
+            push(1.0);
             break;
         case ExpressionOp::LoadDimension:
-            stack[size++] = values[instruction.dimension];
+            push(values.get(instruction.dimension));
             break;
         case ExpressionOp::Add:
-            stack[size - 2U] = __dadd_rn(stack[size - 2U], stack[size - 1U]);
-            --size;
+            reduce(__dadd_rn(next, top));
             break;
         case ExpressionOp::Subtract:
-            stack[size - 2U] = __dsub_rn(stack[size - 2U], stack[size - 1U]);
-            --size;
+            reduce(__dsub_rn(next, top));
             break;
         case ExpressionOp::Multiply:
-            stack[size - 2U] = __dmul_rn(stack[size - 2U], stack[size - 1U]);
-            --size;
+            reduce(__dmul_rn(next, top));
             break;
         case ExpressionOp::Divide:
-            stack[size - 2U] =
-                stack[size - 1U] == 0.0
-                    ? quietNan()
-                    : __ddiv_rn(stack[size - 2U], stack[size - 1U]);
-            --size;
+            reduce(top == 0.0 ? quietNan() : __ddiv_rn(next, top));
             break;
         case ExpressionOp::Negative:
         {
-            const auto bits = static_cast<unsigned long long>(
-                __double_as_longlong(stack[size - 1U]));
-            stack[size - 1U] = __longlong_as_double(
+            const auto bits =
+                static_cast<unsigned long long>(__double_as_longlong(top));
+            top = __longlong_as_double(
                 static_cast<long long>(bits ^ 0x8000000000000000ULL));
             break;
         }
         case ExpressionOp::Equal:
-            stack[size - 2U] =
-                static_cast<double>(stack[size - 2U] == stack[size - 1U]);
-            --size;
+            reduce(static_cast<double>(next == top));
             break;
         case ExpressionOp::NotEqual:
-            stack[size - 2U] =
-                static_cast<double>(stack[size - 2U] != stack[size - 1U]);
-            --size;
+            reduce(static_cast<double>(next != top));
             break;
         case ExpressionOp::Greater:
-            stack[size - 2U] =
-                static_cast<double>(stack[size - 2U] > stack[size - 1U]);
-            --size;
+            reduce(static_cast<double>(next > top));
             break;
         case ExpressionOp::GreaterEqual:
-            stack[size - 2U] =
-                static_cast<double>(stack[size - 2U] >= stack[size - 1U]);
-            --size;
+            reduce(static_cast<double>(next >= top));
             break;
         case ExpressionOp::Less:
-            stack[size - 2U] =
-                static_cast<double>(stack[size - 2U] < stack[size - 1U]);
-            --size;
+            reduce(static_cast<double>(next < top));
             break;
         case ExpressionOp::LessEqual:
-            stack[size - 2U] =
-                static_cast<double>(stack[size - 2U] <= stack[size - 1U]);
-            --size;
+            reduce(static_cast<double>(next <= top));
             break;
         case ExpressionOp::LogicalNot:
-            stack[size - 1U] = static_cast<double>(!stack[size - 1U]);
+            top = static_cast<double>(!top);
             break;
         case ExpressionOp::LogicalAnd:
-            stack[size - 2U] = static_cast<double>(stack[size - 2U] != 0.0 &&
-                                                   stack[size - 1U] != 0.0);
-            --size;
+            reduce(static_cast<double>(next != 0.0 && top != 0.0));
             break;
         case ExpressionOp::LogicalOr:
-            stack[size - 2U] = static_cast<double>(stack[size - 2U] != 0.0 ||
-                                                   stack[size - 1U] != 0.0);
-            --size;
+            reduce(static_cast<double>(next != 0.0 || top != 0.0));
             break;
         case ExpressionOp::IsNan:
-            stack[size - 1U] = static_cast<double>(isnan(stack[size - 1U]));
+            top = static_cast<double>(isnan(top));
             break;
         case ExpressionOp::IsMaximum:
-            stack[size - 1U] = static_cast<double>(stack[size - 1U] ==
-                                                   0x1.fffffffffffffp+1023);
+            top = static_cast<double>(top == 0x1.fffffffffffffp+1023);
             break;
         case ExpressionOp::IsMinimum:
-            stack[size - 1U] = static_cast<double>(stack[size - 1U] ==
-                                                   -0x1.fffffffffffffp+1023);
+            top = static_cast<double>(top == -0x1.fffffffffffffp+1023);
             break;
         case ExpressionOp::Floor:
         case ExpressionOp::Ceil:
@@ -574,7 +638,7 @@ __device__ double evaluateFused(const FusedPointProgram& program,
             return quietNan();
         }
     }
-    return size == 1U ? stack[0] : quietNan();
+    return size == 1U ? top : quietNan();
 }
 
 template <std::size_t Length>
@@ -685,6 +749,216 @@ __device__ void summarizeCanonicalPoint(const std::uint8_t* record,
         atomicAdd(summary->returns + returnNumber - 1U, 1ULL);
 }
 
+__device__ void applyFusedPointProgram(std::uint8_t* record,
+                                       FusedPointProgram& program)
+{
+    FusedValueFile values{};
+    for (std::size_t index = 0; index < program.dimensionCount; ++index)
+    {
+        const FusedDimension& dimension = program.dimensions[index];
+        if (dimension.decode)
+            values.set(index, decodeCanonicalValue(record, dimension.id));
+        else if (dimension.initializeZero)
+            values.set(index, 0.0);
+    }
+
+    for (std::size_t index = 0; index < program.assignmentCount; ++index)
+    {
+        const FusedAssignment& assignment = program.assignments[index];
+        if (!assignment.valueCount)
+            continue;
+        // Evaluate the condition and the value unconditionally and predicate
+        // only the store: the evaluator is pure, so discarded values cannot
+        // change results, and the uniform instruction stream avoids
+        // divergent serialization between passing and failing lanes.
+        const bool apply =
+            !assignment.conditionCount ||
+            evaluateFused(program, assignment.conditionBegin,
+                          assignment.conditionCount, values) != 0.0;
+        const double value = evaluateFused(program, assignment.valueBegin,
+                                           assignment.valueCount, values);
+        if (apply)
+        {
+            FusedDimension& destination =
+                program.dimensions[assignment.destination];
+            double slot = values.get(assignment.destination);
+            storeFusedValue(slot, destination.type, value);
+            values.set(assignment.destination, slot);
+        }
+    }
+
+    for (std::size_t index = 0; index < program.dimensionCount; ++index)
+        if (program.dimensions[index].pack)
+            packCanonicalValue(record, program.dimensions[index].id,
+                               values.get(index));
+}
+
+// Cooperative block copy of one contiguous byte span. Threads move
+// consecutive 4-byte words when both pointers and the length share 4-byte
+// alignment and consecutive bytes otherwise; either shape keeps every warp
+// on one contiguous cache-line run, so global traffic stays coalesced.
+__device__ void blockCopyBytes(std::uint8_t* destination,
+                               const std::uint8_t* source, std::size_t bytes)
+{
+    const std::uintptr_t addresses =
+        reinterpret_cast<std::uintptr_t>(destination) |
+        reinterpret_cast<std::uintptr_t>(source) |
+        static_cast<std::uintptr_t>(bytes);
+    if ((addresses & 15U) == 0U)
+    {
+        const uint4* in = reinterpret_cast<const uint4*>(source);
+        uint4* out = reinterpret_cast<uint4*>(destination);
+        const std::size_t quads = bytes / 16U;
+#pragma unroll 4
+        for (std::size_t quad = threadIdx.x; quad < quads; quad += blockDim.x)
+            out[quad] = in[quad];
+        return;
+    }
+    if ((addresses & 3U) == 0U)
+    {
+        const std::uint32_t* in =
+            reinterpret_cast<const std::uint32_t*>(source);
+        std::uint32_t* out = reinterpret_cast<std::uint32_t*>(destination);
+        const std::size_t words = bytes / 4U;
+#pragma unroll 4
+        for (std::size_t word = threadIdx.x; word < words; word += blockDim.x)
+            out[word] = in[word];
+        return;
+    }
+    for (std::size_t byte = threadIdx.x; byte < bytes; byte += blockDim.x)
+        destination[byte] = source[byte];
+}
+
+// The packed input and output records of one block are contiguous global
+// spans, so the block stages them through shared memory with coalesced
+// copies and performs the byte-granular record translation in shared
+// storage. The legacy unstaged kernels remain the fallback for record
+// strides whose staging would exceed the shared-memory budget.
+// Block-local twin of summarizeCanonicalPoint. Integer minimum/maximum and
+// counter addition are commutative and associative, so aggregating per block
+// in shared memory and merging once per block into the global summary is
+// exactly the value the per-point global atomics would produce.
+__device__ void summarizeCanonicalPointShared(const std::uint8_t* record,
+                                              std::int32_t* sharedMinimum,
+                                              std::int32_t* sharedMaximum,
+                                              unsigned long long* sharedReturns)
+{
+    const std::int32_t x = loadLe32(record);
+    const std::int32_t y = loadLe32(record + 4);
+    const std::int32_t z = loadLe32(record + 8);
+    atomicMin(sharedMinimum, x);
+    atomicMin(sharedMinimum + 1, y);
+    atomicMin(sharedMinimum + 2, z);
+    atomicMax(sharedMaximum, x);
+    atomicMax(sharedMaximum + 1, y);
+    atomicMax(sharedMaximum + 2, z);
+    const std::uint8_t returnNumber = record[14] & 0x0fU;
+    if (returnNumber >= 1U && returnNumber <= 15U)
+        atomicAdd(sharedReturns + returnNumber - 1U, 1ULL);
+}
+
+template <bool Fused>
+__device__ void
+stagedTranslateBody(const std::uint8_t* input, std::size_t inputStride,
+                    std::uint8_t inputFormat, std::size_t pointCount,
+                    std::uint8_t* output, RawSummary* summary,
+                    FusedPointProgram* program)
+{
+    __shared__ std::int32_t sharedMinimum[3];
+    __shared__ std::int32_t sharedMaximum[3];
+    __shared__ unsigned long long sharedReturns[15];
+    extern __shared__ std::uint8_t staged[];
+    // Formats 7 and 8 with a packed 36-byte stride translate to an identical
+    // record, so the block mutates its staged input in place and skips both
+    // the output staging span and the per-point record copy.
+    const bool inPlace = (inputFormat == 7U || inputFormat == 8U) &&
+                         inputStride == OutputPointBytes;
+    std::uint8_t* stagedInput = staged;
+    std::uint8_t* stagedOutput =
+        inPlace ? staged
+                : staged + static_cast<std::size_t>(blockDim.x) * inputStride;
+    constexpr std::int32_t SentinelMinimum = 0x7fffffff;
+    constexpr std::int32_t SentinelMaximum = -0x7fffffff - 1;
+    if (threadIdx.x < 3U)
+    {
+        sharedMinimum[threadIdx.x] = SentinelMinimum;
+        sharedMaximum[threadIdx.x] = SentinelMaximum;
+    }
+    if (threadIdx.x < 15U)
+        sharedReturns[threadIdx.x] = 0ULL;
+    const std::size_t blockPoints = blockDim.x;
+    for (std::size_t base = static_cast<std::size_t>(blockIdx.x) * blockPoints;
+         base < pointCount;
+         base += static_cast<std::size_t>(gridDim.x) * blockPoints)
+    {
+        const std::size_t count =
+            pointCount - base < blockPoints ? pointCount - base : blockPoints;
+        blockCopyBytes(stagedInput, input + base * inputStride,
+                       count * inputStride);
+        __syncthreads();
+        if (threadIdx.x < count)
+        {
+            std::uint8_t* record =
+                stagedOutput +
+                static_cast<std::size_t>(threadIdx.x) * OutputPointBytes;
+            const std::uint8_t* source =
+                stagedInput +
+                static_cast<std::size_t>(threadIdx.x) * inputStride;
+            // Formats 7 and 8 translate to a byte-identical 36-byte prefix
+            // (see translatePointFields): in place there is nothing to move,
+            // a wider stride moves word-wise, and other formats keep the
+            // field-wise translation.
+            if (inPlace)
+                ;
+            else if ((inputFormat == 7U || inputFormat == 8U) &&
+                     (inputStride & 3U) == 0U)
+            {
+                const std::uint32_t* in =
+                    reinterpret_cast<const std::uint32_t*>(source);
+                std::uint32_t* out = reinterpret_cast<std::uint32_t*>(record);
+#pragma unroll
+                for (int word = 0; word < 9; ++word)
+                    out[word] = in[word];
+            }
+            else
+                translatePointFields(source, inputFormat, record);
+            if constexpr (Fused)
+                applyFusedPointProgram(record, *program);
+            summarizeCanonicalPointShared(record, sharedMinimum, sharedMaximum,
+                                          sharedReturns);
+        }
+        __syncthreads();
+        blockCopyBytes(output + base * OutputPointBytes, stagedOutput,
+                       count * OutputPointBytes);
+        __syncthreads();
+    }
+    if (threadIdx.x < 3U && sharedMinimum[threadIdx.x] != SentinelMinimum)
+        atomicMin(summary->minimum + threadIdx.x, sharedMinimum[threadIdx.x]);
+    if (threadIdx.x < 3U && sharedMaximum[threadIdx.x] != SentinelMaximum)
+        atomicMax(summary->maximum + threadIdx.x, sharedMaximum[threadIdx.x]);
+    if (threadIdx.x < 15U && sharedReturns[threadIdx.x])
+        atomicAdd(summary->returns + threadIdx.x, sharedReturns[threadIdx.x]);
+}
+
+__global__ void __launch_bounds__(StagedBlockSize, 4)
+    translateStagedKernel(const std::uint8_t* input, std::size_t inputStride,
+                          std::uint8_t inputFormat, std::size_t pointCount,
+                          std::uint8_t* output, RawSummary* summary)
+{
+    stagedTranslateBody<false>(input, inputStride, inputFormat, pointCount,
+                               output, summary, nullptr);
+}
+
+__global__ void __launch_bounds__(StagedBlockSize, 5)
+    fusedTranslatePointProgramStagedKernel(
+        const std::uint8_t* input, std::size_t inputStride,
+        std::uint8_t inputFormat, std::size_t pointCount, std::uint8_t* output,
+        RawSummary* summary, FusedPointProgram program)
+{
+    stagedTranslateBody<true>(input, inputStride, inputFormat, pointCount,
+                              output, summary, &program);
+}
+
 __global__ void translateKernel(const std::uint8_t* input,
                                 std::size_t inputStride,
                                 std::uint8_t inputFormat,
@@ -718,40 +992,7 @@ __global__ void fusedTranslatePointProgramKernel(
     {
         std::uint8_t* record = output + point * OutputPointBytes;
         translatePointFields(input + point * inputStride, inputFormat, record);
-
-        double values[MaximumFusedDimensions]{};
-        for (std::size_t index = 0; index < program.dimensionCount; ++index)
-        {
-            const FusedDimension& dimension = program.dimensions[index];
-            if (dimension.decode)
-                values[index] = decodeCanonicalValue(record, dimension.id);
-            else if (dimension.initializeZero)
-                values[index] = 0.0;
-        }
-
-        double stack[MaximumFusedStackDepth];
-        for (std::size_t index = 0; index < program.assignmentCount; ++index)
-        {
-            const FusedAssignment& assignment = program.assignments[index];
-            if (!assignment.valueCount)
-                continue;
-            if (assignment.conditionCount &&
-                evaluateFused(program, assignment.conditionBegin,
-                              assignment.conditionCount, values, stack) == 0.0)
-                continue;
-            const double value =
-                evaluateFused(program, assignment.valueBegin,
-                              assignment.valueCount, values, stack);
-            FusedDimension& destination =
-                program.dimensions[assignment.destination];
-            storeFusedValue(values[assignment.destination], destination.type,
-                            value);
-        }
-
-        for (std::size_t index = 0; index < program.dimensionCount; ++index)
-            if (program.dimensions[index].pack)
-                packCanonicalValue(record, program.dimensions[index].id,
-                                   values[index]);
+        applyFusedPointProgram(record, program);
         summarizeCanonicalPoint(record, summary);
     }
 }
@@ -1432,6 +1673,23 @@ TiledSchedule translateDefaultCudaIntoImpl(
                         ? "pdg::las::fusedTranslateDefaultPointProgramCuda"
                     : program ? "pdg::las::translateDefaultPointProgramCuda"
                               : "pdg::las::translateDefaultCuda");
+    // Ask for the full shared-memory carveout so four staged blocks fit per
+    // SM; the attribute is a hint and a failure keeps the default carveout.
+    static const bool carveoutConfigured = []
+    {
+        (void)cudaFuncSetAttribute(
+            reinterpret_cast<const void*>(
+                &fusedTranslatePointProgramStagedKernel),
+            cudaFuncAttributePreferredSharedMemoryCarveout,
+            cudaSharedmemCarveoutMaxShared);
+        (void)cudaFuncSetAttribute(
+            reinterpret_cast<const void*>(&translateStagedKernel),
+            cudaFuncAttributePreferredSharedMemoryCarveout,
+            cudaSharedmemCarveoutMaxShared);
+        (void)cudaGetLastError();
+        return true;
+    }();
+    (void)carveoutConfigured;
     std::size_t sequence = 0;
     for (std::size_t first = 0; first < pointCount; first += chunkPoints)
     {
@@ -1454,25 +1712,53 @@ TiledSchedule translateDefaultCudaIntoImpl(
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             lane.deviceSummary->data(), lane.pinnedSummary->data(),
             sizeof(RawSummary), cudaMemcpyHostToDevice, lane.stream));
+        // Records stage through shared memory when one block's input and
+        // output spans fit the default dynamic budget; oversized strides
+        // keep the unstaged compatibility kernels.
+        const bool stagedInPlace = (input.header().pointFormat == 7U ||
+                                    input.header().pointFormat == 8U) &&
+                                   inputStride == OutputPointBytes;
+        const std::size_t stagedSharedBytes =
+            static_cast<std::size_t>(StagedBlockSize) *
+            (stagedInPlace ? OutputPointBytes : inputStride + OutputPointBytes);
+        const bool staged = stagedSharedBytes <= 48U * 1024U;
         if (fusedProgram)
         {
-            fusedTranslatePointProgramKernel<<<gridSize(chunkCount), BlockSize,
-                                               0, lane.stream>>>(
-                static_cast<const std::uint8_t*>(lane.deviceInput->data()),
-                inputStride, input.header().pointFormat, chunkCount,
-                static_cast<std::uint8_t*>(lane.deviceOutput->data()),
-                static_cast<RawSummary*>(lane.deviceSummary->data()),
-                *fusedProgram);
+            if (staged)
+                fusedTranslatePointProgramStagedKernel<<<
+                    gridSize(chunkCount), StagedBlockSize, stagedSharedBytes,
+                    lane.stream>>>(
+                    static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                    inputStride, input.header().pointFormat, chunkCount,
+                    static_cast<std::uint8_t*>(lane.deviceOutput->data()),
+                    static_cast<RawSummary*>(lane.deviceSummary->data()),
+                    *fusedProgram);
+            else
+                fusedTranslatePointProgramKernel<<<gridSize(chunkCount),
+                                                   BlockSize, 0, lane.stream>>>(
+                    static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                    inputStride, input.header().pointFormat, chunkCount,
+                    static_cast<std::uint8_t*>(lane.deviceOutput->data()),
+                    static_cast<RawSummary*>(lane.deviceSummary->data()),
+                    *fusedProgram);
             PDG_CUDA_CHECK(cudaGetLastError());
         }
         else
         {
-            translateKernel<<<gridSize(chunkCount), BlockSize, 0,
-                              lane.stream>>>(
-                static_cast<const std::uint8_t*>(lane.deviceInput->data()),
-                inputStride, input.header().pointFormat, chunkCount,
-                static_cast<std::uint8_t*>(lane.deviceOutput->data()),
-                static_cast<RawSummary*>(lane.deviceSummary->data()));
+            if (staged)
+                translateStagedKernel<<<gridSize(chunkCount), StagedBlockSize,
+                                        stagedSharedBytes, lane.stream>>>(
+                    static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                    inputStride, input.header().pointFormat, chunkCount,
+                    static_cast<std::uint8_t*>(lane.deviceOutput->data()),
+                    static_cast<RawSummary*>(lane.deviceSummary->data()));
+            else
+                translateKernel<<<gridSize(chunkCount), BlockSize, 0,
+                                  lane.stream>>>(
+                    static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                    inputStride, input.header().pointFormat, chunkCount,
+                    static_cast<std::uint8_t*>(lane.deviceOutput->data()),
+                    static_cast<RawSummary*>(lane.deviceSummary->data()));
             PDG_CUDA_CHECK(cudaGetLastError());
         }
         if (program && !fusedProgram)
@@ -1812,11 +2098,26 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
         hostToDeviceBytes = checkedAdd(
             hostToDeviceBytes, checkedAdd(inputBytes, sizeof(RawSummary), ""),
             "ordered CUDA H2D metric overflows size_t");
-        translateKernel<<<gridSize(chunkCount), BlockSize, 0, lane.stream>>>(
-            static_cast<const std::uint8_t*>(lane.deviceInput->data()),
-            inputStride, input.header().pointFormat, chunkCount,
-            static_cast<std::uint8_t*>(lane.deviceCanonical->data()),
-            static_cast<RawSummary*>(lane.deviceSummary->data()));
+        const bool stagedInPlace = (input.header().pointFormat == 7U ||
+                                    input.header().pointFormat == 8U) &&
+                                   inputStride == OutputPointBytes;
+        const std::size_t stagedSharedBytes =
+            static_cast<std::size_t>(StagedBlockSize) *
+            (stagedInPlace ? OutputPointBytes : inputStride + OutputPointBytes);
+        if (stagedSharedBytes <= 48U * 1024U)
+            translateStagedKernel<<<gridSize(chunkCount), StagedBlockSize,
+                                    stagedSharedBytes, lane.stream>>>(
+                static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                inputStride, input.header().pointFormat, chunkCount,
+                static_cast<std::uint8_t*>(lane.deviceCanonical->data()),
+                static_cast<RawSummary*>(lane.deviceSummary->data()));
+        else
+            translateKernel<<<gridSize(chunkCount), BlockSize, 0,
+                              lane.stream>>>(
+                static_cast<const std::uint8_t*>(lane.deviceInput->data()),
+                inputStride, input.header().pointFormat, chunkCount,
+                static_cast<std::uint8_t*>(lane.deviceCanonical->data()),
+                static_cast<RawSummary*>(lane.deviceSummary->data()));
         PDG_CUDA_CHECK(cudaGetLastError());
 
         PointBatch* active = lane.firstBatch.get();
@@ -1892,9 +2193,9 @@ std::uint64_t translateDefaultOrderedCudaToSinkImpl(
                 lane.pinnedOutput->data(), lane.deviceFiltered->data(),
                 active->size() * OutputPointBytes, cudaMemcpyDeviceToHost,
                 lane.stream));
-            deviceToHostBytes = checkedAdd(
-                deviceToHostBytes, active->size() * OutputPointBytes,
-                "ordered CUDA D2H metric overflows size_t");
+            deviceToHostBytes =
+                checkedAdd(deviceToHostBytes, active->size() * OutputPointBytes,
+                           "ordered CUDA D2H metric overflows size_t");
         }
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             lane.pinnedSummary->data(), lane.deviceSummary->data(),
@@ -1995,8 +2296,8 @@ std::uint64_t translateDefaultOrderedPointProgramCudaToSink(
     CudaTranslationMetrics* metrics, TiledSchedule* scheduleOut)
 {
     return translateDefaultOrderedCudaToSinkImpl(
-        input, metadata, program, dimensions, sink, chunkPoints,
-        schedulerLanes, memoryBudgetBytes, metrics, scheduleOut);
+        input, metadata, program, dimensions, sink, chunkPoints, schedulerLanes,
+        memoryBudgetBytes, metrics, scheduleOut);
 }
 
 } // namespace pdg::las
