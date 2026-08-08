@@ -623,9 +623,18 @@ Immediate next slice, test first:
    exactly. V7 and the direct terminal bridge remain the controls; the
    predicate compute residual is explicitly uncalibrated, so D4 stays open.
 
+B0012 records the first B2 exact end-to-end acceptance lanes for the
+resident interface on the hash-pinned 21,970,934-point fixture: 16.668x for
+the direct calibrated fused chain through the resident command, 1.254x for
+the generic executor's cardinality-changing expression region, and 0.885x
+for the four-crossing mixed randomize class, all byte-identical to pinned
+PDAL with per-run stats-based executor proof. The mixed-class deficit is the
+CPU-side full-record boundary packing surface that the D4 facts already
+predict.
+
 Next, complete V2 and V3 through the resident shared-index and shared-kNN
-interfaces, then V6, E1, E4, E6, E7, and B1/B2. No catalog-wide stage port
-may bypass this interface.
+interfaces, then V6, E1, E4, E6, E7, and B1/B2 for the remaining loads. No
+catalog-wide stage port may bypass this interface.
 
 ## P2 — Shared spatial engine and feature family
 

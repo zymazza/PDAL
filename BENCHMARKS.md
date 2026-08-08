@@ -944,3 +944,108 @@ raw reports; missing 0`.
 This satisfies E5 for the matrix frozen by D0050, not D4 as a whole. Production
 selection is unchanged. Executable region placement, V4 boundary reporting,
 and the process-level V7 host negative control remain open.
+
+## B0012 — P1.5 resident-executor exact end-to-end acceptance lanes
+
+- Recorded: 2026-08-08 01:44:22 UTC
+- Clean source checkpoint: `528a50132` (benchmark lanes) on the D0061
+  implementation checkpoint `a564faf18`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4, CPU governor `powersave`; exact
+  Release, GCC 16.1.1, real SM 89 code, `-O3 -DNDEBUG`
+- Protocol: one warmup and five measured samples per executable with
+  alternating oracle/candidate order and frozen wall time
+  (epoch 1,704,067,200). Every warmup and measured invocation compared exit
+  status, stdout, stderr, and the complete output artifact before its timing
+  was accepted. Every candidate run drove the diagnostic
+  `pdg resident PIPELINE --stats FILE` command and was additionally required
+  to prove, from its own stats file, device placement, the named executor,
+  and — for the generic executor — an accepted preflight and
+  `boundary_accounting_matches_prediction=true`. No scheduler, chunk, or
+  test-budget override was set.
+- Classification: all three rows are B2 exact end-to-end pipeline
+  measurements against the same-machine pinned PDAL oracle. They are the
+  first B2 records for the P1.5 resident interface: the direct row exercises
+  the calibrated B0005-class fused-LAS executor through the resident
+  command, and the two generic rows are the first end-to-end measurements of
+  the planner-owned resident PointView boundary executor. This entry
+  contains no B1 roofline or occupancy result, changes no production
+  default, and makes no automatic-selection claim.
+
+All three classes use the 790,953,999-byte LAS 1.4 format-7 input with
+21,970,934 points and SHA-256
+`2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`.
+
+### B2 direct calibrated terminal fused chain (control)
+
+Committed pipeline `bench/pipelines/assign-ferry-fused.json`; normalized
+pipeline SHA-256
+`1be50fff19e47dffdbc98cb079115ce8f04ff6c0908932881f5f9b007775d998`. The
+stats proof required `direct_fused_las`; the schedule ran 168 tiles of
+131,072 points on the fixed 2/2 lanes with 166 reuses.
+
+| Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL |
+| ---: | ---: | ---: |
+| 8.540268 s (8.533572–8.548826) | **0.512386 s** (0.471507–0.530819) | **16.668x** |
+
+Every artifact is 790,953,999 bytes with SHA-256
+`361ee2ef2e586430eb4ffa0ad4ab2c149e95b1a307c199f75047e4560bab72ef`. This
+matches B0010's 16.913x for the same executor through `pdg pipeline`,
+bounding the resident command's planning/stats overhead at roughly 6% of
+candidate wall time for this class.
+
+### B2 resident cardinality-changing expression region (V1 class)
+
+Committed pipeline `bench/pipelines/resident-expression.json`; normalized
+pipeline SHA-256
+`202b39ea7b0cb7af988be15d2ca3208189e7d974a94a6071fa2236274c9eabd8`. The
+stats proof required `planner_resident_boundary_batch` with an accepted
+preflight and exactly matched boundary accounting; the schedule reported the
+`ordered_point_program` class, 168 tiles on 2/2 lanes with 166 reuses, a
+21,233,664-byte predicted and 19,922,944-byte observed peak, and 14,671,481
+surviving output points.
+
+| Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL |
+| ---: | ---: | ---: |
+| 8.337126 s (8.320230–8.377151) | **6.649137 s** (6.529850–6.716257) | **1.254x** |
+
+Every artifact is 528,173,691 bytes with SHA-256
+`dbfa7d750af746c12548eee786000f83920e1b9bde07f9e1850e1857d6ad7f50`.
+
+### B2 resident mixed unsupported-stage boundary (V4 class)
+
+Committed pipeline `bench/pipelines/resident-randomize-mixed.json`;
+normalized pipeline SHA-256
+`19aca2e92502cb593f386a827ea83606bd8c4157edf82545616413c031a528df`. The
+stats proof required `planner_resident_boundary_batch` with an accepted
+preflight and exactly matched boundary accounting across all four planned
+crossings; both regions ran 168 tiles on 2/2 lanes with 166 reuses at the
+20,971,520-byte planned and observed peak.
+
+| Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL |
+| ---: | ---: | ---: |
+| 36.348041 s (35.950137–37.757902) | 41.048266 s (39.999075–41.284985) | 0.885x |
+
+Every artifact is 790,953,999 bytes with SHA-256
+`4b1b75ce51061024a84f121a027ddcdae687b907909c76a29d6a0029fcdd5483`.
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-direct-22m-528a50132.json`:
+  `7e918e4e1957cf7474a7b944374d821aed2bd27dea70f5437296a29928f0dc18`;
+- `build/benchmarks/resident-expression-22m-528a50132.json`:
+  `76b3fb3c3c3497fb2e29d94e6b2a4e214dd1497d7486e0288278a2e2ff7335bc`;
+- `build/benchmarks/resident-mixed-22m-528a50132.json`:
+  `101de7391fd17dcfb1eb164b5653a548c32b9475b5827c86165e298233db043b`.
+
+Interpretation, bounded to what was measured: the calibrated direct executor
+retains its order-of-magnitude win through the resident command. The generic
+PointView boundary executor wins its single-region expression class (1.254x)
+but loses the four-crossing mixed class (0.885x), where per-tile CPU-side
+`getPackedPoint` full-record packing and field-wise writeback on both sides
+of the host stage dominate. That deficit is exactly the transfer/packing
+surface the D4 boundary facts already predict, so these rows are the first
+executor-facing B2 acceptance data for closing D4 — not a stage verdict, not
+selector evidence, and not a change to any default. B1 roofline evidence,
+E1, E4, E6, E7, and the remaining validation loads stay open.
