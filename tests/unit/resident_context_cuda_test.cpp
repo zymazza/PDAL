@@ -510,6 +510,230 @@ TEST(ResidentExecutionContextCuda,
         secondSpillPackingBytes);
 }
 
+TEST(ResidentExecutionContextCuda,
+     ExecutesADeclaredCardinalityChangingExpressionRegion)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.assign","value":"Scratch = Intensity"},
+      {"type":"filters.expression","expression":"Intensity <= 16"},
+      {"type":"filters.assign",
+       "value":["Classification = Scratch", "UserData = Scratch + 1"]},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+
+    pdg::DimensionRegistry dimensions;
+    dimensions.registerCustom("Scratch", pdg::DimensionType::Double);
+    const pdg::Plan plan = pdg::compilePipeline(Pipeline, dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.stages().size(), 5U);
+    ASSERT_TRUE(std::holds_alternative<pdg::PredicateProgram>(
+        plan.stages().at(2U).payload));
+    ASSERT_FALSE(plan.stages().at(2U).descriptor.fusion.cardinalityPreserving);
+    const std::size_t region = plan.stages().at(1U).residentRegion;
+    ASSERT_NE(region, pdg::NoResidentRegion);
+    ASSERT_EQ(plan.stages().at(2U).residentRegion, region);
+    ASSERT_EQ(plan.stages().at(3U).residentRegion, region);
+
+    const std::size_t upload =
+        boundaryId(plan, pdg::ResidencyBoundaryKind::Upload, 0U, 1U);
+    const std::size_t spill =
+        boundaryId(plan, pdg::ResidencyBoundaryKind::Spill, 3U, 4U);
+    const auto& boundaries = plan.summary().residencyBoundaries;
+
+    pdal::ColumnPointTable table;
+    const auto layout = table.layout();
+    layout->registerDim(pdal::Dimension::Id::Intensity,
+                        pdal::Dimension::Type::Unsigned16);
+    layout->registerDim(pdal::Dimension::Id::Classification,
+                        pdal::Dimension::Type::Unsigned8);
+    layout->registerDim(pdal::Dimension::Id::UserData,
+                        pdal::Dimension::Type::Unsigned8);
+    const pdal::Dimension::Id scratch =
+        layout->registerOrAssignDim("Scratch", pdal::Dimension::Type::Double);
+    table.finalize();
+    pdal::PointView view(table);
+    for (pdal::PointId point = 0; point < PointCount; ++point)
+    {
+        view.setField(pdal::Dimension::Id::Intensity, point,
+                      static_cast<std::uint16_t>(10U + point));
+        view.setField(pdal::Dimension::Id::Classification, point,
+                      std::uint8_t{0});
+        view.setField(pdal::Dimension::Id::UserData, point, std::uint8_t{0});
+        view.setField(scratch, point, -1.0);
+    }
+    ASSERT_EQ(view.size(), PointCount);
+    // Intensity <= 16 keeps source points 0..6: the final tile of the
+    // three-tile schedule drops every point, covering the empty-survivor
+    // case.
+    constexpr std::size_t SurvivorCount = 7U;
+
+    const std::vector<pdg::PackedPointColumn> columns =
+        packedColumnsForRegion(plan, dimensions, view, region);
+    const auto& firstProgram =
+        std::get<pdg::AssignProgram>(plan.stages().at(1U).payload);
+    const auto& predicate =
+        std::get<pdg::PredicateProgram>(plan.stages().at(2U).payload);
+    const auto& secondProgram =
+        std::get<pdg::AssignProgram>(plan.stages().at(3U).payload);
+
+    pdg::ExecutionObservationScope observation;
+    pdal::pdg_detail::ResidentExecutionScope scope(
+        plan, dimensions, ResidentBudgetBytes, TileCapacity);
+    auto& context = scope.context();
+    const std::array selectedRegions{region};
+    scope.preflight(*layout, PointCount, selectedRegions);
+
+    // The keep mask is planner-owned lane storage: one byte per tile point on
+    // top of the packed tile and resident columns.
+    const pdg::TiledSchedule& preflightSchedule = context.schedule();
+    const std::size_t expectedBytesPerLane =
+        TileCapacity * view.pointSize() +
+        plan.estimatedDeviceBytes(TileCapacity) + TileCapacity;
+    EXPECT_EQ(preflightSchedule.tileCount, 3U);
+    EXPECT_EQ(preflightSchedule.configuredLaneCount, 2U);
+    EXPECT_EQ(preflightSchedule.activeLaneCount, 2U);
+    EXPECT_EQ(preflightSchedule.peakLaneBytes,
+              preflightSchedule.activeLaneCount * expectedBytesPerLane);
+
+    pdg::PlacementRequest placementRequest;
+    placementRequest.stageInputPointCounts.assign(plan.stages().size(),
+                                                  PointCount);
+    placementRequest.stageOutputPointCounts.assign(plan.stages().size(),
+                                                   PointCount);
+    placementRequest.stagePointCapacities.assign(plan.stages().size(),
+                                                 TileCapacity);
+    placementRequest.stageCosts.resize(plan.stages().size());
+    for (std::size_t stageId : {1U, 2U, 3U})
+        placementRequest.stageCosts[stageId] = {
+            .hostNanosecondsPerPoint = 1000.0,
+            .deviceNanosecondsPerPoint = 1.0,
+            .calibrated = true};
+    placementRequest.executorLaneCount = 2U;
+    placementRequest.deviceMemoryBudgetBytes = ResidentBudgetBytes;
+    for (std::size_t id = 0; id < boundaries.size(); ++id)
+    {
+        const bool spillBoundary =
+            boundaries[id].kind == pdg::ResidencyBoundaryKind::Spill;
+        placementRequest.boundaryExecutionFacts.push_back(
+            {.boundaryId = id,
+             .transferBytesPerPoint =
+                 view.pointSize() + (spillBoundary ? 1U : 0U),
+             .packingBytesPerPoint = spillBoundary
+                                         ? boundaries[id].repackBytesPerPoint
+                                         : view.pointSize(),
+             .deviceStagingBytesPerPoint =
+                 view.pointSize() + (spillBoundary ? 1U : 0U)});
+    }
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, placementRequest, {});
+    ASSERT_EQ(placement.selectedRegionCount, 1U);
+    EXPECT_EQ(placement.configuredDeviceLaneCount,
+              preflightSchedule.configuredLaneCount);
+    EXPECT_EQ(placement.activeDeviceLaneCount,
+              preflightSchedule.activeLaneCount);
+    EXPECT_EQ(placement.peakDeviceBytes, preflightSchedule.peakLaneBytes);
+
+    context.enterBoundary(
+        view, upload, pdal::pdg_detail::ResidentBoundaryDirection::Upload,
+        region, boundaries.at(upload).requiresFullPointRecord);
+    // A declared cardinality change requires its survivor output view; the
+    // cardinality-preserving call shape must fail closed before execution.
+    EXPECT_THROW(context.beginRegion(view, region, columns),
+                 std::invalid_argument);
+    const pdal::PointViewPtr output = view.makeNew();
+    context.beginRegion(view, region, columns, output.get());
+    ASSERT_EQ(context.tileCount(), 3U);
+    for (std::size_t tile = 0; tile < context.tileCount(); ++tile)
+    {
+        pdg::PointBatch& batch = context.acquireTile(view, tile);
+        context.beginStage(tile, 0U);
+        pdg::executeAssign(batch, firstProgram);
+        context.endStage(tile, 0U);
+        context.beginStage(tile, 1U);
+        pdg::evaluatePredicate(batch, predicate, context.tileKeepMask(tile));
+        context.endStage(tile, 1U);
+        context.beginStage(tile, 2U);
+        pdg::executeAssign(batch, secondProgram);
+        context.endStage(tile, 2U);
+        context.submitTile(view, tile, batch);
+    }
+    context.endRegion(view, region);
+    EXPECT_EQ(context.observedOutputPointCount(), SurvivorCount);
+    ASSERT_EQ(output->size(), SurvivorCount);
+    context.enterBoundary(*output, spill,
+                          pdal::pdg_detail::ResidentBoundaryDirection::Spill,
+                          region, boundaries.at(spill).requiresFullPointRecord);
+
+    for (pdal::PointId point = 0; point < SurvivorCount; ++point)
+    {
+        const auto intensity = static_cast<std::uint16_t>(10U + point);
+        EXPECT_EQ(output->getFieldAs<std::uint16_t>(
+                      pdal::Dimension::Id::Intensity, point),
+                  intensity)
+            << point;
+        // Scratch is a dead intermediate: written in-region, consumed
+        // in-region, and ignored by the writer. The planner releases it
+        // before the spill, so it is deliberately never published.
+        EXPECT_EQ(output->getFieldAs<double>(scratch, point), -1.0) << point;
+        EXPECT_EQ(output->getFieldAs<std::uint8_t>(
+                      pdal::Dimension::Id::Classification, point),
+                  static_cast<std::uint8_t>(intensity))
+            << point;
+        EXPECT_EQ(output->getFieldAs<std::uint8_t>(
+                      pdal::Dimension::Id::UserData, point),
+                  static_cast<std::uint8_t>(intensity + 1U))
+            << point;
+    }
+    // Dropped points leave the pipeline at the declared cardinality change,
+    // so their source rows publish nothing.
+    for (pdal::PointId point = SurvivorCount; point < PointCount; ++point)
+    {
+        EXPECT_EQ(view.getFieldAs<std::uint8_t>(
+                      pdal::Dimension::Id::Classification, point),
+                  std::uint8_t{0})
+            << point;
+        EXPECT_EQ(
+            view.getFieldAs<std::uint8_t>(pdal::Dimension::Id::UserData, point),
+            std::uint8_t{0})
+            << point;
+        EXPECT_EQ(view.getFieldAs<double>(scratch, point), -1.0) << point;
+    }
+
+    const pdg::ExecutionStatsSnapshot stats = observation.snapshot();
+    const std::size_t fullRecordBytes = view.pointSize() * PointCount;
+    const std::size_t maskBytes = PointCount;
+    EXPECT_EQ(
+        requireEvent(stats, pdg::ExecutionEventKind::BoundaryUpload, upload)
+            .bytes,
+        fullRecordBytes);
+    EXPECT_EQ(requireEvent(stats, pdg::ExecutionEventKind::BoundarySpill, spill)
+                  .bytes,
+              fullRecordBytes + maskBytes);
+    EXPECT_EQ(requireEvent(stats, pdg::ExecutionEventKind::HostToDevice, region)
+                  .bytes,
+              fullRecordBytes);
+    EXPECT_EQ(requireEvent(stats, pdg::ExecutionEventKind::DeviceToHost, region)
+                  .bytes,
+              fullRecordBytes + maskBytes);
+    // Spill repacking is planner-owned: only the released-and-written spill
+    // set (Classification and UserData) is packed, never the dead Scratch
+    // intermediate.
+    EXPECT_EQ(boundaries.at(spill).repackBytesPerPoint, 2U);
+    EXPECT_LT(boundaries.at(spill).repackBytesPerPoint,
+              writtenPhysicalColumnBytes(columns));
+    EXPECT_EQ(requireEvent(stats, pdg::ExecutionEventKind::DeviceToHost, region)
+                  .packingBytes,
+              PointCount * boundaries.at(spill).repackBytesPerPoint);
+
+    const pdg::TiledSchedule& schedule = context.schedule();
+    EXPECT_GT(schedule.observedPeakLaneBytes, 0U);
+    EXPECT_LE(schedule.observedPeakLaneBytes, schedule.peakLaneBytes);
+}
+
 TEST(ResidentExecutionContextCuda, RejectsPhysicalLayoutBeforeBoundaryExecution)
 {
     // The type mismatch is rejected by bindLayout(), before lane allocation,

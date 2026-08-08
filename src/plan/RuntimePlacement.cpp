@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <exception>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace pdg
@@ -130,9 +131,26 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
 
     const std::vector<PlannedStage>& stages = plan.stages();
     for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
-        if (!stages[index].descriptor.fusion.cardinalityPreserving)
+    {
+        const PlannedStage& stage = stages[index];
+        if (stage.descriptor.fusion.cardinalityPreserving)
+            continue;
+        // A cardinality change is admissible only when the descriptor
+        // declares a pure, deterministic-safe, order-preserving predicate
+        // without conditional where semantics; anything else fails closed.
+        const bool declaredPredicate =
+            stage.native && stage.preferredResidency == MemoryKind::Device &&
+            std::holds_alternative<PredicateProgram>(stage.payload) &&
+            stage.descriptor.fusion.pure &&
+            stage.descriptor.fusion.deterministicSafe &&
+            stage.descriptor.preservesOrder &&
+            !stage.descriptor.mutatesCoordinates &&
+            !stage.descriptor.fusion.hasWhere &&
+            stage.descriptor.fusion.whereMerge == WhereMergeMode::NotApplicable;
+        if (!declaredPredicate)
             return unavailable(RuntimePlacementUnavailableReason::
                                    NonCardinalityPreservingStage);
+    }
 
     std::vector<std::string_view> regionModels(plan.summary().residentRegions,
                                                std::string_view{});
@@ -141,6 +159,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
                                                 0U);
     std::vector<std::size_t> ferryCopies(plan.summary().residentRegions, 0U);
     std::vector<std::size_t> ferryStages(plan.summary().residentRegions, 0U);
+    std::vector<std::size_t> predicateStages(plan.summary().residentRegions,
+                                             0U);
+    std::vector<bool> predicatesExact(plan.summary().residentRegions, true);
     bool hasDeviceCandidate = false;
     for (const PlannedStage& stage : stages)
     {
@@ -171,6 +192,14 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
                 ferryCopies[stage.residentRegion] += ferry->copies.size();
                 appendFerry(pointPrograms[stage.residentRegion], *ferry);
             }
+            else if (const auto* predicate =
+                         std::get_if<PredicateProgram>(&stage.payload))
+            {
+                ++predicateStages[stage.residentRegion];
+                predicatesExact[stage.residentRegion] =
+                    predicatesExact[stage.residentRegion] &&
+                    predicateSupportsExactDevice(*predicate);
+            }
             else
                 return unavailable(RuntimePlacementUnavailableReason::
                                        OutsideCalibrationEnvelope);
@@ -184,8 +213,16 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     {
         if (regionModels[region] != "point-program")
             continue;
-        if (pointProgramStages[region] == 1U && ferryStages[region] == 1U &&
-            ferryCopies[region] == 1U)
+        // At most one exact declared predicate may join a fused point-program
+        // region. Its compute residual is not separately measured: the frozen
+        // fused-point-program residual shapes only the placement request, and
+        // the executor continues to report its calibration mismatch until D4
+        // closes.
+        if (predicateStages[region] > 1U || !predicatesExact[region])
+            return unavailable(
+                RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+        if (predicateStages[region] == 0U && pointProgramStages[region] == 1U &&
+            ferryStages[region] == 1U && ferryCopies[region] == 1U)
             regionModels[region] = "simple-ferry";
         else if (fusedPointProgramCalibrationEnvelope(pointPrograms[region]))
             regionModels[region] = "fused-point-program";

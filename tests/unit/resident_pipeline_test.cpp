@@ -161,6 +161,94 @@ TEST(ResidentPipeline, MaterializesFullRecordRandomizeBoundaryBetweenRegions)
     EXPECT_EQ(stages.at(6U).at("pdg_execution_region"), 1U);
 }
 
+TEST(ResidentPipeline, MaterializesDeclaredCardinalityChangingExpressionRegion)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.assign","value":[
+        "Scratch = Intensity * 2 - 1",
+        "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+      {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+      {"type":"filters.expression","expression":"Intensity <= 30000"},
+      {"type":"filters.assign","value":[
+        "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+        "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.pointProgramRegions, 1U);
+    EXPECT_EQ(rewritten.selectedStageIds,
+              (std::vector<std::size_t>{1U, 2U, 3U, 4U}));
+    const Json document = Json::parse(rewritten.json);
+    ASSERT_EQ(document.at("pipeline").size(), 5U);
+    EXPECT_EQ(document.at("pipeline").at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& replacement = document.at("pipeline").at(2U);
+    EXPECT_EQ(replacement.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_TRUE(replacement.at("pdg_resident_context").get<bool>());
+    EXPECT_EQ(Json::parse(replacement.at("program").get<std::string>()).size(),
+              4U);
+    EXPECT_EQ(document.at("pipeline").at(3U).at("pdg_boundary_kind"), "spill");
+}
+
+TEST(ResidentPipeline, RejectsASecondDeclaredCardinalityChangeInOneRegion)
+{
+    constexpr std::string_view Pipeline = R"([
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.expression","expression":"Intensity <= 30000"},
+      {"type":"filters.expression","expression":"Intensity >= 100"},
+      {"type":"writers.las","filename":"out.las"}
+    ])";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_EQ(rewritten.reason,
+              "selected resident region declares more than one cardinality "
+              "change");
+}
+
+TEST(ResidentPipeline, RejectsDeclaredWhereSemanticsByDescriptorFlags)
+{
+    // The rewrite must reject declared conditional semantics from the
+    // descriptor contract itself, not from option names. Build the plan by
+    // hand so a device-preferred predicate stage carries declared
+    // where/where_merge state that pipeline compilation would have routed to
+    // the host fallback.
+    pdg::DimensionRegistry dimensions;
+    const std::string_view pipeline = R"([
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.expression","expression":"Intensity <= 30000"},
+      {"type":"writers.las","filename":"out.las"}
+    ])";
+    pdg::Plan compiled = compile(pipeline);
+    std::vector<pdg::PlannedStage> stages = compiled.stages();
+    pdg::PlanSummary summary = compiled.summary();
+    ASSERT_EQ(stages.size(), 3U);
+    ASSERT_EQ(stages[1].residentRegion, 0U);
+    stages[1].descriptor.fusion.hasWhere = true;
+    stages[1].descriptor.fusion.whereMerge = pdg::WhereMergeMode::Auto;
+    const pdg::Plan declaredWhere(stages, summary);
+    pdg::ResidentPipelineRewrite rewritten = pdg::rewriteResidentPlacement(
+        pipeline, declaredWhere, selectAll(declaredWhere));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_EQ(rewritten.reason,
+              "selected resident stage declares conditional where semantics");
+
+    stages = compiled.stages();
+    stages[1].descriptor.preservesOrder = false;
+    const pdg::Plan unordered(stages, summary);
+    rewritten = pdg::rewriteResidentPlacement(pipeline, unordered,
+                                              selectAll(unordered));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_EQ(rewritten.reason,
+              "selected resident cardinality change does not declare stable "
+              "order");
+}
+
 TEST(ResidentPipeline, LeavesHostDecisionUntouched)
 {
     constexpr std::string_view Pipeline = R"([

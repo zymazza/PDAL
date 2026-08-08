@@ -73,7 +73,12 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     report = json.loads(stats.read_text(encoding="utf-8"))
     assert report["schema"] == "pdg-resident-stats-v1"
     assert report["placement"]["available"] is False
-    assert report["placement"]["unavailable_reason"] == "profile_not_exact"
+    # A build without a usable CUDA profile reports profile_not_exact; the
+    # exact SM-89 machine instead rejects this two-assignment region as
+    # outside the measured fused envelope. Both are the intended fail-closed
+    # decision.
+    assert report["placement"]["unavailable_reason"] in (
+        "profile_not_exact", "outside_calibration_envelope")
     assert report["execution"]["executor"] == "pdal_standard_host"
     assert (
         report["execution"]["selected_device_calibration_matches_executor"]

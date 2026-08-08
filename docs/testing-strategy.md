@@ -1169,6 +1169,36 @@ by the PointView rewrite retains `calibration_default` accounting. The
 21,970,934-point exact differential is serialized and retains the RAM, VRAM,
 disk, source-size, and swap-growth guards.
 
+D0061 adds the `v1` physical gate for the declared cardinality-changing
+expression case. The fused chain, one `filters.expression`, and one
+post-predicate assignment must form a single resident region whose rewrite,
+runtime-placement admission, and preflight all accept the change from the
+declared descriptor contract, never from stage names. The executor evaluates
+the predicate into a planner-owned per-tile keep mask, spills the complete
+input tile plus one mask byte per point, and appends survivors to the output
+view in stable source order; the schedule reports the `ordered_point_program`
+class with the fixed two-lane default and the observed output cardinality.
+The gate requires exact planned-versus-observed boundary bytes including the
+mask, a spill prediction exactly one byte per point above the upload
+prediction, an output cardinality equal to the pinned oracle's survivor
+count, byte/stream/status identity with pinned PDAL, and a where-bearing
+small control that is rejected by declared semantics
+(`non_cardinality_preserving_stage`) while delegating exactly. Unit coverage
+mirrors each admission rule: rewrite and preflight reject a second predicate,
+declared where semantics, and undeclared order loss; runtime placement keeps
+uncomposed or repeated predicates on host; and the CUDA context regression
+proves survivor ordering across lane reuse, an empty-survivor tile, the
+unpublished dead intermediate, and mask-inclusive lane/probe/peak accounting.
+
+Recorded process-gate output hashes are point-in-time evidence only:
+`writers.las` embeds the UTC file-creation day-of-year, so candidate and
+pinned-oracle bytes drift together across a UTC midnight while the
+byte-identity assertion stays valid. `pdg_resident_pipeline_process` accepts
+either `profile_not_exact` (no usable CUDA profile) or
+`outside_calibration_envelope` (exact profile, unmeasured two-assignment
+region) for its fail-closed control, because the reason is machine-dependent
+while the decision is not.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

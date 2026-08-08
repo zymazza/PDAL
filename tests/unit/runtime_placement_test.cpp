@@ -310,18 +310,163 @@ TEST(RuntimePlacement, RejectsPointProgramBeyondSingleLaunchEnvelope)
         pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
 }
 
-TEST(RuntimePlacement, RejectsNonCardinalityPreservingFilterBeforeEvaluation)
+TEST(RuntimePlacement, AdmitsOneDeclaredExpressionInsideAFusedRegion)
 {
     pdg::DimensionRegistry dimensions;
     const pdg::Plan plan = pdg::compilePipeline(
-        R"(["in.las", {"type":"filters.expression","expression":"Z > 0"},
+        R"(["in.las",
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+             {"type":"filters.expression","expression":"Intensity <= 30000"},
+             {"type":"filters.assign","value":[
+               "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+               "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
              "out.las"])",
         dimensions);
-    const pdg::RuntimePlacementResult result =
-        pdg::buildRuntimePlacement(plan, factsFor(plan, 1000U), sm89Profile());
-    EXPECT_FALSE(result.available());
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 20'000'000U), sm89Profile());
+    ASSERT_TRUE(result.available());
+    ASSERT_EQ(result.regionCalibrations.size(), 1U);
+    // The declared predicate joins the region's placement request under the
+    // frozen fused-point-program residual; its own compute residual remains
+    // explicitly uncalibrated and the executor keeps reporting the
+    // calibration mismatch.
+    EXPECT_EQ(result.regionCalibrations[0].model, "fused-point-program");
+    EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
+
+    pdg::RuntimePlacementFacts residentFacts = factsFor(plan, 20'000'000U);
+    residentFacts.executorLaneCount = 2U;
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const pdg::ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        const bool spill = boundary.kind == pdg::ResidencyBoundaryKind::Spill;
+        residentFacts.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint =
+                 residentFacts.fallbackRecordBytes + (spill ? 1U : 0U),
+             .packingBytesPerPoint = spill ? boundary.repackBytesPerPoint
+                                           : residentFacts.fallbackRecordBytes,
+             .deviceStagingBytesPerPoint =
+                 residentFacts.fallbackRecordBytes + (spill ? 1U : 0U)});
+    }
+    const pdg::RuntimePlacementResult resident =
+        pdg::buildRuntimePlacement(plan, residentFacts, sm89Profile());
+    ASSERT_TRUE(resident.available());
+    EXPECT_EQ(resident.estimate.choice, pdg::PlacementChoice::Device);
+    ASSERT_EQ(resident.estimate.boundaries.size(),
+              plan.summary().residencyBoundaries.size());
+    for (const pdg::PlacementBoundaryEstimate& boundary :
+         resident.estimate.boundaries)
+    {
+        const pdg::ResidencyBoundary& planned =
+            plan.summary().residencyBoundaries[boundary.boundaryId];
+        const bool spill = planned.kind == pdg::ResidencyBoundaryKind::Spill;
+        EXPECT_EQ(boundary.pointCount, residentFacts.inputPointCount);
+        EXPECT_EQ(boundary.predictedTransferBytes,
+                  (36U + (spill ? 1U : 0U)) * residentFacts.inputPointCount);
+    }
+
+    // The V1 process chain adds one post-predicate assignment; its region
+    // must stay inside the fused envelope bounds.
+    pdg::DimensionRegistry processDimensions;
+    const pdg::Plan processChain = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+             {"type":"filters.assign","value":[
+               "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+               "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+             {"type":"filters.expression","expression":"Intensity <= 10000"},
+             {"type":"filters.assign","value":[
+               "UserData = 3 WHERE Classification == 7"]},
+             "out.las"])",
+        processDimensions);
+    ASSERT_EQ(processChain.summary().residentRegions, 1U);
+    const pdg::RuntimePlacementResult processResult =
+        pdg::buildRuntimePlacement(
+            processChain, factsFor(processChain, 21'970'934U), sm89Profile());
+    ASSERT_TRUE(processResult.available());
+    ASSERT_EQ(processResult.regionCalibrations.size(), 1U);
+    EXPECT_EQ(processResult.regionCalibrations[0].model, "fused-point-program");
+    EXPECT_EQ(processResult.estimate.choice, pdg::PlacementChoice::Device);
+}
+
+TEST(RuntimePlacement, KeepsUncomposedOrRepeatedCardinalityChangesUnavailable)
+{
+    // A coordinate predicate stays host-preferred, so its cardinality change
+    // is not declared for device execution.
+    pdg::DimensionRegistry hostDimensions;
+    const pdg::Plan hostPredicate = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.expression","expression":"Z > 0"},
+             "out.las"])",
+        hostDimensions);
+    const pdg::RuntimePlacementResult hostPredicateResult =
+        pdg::buildRuntimePlacement(
+            hostPredicate, factsFor(hostPredicate, 1000U), sm89Profile());
+    EXPECT_FALSE(hostPredicateResult.available());
     EXPECT_EQ(
-        result.unavailableReason,
+        hostPredicateResult.unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::NonCardinalityPreservingStage);
+
+    // A device-capable predicate without a measured fused region around it
+    // has no calibration envelope of its own.
+    pdg::DimensionRegistry standaloneDimensions;
+    const pdg::Plan standalone = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.expression","expression":"Intensity <= 30000"},
+             "out.las"])",
+        standaloneDimensions);
+    const pdg::RuntimePlacementResult standaloneResult =
+        pdg::buildRuntimePlacement(standalone, factsFor(standalone, 1000U),
+                                   sm89Profile());
+    EXPECT_FALSE(standaloneResult.available());
+    EXPECT_EQ(
+        standaloneResult.unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+
+    pdg::DimensionRegistry repeatedDimensions;
+    const pdg::Plan repeated = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+             {"type":"filters.expression","expression":"Intensity <= 30000"},
+             {"type":"filters.expression","expression":"Intensity >= 100"},
+             {"type":"filters.assign","value":[
+               "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+               "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+             "out.las"])",
+        repeatedDimensions);
+    const pdg::RuntimePlacementResult repeatedResult =
+        pdg::buildRuntimePlacement(repeated, factsFor(repeated, 20'000'000U),
+                                   sm89Profile());
+    EXPECT_FALSE(repeatedResult.available());
+    EXPECT_EQ(
+        repeatedResult.unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+
+    // An undeclared cardinality change (the host-fallback where form) keeps
+    // the pre-existing fail-closed reason.
+    pdg::DimensionRegistry whereDimensions;
+    const pdg::Plan whereForm = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.expression","expression":"Z > 0",
+              "where":"Intensity > 5"},
+             "out.las"])",
+        whereDimensions);
+    const pdg::RuntimePlacementResult whereResult = pdg::buildRuntimePlacement(
+        whereForm, factsFor(whereForm, 1000U), sm89Profile());
+    EXPECT_FALSE(whereResult.available());
+    EXPECT_EQ(
+        whereResult.unavailableReason,
         pdg::RuntimePlacementUnavailableReason::NonCardinalityPreservingStage);
 }
 

@@ -264,6 +264,29 @@ bool residentPointViewExecutorSupports(std::string_view pipelineJson,
            rewriteResidentPlacement(pipelineJson, plan, allRegions).executable;
 }
 
+bool regionDeclaresCardinalityChange(const Plan& plan, std::size_t region)
+{
+    return region != NoResidentRegion &&
+           std::any_of(
+               plan.stages().begin(), plan.stages().end(),
+               [&](const PlannedStage& stage)
+               {
+                   return stage.residentRegion == region &&
+                          !stage.descriptor.fusion.cardinalityPreserving;
+               });
+}
+
+bool planDeclaresResidentCardinalityChange(const Plan& plan)
+{
+    return std::any_of(
+        plan.stages().begin(), plan.stages().end(),
+        [](const PlannedStage& stage)
+        {
+            return stage.residentRegion != NoResidentRegion &&
+                   !stage.descriptor.fusion.cardinalityPreserving;
+        });
+}
+
 std::vector<PlacementBoundaryExecutionFact>
 residentPointViewBoundaryFacts(const Plan& plan,
                                std::size_t physicalRecordBytes)
@@ -278,13 +301,25 @@ residentPointViewBoundaryFacts(const Plan& plan,
     {
         const ResidencyBoundary& boundary =
             plan.summary().residencyBoundaries[boundaryId];
-        facts.push_back({.boundaryId = boundaryId,
-                         .transferBytesPerPoint = physicalRecordBytes,
-                         .packingBytesPerPoint =
-                             boundary.kind == ResidencyBoundaryKind::Upload
-                                 ? physicalRecordBytes
-                                 : boundary.repackBytesPerPoint,
-                         .deviceStagingBytesPerPoint = physicalRecordBytes});
+        const bool spill = boundary.kind == ResidencyBoundaryKind::Spill;
+        const std::size_t deviceStage =
+            spill ? boundary.producer : boundary.consumer;
+        // A declared cardinality change spills the complete input tile plus
+        // one keep-mask byte per input point; the mask is produced directly
+        // by the predicate kernel and is never packed.
+        const std::size_t keepMaskBytes =
+            spill && deviceStage < plan.stages().size() &&
+                    regionDeclaresCardinalityChange(
+                        plan, plan.stages()[deviceStage].residentRegion)
+                ? 1U
+                : 0U;
+        facts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = physicalRecordBytes + keepMaskBytes,
+             .packingBytesPerPoint =
+                 spill ? boundary.repackBytesPerPoint : physicalRecordBytes,
+             .deviceStagingBytesPerPoint =
+                 physicalRecordBytes + keepMaskBytes});
     }
     return facts;
 }
@@ -352,6 +387,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const ExecutionStatsSnapshot& actual,
                const DirectResidentLasResult* direct,
                const TiledSchedule* residentSchedule,
+               std::optional<std::size_t> residentOutputPointCount,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -645,9 +681,14 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"selected_regions", rewrite.selectedRegions},
             {"selected_stage_ids", rewrite.selectedStageIds},
             {"schedule",
-             {{"pipeline_class", "fused_point_program"},
+             {{"pipeline_class", planDeclaresResidentCardinalityChange(plan)
+                                     ? "ordered_point_program"
+                                     : "fused_point_program"},
               {"tile_count", residentSchedule->tileCount},
               {"item_count", residentSchedule->itemCount},
+              {"observed_output_item_count",
+               residentOutputPointCount ? Json(*residentOutputPointCount)
+                                        : Json(nullptr)},
               {"tile_item_capacity", residentSchedule->tileItemCapacity},
               {"configured_lane_count", residentSchedule->configuredLaneCount},
               {"active_lane_count", residentSchedule->activeLaneCount},
@@ -894,13 +935,16 @@ int runResidentPipeline(int argc, char** argv)
             runtimeFacts->boundaryExecutionFacts =
                 residentPointViewBoundaryFacts(plan, pointRecordBytes);
             runtimeFacts->executorLaneCount =
-                fixedLaneCount(PipelineClass::FusedPointProgram);
+                fixedLaneCount(planDeclaresResidentCardinalityChange(plan)
+                                   ? PipelineClass::OrderedPointProgram
+                                   : PipelineClass::FusedPointProgram);
             runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
         }
 
         ResidentPipelineRewrite rewrite;
         ExecutionStatsSnapshot actual;
         std::optional<TiledSchedule> residentSchedule;
+        std::optional<std::size_t> residentOutputPointCount;
         if (direct)
         {
             rewrite.executable = true;
@@ -987,7 +1031,11 @@ int runResidentPipeline(int argc, char** argv)
             if (execution.m_mode == pdal::ExecMode::None)
                 throw pdal::pdal_error("Couldn't run resident pipeline.");
             if (residentScope)
+            {
                 residentSchedule = residentScope->context().schedule();
+                residentOutputPointCount =
+                    residentScope->context().observedOutputPointCount();
+            }
             actual = observation.snapshot();
         }
 
@@ -997,7 +1045,7 @@ int runResidentPipeline(int argc, char** argv)
                 statsJson(plan, runtime, profile, rewrite, actual,
                           direct ? &*direct : nullptr,
                           residentSchedule ? &*residentSchedule : nullptr,
-                          validationBudgetOverride)))
+                          residentOutputPointCount, validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;
     }

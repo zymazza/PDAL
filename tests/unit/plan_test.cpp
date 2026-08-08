@@ -175,6 +175,57 @@ TEST(PipelinePlan, DeclaresConditionalSemanticsAndBlocksFusion)
     EXPECT_TRUE(plan.summary().fusionCandidates.empty());
 }
 
+TEST(PipelinePlan, ExpressionDeclaresSplitCardinalityAndWhereSemantics)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["input.las",
+             {"type":"filters.expression","expression":"Intensity <= 30000"},
+             "output.las"])",
+        dimensions, {.strict = false, .deterministic = true});
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& expression = plan.stages()[1];
+    EXPECT_TRUE(expression.native);
+    EXPECT_EQ(expression.descriptor.kind, pdg::StageKind::Split);
+    EXPECT_EQ(expression.descriptor.placementModel, "point-program");
+    EXPECT_EQ(expression.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_TRUE(expression.descriptor.preservesOrder);
+    EXPECT_FALSE(expression.descriptor.mutatesCoordinates);
+    const pdg::FusionSemantics& fusion = expression.descriptor.fusion;
+    EXPECT_TRUE(fusion.pure);
+    EXPECT_FALSE(fusion.cardinalityPreserving);
+    EXPECT_TRUE(fusion.deterministicSafe);
+    EXPECT_FALSE(fusion.fusableAsPrologue);
+    EXPECT_FALSE(fusion.fusableAsEpilogue);
+    EXPECT_FALSE(fusion.hasWhere);
+    EXPECT_EQ(fusion.whereMerge, pdg::WhereMergeMode::NotApplicable);
+    EXPECT_TRUE(
+        std::holds_alternative<pdg::PredicateProgram>(expression.payload));
+    // A declared cardinality change never enters anchor fusion candidates.
+    EXPECT_TRUE(plan.summary().fusionCandidates.empty());
+}
+
+TEST(PipelinePlan, ExpressionDeclaresWhereSemanticsOnTheHostFallback)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["input.las",
+             {"type":"filters.expression","expression":"Intensity <= 30000",
+              "where":"Z > 0","where_merge":true},
+             "output.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& expression = plan.stages()[1];
+    EXPECT_FALSE(expression.native);
+    EXPECT_EQ(expression.preferredResidency, pdg::MemoryKind::Host);
+    EXPECT_TRUE(expression.descriptor.fusion.hasWhere);
+    EXPECT_EQ(expression.descriptor.fusion.whereMerge,
+              pdg::WhereMergeMode::MergeSkipped);
+    EXPECT_EQ(plan.summary().residentRegions, 0U);
+}
+
 TEST(PipelinePlan, FusionLegalityHonorsDimensionsAndDeterminism)
 {
     const pdg::DimensionId classification(

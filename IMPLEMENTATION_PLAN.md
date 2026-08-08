@@ -555,8 +555,9 @@ resumes. D0050 freezes new stage-local CUDA ports. D0051 accepts the D1
 planner/allocator liveness contract, D0052 accepts only the first
 cardinality-preserving D2 fusion slice, D0053 fixes two lanes for every
 implemented D3 scheduler class, and D0054/D0055 retain 52/52 measured-winner
-accuracy for the frozen D4 calibration matrix. None of those checkpoints
-closes P1.5.
+accuracy for the frozen D4 calibration matrix. D0061 completes both V1 cases
+by adding the declared cardinality-changing expression path to the generic
+resident executor. None of those checkpoints closes P1.5.
 
 D0056 adds a production-default-off `pdg resident` integration observer. The
 exact-profile V7 negative control passes. A bounded V4-shaped process probe
@@ -610,12 +611,21 @@ Immediate next slice, test first:
    exact output matches the pinned PDAL standard-mode untiled reference. V5
    and E3 are satisfied without changing production defaults or neighborhood
    coverage.
-5. Next, complete V1's cardinality-changing expression case through the
-   resident interface, retaining V7 as the host negative control and the
-   direct terminal bridge as the calibrated no-host-boundary control.
+5. D0061 completes V1's cardinality-changing expression case through the
+   resident interface. A single descriptor-declared pure, deterministic-safe,
+   order-preserving `PredicateProgram` may terminate a fused resident region;
+   the executor evaluates it into a planner-owned per-tile keep mask, spills
+   the complete input tile plus one mask byte per point so boundary
+   accounting stays exactly predictable, and appends survivors to the output
+   view in stable source order. The hash-pinned 21,970,934-point process gate
+   keeps 14,671,481 survivors byte-identically to pinned PDAL twice, while a
+   where-bearing control is rejected by declared semantics and delegates
+   exactly. V7 and the direct terminal bridge remain the controls; the
+   predicate compute residual is explicitly uncalibrated, so D4 stays open.
 
-After that, complete V2, V3, V6, E1, E4, E6, E7, and B1/B2. No catalog-wide
-stage port may bypass this interface.
+Next, complete V2 and V3 through the resident shared-index and shared-kNN
+interfaces, then V6, E1, E4, E6, E7, and B1/B2. No catalog-wide stage port
+may bypass this interface.
 
 ## P2 — Shared spatial engine and feature family
 

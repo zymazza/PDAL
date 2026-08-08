@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -142,6 +143,7 @@ public:
             m_selectedRegions.end())
             throw std::invalid_argument(
                 "resident execution preflight selected a duplicate region");
+        std::optional<std::size_t> cardinalityChangingRegion;
         for (std::size_t region : m_selectedRegions)
         {
             if (region >= m_plan->summary().residentRegions)
@@ -158,17 +160,38 @@ public:
                 1U, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
                 m_dimensions, memory);
             probe.setSize(1U);
+            std::size_t declaredCardinalityChanges = 0U;
             for (const pdg::PlannedStage* stage : stages)
             {
+                // The admission contract is descriptor-declared: purity,
+                // determinism, order, cardinality, and where semantics come
+                // from the stage contract, never from stage names.
                 if (!stage->native ||
                     stage->preferredResidency != pdg::MemoryKind::Device ||
                     !stage->descriptor.fusion.pure ||
-                    !stage->descriptor.fusion.cardinalityPreserving ||
                     !stage->descriptor.fusion.deterministicSafe ||
-                    stage->descriptor.mutatesCoordinates)
+                    stage->descriptor.mutatesCoordinates ||
+                    stage->descriptor.fusion.hasWhere ||
+                    stage->descriptor.fusion.whereMerge !=
+                        pdg::WhereMergeMode::NotApplicable)
                     throw std::invalid_argument(
                         "resident execution preflight rejected stage " +
                         std::to_string(stage->id));
+                if (stage->descriptor.fusion.cardinalityPreserving ==
+                    std::holds_alternative<pdg::PredicateProgram>(
+                        stage->payload))
+                    throw std::invalid_argument(
+                        "resident execution preflight rejected stage " +
+                        std::to_string(stage->id));
+                if (!stage->descriptor.fusion.cardinalityPreserving)
+                {
+                    if (!stage->descriptor.preservesOrder ||
+                        ++declaredCardinalityChanges > 1U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared cardinality change of stage " +
+                            std::to_string(stage->id));
+                }
                 pdg::preparePlannedDeviceColumns(probe, *stage);
                 if (const auto* assign =
                         std::get_if<pdg::AssignProgram>(&stage->payload))
@@ -193,14 +216,32 @@ public:
                             "resident execution preflight rejected the exact "
                             "ferry assignment envelope");
                 }
+                else if (const auto* predicate =
+                             std::get_if<pdg::PredicateProgram>(
+                                 &stage->payload))
+                {
+                    if (!pdg::predicateSupportsExactDevice(probe, *predicate))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "predicate envelope");
+                }
                 else
                     throw std::invalid_argument(
                         "resident execution preflight found no supported "
                         "point-program payload");
                 pdg::releasePlannedDeviceColumns(probe, *stage);
             }
+            if (declaredCardinalityChanges)
+                cardinalityChangingRegion = region;
             pdg::releaseSpilledDeviceColumns(probe, spillBoundary(region));
         }
+        // Later tiles are addressed by original-view offsets, so a shrunken
+        // view cannot feed another resident region afterwards.
+        if (cardinalityChangingRegion &&
+            *cardinalityChangingRegion != m_selectedRegions.back())
+            throw std::invalid_argument(
+                "resident cardinality change must terminate the selected "
+                "resident chain");
 
         initializeLanes();
         for (const std::unique_ptr<Lane>& lane : m_lanes)
@@ -245,14 +286,18 @@ public:
                 "resident boundary marker has the wrong execution region");
 
         ensureView(view);
-        const std::size_t packedBytes = checkedProduct(
-            m_pointCount, m_pointStride,
-            "resident full-record transfer byte count overflows");
         if (direction == ResidentBoundaryDirection::Upload)
         {
             if (m_state != State::Empty && m_state != State::HostMaterialized)
                 throw std::logic_error(
                     "resident upload boundary is out of execution order");
+            if (m_cardinalityChanged)
+                throw std::logic_error(
+                    "resident cardinality change must terminate resident "
+                    "execution");
+            const std::size_t packedBytes = checkedProduct(
+                m_pointCount, m_pointStride,
+                "resident full-record transfer byte count overflows");
             m_activeRegion = residentRegion;
             m_state = State::AwaitingRegion;
             pdg::ExecutionObservationScope::record(
@@ -269,6 +314,19 @@ public:
             residentRegion != m_activeRegion)
             throw std::logic_error(
                 "resident spill boundary is out of execution order");
+        // A declared cardinality change still transfers the complete input
+        // tile plus its one-byte keep mask, so the spill accounting stays
+        // input-cardinality-based and exactly predictable.
+        const std::size_t spillPoints = m_completedRegionHadPredicate
+                                            ? m_completedRegionInputCount
+                                            : m_pointCount;
+        std::size_t packedBytes = checkedProduct(
+            spillPoints, m_pointStride,
+            "resident full-record transfer byte count overflows");
+        if (m_completedRegionHadPredicate)
+            packedBytes =
+                checkedAdd(packedBytes, spillPoints,
+                           "resident keep-mask transfer byte count overflows");
         for (const std::unique_ptr<Lane>& lane : m_lanes)
             lane->releaseBoundary(boundary);
         pdg::ExecutionObservationScope::record(
@@ -281,7 +339,8 @@ public:
     }
 
     void beginRegion(PointView& view, std::size_t residentRegion,
-                     std::span<const pdg::PackedPointColumn> columns)
+                     std::span<const pdg::PackedPointColumn> columns,
+                     PointView* compactionOutput)
     {
 #if PDG_HAS_CUDA
         ensureView(view);
@@ -289,6 +348,16 @@ public:
             residentRegion != m_activeRegion)
             throw std::logic_error(
                 "resident device region has no matching upload boundary");
+        if (regionDeclaresCardinalityChange(residentRegion) !=
+            (compactionOutput != nullptr))
+            throw std::invalid_argument(
+                "resident region compaction output does not match the "
+                "declared cardinality contract");
+        if (compactionOutput &&
+            (compactionOutput == &view || compactionOutput->size() != 0U))
+            throw std::invalid_argument(
+                "resident cardinality change requires a fresh empty output "
+                "view");
         if (!m_selectedRegions.empty() &&
             !std::binary_search(m_selectedRegions.begin(),
                                 m_selectedRegions.end(), residentRegion))
@@ -327,6 +396,7 @@ public:
         m_activeColumns = normalizeColumns(view, plannedColumns);
         initializeLanes();
         m_activeStages = stages;
+        m_activeOutput = compactionOutput;
         m_activeSpillBoundary = &spillBoundary(residentRegion);
         m_nextTile = 0U;
         m_submittedTiles = 0U;
@@ -341,6 +411,7 @@ public:
         (void)view;
         (void)residentRegion;
         (void)columns;
+        (void)compactionOutput;
         throw std::runtime_error(
             "resident execution requires a CUDA-enabled build");
 #endif
@@ -360,12 +431,13 @@ public:
             throw std::logic_error(
                 "resident tile acquisition is out of execution order");
         Lane& lane = *m_lanes[tileIndex % m_lanes.size()];
-        lane.drain(view, m_dimensions);
+        lane.drain(view, m_dimensions, m_activeOutput);
         lane.releaseBoundary(*m_activeSpillBoundary);
         lane.acquire(view, m_dimTypes, m_pointStride,
-                     tileIndex * m_tilePointCapacity, m_activeStages.size());
+                     tileIndex * m_tilePointCapacity, m_activeStages.size(),
+                     tileIndex);
         m_hostToDeviceBytes =
-            checkedAdd(m_hostToDeviceBytes, lane.currentBytes(),
+            checkedAdd(m_hostToDeviceBytes, lane.currentUploadBytes(),
                        "resident H2D byte count overflows");
         m_hostToDevicePackingBytes = checkedAdd(
             m_hostToDevicePackingBytes, lane.currentUploadPackingBytes(),
@@ -374,6 +446,25 @@ public:
         return lane.batch();
 #else
         (void)view;
+        (void)tileIndex;
+        throw std::runtime_error(
+            "resident execution requires a CUDA-enabled build");
+#endif
+    }
+
+    [[nodiscard]] std::uint8_t* tileKeepMask(std::size_t tileIndex)
+    {
+#if PDG_HAS_CUDA
+        if (m_state != State::RegionActive || !m_activeOutput ||
+            tileIndex >= m_nextTile || tileIndex != m_submittedTiles)
+            throw std::logic_error(
+                "resident keep-mask access is out of execution order");
+        std::uint8_t* mask =
+            m_lanes[tileIndex % m_lanes.size()]->deviceKeepMask();
+        if (!mask)
+            throw std::logic_error("resident lane has no keep-mask allocation");
+        return mask;
+#else
         (void)tileIndex;
         throw std::runtime_error(
             "resident execution requires a CUDA-enabled build");
@@ -441,9 +532,10 @@ public:
             throw std::logic_error(
                 "resident tile submission is out of execution order");
         Lane& lane = *m_lanes[tileIndex % m_lanes.size()];
-        lane.submit(result, m_pointStride, m_activeColumns);
+        lane.submit(result, m_pointStride, m_activeColumns,
+                    m_activeOutput != nullptr);
         m_deviceToHostBytes =
-            checkedAdd(m_deviceToHostBytes, lane.currentBytes(),
+            checkedAdd(m_deviceToHostBytes, lane.currentSpillBytes(),
                        "resident D2H byte count overflows");
         m_deviceToHostPackingBytes = checkedAdd(
             m_deviceToHostPackingBytes, lane.currentSpillPackingBytes(),
@@ -468,11 +560,22 @@ public:
             m_submittedTiles != m_schedule.tileCount)
             throw std::logic_error(
                 "resident device region ended before all tiles completed");
+        // Surviving points append to the output view during drains, so the
+        // remaining pending lanes must drain in tile order to preserve the
+        // stable source order across lanes.
+        std::vector<Lane*> pending;
+        pending.reserve(m_lanes.size());
         for (const std::unique_ptr<Lane>& lane : m_lanes)
-        {
-            lane->drain(view, m_dimensions);
+            if (lane->hasPendingTile())
+                pending.push_back(lane.get());
+        std::sort(
+            pending.begin(), pending.end(),
+            [](const Lane* left, const Lane* right)
+            { return left->pendingTileIndex() < right->pendingTileIndex(); });
+        for (Lane* lane : pending)
+            lane->drain(view, m_dimensions, m_activeOutput);
+        for (const std::unique_ptr<Lane>& lane : m_lanes)
             lane->releaseBoundary(*m_activeSpillBoundary);
-        }
         view.invalidateProducts();
         pdg::ExecutionObservationScope::record(
             pdg::ExecutionEventKind::HostToDevice, residentRegion,
@@ -482,6 +585,17 @@ public:
             m_deviceToHostBytes, m_deviceToHostPackingBytes);
         pdg::ExecutionObservationScope::record(
             pdg::ExecutionEventKind::DeviceRegionEnd, residentRegion);
+        if (m_activeOutput)
+        {
+            m_completedRegionHadPredicate = true;
+            m_completedRegionInputCount = m_pointCount;
+            m_cardinalityChanged = true;
+            m_pointCount = static_cast<std::size_t>(m_activeOutput->size());
+            m_view = m_activeOutput;
+        }
+        else
+            m_completedRegionHadPredicate = false;
+        m_activeOutput = nullptr;
         m_activeColumns.clear();
         m_activeStages.clear();
         m_state = State::RegionComplete;
@@ -496,6 +610,11 @@ public:
     [[nodiscard]] const pdg::TiledSchedule& schedule() const noexcept
     {
         return m_schedule;
+    }
+
+    [[nodiscard]] std::size_t observedOutputPointCount() const noexcept
+    {
+        return m_pointCount;
     }
 
 private:
@@ -514,7 +633,7 @@ private:
     public:
         Lane(std::size_t capacity, std::size_t pointStride,
              pdg::DimensionRegistry& dimensions,
-             std::size_t releaseThresholdBytes)
+             std::size_t releaseThresholdBytes, std::size_t maskCapacity)
             : m_pinnedMemory(pdg::makeCudaPinnedMemoryResource()),
               m_deviceMemory(
                   pdg::makeCudaMemoryResource(releaseThresholdBytes)),
@@ -526,6 +645,14 @@ private:
                   checkedProduct(capacity, pointStride,
                                  "resident device tile size overflows"),
                   alignof(std::max_align_t))),
+              m_hostMask(maskCapacity
+                             ? m_pinnedMemory->allocate(
+                                   maskCapacity, alignof(std::max_align_t))
+                             : nullptr),
+              m_deviceMask(maskCapacity
+                               ? m_deviceMemory->allocate(
+                                     maskCapacity, alignof(std::max_align_t))
+                               : nullptr),
               m_batch(std::make_unique<pdg::PointBatch>(
                   capacity,
                   pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
@@ -571,7 +698,7 @@ private:
                 m_peakDeviceBytes =
                     (std::max)(m_peakDeviceBytes,
                                checkedAdd(
-                                   m_devicePacked->size(),
+                                   fixedDeviceBytes(),
                                    m_batch->allocatedBytes(),
                                    "resident probed lane peak overflows"));
                 if (m_peakDeviceBytes > bytesPerLane)
@@ -600,19 +727,22 @@ private:
 
         void acquire(PointView& view, const DimTypeList& dimTypes,
                      std::size_t pointStride, std::size_t offset,
-                     std::size_t stageCount)
+                     std::size_t stageCount, std::size_t tileIndex)
         {
             NvtxRange range("pdg.resident.acquire");
             if (m_pending || m_acquired)
                 throw std::logic_error(
                     "resident lane reused before it was drained");
             m_offset = offset;
+            m_pendingTileIndex = tileIndex;
+            m_maskValid = false;
             m_count =
                 (std::min)(m_batch->capacity(),
                            static_cast<std::size_t>(view.size()) - offset);
             m_bytes =
                 checkedProduct(m_count, pointStride,
                                "resident tile transfer byte count overflows");
+            m_spillBytes = 0U;
             // getPackedPoint() serializes one complete physical record for
             // every transferred point.  Count the bytes processed by that
             // explicit packing operation independently from PCIe volume.
@@ -670,8 +800,7 @@ private:
             m_peakDeviceBytes =
                 (std::max)(m_peakDeviceBytes,
                            checkedAdd(
-                               m_devicePacked->size(),
-                               m_batch->allocatedBytes(),
+                               fixedDeviceBytes(), m_batch->allocatedBytes(),
                                "resident lane allocation peak overflows"));
         }
 
@@ -686,7 +815,8 @@ private:
         }
 
         void submit(pdg::PointBatch& result, std::size_t pointStride,
-                    std::span<const pdg::PackedPointColumn> columns)
+                    std::span<const pdg::PackedPointColumn> columns,
+                    bool maskActive)
         {
             NvtxRange range("pdg.resident.submit");
             if (!m_acquired || &result != m_batch.get() ||
@@ -694,6 +824,9 @@ private:
                 throw std::logic_error(
                     "resident point program changed tile ownership or "
                     "cardinality");
+            if (maskActive && !m_deviceMask)
+                throw std::logic_error(
+                    "resident lane has no keep-mask allocation");
             std::vector<pdg::PackedPointColumn> written;
             written.reserve(columns.size());
             std::size_t writtenBytesPerPoint = 0U;
@@ -714,20 +847,48 @@ private:
             PDG_CUDA_CHECK(cudaMemcpyAsync(m_hostPacked->data(),
                                            m_devicePacked->data(), m_bytes,
                                            cudaMemcpyDeviceToHost, m_stream));
+            m_spillBytes = m_bytes;
+            if (maskActive)
+            {
+                PDG_CUDA_CHECK(
+                    cudaMemcpyAsync(m_hostMask->data(), m_deviceMask->data(),
+                                    m_count, cudaMemcpyDeviceToHost, m_stream));
+                m_spillBytes =
+                    checkedAdd(m_spillBytes, m_count,
+                               "resident keep-mask transfer overflows");
+            }
             PDG_CUDA_CHECK(cudaEventRecord(m_completion, m_stream));
             m_writtenColumns = std::move(written);
+            m_maskValid = maskActive;
             m_pending = true;
             m_acquired = false;
         }
 
-        void drain(PointView& view, const pdg::DimensionRegistry& dimensions)
+        void drain(PointView& view, const pdg::DimensionRegistry& dimensions,
+                   PointView* output)
         {
             if (!m_pending)
                 return;
             NvtxRange range("pdg.resident.drain");
             PDG_CUDA_CHECK(cudaEventSynchronize(m_completion));
+            if (m_maskValid != (output != nullptr))
+                throw std::logic_error(
+                    "resident drain output does not match the submitted keep "
+                    "mask");
             const auto* packed =
                 static_cast<const std::byte*>(m_hostPacked->data());
+            const auto* mask =
+                m_maskValid
+                    ? static_cast<const std::uint8_t*>(m_hostMask->data())
+                    : nullptr;
+            struct BoundColumn
+            {
+                Dimension::Id pdalId = Dimension::Id::Unknown;
+                Dimension::Type pdalType = Dimension::Type::None;
+                std::size_t offset = 0U;
+            };
+            std::vector<BoundColumn> bound;
+            bound.reserve(m_writtenColumns.size());
             for (const pdg::PackedPointColumn& column : m_writtenColumns)
             {
                 if (!column.written)
@@ -743,13 +904,26 @@ private:
                 if (toPdgType(pdalType) != column.physicalType)
                     throw std::invalid_argument(
                         "resident result dimension changed physical type");
-                for (std::size_t point = 0; point < m_count; ++point)
-                    view.setField(pdalId, pdalType,
-                                  static_cast<PointId>(m_offset + point),
+                bound.push_back({pdalId, pdalType, column.offset});
+            }
+            for (std::size_t point = 0; point < m_count; ++point)
+            {
+                // Dropped points publish nothing: they leave the pipeline at
+                // this declared cardinality change and no later stage can
+                // observe them.
+                if (mask && !mask[point])
+                    continue;
+                const PointId viewPoint =
+                    static_cast<PointId>(m_offset + point);
+                for (const BoundColumn& column : bound)
+                    view.setField(column.pdalId, column.pdalType, viewPoint,
                                   packed + point * m_pointStride +
                                       column.offset);
+                if (output)
+                    output->appendPoint(view, viewPoint);
             }
             m_writtenColumns.clear();
+            m_maskValid = false;
             m_pending = false;
         }
 
@@ -758,9 +932,31 @@ private:
             return *m_batch;
         }
 
-        [[nodiscard]] std::size_t currentBytes() const noexcept
+        [[nodiscard]] std::uint8_t* deviceKeepMask() noexcept
+        {
+            return m_deviceMask
+                       ? static_cast<std::uint8_t*>(m_deviceMask->data())
+                       : nullptr;
+        }
+
+        [[nodiscard]] bool hasPendingTile() const noexcept
+        {
+            return m_pending;
+        }
+
+        [[nodiscard]] std::size_t pendingTileIndex() const noexcept
+        {
+            return m_pendingTileIndex;
+        }
+
+        [[nodiscard]] std::size_t currentUploadBytes() const noexcept
         {
             return m_bytes;
+        }
+
+        [[nodiscard]] std::size_t currentSpillBytes() const noexcept
+        {
+            return m_spillBytes;
         }
 
         [[nodiscard]] std::size_t currentUploadPackingBytes() const noexcept
@@ -780,7 +976,7 @@ private:
 
         [[nodiscard]] std::size_t currentDeviceBytes() const
         {
-            return checkedAdd(m_devicePacked->size(), m_batch->allocatedBytes(),
+            return checkedAdd(fixedDeviceBytes(), m_batch->allocatedBytes(),
                               "resident current lane allocation overflows");
         }
 
@@ -790,20 +986,31 @@ private:
         }
 
     private:
+        [[nodiscard]] std::size_t fixedDeviceBytes() const
+        {
+            return checkedAdd(m_devicePacked->size(),
+                              m_deviceMask ? m_deviceMask->size() : 0U,
+                              "resident fixed lane allocation overflows");
+        }
+
         // Resources precede allocations and the PointBatch so reverse member
         // destruction releases every allocation before its owning stream.
         std::unique_ptr<pdg::MemoryResource> m_pinnedMemory;
         std::unique_ptr<pdg::MemoryResource> m_deviceMemory;
         std::unique_ptr<pdg::Allocation> m_hostPacked;
         std::unique_ptr<pdg::Allocation> m_devicePacked;
+        std::unique_ptr<pdg::Allocation> m_hostMask;
+        std::unique_ptr<pdg::Allocation> m_deviceMask;
         std::unique_ptr<pdg::PointBatch> m_batch;
         cudaStream_t m_stream = nullptr;
         cudaEvent_t m_completion = nullptr;
         std::vector<pdg::PackedPointColumn> m_writtenColumns;
         std::size_t m_pointStride = 0U;
         std::size_t m_offset = 0U;
+        std::size_t m_pendingTileIndex = 0U;
         std::size_t m_count = 0U;
         std::size_t m_bytes = 0U;
+        std::size_t m_spillBytes = 0U;
         std::size_t m_uploadPackingBytes = 0U;
         std::size_t m_spillPackingBytes = 0U;
         std::size_t m_stageCount = 0U;
@@ -811,6 +1018,7 @@ private:
         std::size_t m_peakDeviceBytes = 0U;
         bool m_pending = false;
         bool m_acquired = false;
+        bool m_maskValid = false;
         bool m_workQueued = false;
     };
 #else
@@ -823,11 +1031,11 @@ private:
 
     void bindLayout(PointLayout& layout, std::size_t pointCount)
     {
-        if (!pointCount)
-            throw std::invalid_argument(
-                "resident execution requires a nonempty point set");
         if (m_layoutBound)
         {
+            // A declared cardinality change updates m_pointCount when its
+            // region completes; a zero count is then a legal empty survivor
+            // set rather than a binding error.
             if (m_pointCount != pointCount ||
                 m_pointStride != layout.pointSize() ||
                 !sameLayout(m_dimTypes, layout.dimTypes()))
@@ -835,6 +1043,9 @@ private:
                     "resident execution cardinality or layout changed");
             return;
         }
+        if (!pointCount)
+            throw std::invalid_argument(
+                "resident execution requires a nonempty point set");
 
         m_pointCount = pointCount;
         m_pointStride = layout.pointSize();
@@ -948,6 +1159,32 @@ private:
         return result;
     }
 
+    [[nodiscard]] bool
+    regionDeclaresCardinalityChange(std::size_t residentRegion) const
+    {
+        for (const pdg::PlannedStage& stage : m_plan->stages())
+            if (stage.residentRegion == residentRegion &&
+                !stage.descriptor.fusion.cardinalityPreserving)
+                return true;
+        return false;
+    }
+
+    [[nodiscard]] bool keepMaskNeeded() const
+    {
+        if (m_selectedRegions.empty())
+        {
+            for (const pdg::PlannedStage& stage : m_plan->stages())
+                if (stage.residentRegion != pdg::NoResidentRegion &&
+                    !stage.descriptor.fusion.cardinalityPreserving)
+                    return true;
+            return false;
+        }
+        for (std::size_t region : m_selectedRegions)
+            if (regionDeclaresCardinalityChange(region))
+                return true;
+        return false;
+    }
+
     const pdg::ResidencyBoundary&
     spillBoundary(std::size_t residentRegion) const
     {
@@ -978,16 +1215,23 @@ private:
             return;
         const std::size_t capacity =
             (std::min)(m_tilePointCapacity, m_pointCount);
+        const bool maskNeeded = keepMaskNeeded();
         const std::size_t packedBytes =
             checkedProduct(capacity, m_pointStride,
                            "resident packed device tile estimate overflows");
         const std::size_t columnBytes = m_plan->estimatedDeviceBytes(capacity);
-        const std::size_t bytesPerLane =
+        std::size_t bytesPerLane =
             checkedAdd(packedBytes, columnBytes,
                        "resident device lane estimate overflows");
+        if (maskNeeded)
+            bytesPerLane =
+                checkedAdd(bytesPerLane, capacity,
+                           "resident keep-mask lane estimate overflows");
         m_bytesPerLane = bytesPerLane;
         m_schedule = pdg::makeTiledSchedule(
-            {.pipelineClass = pdg::PipelineClass::FusedPointProgram,
+            {.pipelineClass = maskNeeded
+                                  ? pdg::PipelineClass::OrderedPointProgram
+                                  : pdg::PipelineClass::FusedPointProgram,
              .itemCount = m_pointCount,
              .tileItems = capacity,
              .bytesPerLane = bytesPerLane,
@@ -999,7 +1243,8 @@ private:
         for (std::size_t lane = 0; lane < m_schedule.activeLaneCount; ++lane)
         {
             auto instance = std::make_unique<Lane>(capacity, m_pointStride,
-                                                   m_dimensions, bytesPerLane);
+                                                   m_dimensions, bytesPerLane,
+                                                   maskNeeded ? capacity : 0U);
             instance->setPointStride(m_pointStride);
             m_lanes.push_back(std::move(instance));
         }
@@ -1022,6 +1267,7 @@ private:
     std::vector<std::unique_ptr<Lane>> m_lanes;
     pdg::TiledSchedule m_schedule;
     const pdg::ResidencyBoundary* m_activeSpillBoundary = nullptr;
+    PointView* m_activeOutput = nullptr;
     State m_state = State::Empty;
     std::size_t m_activeRegion = pdg::NoResidentRegion;
     std::size_t m_nextTile = 0U;
@@ -1030,6 +1276,9 @@ private:
     std::size_t m_deviceToHostBytes = 0U;
     std::size_t m_hostToDevicePackingBytes = 0U;
     std::size_t m_deviceToHostPackingBytes = 0U;
+    std::size_t m_completedRegionInputCount = 0U;
+    bool m_completedRegionHadPredicate = false;
+    bool m_cardinalityChanged = false;
     bool m_layoutBound = false;
 };
 
@@ -1061,9 +1310,10 @@ void ResidentExecutionContext::enterBoundary(
 
 void ResidentExecutionContext::beginRegion(
     PointView& view, std::size_t residentRegion,
-    std::span<const pdg::PackedPointColumn> columns)
+    std::span<const pdg::PackedPointColumn> columns,
+    PointView* compactionOutput)
 {
-    m_impl->beginRegion(view, residentRegion, columns);
+    m_impl->beginRegion(view, residentRegion, columns, compactionOutput);
 }
 
 std::size_t ResidentExecutionContext::tileCount() const noexcept
@@ -1075,6 +1325,11 @@ pdg::PointBatch& ResidentExecutionContext::acquireTile(PointView& view,
                                                        std::size_t tileIndex)
 {
     return m_impl->acquireTile(view, tileIndex);
+}
+
+std::uint8_t* ResidentExecutionContext::tileKeepMask(std::size_t tileIndex)
+{
+    return m_impl->tileKeepMask(tileIndex);
 }
 
 void ResidentExecutionContext::beginStage(std::size_t tileIndex,
@@ -1105,6 +1360,11 @@ void ResidentExecutionContext::endRegion(PointView& view,
 const pdg::TiledSchedule& ResidentExecutionContext::schedule() const noexcept
 {
     return m_impl->schedule();
+}
+
+std::size_t ResidentExecutionContext::observedOutputPointCount() const noexcept
+{
+    return m_impl->observedOutputPointCount();
 }
 
 ResidentExecutionScope::ResidentExecutionScope(

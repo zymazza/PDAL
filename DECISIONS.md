@@ -2585,3 +2585,95 @@ their historical text.
   automatic-selection claim follows. The next bounded slice completes V1's
   cardinality-changing expression case through resident machinery; V2/V3
   still require the resident shared-index interfaces.
+
+## D0061 — Qualify the declared cardinality-changing resident expression case
+
+- Date: 2026-08-07
+- Status: accepted V1-completion checkpoint; the cardinality-changing V1
+  expression case is satisfied for the generic resident point-program
+  machinery; D2's feature-kernel fusion, D4, and P1.5 remain open
+- Context: D0052 completed only the cardinality-preserving V1 assign/ferry
+  chain. The resident PointView rewrite envelope, runtime placement, executor
+  preflight, and point-program filter all rejected any declared cardinality
+  change, so a `filters.expression` stage inside an otherwise resident region
+  forced the whole pipeline back to host with an avoidable boundary. Exact
+  predicate evaluation and stable compaction existed only in the direct
+  fused-LAS path, and no gate proved `where`/`where_merge` legality from
+  descriptors.
+- Decision: Admit a cardinality change into a resident region only when the
+  stage descriptor declares a pure, deterministic-safe, order-preserving
+  contract without conditional where semantics, the payload is a compiled
+  `PredicateProgram`, and it is the only declared change in its region. The
+  rewrite envelope, runtime placement, and preflight each verify the declared
+  flags and payload shape; none of them inspects stage names or option lists.
+  A declared cardinality change must terminate the selected resident chain
+  because later tiles address original-view offsets. Where-bearing forms stay
+  declared on the descriptor (`hasWhere`, `whereMerge`) and keep the
+  fail-closed host path; a device-incapable or undeclared cardinality change
+  retains the pre-existing `non_cardinality_preserving_stage` rejection.
+- Decision: Execute the predicate into a planner-owned one-byte-per-point
+  lane keep mask instead of compacting on device. Assignments after the
+  predicate run on all tile rows; the exact VM has no per-point value
+  diagnostics, dropped rows publish nothing, and the survivor output view is
+  appended in stable tile/row order by ordered lane drains. The spill
+  transfers the complete input tile plus the mask, so every predicted and
+  observed boundary byte stays input-cardinality-based and exactly equal
+  despite the data-dependent output. The spill boundary fact declares record
+  stride plus one mask byte; the lane allocation, preflight probe, and
+  placement peak all charge the same byte, and the schedule uses the
+  `OrderedPointProgram` class with the unchanged D0053 two-lane default.
+  Dead in-region writes remain planner-released before the spill and are
+  never published, exactly as D0059 declared them.
+- Decision: The region's placement request reuses the frozen
+  fused-point-program residual when its assign/ferry content passes that
+  envelope and its single predicate passes the exact device envelope. The
+  predicate's compute residual is not separately measured: the executor
+  continues to report `selected_device_calibration_matches_executor=false`
+  and D4 stays open. Uncomposed or repeated predicates select host with
+  `outside_calibration_envelope`. The calibration-default formulas, frozen
+  coefficients, and D0054 manifest are untouched.
+- Decision: Repair one latent machine-dependent test expectation.
+  `pdg_resident_pipeline_process` asserted `profile_not_exact` for its
+  two-assignment control, which only occurs in builds without a usable CUDA
+  profile; the exact SM-89 machine reports the same fail-closed decision as
+  `outside_calibration_envelope`. The assertion now accepts both. No product
+  behavior changed. Separately, recorded process-gate output hashes are
+  point-in-time evidence: `writers.las` embeds the UTC file-creation
+  day-of-year, so candidate and pinned-oracle bytes drift together across a
+  UTC midnight; the byte-identity gate itself is unaffected (the V5 rerun in
+  this checkpoint matched pinned PDAL exactly with UTC day 220 while D0060
+  recorded day-219 bytes).
+- Evidence: Host Debug passes 325/325 registrations with the expected corpus
+  skip, including the new rewrite, runtime-placement, placement-model, and
+  plan declaration tests. The physical SM-89 CUDA Release tree passes its
+  full 457-test registration with only the corpus and fixture-gated process
+  skips; the four resident context tests, including the new
+  cardinality-changing region regression (11 points in four-point tiles,
+  seven survivors, an empty final tile, ordered survivor appends, an
+  unpublished dead intermediate, and a full-record-plus-mask spill event),
+  are clean under Compute Sanitizer memcheck, initcheck, racecheck, and
+  synccheck with zero errors and zero hazards. The frozen placement audit
+  remains 52/52 and the calibration manifest verifies 58/58 raw reports. The
+  hash-pinned 790,953,999-byte, 21,970,934-point LAS runs the fused chain,
+  `Intensity <= 10000`, and one post-predicate assignment as one resident
+  region: placement selects the device, preflight accepts, 168 tiles of
+  131,072 points run on 2/2 lanes with 166 reuses, the predicted
+  21,233,664-byte peak bounds the observed 19,922,944 bytes, every planned
+  boundary byte (including the spill's +1 mask byte per point) equals its
+  observation, and the reported output cardinality equals the oracle's
+  14,671,481 survivors. Output bytes, stdout, stderr, and exit status match
+  pinned PDAL exactly in two consecutive runs (16.31 s and 16.28 s, output
+  SHA-256
+  `6c1d5110402adcd869547ed9071d8f87186e134d21733b44c35d6d932951fc74`); these
+  are validation timings, not B1/B2 evidence. The where-bearing small control
+  is rejected by declared semantics (`non_cardinality_preserving_stage`) and
+  delegates exactly. V7 (0.67 s), the direct calibrated control (10.38 s),
+  V4 (74.71 s), and V5 (76.17 s) all remain exact. The complete
+  leak-disabled ASan/UBSan tree passes its 318 registrations with only the
+  expected corpus skip.
+- Consequences: V1 is complete for the generic resident interface, closing
+  the last D0052 V1 obligation. Catalog breadth remains frozen: V2/V3
+  resident shared-index and shared-kNN interfaces, V6 rebuild accounting,
+  E1, E4, E6, E7, and B1/B2 must still complete through this contract, and
+  no automatic-selection, production-default, coefficient, or public
+  coverage claim follows from this decision.

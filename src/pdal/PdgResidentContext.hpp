@@ -7,6 +7,7 @@
 #include <pdg/Scheduler.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -48,10 +49,18 @@ public:
                        std::size_t residentRegion,
                        bool requiresFullPointRecord);
 
+    // A region whose planned stages declare a cardinality change must supply
+    // the output view that receives surviving points in stable source order;
+    // cardinality-preserving regions must not supply one.
     void beginRegion(PointView& view, std::size_t residentRegion,
-                     std::span<const pdg::PackedPointColumn> columns);
+                     std::span<const pdg::PackedPointColumn> columns,
+                     PointView* compactionOutput = nullptr);
     [[nodiscard]] std::size_t tileCount() const noexcept;
     pdg::PointBatch& acquireTile(PointView& view, std::size_t tileIndex);
+    // Device storage for the declared keep mask of the acquired tile. Valid
+    // only between acquireTile and submitTile of a cardinality-changing
+    // region.
+    [[nodiscard]] std::uint8_t* tileKeepMask(std::size_t tileIndex);
     void beginStage(std::size_t tileIndex, std::size_t stageIndex);
     void endStage(std::size_t tileIndex, std::size_t stageIndex);
     void submitTile(PointView& view, std::size_t tileIndex,
@@ -59,6 +68,9 @@ public:
     void endRegion(PointView& view, std::size_t residentRegion);
 
     [[nodiscard]] const pdg::TiledSchedule& schedule() const noexcept;
+    // Cardinality observed after the most recently completed region; equals
+    // the input cardinality until a declared cardinality change executes.
+    [[nodiscard]] std::size_t observedOutputPointCount() const noexcept;
 
 private:
     class Impl;

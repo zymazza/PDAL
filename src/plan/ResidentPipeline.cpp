@@ -22,7 +22,8 @@ using Json = nlohmann::json;
 bool pointProgramPayload(const StagePayload& payload) noexcept
 {
     return std::holds_alternative<FerryProgram>(payload) ||
-           std::holds_alternative<AssignProgram>(payload);
+           std::holds_alternative<AssignProgram>(payload) ||
+           std::holds_alternative<PredicateProgram>(payload);
 }
 
 Json* pipelineArray(Json& root)
@@ -164,6 +165,7 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
 
         const std::size_t region = plan.stages()[index].residentRegion;
         const std::size_t begin = index;
+        std::size_t declaredCardinalityChanges = 0U;
         Json program = Json::array();
         while (index < plan.stages().size() && selectedStage[index] &&
                plan.stages()[index].residentRegion == region)
@@ -172,13 +174,37 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
             if (!pointProgramPayload(stage.payload))
                 return unavailable(
                     "selected resident region has no point-program executor");
+            if (stage.descriptor.fusion.hasWhere ||
+                stage.descriptor.fusion.whereMerge !=
+                    WhereMergeMode::NotApplicable)
+                return unavailable("selected resident stage declares "
+                                   "conditional where semantics");
             if (!stage.descriptor.fusion.pure ||
-                !stage.descriptor.fusion.cardinalityPreserving ||
                 !stage.descriptor.fusion.deterministicSafe ||
                 stage.descriptor.mutatesCoordinates)
                 return unavailable(
                     "selected resident point program is outside the exact "
                     "cardinality-preserving context envelope");
+            // A cardinality change is legal only when it is declared by the
+            // descriptor contract, executes a pure order-preserving predicate
+            // payload, and appears at most once in the region. Descriptors,
+            // not stage names, own this decision.
+            if (stage.descriptor.fusion.cardinalityPreserving ==
+                std::holds_alternative<PredicateProgram>(stage.payload))
+                return unavailable(
+                    "selected resident point program is outside the exact "
+                    "cardinality-preserving context envelope");
+            if (!stage.descriptor.fusion.cardinalityPreserving)
+            {
+                if (!stage.descriptor.preservesOrder)
+                    return unavailable(
+                        "selected resident cardinality change does not "
+                        "declare stable order");
+                if (++declaredCardinalityChanges > 1U)
+                    return unavailable(
+                        "selected resident region declares more than one "
+                        "cardinality change");
+            }
             if (!pipeline->at(index).is_object())
                 return unavailable(
                     "selected point-program stage is not an object");

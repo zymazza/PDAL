@@ -292,8 +292,9 @@ private:
 
         m_program = {};
         m_operations.clear();
-        m_residentPrograms.clear();
+        m_residentOperations.clear();
         m_hasPredicate = false;
+        m_hasOrdinal = false;
         m_hasTransformation = false;
         pdg::AssignProgram pendingAssignments;
         const auto flushAssignments = [&]
@@ -310,7 +311,7 @@ private:
             if (const auto* assign =
                     std::get_if<pdg::AssignProgram>(&stages[index].payload))
             {
-                m_residentPrograms.push_back(*assign);
+                m_residentOperations.emplace_back(*assign);
                 pdg::appendAssignments(pendingAssignments, *assign);
                 pdg::appendAssignments(m_program, *assign);
             }
@@ -321,7 +322,7 @@ private:
                     throwError("ferry remains on the exact PDAL host path");
                 pdg::AssignProgram residentProgram;
                 pdg::appendFerry(residentProgram, *ferry);
-                m_residentPrograms.push_back(std::move(residentProgram));
+                m_residentOperations.emplace_back(std::move(residentProgram));
                 pdg::appendFerry(pendingAssignments, *ferry);
                 pdg::appendFerry(m_program, *ferry);
             }
@@ -330,6 +331,7 @@ private:
             {
                 flushAssignments();
                 m_operations.emplace_back(*predicate);
+                m_residentOperations.emplace_back(*predicate);
                 m_hasPredicate = true;
             }
             else if (const auto* ordinal = std::get_if<pdg::OrdinalProgram>(
@@ -338,6 +340,7 @@ private:
                 flushAssignments();
                 m_operations.emplace_back(*ordinal);
                 m_hasPredicate = true;
+                m_hasOrdinal = true;
             }
             else if (const auto* transformation =
                          std::get_if<pdg::TransformationProgram>(
@@ -745,30 +748,46 @@ private:
     }
 
 #if PDG_HAS_CUDA
-    void executeResident(PointView& view, OperationStates& states)
+    void executeResident(PointView& view, PointView* output,
+                         OperationStates& states)
     {
         (void)states;
-        if (m_hasPredicate || m_hasTransformation || m_writesCoordinates)
+        if (m_hasOrdinal || m_hasTransformation || m_writesCoordinates)
+            throw UnsupportedDeviceProgram();
+        if (m_hasPredicate == (output == nullptr))
             throw UnsupportedDeviceProgram();
         pdg_detail::ResidentExecutionContext& context =
             pdg_detail::requireResidentExecutionContext();
         const std::size_t region = static_cast<std::size_t>(m_executionRegion);
-        context.beginRegion(view, region, m_packedColumns);
-        if (m_residentPrograms.empty())
+        context.beginRegion(view, region, m_packedColumns, output);
+        if (m_residentOperations.empty())
             throw UnsupportedDeviceProgram();
         bool checkedEnvelope = false;
         for (std::size_t tile = 0; tile < context.tileCount(); ++tile)
         {
             pdg::PointBatch& batch = context.acquireTile(view, tile);
-            for (std::size_t stage = 0; stage < m_residentPrograms.size();
+            for (std::size_t stage = 0; stage < m_residentOperations.size();
                  ++stage)
             {
                 context.beginStage(tile, stage);
-                const pdg::AssignProgram& program = m_residentPrograms[stage];
-                if (!checkedEnvelope &&
-                    !pdg::assignSupportsExactDevice(batch, program))
-                    throw UnsupportedDeviceProgram();
-                pdg::executeAssign(batch, program);
+                if (const auto* program = std::get_if<pdg::AssignProgram>(
+                        &m_residentOperations[stage]))
+                {
+                    if (!checkedEnvelope &&
+                        !pdg::assignSupportsExactDevice(batch, *program))
+                        throw UnsupportedDeviceProgram();
+                    pdg::executeAssign(batch, *program);
+                }
+                else
+                {
+                    const auto& predicate = std::get<pdg::PredicateProgram>(
+                        m_residentOperations[stage]);
+                    if (!checkedEnvelope &&
+                        !pdg::predicateSupportsExactDevice(batch, predicate))
+                        throw UnsupportedDeviceProgram();
+                    pdg::evaluatePredicate(batch, predicate,
+                                           context.tileKeepMask(tile));
+                }
                 context.endStage(tile, stage);
             }
             checkedEnvelope = true;
@@ -1403,13 +1422,14 @@ private:
         {
             try
             {
-                executeResident(*view, ordinalStates);
+                executeResident(*view, m_hasPredicate ? output.get() : nullptr,
+                                ordinalStates);
                 usedCuda = true;
             }
             catch (const UnsupportedDeviceProgram&)
             {
                 throwError("planner-owned resident point program is outside "
-                           "the exact cardinality-preserving CUDA envelope");
+                           "the exact resident CUDA envelope");
             }
         }
         if (!usedCuda && m_neighborhoodRegion && !m_hasPredicate &&
@@ -1477,7 +1497,8 @@ private:
     std::unique_ptr<pdg::DimensionRegistry> m_dimensions;
     pdg::AssignProgram m_program;
     std::vector<Operation> m_operations;
-    std::vector<pdg::AssignProgram> m_residentPrograms;
+    std::vector<std::variant<pdg::AssignProgram, pdg::PredicateProgram>>
+        m_residentOperations;
     std::vector<Binding> m_bindings;
     std::vector<pdg::DimensionId> m_compactionColumns;
     std::vector<pdg::PackedPointColumn> m_packedColumns;
@@ -1499,6 +1520,7 @@ private:
     std::unique_ptr<pdg::Allocation> m_streamPointIdsDevice;
     std::size_t m_streamPointStride = 0;
     bool m_hasPredicate = false;
+    bool m_hasOrdinal = false;
     bool m_hasTransformation = false;
     bool m_hasWrites = false;
     bool m_writesCoordinates = false;

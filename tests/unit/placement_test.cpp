@@ -694,6 +694,104 @@ TEST(PlanPlacementModel,
               oneTilePlacement.peakDeviceBytes);
 }
 
+TEST(PlanPlacementModel, ChargesTheDeclaredKeepMaskThroughExecutorFacts)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.assign","value":[
+               "Scratch = Intensity * 2 - 1",
+               "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]},
+             {"type":"filters.ferry","dimensions":"Classification=>UserData"},
+             {"type":"filters.expression","expression":"Intensity <= 30000"},
+             {"type":"filters.assign","value":[
+               "PointSourceId = Scratch / 2 WHERE Scratch <= 131070",
+               "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
+             "out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().residencyBoundaries.size(), 2U);
+
+    constexpr std::size_t Points = 1000U;
+    constexpr std::size_t TilePoints = 128U;
+    constexpr std::size_t PhysicalRecordBytes = 41U;
+    constexpr std::size_t KeepMaskBytes = 1U;
+    pdg::PlacementRequest request = uniformRequest(plan, Points);
+    request.stagePointCapacities.assign(plan.stages().size(), TilePoints);
+    request.inputRecordBytes = 30U;
+    request.outputRecordBytes = 36U;
+    request.fallbackRecordBytes = 34U;
+    request.cudaContextWarm = true;
+    request.executorLaneCount = 2U;
+    for (std::size_t stage : {1U, 2U, 3U, 4U})
+        request.stageCosts[stage] = {.hostNanosecondsPerPoint = 1000.0,
+                                     .deviceNanosecondsPerPoint = 1.0,
+                                     .calibrated = true};
+
+    std::size_t spillRepackBytesPerPoint = 0U;
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const pdg::ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        const bool spill = boundary.kind == pdg::ResidencyBoundaryKind::Spill;
+        if (spill)
+            spillRepackBytesPerPoint = boundary.repackBytesPerPoint;
+        request.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint =
+                 PhysicalRecordBytes + (spill ? KeepMaskBytes : 0U),
+             .packingBytesPerPoint =
+                 spill ? boundary.repackBytesPerPoint : PhysicalRecordBytes,
+             .deviceStagingBytesPerPoint =
+                 PhysicalRecordBytes + (spill ? KeepMaskBytes : 0U)});
+    }
+    ASSERT_GT(spillRepackBytesPerPoint, 0U);
+
+    const pdg::PlanPlacementEstimate placement =
+        pdg::evaluatePlanPlacement(plan, request,
+                                   {.hostToDeviceNanosecondsPerByte = 1.0,
+                                    .deviceToHostNanosecondsPerByte = 1.0,
+                                    .packingNanosecondsPerByte = 1.0});
+    ASSERT_EQ(placement.selectedRegionCount, 1U);
+    EXPECT_EQ(placement.hostToDeviceBytes, PhysicalRecordBytes * Points);
+    EXPECT_EQ(placement.deviceToHostBytes,
+              (PhysicalRecordBytes + KeepMaskBytes) * Points);
+    EXPECT_EQ(placement.packingBytes,
+              PhysicalRecordBytes * Points + spillRepackBytesPerPoint * Points);
+
+    // The spill staging fact carries the declared one-byte keep mask, so the
+    // per-lane peak and the untiled diagnostic both include it.
+    const std::size_t bytesPerLane =
+        (PhysicalRecordBytes + KeepMaskBytes) * TilePoints +
+        plan.estimatedDeviceBytes(TilePoints);
+    const pdg::TiledSchedule schedule = pdg::makeTiledSchedule(
+        {.pipelineClass = pdg::PipelineClass::OrderedPointProgram,
+         .itemCount = Points,
+         .tileItems = TilePoints,
+         .bytesPerLane = bytesPerLane,
+         .requestedLanes = request.executorLaneCount});
+    ASSERT_EQ(schedule.activeLaneCount, 2U);
+    EXPECT_EQ(placement.peakDeviceBytes, schedule.peakLaneBytes);
+    EXPECT_EQ(placement.untiledDeviceBytes,
+              Points * (PhysicalRecordBytes + KeepMaskBytes +
+                        plan.summary().peakDeviceBytesPerPoint));
+    ASSERT_EQ(placement.boundaries.size(), 2U);
+    for (const pdg::PlacementBoundaryEstimate& boundary : placement.boundaries)
+    {
+        const pdg::ResidencyBoundary& planned =
+            plan.summary().residencyBoundaries[boundary.boundaryId];
+        const bool spill = planned.kind == pdg::ResidencyBoundaryKind::Spill;
+        EXPECT_EQ(boundary.pointCount, Points);
+        EXPECT_EQ(boundary.predictedTransferBytes,
+                  (PhysicalRecordBytes + (spill ? KeepMaskBytes : 0U)) *
+                      Points);
+        EXPECT_EQ(boundary.predictedPackingBytes,
+                  (spill ? spillRepackBytesPerPoint : PhysicalRecordBytes) *
+                      Points);
+    }
+}
+
 TEST(PlanPlacementModel, KeepsMemoryInfeasibleRegionOnHost)
 {
     pdg::DimensionRegistry dimensions;

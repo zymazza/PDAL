@@ -45,12 +45,41 @@ def fused_chain():
     ]
 
 
-def write_pipeline(path, source, destination, mixed=False):
+V1_EXPRESSION = "Intensity <= 10000"
+
+
+def expression_chain():
+    """The V1 declared cardinality change inside one fused resident region."""
+    return fused_chain() + [
+        {"type": "filters.expression", "expression": V1_EXPRESSION},
+        {"type": "filters.assign",
+         "value": ["UserData = 3 WHERE Classification == 7"]},
+    ]
+
+
+def write_pipeline(path, source, destination, mixed=False, expression=False):
     stages = [{"type": "readers.las", "filename": str(source)}]
-    stages.extend(fused_chain())
+    if expression:
+        stages.extend(expression_chain())
+    else:
+        stages.extend(fused_chain())
     if mixed:
         stages.append({"type": "filters.randomize", "seed": 17})
         stages.extend(fused_chain())
+    path.write_text(json.dumps(
+        {"pipeline": stages +
+         [{"type": "writers.las", "filename": str(destination)}]}),
+        encoding="utf-8")
+    return path
+
+
+def write_where_expression_pipeline(path, source, destination):
+    stages = [{"type": "readers.las", "filename": str(source)}]
+    stages.extend(fused_chain())
+    stages.append({"type": "filters.expression",
+                   "expression": V1_EXPRESSION,
+                   "where": "ReturnNumber >= 1",
+                   "where_merge": "auto"})
     stages.append({"type": "writers.las", "filename": str(destination)})
     path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
     return path
@@ -201,14 +230,15 @@ def assert_boundary_accounting(placement, execution):
                 planned_boundary, observed_boundary)
 
 
-def run_case(pdg, oracle, source, root, mixed, candidate_environment=None):
+def run_case(pdg, oracle, source, root, mixed, candidate_environment=None,
+             expression=False):
     candidate_output = root / "candidate.las"
     oracle_output = root / "oracle.las"
     stats_path = root / "stats.json"
     candidate_pipeline = write_pipeline(
-        root / "candidate.json", source, candidate_output, mixed)
+        root / "candidate.json", source, candidate_output, mixed, expression)
     oracle_pipeline = write_pipeline(
-        root / "oracle.json", source, oracle_output, mixed)
+        root / "oracle.json", source, oracle_output, mixed, expression)
     candidate = run([str(pdg), "resident", str(candidate_pipeline),
                      "--stats", str(stats_path)], candidate_environment)
     assert candidate.returncode == 0, candidate.stderr
@@ -301,7 +331,7 @@ def fixed_direct_scheduler_environment():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("direct", "v4", "v5", "v7"))
+    parser.add_argument("mode", choices=("direct", "v1", "v4", "v5", "v7"))
     parser.add_argument("pdg", type=pathlib.Path)
     parser.add_argument("oracle", type=pathlib.Path)
     parser.add_argument("small_input", type=pathlib.Path)
@@ -470,6 +500,134 @@ def main():
                         "observed_peak_lane_bytes"],
                     "untiled_device_bytes": predicted[
                         "untiled_device_bytes"],
+                    "output_sha256": sha256(candidate_output),
+                }
+            }, sort_keys=True))
+
+            memory_after = linux_memory_bytes()
+            swap_used_after = (
+                memory_after["SwapTotal"] - memory_after["SwapFree"])
+            assert swap_used_after <= swap_used_before + 256 * 1024 * 1024, (
+                swap_used_before, swap_used_after)
+            return 0
+
+        if args.mode == "v1":
+            resident = root / "expression"
+            resident.mkdir()
+            environment = fixed_direct_scheduler_environment()
+            candidate, stats, candidate_output, oracle_output, oracle_pipeline = (
+                run_case(args.pdg, args.oracle, large_input, resident, False,
+                         environment, expression=True))
+            placement = stats["placement"]
+            assert placement["available"] is True, placement
+            assert placement["choice"] == "device", placement
+            assert placement["boundary_accounting_model"] == (
+                "executor_declared"), placement
+            assert placement["validation_budget_override_bytes"] is None, (
+                placement)
+            assert placement["selected_region_count"] == 1, placement
+
+            execution = stats["execution"]
+            assert execution["executor"] == (
+                "planner_resident_boundary_batch"), execution
+            assert (
+                execution["selected_device_calibration_matches_executor"]
+                is False
+            ), execution
+            assert execution["rewrite_executable"] is True, execution
+            assert execution["resident_preflight"]["attempted"] is True
+            assert execution["resident_preflight"]["accepted"] is True
+            assert execution["selected_regions"] == [0], execution
+            assert_boundary_accounting(placement, execution)
+
+            planned = placement["planned_boundaries"]
+            upload = next(boundary for boundary in planned
+                          if boundary["kind"] == "upload")
+            spill = next(boundary for boundary in planned
+                         if boundary["kind"] == "spill")
+            point_count = las_point_count(large_input)
+            assert upload["point_count"] == point_count, upload
+            assert spill["point_count"] == point_count, spill
+            # The declared cardinality change spills the complete input tile
+            # plus one keep-mask byte per input point.
+            record_stride = upload["predicted_transfer_bytes"] // point_count
+            assert upload["predicted_transfer_bytes"] == (
+                record_stride * point_count), upload
+            assert spill["predicted_transfer_bytes"] == (
+                (record_stride + 1) * point_count), spill
+
+            schedule = execution["schedule"]
+            assert schedule["pipeline_class"] == (
+                "ordered_point_program"), schedule
+            assert schedule["item_count"] == point_count, schedule
+            assert schedule["tile_item_capacity"] == 131_072, schedule
+            assert schedule["configured_lane_count"] == 2, schedule
+            assert schedule["active_lane_count"] == 2, schedule
+            assert schedule["memory_limited"] is False, schedule
+            assert 0 < schedule["observed_peak_lane_bytes"] <= schedule[
+                "peak_lane_bytes"], schedule
+            predicted = placement["predicted"]
+            assert schedule["peak_lane_bytes"] == predicted[
+                "peak_device_bytes"], (schedule, predicted)
+            assert predicted["configured_device_lane_count"] == schedule[
+                "configured_lane_count"], (schedule, predicted)
+            assert predicted["active_device_lane_count"] == schedule[
+                "active_lane_count"], (schedule, predicted)
+
+            reference = run([
+                str(args.oracle), "pipeline", str(oracle_pipeline),
+            ])
+            assert_exact(candidate, reference, candidate_output, oracle_output)
+            survivors = las_point_count(oracle_output)
+            assert 0 < survivors < point_count, (survivors, point_count)
+            assert schedule["observed_output_item_count"] == survivors, (
+                schedule, survivors)
+
+            # Declared where/where_merge semantics keep the resident path
+            # closed: the stage contract, not option names, rejects the
+            # region, and the untouched host pipeline stays exact.
+            control = root / "where-control"
+            control.mkdir()
+            control_output = control / "candidate.las"
+            control_oracle_output = control / "oracle.las"
+            control_stats = control / "stats.json"
+            control_pipeline = write_where_expression_pipeline(
+                control / "candidate.json", args.small_input.resolve(),
+                control_output)
+            control_oracle_pipeline = write_where_expression_pipeline(
+                control / "oracle.json", args.small_input.resolve(),
+                control_oracle_output)
+            control_candidate = run([
+                str(args.pdg), "resident", str(control_pipeline),
+                "--stats", str(control_stats),
+            ])
+            control_reference = run([
+                str(args.oracle), "pipeline", str(control_oracle_pipeline),
+            ])
+            assert_exact(control_candidate, control_reference, control_output,
+                         control_oracle_output)
+            where_stats = json.loads(
+                control_stats.read_text(encoding="utf-8"))
+            where_placement = where_stats["placement"]
+            assert where_placement["available"] is False, where_placement
+            assert where_placement["unavailable_reason"] == (
+                "non_cardinality_preserving_stage"), where_placement
+            assert where_stats["execution"]["executor"] == (
+                "pdal_standard_host"), where_stats
+
+            print(json.dumps({
+                "v1": {
+                    "point_count": point_count,
+                    "survivors": survivors,
+                    "tile_count": schedule["tile_count"],
+                    "tile_item_capacity": schedule["tile_item_capacity"],
+                    "configured_lane_count": schedule[
+                        "configured_lane_count"],
+                    "active_lane_count": schedule["active_lane_count"],
+                    "lane_reuse_count": schedule["lane_reuse_count"],
+                    "peak_lane_bytes": schedule["peak_lane_bytes"],
+                    "observed_peak_lane_bytes": schedule[
+                        "observed_peak_lane_bytes"],
                     "output_sha256": sha256(candidate_output),
                 }
             }, sort_keys=True))
