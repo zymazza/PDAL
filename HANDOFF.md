@@ -1,6 +1,6 @@
 # P1.5 resident-execution handoff
 
-Date: 2026-08-07
+Date: 2026-08-08
 
 This is an operational handoff, not a specification. If anything here conflicts
 with `spec.md` or `DECISIONS.md`, those two files are the sole source of truth.
@@ -9,13 +9,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p1.5/v1-resident-expression`
-- V1-completion checkpoint: `a564faf18` (`Qualify the declared
-  cardinality-changing resident expression case`, D0061)
+- Branch: `p1.5/resident-boundary-packing`
+- Boundary-packing checkpoint: `3e3e45e20` (D0062/B0013 records) on
+  implementation checkpoint `2b2597b7f`
 - Parent checkpoints:
+  - `85200da9b` — B0012 first resident B2 acceptance lanes
+  - `a564faf18` — D0061 cardinality-changing resident expression (V1)
   - `2885f7379` — D0060 natural over-budget resident tiling (V5/E3)
-  - `36c9d0709` — D0059 executor-aligned boundary placement accounting
-  - `54565e05c` — D0058 resumable resident host boundaries
 - Nothing from this branch has been merged. No catalog-wide stage port was
   added.
 - No build, test, sanitizer, profiler, or corpus process was left running.
@@ -47,7 +47,26 @@ stage ports before P1.5 closes.
 
 P1.5 remains open. Production defaults remain unchanged/off for the diagnostic
 `pdg resident` path, and no new automatic-selection or public GPU-native
-coverage claim follows from D0061.
+coverage claim follows from D0061, D0062, B0012, or B0013.
+
+## D0062/B0013 result
+
+B0012 recorded the first B2 acceptance lanes for the resident interface and
+showed the mixed class losing at 0.885x; planner-owned
+`host_boundary_phase_seconds` attributed 16.1 s of the 41.0 s candidate to
+per-field host packing against about 2 ms of device waits. D0062 rebuilds
+the boundary on physical rows: resident-selected executions run against a
+dedicated row-backed `pdal::PointTable` (the manager's `ColumnPointTable`
+rewrites dimension offsets into column ordinals at finalize), the packed
+tile layout is the physical row layout behind a fail-closed
+offset-partition guard in `bindLayout`, and lanes serialize one row per
+point with a single copy. Clean B0013 re-runs the three lanes with
+byte-identical artifacts: direct control 19.577x, expression class 1.448x,
+and mixed class 2.879x (from 0.885x), with `upload_pack` at 0.807 s and
+`spill_publish` at 1.169 s on the diagnostic mixed run. The host was
+power-cycled between B0012 and B0013 after the RTX 4090 dropped off the
+PCI bus on a reboot; check `lspci -d 10de:` before treating a failed
+`nvidia-smi` as sandbox masking.
 
 ## D0061 result
 
@@ -95,11 +114,12 @@ valid. This run recorded UTC day 220; D0060's V5 hash was day-219 bytes.
 - Leak-disabled ASan/UBSan tree: 318 registrations pass with the expected
   corpus skip.
 - Frozen placement audit: 52/52; calibration manifest: 58/58 raw reports.
-- V1 exact process: clean twice, 16.31 and 16.28 seconds.
-- V4 mixed-boundary exact process: clean, 74.71 seconds.
-- V5 natural over-budget exact process: clean, 76.17 seconds.
-- Direct exact control: clean, 10.38 seconds. V7 host negative control:
-  clean, 0.67 seconds.
+- V1 exact process: clean, 15.19 seconds at the D0062 checkpoint.
+- V4 mixed-boundary exact process: clean, 45.30 seconds (was 74.71).
+- V5 natural over-budget exact process: clean, 46.40 seconds (was 76.17).
+- Direct exact control: clean, 10.07 seconds. V7 host negative control:
+  clean, 0.64 seconds.
+- Clean B0013 lanes: exact artifacts identical to B0012 under frozen time.
 - Final post-test checks: Python byte-compilation, clang-format validation,
   and `git diff --check` all clean.
 
@@ -114,7 +134,7 @@ product behavior changed.
 1. Confirm the branch tip and a clean worktree:
 
    ```sh
-   git switch p1.5/v1-resident-expression
+   git switch p1.5/resident-boundary-packing
    git status --short
    git log -3 --oneline
    ```
