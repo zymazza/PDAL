@@ -68,11 +68,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--warmups", type=nonnegative, default=2)
     parser.add_argument(
         "--candidate-mode",
-        choices=("native", "hybrid-host", "hybrid-cuda", "default"),
+        choices=("native", "hybrid-host", "hybrid-cuda", "default",
+                 "resident"),
         default="native",
         help=(
             "candidate execution gate; native preserves the historical "
-            "direct-LAS benchmark behavior"
+            "direct-LAS benchmark behavior; resident runs the diagnostic "
+            "`pdg resident` command with stats-based executor proof"
+        ),
+    )
+    parser.add_argument(
+        "--require-resident-executor",
+        choices=("planner_resident_boundary_batch", "direct_fused_las"),
+        help=(
+            "fail unless every resident candidate run reports this executor "
+            "with device placement and an accepted preflight"
         ),
     )
     parser.add_argument(
@@ -358,6 +368,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_CUDA_TRANSLATE",
         "PDG_REQUIRE_SPATIAL_TILING",
         "PDG_SPATIAL_TILE_EDGE",
+        "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES",
+        "PDG_CUDA_CHUNK_POINTS",
     ):
         result.pop(name, None)
     return result
@@ -429,6 +441,53 @@ def output_manifest_sha256(artifacts: list[dict[str, Any]]) -> str:
     ).encode("utf-8"))
 
 
+def validate_resident_stats(stats_path: Path,
+                            required_executor: str | None) -> dict[str, Any]:
+    try:
+        stats = json.loads(stats_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise BenchmarkError(
+            f"resident candidate produced no readable stats: {error}"
+        ) from error
+    placement = stats.get("placement", {})
+    execution = stats.get("execution", {})
+    if required_executor is not None:
+        if placement.get("available") is not True:
+            raise BenchmarkError(
+                "resident placement is unavailable: "
+                + str(placement.get("unavailable_reason"))
+            )
+        if placement.get("choice") != "device":
+            raise BenchmarkError(
+                "resident placement selected "
+                + str(placement.get("choice"))
+            )
+        if execution.get("executor") != required_executor:
+            raise BenchmarkError(
+                "resident executor was "
+                + str(execution.get("executor"))
+                + f", required {required_executor}"
+            )
+        if required_executor == "planner_resident_boundary_batch":
+            preflight = execution.get("resident_preflight", {})
+            if (execution.get("rewrite_executable") is not True
+                    or preflight.get("accepted") is not True):
+                raise BenchmarkError(
+                    "resident preflight was not accepted: "
+                    + str(preflight.get("reason"))
+                )
+            if execution.get(
+                    "boundary_accounting_matches_prediction") is not True:
+                raise BenchmarkError(
+                    "resident boundary accounting did not match prediction"
+                )
+    return {
+        "executor": execution.get("executor"),
+        "placement_choice": placement.get("choice"),
+        "schedule": execution.get("schedule"),
+    }
+
+
 def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              environment: dict[str, str],
              pipeline_template: Any | None,
@@ -436,8 +495,12 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_fused_cuda: bool, require_cuda_translate: bool,
              require_cuda_point_program: bool,
              require_spatial_tiling: bool,
-             spatial_tile_edge: float | None) -> dict[str, Any]:
+             spatial_tile_edge: float | None,
+             require_resident_executor: str | None = None) -> dict[str, Any]:
     env = environment.copy()
+    resident_candidate = (
+        label == "candidate" and candidate_mode == "resident"
+    )
     if label == "candidate":
         if candidate_mode == "native":
             env["PDG_REQUIRE_NATIVE"] = "1"
@@ -461,6 +524,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         if spatial_tile_edge is not None:
             env["PDG_SPATIAL_TILE_EDGE"] = str(spatial_tile_edge)
     invocation = None
+    stats_path = None
     target = output_path
     numbered = False
     if pipeline_template is None:
@@ -478,7 +542,12 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             json.dumps(pipeline, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        command = [str(program), "pipeline", str(invocation)]
+        if resident_candidate:
+            stats_path = output_path.with_suffix(".stats.json")
+            command = [str(program), "resident", str(invocation),
+                       "--stats", str(stats_path)]
+        else:
+            command = [str(program), "pipeline", str(invocation)]
     started = time.perf_counter_ns()
     completed = subprocess.run(
         command,
@@ -497,6 +566,12 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             f"{label} failed with status {completed.returncode}: "
             + completed.stderr.decode("utf-8", errors="replace")
         )
+    resident_stats = None
+    if stats_path is not None:
+        resident_stats = validate_resident_stats(
+            stats_path, require_resident_executor
+        )
+        stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
     total_output_bytes = sum(int(item["bytes"]) for item in artifacts)
     manifest_hash = output_manifest_sha256(artifacts)
@@ -519,6 +594,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         "output_manifest_sha256": manifest_hash,
         "outputs": artifacts,
     }
+    if resident_stats is not None:
+        result["resident"] = resident_stats
     for artifact in output_artifact_paths(target, numbered):
         artifact.unlink()
     return result
@@ -558,6 +635,13 @@ def validate_paths(args: argparse.Namespace) -> None:
             or args.spatial_tile_edge is not None) and args.pipeline is None:
         raise BenchmarkError(
             "point-program and spatial overrides require --pipeline"
+        )
+    if args.candidate_mode == "resident" and args.pipeline is None:
+        raise BenchmarkError("resident candidate mode requires --pipeline")
+    if (args.require_resident_executor is not None
+            and args.candidate_mode != "resident"):
+        raise BenchmarkError(
+            "--require-resident-executor requires --candidate-mode resident"
         )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
@@ -626,6 +710,7 @@ def main() -> int:
                             args.require_cuda_point_program,
                             args.require_spatial_tiling,
                             args.spatial_tile_edge,
+                            args.require_resident_executor,
                         )
                         result.update(
                             {
@@ -741,6 +826,15 @@ def main() -> int:
                     args.require_cuda_point_program,
                 "spatial_tiling_required": args.require_spatial_tiling,
                 "spatial_tile_edge": args.spatial_tile_edge,
+                "resident_executor_required": args.require_resident_executor,
+                "resident": next(
+                    (
+                        run["resident"]
+                        for run in reversed(measured)
+                        if run["label"] == "candidate" and "resident" in run
+                    ),
+                    None,
+                ),
                 "summary": candidate_summary,
             },
             "comparison": {
