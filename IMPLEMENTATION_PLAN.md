@@ -628,9 +628,15 @@ resident interface on the hash-pinned 21,970,934-point fixture: 16.668x for
 the direct calibrated fused chain through the resident command, 1.254x for
 the generic executor's cardinality-changing expression region, and 0.885x
 for the four-crossing mixed randomize class, all byte-identical to pinned
-PDAL with per-run stats-based executor proof. The mixed-class deficit is the
-CPU-side full-record boundary packing surface that the D4 facts already
-predict.
+PDAL with per-run stats-based executor proof. The mixed-class deficit was
+the CPU-side full-record boundary packing surface that the D4 facts already
+predict. D0062 rebuilds that surface on physical rows — resident-selected
+executions run against a row-backed table, the packed tile layout is the
+row layout with a fail-closed offset-partition guard, and lanes serialize
+whole rows in one copy per point — after phase accounting showed 16.1 s of
+host packing against 2 ms of device waits. Clean B0013 re-runs the same
+lanes byte-identically: the mixed class moves to 2.879x, the expression
+class to 1.448x, and the direct control to 19.577x.
 
 Next, complete V2 and V3 through the resident shared-index and shared-kNN
 interfaces, then V6, E1, E4, E6, E7, and B1/B2 for the remaining loads. No

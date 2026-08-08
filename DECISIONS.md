@@ -2677,3 +2677,69 @@ their historical text.
   E1, E4, E6, E7, and B1/B2 must still complete through this contract, and
   no automatic-selection, production-default, coefficient, or public
   coverage claim follows from this decision.
+
+## D0062 — Pack resident boundaries through physical rows
+
+- Date: 2026-08-08
+- Status: accepted boundary-packing checkpoint; the generic resident
+  executor's host boundary surface is rebuilt on physical rows and
+  re-measured under B2; D4 and P1.5 remain open
+- Context: B0012 recorded the first B2 acceptance lanes for the resident
+  interface and showed the four-crossing mixed class losing to pinned PDAL
+  at 0.885x. New planner-owned host-boundary phase accounting attributed
+  16.09–16.53 s of the 41.0 s candidate to per-field `getPackedPoint`
+  upload serialization and 2.58–2.61 s to `setField` publication, while
+  lane completion waits totaled about 2 ms — the device was never the
+  limiting resource. Investigating a whole-row copy exposed a latent
+  semantic trap: the execution `PipelineManager` owns a `ColumnPointTable`
+  whose `finalize()` rewrites `Dimension::Detail` offsets into
+  per-dimension column ordinals, so `dimOffset` was never a byte offset on
+  the execution path. The pre-existing packed layout survived only because
+  it was defined independently by summation and never consulted those
+  offsets; the filter's `dimOffset`-based packed columns were silently
+  ignored. The row-backed probe additionally proved that `PointView` rows
+  match `dimOffset` byte-for-byte on row tables, including custom
+  dimensions.
+- Decision: A resident-selected execution runs the rewritten pipeline
+  against a dedicated row-backed `pdal::PointTable` via
+  `validateStageOptions` and terminal `prepare`/`execute`, while every
+  non-resident decision keeps the manager's standard column-table path
+  byte-for-byte. Table storage does not change output bytes, point order,
+  or diagnostics; the oracle remains pinned PDAL standard mode and every
+  gate still requires complete identity.
+- Decision: The packed tile layout is the physical row layout. `bindLayout`
+  fails closed before any boundary executes unless the declared dimension
+  offsets exactly partition the record — sorted, contiguous, and summing to
+  the point stride — so a layout whose offsets are not byte offsets can
+  never pack garbage. Lanes serialize one complete row per point with a
+  single copy and publish written columns by direct row writes during
+  drains; a table without row storage (`getPoint()` returning null) keeps
+  the semantic field-by-field path at the same physical offsets. The
+  resident context CUDA tests now bind row-backed tables to match
+  production execution, and resident stats report the aggregate
+  `host_boundary_phase_seconds` (upload_pack, spill_wait, spill_publish)
+  as permanent boundary observability.
+- Evidence: Host Debug and the leak-disabled ASan/UBSan tree each pass
+  325/325 registrations with the expected corpus skip. The physical SM-89
+  CUDA Release suite passes with only the corpus and fixture-gated skips in
+  97.35 seconds; the four resident context tests are clean under Compute
+  Sanitizer memcheck, initcheck, racecheck, and synccheck with zero errors
+  and zero hazards. All five hash-pinned process gates pass: V7 0.64 s,
+  V4 45.30 s, V5 46.40 s, V1 15.19 s, and direct 10.07 s, with V4 falling
+  from 74.71 s and V5 from 76.17 s at the prior checkpoint. The diagnostic
+  mixed run is byte-identical to pinned PDAL with `upload_pack` at 0.807 s
+  (from 16.09–16.53 s) and `spill_publish` at 1.169 s (from 2.58–2.61 s).
+  Clean B0013 re-runs the three B0012 lanes with byte-identical artifacts:
+  the mixed class moves from 0.885x to 2.879x, the expression class from
+  1.254x to 1.448x, and the direct control records 19.577x, with unchanged
+  schedules and exact boundary-byte agreement throughout. The host was
+  power-cycled between the two records (the RTX 4090 had dropped off the
+  PCI bus after a reboot), so cross-entry absolute times carry that caveat
+  while within-entry ratios remain same-machine and clean.
+- Consequences: The generic resident executor now wins every measured B2
+  class, and the remaining candidate-versus-direct gap is dominated by the
+  PDAL reader/writer and host-stage segments rather than boundary packing.
+  The boundary facts, coefficients, frozen audit, and production defaults
+  are untouched; D4 still requires a measured compute residual for the
+  generic executor, and V2/V3, V6, E1, E4, E6, E7, and B1 remain open. No
+  automatic-selection or public coverage claim follows from this decision.

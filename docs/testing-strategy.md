@@ -1199,6 +1199,18 @@ either `profile_not_exact` (no usable CUDA profile) or
 region) for its fail-closed control, because the reason is machine-dependent
 while the decision is not.
 
+D0062 makes the generic executor's host boundary row-backed. A
+resident-selected execution runs against a dedicated row-backed
+`pdal::PointTable` because the manager's `ColumnPointTable` rewrites
+dimension offsets into column ordinals at finalize; `bindLayout` must fail
+closed unless the declared offsets exactly partition the record, so an
+ordinal-offset layout can never reach a boundary. The resident context CUDA
+tests bind row-backed tables for the same reason. Resident stats report
+aggregate `host_boundary_phase_seconds` (upload_pack, spill_wait,
+spill_publish); these are diagnostic observability, never compared against
+oracle output, and they are how the B0012 mixed-class deficit was attributed
+to host packing before B0013 re-measured the same byte-identical lanes.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

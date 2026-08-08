@@ -1049,3 +1049,59 @@ surface the D4 boundary facts already predict, so these rows are the first
 executor-facing B2 acceptance data for closing D4 — not a stage verdict, not
 selector evidence, and not a change to any default. B1 roofline evidence,
 E1, E4, E6, E7, and the remaining validation loads stay open.
+
+## B0013 — Row-backed resident boundary packing acceptance lanes
+
+- Recorded: 2026-08-08 14:21:22 UTC
+- Clean source checkpoint: `2b2597b7f` (row-backed resident boundary
+  packing, D0062) on benchmark-lane checkpoint `528a50132`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4, CPU governor `powersave`; exact
+  Release, GCC 16.1.1, real SM 89 code, `-O3 -DNDEBUG`. The host was
+  power-cycled between B0012 and this entry, so only within-entry
+  candidate/oracle ratios are comparable across the two records; the frozen
+  wall time keeps every output artifact byte-identical to its B0012
+  counterpart.
+- Protocol: identical to B0012 — one warmup and five measured samples per
+  executable, alternating order, frozen time (epoch 1,704,067,200), complete
+  per-invocation status/stream/artifact identity, and per-run stats-based
+  executor proof including accepted preflight and
+  `boundary_accounting_matches_prediction=true` for the generic executor.
+- Classification: B2 exact end-to-end pipeline measurements re-running the
+  three B0012 lanes after D0062 replaced the generic executor's per-field
+  host boundary serialization with whole-row copies against a row-backed
+  execution table. No production default, selector, or coverage claim
+  changes.
+
+All three classes use the same 790,953,999-byte, 21,970,934-point LAS 1.4
+format-7 input (SHA-256
+`2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9`), the
+same committed pipelines, and produce byte-identical artifacts to B0012.
+
+| B2 class | Pinned PDAL median (p5–p95) | PDG median (p5–p95) | PDG/PDAL | B0012 |
+| --- | ---: | ---: | ---: | ---: |
+| direct calibrated fused chain (control) | 8.369323 s (8.365088–8.504447) | 0.427512 s (0.385079–0.437563) | **19.577x** | 16.668x |
+| resident cardinality-changing expression (V1 class) | 8.159495 s (8.127822–8.175812) | 5.636392 s (5.622589–5.702657) | **1.448x** | 1.254x |
+| resident mixed unsupported-stage boundary (V4 class) | 33.292929 s (33.166140–33.692952) | 11.564487 s (11.426647–11.622509) | **2.879x** | 0.885x |
+
+The mixed class flips from a 0.885x loss to a 2.879x win. The planner-owned
+host-boundary phase accounting attributes the change directly: `upload_pack`
+fell from 16.09–16.53 s to 0.807 s and `spill_publish` from 2.58–2.61 s to
+1.169 s on the diagnostic mixed run, with lane completion waits under 1 ms
+throughout. Schedules are unchanged (168 tiles, 2/2 lanes, 166 reuses,
+identical planned/observed peaks), and every planned boundary byte still
+equals its observation.
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-direct-22m-2b2597b7f.json`:
+  `667c6e4867ca94b389ad06e416db1e4133c2eaa9d39f39b3a3e376fdb67ed981`;
+- `build/benchmarks/resident-expression-22m-2b2597b7f.json`:
+  `7a4817acd03bf66a264070135b67e868087768ee1c95c739052e4e9027560fd9`;
+- `build/benchmarks/resident-mixed-22m-2b2597b7f.json`:
+  `8a6d8a3b5e35e21ce506de8897d85460ef6727040086ed158705c95adac66da8`.
+
+These rows remain executor acceptance data for the still-open D4 closure;
+B1 roofline evidence, E1, E4, E6, E7, and the remaining validation loads
+stay open.
