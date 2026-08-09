@@ -724,9 +724,14 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         // its calibration honestly. The boundary_batch executor still has
         // no calibration of its own and keeps reporting false.
         static constexpr std::string_view ResidentCalibratedModels[] = {
-            "approximatecoplanar", "lof",        "normal",
-            "eigenvalues",         "nndistance", "covariancefeatures",
-            "estimaterank"};
+            "approximatecoplanar",
+            "lof",
+            "normal",
+            "eigenvalues",
+            "nndistance",
+            "covariancefeatures",
+            "estimaterank",
+            "optimalneighborhood"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
         const bool calibrationMatchesExecutor =
             sharedIndex && !runtime.regionCalibrations.empty() &&

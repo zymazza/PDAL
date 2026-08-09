@@ -41,6 +41,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   indexes now carry 36 B/point of sorted candidate copies behind the
   `knnCandidateArrays` config flag (planner estimate 112 B/point), and
   the kNN launchers fail closed without them.
+- D0079: filters.optimalneighborhood is native and resident (device
+  adjacency + host-threaded exact sweep; the entropy's std::log stays
+  host-side per the transcendental precedent; 27 models, audit 99/99;
+  5.062x byte-exact 22M lane). The §7.5 flagship family is complete.
 - D0078: filters.estimaterank is native and resident (device covariances
   + host-threaded oracle JacobiSVD; computeRankExact transcription; 26
   models, audit 93/93). JacobiSVD has no device annotations — a device

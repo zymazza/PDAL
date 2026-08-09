@@ -189,6 +189,13 @@
    "host_ns_per_point": 4372.373230856109,
    "device_ns_per_point": 993.5218764129231,
    "minimum_device_points": 250000
+  },
+  "optimalneighborhood": {
+   "host_fixed_ns": 0.0,
+   "device_fixed_ns": 152741159.5954907,
+   "host_ns_per_point": 6431.156586069055,
+   "device_ns_per_point": 1167.2887542536657,
+   "minimum_device_points": 250000
   }
  },
  "pipelines": {
@@ -477,6 +484,19 @@
    {
     "type": "filters.assign",
     "value": "UserData = 1 WHERE Rank >= 3"
+   },
+   "output.las"
+  ],
+  "optimalneighborhood": [
+   "input.las",
+   {
+    "type": "filters.optimalneighborhood",
+    "min_k": 10,
+    "max_k": 14
+   },
+   {
+    "type": "filters.assign",
+    "value": "UserData = 1 WHERE OptimalKNN >= 12"
    },
    "output.las"
   ]
@@ -1963,6 +1983,102 @@
    "report": {
     "path": "build/benchmarks/resident-cal-estimaterank-16m.json",
     "sha256": "fc41065425964fa958b7e6e553905bfe82bf4826bc2485705b09ea04c4f8094f",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-optimalneighborhood-250k",
+   "model": "optimalneighborhood",
+   "pipeline": "optimalneighborhood",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 1.561298504,
+   "device_seconds": 0.51557912,
+   "report": {
+    "path": "build/benchmarks/resident-cal-optimalneighborhood-250k.json",
+    "sha256": "51060364f8ac94065c9a94706bf2bad8354f361de6c880b0e4f48b9f0ffcda29",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-optimalneighborhood-1m",
+   "model": "optimalneighborhood",
+   "pipeline": "optimalneighborhood",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 6.348026672,
+   "device_seconds": 1.377645855,
+   "report": {
+    "path": "build/benchmarks/resident-cal-optimalneighborhood-1m.json",
+    "sha256": "14320c77ab007bdbb32851e37a938b7ffaeba15630e079b705b27cf73c24219f",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-optimalneighborhood-2m",
+   "model": "optimalneighborhood",
+   "pipeline": "optimalneighborhood",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 12.768473675,
+   "device_seconds": 2.438993871,
+   "report": {
+    "path": "build/benchmarks/resident-cal-optimalneighborhood-2m.json",
+    "sha256": "8f093a46c6642e9c1e57ff10d6e984c2be072c3c8b461ea29499db77e204839e",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-optimalneighborhood-4m",
+   "model": "optimalneighborhood",
+   "pipeline": "optimalneighborhood",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 25.7355479,
+   "device_seconds": 4.70639876,
+   "report": {
+    "path": "build/benchmarks/resident-cal-optimalneighborhood-4m.json",
+    "sha256": "f9b792d031da05fbdc170be97483083525bf42fa75e35a74922aa4371dfea9cf",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-optimalneighborhood-8m",
+   "model": "optimalneighborhood",
+   "pipeline": "optimalneighborhood",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 51.378613511,
+   "device_seconds": 9.501023523,
+   "report": {
+    "path": "build/benchmarks/resident-cal-optimalneighborhood-8m.json",
+    "sha256": "88fe382232fd3455c9185d22aa38259bec20647d00543abd8b216300b661e3c0",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-optimalneighborhood-16m",
+   "model": "optimalneighborhood",
+   "pipeline": "optimalneighborhood",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 102.836325458,
+   "device_seconds": 18.854579399,
+   "report": {
+    "path": "build/benchmarks/resident-cal-optimalneighborhood-16m.json",
+    "sha256": "c664137a4039b7e52011a0a3f12799188e9c092345dda9ace2c6962a24c8f54e",
     "status": "clean-resident-shared-index"
    }
   }

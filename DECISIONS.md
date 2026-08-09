@@ -3555,3 +3555,46 @@ their historical text.
   distance-sorted prefix-covariance sweep needs a new kernel shape).
   The host-side SVD finale is a measured candidate for future device
   work only if a bit-exact device JacobiSVD replica is proven.
+
+## D0079 — filters.optimalneighborhood goes native and resident
+
+- Date: 2026-08-09
+- Status: accepted; the §7.5 flagship family is complete
+- Context: filters.optimalneighborhood selects, per point, the k in
+  [min_k, max_k] minimizing the neighborhood eigenentropy: one
+  distance-sorted max_k KD3 query, a Welford incremental covariance
+  sweep, an eigen solve per k, and a transcendental entropy comparison,
+  writing OptimalKNN and OptimalRadius.
+- Decision: `knnOptimalValues` computes the distance-sorted adjacency on
+  the device through the shared-kNN machinery
+  (`knnAdjacencyHostDevice` lands it host-side) and runs the sweep on
+  host worker threads in upstream's exact accumulation order — the
+  entropy's `std::log` keeps the transcendental comparison on the host
+  per the established features precedent, and rows are independent so
+  the worker split is bit-identical. `computeOptimalExact` transcribes
+  the upstream per-point selection verbatim for the wrapper's host
+  fallback and the tie/incomplete repair. The wrapper
+  (`filters.pdg_optimalneighborhood`), hybrid qualification
+  (`{min_k, max_k}`, 1 <= min_k <= max_k <= 64), planner
+  `OptimalNeighborhoodProgram` on the measured `optimalneighborhood`
+  model, and the whole-view resident admission (scratch
+  max_k*12 + 17 B/point) land together. The model carries
+  resident-executor provenance (`resident-cal-optimalneighborhood-*`
+  ladders, every lane byte-exact with stats-proven
+  `planner_resident_shared_index` execution) and joins the
+  calibration-match set; the SM-89 profile holds 27 models with the
+  audit at 99/99, winner accuracy 1.000.
+- Evidence: Unit differentials pin bit-equality against upstream on the
+  host path, the CUDA path with forced tie repair, and a
+  one-shell-budget full-repair run; the region emission test pins the
+  rewrite; the full CUDA suite passes 483/483 and both host trees
+  334/334. The 22M resident lane is byte-exact at 5.062x over pinned
+  PDAL (144.1 s -> 28.5 s, three-run B2 protocol,
+  `build/benchmarks/resident-optimalneighborhood-22m.json`,
+  d2f33a2cc846c0ee15eded085f0e2ddbb26e8203dc0c529641b3d7f39d7ddaf8).
+- Consequences: Every §7.5 stage is native and resident. The remaining
+  §7 breadth: neighborclassifier, radiusassign, label_duplicates (Ph 2);
+  elm, hag family, overlay/colorization, and the grid/morphology
+  ground-classification families (Ph 3). The per-k eigen solve is
+  device-annotated Eigen, so a future device sweep with host-side
+  entropy-only comparison is a measured optimization candidate.

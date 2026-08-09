@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 26> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 27> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -132,6 +132,13 @@ constexpr std::array<PlacementStageCalibration, 26> Sm89StageModels{{
       .deviceFixedNanoseconds = 193217335.34935838,
       .hostNanosecondsPerPoint = 4372.373230856109,
       .deviceNanosecondsPerPoint = 993.5218764129231,
+      .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    {"optimalneighborhood",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 152741159.5954907,
+      .hostNanosecondsPerPoint = 6431.156586069055,
+      .deviceNanosecondsPerPoint = 1167.2887542536657,
       .minimumDevicePointCount = 250000U,
       .calibrated = true}},
 }};
