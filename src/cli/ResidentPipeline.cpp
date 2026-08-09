@@ -1089,7 +1089,11 @@ int runResidentPipeline(int argc, char** argv)
                     "placement selected no executable resident region";
 
             pdal::PipelineManager manager(ResidentTilePoints);
-            manager.setLog(pdal::Log::makeLog("pdg resident", "stderr"));
+            // Stage diagnostics are part of the byte-exact contract, and
+            // upstream's log leader names the pdal pipeline application. A
+            // resident-selected execution must reproduce a warning-emitting
+            // stage's stderr bytes exactly, leader included.
+            manager.setLog(pdal::Log::makeLog("pdal pipeline", "stderr"));
             std::istringstream executionPipeline(rewrite.json);
             manager.readPipeline(executionPipeline);
             if (!manager.hasReader())

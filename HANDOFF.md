@@ -41,6 +41,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   indexes now carry 36 B/point of sorted candidate copies behind the
   `knnCandidateArrays` config flag (planner estimate 112 B/point), and
   the kNN launchers fail closed without them.
+- D0075: normal/eigenvalues/covariancefeatures/nndistance execute under
+  the resident planner (first catalog-port tranche, 3.96-4.36x
+  byte-exact lanes, audit 88/88 over 25 models). The resident CLI's log
+  leader is `pdal pipeline` — stage warnings are byte-exact stderr
+  contract; never rename it back.
 - D0074: the kNN device walk stops at a shell budget (default 32,
   `PDG_KNN_DEVICE_SHELL_BUDGET`); declared-incomplete rows are repaired
   exactly on the host by every consumer (eigen family pre-existing;

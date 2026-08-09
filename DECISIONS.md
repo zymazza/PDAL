@@ -3378,3 +3378,54 @@ their historical text.
   and neighborhood families now overestimate device cost at scale;
   recalibration is deferred to the roadmap's calibration item so this
   entry changes no frozen coefficient.
+
+## D0075 — Catalog port, first tranche: the eigen family and nndistance go resident
+
+- Date: 2026-08-09
+- Status: accepted; roadmap item 2 opens with four stages ported strictly
+  through the resident interface per the milestone's closing rule
+- Context: `filters.normal`, `filters.eigenvalues`,
+  `filters.covariancefeatures`, and `filters.nndistance` had exact hybrid
+  CUDA envelopes and compiled payloads but no resident-planner admission:
+  only the coplanar and LOF programs counted as whole-view neighborhood
+  producers, and none of the four carried a measured placement model.
+- Decision: The four programs join the delegated-region admission chain —
+  the rewrite's producer/wrapper switches, the preflight payload branches
+  (eigen family at the shared 146 B/point executor scratch; nndistance at
+  9 B/point; the LOF stream count also gains its third status byte), the
+  CLI's neighborhood declaration, and the wrapper filters' delegated
+  branches mirroring `PdgLofFilter`. Compile-time option envelopes are
+  unchanged: radius/refine/stride/optimal forms still fall back to
+  upstream.
+- Decision: Four measured placement models join the SM-89 profile (now 25
+  models) from 24 clean forced hybrid-CUDA rows at 250k..16M points
+  (`build/benchmarks/<stage>-cal-<size>-1ac89f53f.json`, every row
+  byte-exact): normal `host 87701009 + 4470.24/pt` vs
+  `device 190649278 + 886.50/pt`; eigenvalues `host 4447.60/pt` vs
+  `device 149771691 + 879.12/pt`; covariancefeatures `host 4622.70/pt`
+  vs `device 156004996 + 896.02/pt`; nndistance `host 4367.12/pt` vs
+  `device 810.05/pt`; all with 250,000-point floors. The audit stands at
+  88/88 with winner accuracy 1.000.
+- Decision: The resident CLI's PDAL log leader becomes `pdal pipeline`:
+  stage diagnostics are part of the byte-exact stderr contract, and the
+  eigenvalues stage's upstream min_k warning exposed that a
+  resident-selected execution printed a `pdg resident` leader where the
+  oracle prints `pdal pipeline`. The wrapper stages already reproduce the
+  warning text and stage name exactly; only the leader differed.
+- Evidence: Four 22M resident lanes over the hash-pinned fixture, each
+  with stats-proven `planner_resident_shared_index` execution and the
+  `whole_view_neighborhood` schedule, byte-exact including stderr:
+  normal 4.037x (three-run B2 protocol), eigenvalues 4.084x,
+  covariancefeatures 3.955x, nndistance 4.356x (single-run checks);
+  B0018 records the lanes. Full CUDA suite 474/474 (the placement pin
+  moves to 25 models), host Debug and leak-disabled ASan/UBSan trees
+  332/332, and the v2/v3/v6 22M gates re-run green after the log-leader
+  change.
+- Consequences: Every currently-kerneled shared-kNN family now executes
+  under the resident planner. The remaining catalog breadth (spec §7
+  stages without kernels: estimaterank, optimalneighborhood,
+  neighborclassifier, and the grid/morphology families) needs new device
+  primitives, not admission work. The placement models predate D0073/74's
+  kernel wins on the hybrid path they were measured on; the deferred
+  calibration item owns refreshing them alongside the shared-index
+  executor calibration.

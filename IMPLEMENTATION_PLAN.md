@@ -693,7 +693,12 @@ Post-P1.5, in order:
 2. Catalog-wide stage ports strictly through the resident interface
    (spec §6), watching the two known fusion failure modes:
    register-pressure occupancy cliffs and dimension-footprint DRAM
-   growth.
+   growth. First tranche done (D0075/B0018): normal, eigenvalues,
+   covariancefeatures, and nndistance execute under the resident
+   planner byte-exactly at 3.96-4.36x with measured models (audit
+   88/88). Remaining breadth needs new device primitives
+   (estimaterank, optimalneighborhood, neighborclassifier, the
+   grid/morphology families), not admission work.
 3. Extend endpoint fusion and fused-program JIT specialization beyond
    the format-7/8, 36-byte-stride LAS envelope (D0071 scope statement).
 4. Per-transfer H2D/D2H observation at the shared-index executor's

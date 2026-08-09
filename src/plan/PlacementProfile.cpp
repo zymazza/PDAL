@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 21> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 25> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -98,6 +98,30 @@ constexpr std::array<PlacementStageCalibration, 21> Sm89StageModels{{
     {"lof",
      {.deviceFixedNanoseconds = 583604713.605760812759,
       .hostNanosecondsPerPoint = 7519.611842803201,
+      .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    {"normal",
+     {.hostFixedNanoseconds = 87701009.1,
+      .deviceFixedNanoseconds = 190649277.7,
+      .hostNanosecondsPerPoint = 4470.2365,
+      .deviceNanosecondsPerPoint = 886.5049,
+      .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    {"eigenvalues",
+     {.deviceFixedNanoseconds = 149771690.5,
+      .hostNanosecondsPerPoint = 4447.5998,
+      .deviceNanosecondsPerPoint = 879.1221,
+      .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    {"covariancefeatures",
+     {.deviceFixedNanoseconds = 156004995.5,
+      .hostNanosecondsPerPoint = 4622.7005,
+      .deviceNanosecondsPerPoint = 896.0232,
+      .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    {"nndistance",
+     {.hostNanosecondsPerPoint = 4367.1223,
+      .deviceNanosecondsPerPoint = 810.0464,
       .minimumDevicePointCount = 250000U,
       .calibrated = true}},
 }};

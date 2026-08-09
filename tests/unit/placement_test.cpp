@@ -260,7 +260,7 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
         pdg::placementCalibrationFor(sm89);
     ASSERT_NE(profile, nullptr);
     EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
-    EXPECT_EQ(profile->stageModels.size(), 21U);
+    EXPECT_EQ(profile->stageModels.size(), 25U);
     const pdg::StagePlacementCost* approximate =
         pdg::placementStageCalibration(*profile, "approximatecoplanar");
     ASSERT_NE(approximate, nullptr);

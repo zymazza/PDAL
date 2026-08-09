@@ -1265,3 +1265,38 @@ Raw reports and SHA-256 values:
   `7a44acf5db2e8eb2d1613d004857708fe04d542831afeea0181c312bcc3981d5`;
 - `build/benchmarks/resident-lof-22m-b7772889a.json`:
   `a0d92a0692c64e7d8ee2c4765f553deae5815b2041174f36102a7dfcc726ea93`.
+
+## B0018 — First catalog-port tranche: four resident neighborhood lanes
+
+- Recorded: 2026-08-09
+- Clean source checkpoint: working tree of the D0075 commit (admission
+  chain, measured models, log-leader fix); scaffolding parent
+  `1ac89f53f`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4; exact Release, real SM 89 code
+- Protocol: B0015 protocol for the flagship normal lane (one warmup,
+  three measured samples, alternating order); single measured run after
+  one warmup for the other three (byte-exact acceptance checks, not
+  timing records). Frozen time, byte-identical artifacts including
+  stderr, stats-based `planner_resident_shared_index` proof throughout.
+- Classification: B2 exact end-to-end measurements over the hash-pinned
+  21,970,934-point fixture; first resident lanes for the ported stages.
+
+| B2 class | Pinned PDAL median (min–max) | PDG median (min–max) | PDG/PDAL |
+| --- | ---: | ---: | ---: |
+| resident normal+assign (3 runs) | 102.418 s | 25.371 s | **4.037x** |
+| resident eigenvalues+assign (1 run) | 99.664 s | 24.400 s | **4.084x** |
+| resident covariancefeatures+assign (1 run) | 100.699 s | 25.464 s | **3.955x** |
+| resident nndistance+assign (1 run) | 98.575 s | 22.626 s | **4.356x** |
+
+All four lanes are byte-exact. Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-normal-22m-port.json`:
+  `821692b433c38c01b5dc956af94c79f82a15f1652177c78520aea198dc039a1f`;
+- `build/benchmarks/resident-eigenvalues-22m-port.json`:
+  `18423112538689db8fd90f8459c001519df3b3756634846111dda873d3a70b17`;
+- `build/benchmarks/resident-covariancefeatures-22m-port.json`:
+  `e3ae75ab98bd32c563a7a709501f99ea76b8c709a954c2141ae16b4e4ecad74e`;
+- `build/benchmarks/resident-nndistance-22m-port.json`:
+  `33840c2d22955aaf380ffcfdb536de90788c568f0796895bb157229295d3dcb0`.

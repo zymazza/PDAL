@@ -2570,6 +2570,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload = compileNnDistanceStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "nndistance";
                 stage.native = true;
             }
             else
@@ -2599,6 +2600,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload = compileNormalStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "normal";
                 stage.native = true;
             }
             else
@@ -2690,6 +2692,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload = compileEigenvaluesStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "eigenvalues";
                 stage.native = true;
             }
             else
@@ -2747,6 +2750,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.payload =
                     compileCovarianceFeaturesStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "covariancefeatures";
                 stage.native = true;
             }
             else
