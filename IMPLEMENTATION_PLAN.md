@@ -717,6 +717,21 @@ Post-P1.5, in order:
    executions; boundary_batch remains honestly false pending its own
    calibration.
 
+Catalog breadth after the roadmap items (all through the resident
+interface, all byte-exact on the 22M fixture): D0075 ported normal,
+eigenvalues, covariancefeatures, and nndistance; D0078 added
+`filters.estimaterank`; D0079 added `filters.optimalneighborhood`,
+completing the spec §7.5 flagship family; D0080 added
+`filters.neighborclassifier`. Nine neighborhood stages now execute
+resident with measured, resident-provenance models (audit 105/105 over
+28 models). Next by machinery rather than family: `filters.radiusassign`
+and `filters.label_duplicates` reuse the radius and stable-sort
+primitives; then the Ph 3 grid/morphology ground-classification family,
+the hag family, and the raster/overlay stages. Feature-kernel
+prologue/epilogue fusion into neighborhood producers (D2's open half)
+and a `planner_resident_boundary_batch` calibration remain the two known
+engine-side gaps.
+
 No catalog-wide stage port may bypass the resident interface.
 
 ## P2 — Shared spatial engine and feature family

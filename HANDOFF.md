@@ -1,6 +1,6 @@
-# P1.5 resident-execution handoff
+# PDAL-GPU resident-execution handoff
 
-Date: 2026-08-08
+Date: 2026-08-09
 
 This is an operational handoff, not a specification. If anything here conflicts
 with `spec.md` or `DECISIONS.md`, those two files are the sole source of truth.
@@ -9,72 +9,100 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p1.5/v6-dirty-index-rebuild`
-- V6/E4/E6 checkpoint: the branch tip (D0068 and B0015 records) on V3
-  checkpoint `032af19bf`
-- Parent checkpoints:
-  - `66d0bfd23` — D0063/B0014 endpoint fusion, on implementation checkpoint
-    `e48e67ad6`; D0064/D0065 (ordered-point-program calibration and the
-    provenance waiver) follow it on the same branch line
-  - `3e3e45e20` — D0062/B0013 row-backed boundary packing
-  - `85200da9b` — B0012 first resident B2 acceptance lanes
-  - `a564faf18` — D0061 cardinality-changing resident expression (V1)
-- Nothing from this branch has been merged. No catalog-wide stage port was
-  added.
-- No build, test, sanitizer, profiler, or corpus process was left running.
-- P1.5 is complete (D0071): every validation load, exit criterion, and
-  benchmark class holds with recorded evidence. ncu profiling runs
-  unprivileged through the R610 capability grant
-  (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set).
-- D0072 (post-P1.5 slice): the whole-view attach boundary is row-backed,
-  measured, and closed as an optimization surface; the resident
-  neighborhood lanes' measured bottleneck is `knnGatherKernel`
-  (IMPLEMENTATION_PLAN item 1). Attach boundary loops report into
-  `host_boundary_phase_seconds`;
-  `PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY` /
-  `PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY` force and prove the paths.
-- D0073: the uniform-grid kNN gather is rebuilt around the measured
-  FP64-pipe roofline (Morton-ordered queries, register quick reject,
-  contiguous sorted candidates, certified float prefilter), 2.2-3.4x on
-  the 4M kernels, byte-exact throughout.
-  `PDG_DISABLE_KNN_DISTANCE_PREFILTER` forces the exact path; kNN device
-  indexes now carry 36 B/point of sorted candidate copies behind the
-  `knnCandidateArrays` config flag (planner estimate 112 B/point), and
-  the kNN launchers fail closed without them.
-- D0079: filters.optimalneighborhood is native and resident (device
-  adjacency + host-threaded exact sweep; the entropy's std::log stays
-  host-side per the transcendental precedent; 27 models, audit 99/99;
-  5.062x byte-exact 22M lane). The §7.5 flagship family is complete.
-- D0078: filters.estimaterank is native and resident (device covariances
-  + host-threaded oracle JacobiSVD; computeRankExact transcription; 26
-  models, audit 93/93). JacobiSVD has no device annotations — a device
-  decomposition cannot be oracle-exact without a proven bit-exact
-  replica.
-- D0077: the shared-index executor observes every attach transfer and
-  its six models carry resident-executor provenance (audit 87/87);
-  `selected_device_calibration_matches_executor` is true for whole-view
-  executions and stays false for boundary_batch until that executor gets
-  its own calibration. All four post-P1.5 roadmap items are closed.
-- D0076: the fused-program JIT specializes all admitted LAS formats;
-  `PDG_DEBUG_FUSED_JIT` dumps the NVRTC log/source on compile failure;
-  keep the identity source minimal (helpers emit conditionally).
-- D0075: normal/eigenvalues/covariancefeatures/nndistance execute under
-  the resident planner (first catalog-port tranche, 3.96-4.36x
-  byte-exact lanes, audit 88/88 over 25 models). The resident CLI's log
-  leader is `pdal pipeline` — stage warnings are byte-exact stderr
-  contract; never rename it back.
-- D0074: the kNN device walk stops at a shell budget (default 32,
-  `PDG_KNN_DEVICE_SHELL_BUDGET`); declared-incomplete rows are repaired
-  exactly on the host by every consumer (eigen family pre-existing;
-  NNDistance and statistical outlier per-row; LOF via the two-hop
-  closure on the new `neighborNeighborStatus` output of `knnLofValues`).
-  22M gather 32.2 s -> 0.49 s; B0017 lanes 3.962x / 8.459x byte-exact.
-  A one-shell budget in tests routes everything through the repairs and
-  must stay bit-identical — keep that differential passing whenever the
-  repair predicates change.
+- Branch: `p1.5/v6-dirty-index-rebuild`, tip `a58e94628` (D0080). Nothing
+  from this branch has been merged.
+- No build, test, sanitizer, profiler, or benchmark process was left
+  running; the working tree is clean.
+- Suites at the tip: physical SM-89 CUDA Release 487/487, host Debug and
+  leak-disabled ASan/UBSan trees 335/335 each (corpus and fixture-gated
+  skips as always). Frozen placement audit 105/105 at winner accuracy
+  1.000 over 28 stage models.
+- P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
+  at D0077. Catalog breadth is the current work (D0078-D0080 so far).
+- ncu profiling runs unprivileged through the R610 capability grant
+  (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
+  and sudo is never used for it).
 
-Create the next branch from the handoff branch tip. Do not resume breadth-first
-stage ports before P1.5 closes.
+## What changed after P1.5 (D0072-D0080)
+
+Read these as the current operating rules; each has a full DECISIONS
+entry.
+
+- **D0072 — attach boundary.** The whole-view attach gather/publish loops
+  are row-backed behind D0062's fail-closed offset-partition guard and
+  report into `host_boundary_phase_seconds`.
+  `PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY` forces the semantic field path;
+  `PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY` proves the direct path engaged.
+  The loops were never the bottleneck (0.87 s of a 50.7 s lane) — that
+  measurement is the entry's real content.
+- **D0073 — kNN gather, dense regime.** Morton-ordered queries, a
+  register worst-entry quick reject, contiguous sorted-order candidate
+  loads, and a certified float prefilter around the consumer-Ada FP64
+  pipe. `PDG_DISABLE_KNN_DISTANCE_PREFILTER` forces the exact path. kNN
+  device indexes carry 36 B/point of sorted candidate copies behind the
+  `knnCandidateArrays` config flag (planner estimate 112 B/point) and the
+  kNN launchers fail closed without them.
+- **D0074 — kNN gather, tail regime.** The device walk stops at a shell
+  budget (default 32, `PDG_KNN_DEVICE_SHELL_BUDGET`); declared-incomplete
+  rows are repaired exactly on the host by every consumer (eigen family
+  pre-existing; NNDistance and statistical outlier per-row; LOF via the
+  two-hop closure on `knnLofValues`'s `neighborNeighborStatus`). 22M
+  gather 32.2 s -> 0.49 s. A one-shell-budget differential routes every
+  row through the repairs and must stay bit-identical — keep it passing
+  whenever a repair predicate changes.
+- **D0075 — first catalog tranche.** normal, eigenvalues,
+  covariancefeatures, and nndistance execute resident. The resident CLI's
+  PDAL log leader is `pdal pipeline`: stage warnings are part of the
+  byte-exact stderr contract, so never rename it back.
+- **D0076 — fused JIT envelope.** The NVRTC generator specializes every
+  admitted LAS record format (0-3, 6-8; format 8 at its native 38-byte
+  stride). Keep the identity source minimal — helpers emit conditionally.
+  `PDG_DEBUG_FUSED_JIT` dumps the NVRTC log and generated source on a
+  failed compilation.
+- **D0077 — executor honesty.** The attach machinery records every
+  physical transfer as HostToDevice/DeviceToHost observation events, and
+  all six then-existing shared-index models were re-measured against the
+  planner-selected resident executor itself.
+  `selected_device_calibration_matches_executor` is true for whole-view
+  executions whose applied region calibrations are all
+  resident-provenance models (`ResidentCalibratedModels` in
+  `src/cli/ResidentPipeline.cpp`); `planner_resident_boundary_batch`
+  still reports false, honestly, until it has a calibration of its own.
+- **D0078-D0080 — new primitives.** estimaterank, optimalneighborhood,
+  and neighborclassifier are native and resident. estimaterank and
+  optimalneighborhood keep their final decomposition/entropy step on the
+  host: Eigen's JacobiSVD carries no device annotations and `std::log`
+  differs bitwise between glibc and CUDA, so host arithmetic *is* the
+  oracle there. neighborclassifier's integer vote runs entirely on
+  device.
+
+## Rules that bite
+
+- **Every new stage follows the same slice shape**: primitive (+ host
+  mirror + non-CUDA stub) -> `tryCuda*` client with tie/incomplete repair
+  -> wrapper filter with a verbatim upstream host fallback -> hybrid
+  qualification -> planner program/compile/dispatch -> resident admission
+  (rewrite producer/wrapper switch, `planDeclaresNeighborhoodRegion`,
+  preflight scratch branch) -> differentials (host, CUDA with forced tie
+  repair, one-shell-budget full repair) + region emission test ->
+  calibration ladders -> 22M lane -> records. D0078 (`f6eacc179`) is the
+  cleanest end-to-end template.
+- **Calibration provenance is load-bearing.** A model measured on forced
+  hybrid-CUDA lanes may bootstrap the profile, but the stage may not join
+  `ResidentCalibratedModels` until a resident-mode ladder replaces those
+  rows (`status: clean-resident-shared-index`). Both the JSON case rows
+  and the embedded `PlacementProfile.cpp` coefficients must match
+  bit-for-bit or the audit refuses to run.
+- **`PlacementStageCalibration` array size and the placement pin test**
+  (`tests/unit/placement_test.cpp`) must be bumped together with every
+  new model.
+- **Raw reports live under `build/benchmarks/`**, never `/tmp` (D0065).
+  One heavy GPU lane at a time; CUDA builds `-j1`, host `-j2`; keep 8 GiB
+  `MemAvailable` free.
+- **Never commit, upload, rename, or modify the corpus fixture.**
+  Exporting it as `PDG_LOCAL_LAS_FILE` to the whole suite activates the
+  optional <=128 MiB corpus smoke test and fails it by design: run the
+  corpus test without that export and the GPU gates with it.
 
 ## Milestone state
 
@@ -89,30 +117,53 @@ stage ports before P1.5 closes.
   neighborhood regions use a planner-verified single-tile/one-lane
   `whole_view_neighborhood` schedule (D0066). The kNN scheduler class stays
   prohibited until exact tiling exists.
-- D4: the frozen 52-row matrix is untouched; D0064 adds the measured
-  `ordered-point-program` residual for the fused-endpoint executor (audit
-  58/58, `selected_device_calibration_matches_executor` true for that
-  executor). The generic boundary executor and the shared-index neighborhood
-  executor still honestly report `false` pending their own calibrations.
-- V1: satisfied (D0052 + D0061). V2: satisfied (D0066). V3: satisfied
-  (D0067) — both shared neighborhood families (approximatecoplanar and
-  LOF) execute under the resident planner byte-exactly through the
-  delegated whole-view shared-index/shared-kNN interface.
-- V6/E4: satisfied (D0068) — a host reprojection between two delegated
-  neighborhood regions runs byte-exactly with predicted == observed == 2
-  index builds reported in --stats.
-- V4/E2: satisfied by D0059. V5/E3: satisfied by D0060. V7: satisfied.
-- E5: satisfied for the frozen matrix and the D0064/D0067 extensions
-  (audit 64/64). E6: satisfied (B0015 — resident approximatecoplanar
-  1.809x and LOF 4.576x, byte-exact).
-- E1: satisfied (D0071) — NVRTC-specialized fused kernels stream at
-  89.4% of DRAM peak, byte-exact. E7/B1: recorded (D0069/D0070/D0071).
-- Nothing in P1.5 remains open. kNN tiling stays prohibited until exact
-  tiling exists (unchanged; it was never a P1.5 item).
+- D4: the frozen 52-row matrix is untouched. `direct_ordered_las`
+  (D0064) and `planner_resident_shared_index` (D0077) both report
+  `selected_device_calibration_matches_executor` true from their own
+  measured provenance; `planner_resident_boundary_batch` remains honestly
+  false pending its own calibration — do not synthesize it.
+- V1-V7, E1-E7, and B1/B2/B3 all hold with recorded evidence; P1.5 is
+  complete (D0071). kNN tiling stays prohibited until exact tiling exists
+  (it was never a P1.5 item).
+- Production defaults remain unchanged for the diagnostic `pdg resident`
+  path, and no automatic-selection or public GPU-native coverage claim
+  follows from any post-P1.5 decision.
 
-P1.5 remains open. Production defaults remain unchanged/off for the diagnostic
-`pdg resident` path, and no new automatic-selection or public GPU-native
-coverage claim follows from D0061–D0067 or B0012–B0014.
+## Resident catalog at the tip
+
+Eight neighborhood stages execute under the resident planner with
+measured, resident-provenance models, all byte-exact on the 22M fixture:
+
+| Stage | 22M resident lane | Record |
+| --- | ---: | --- |
+| `filters.lof` | 8.459x | B0017 |
+| `filters.optimalneighborhood` | 5.062x | D0079 |
+| `filters.nndistance` | 4.356x | B0018 |
+| `filters.estimaterank` | 4.155x | D0078 |
+| `filters.eigenvalues` | 4.084x | B0018 |
+| `filters.normal` | 4.037x | B0018 |
+| `filters.approximatecoplanar` | 3.962x | B0017 |
+| `filters.covariancefeatures` | 3.955x | B0018 |
+| `filters.neighborclassifier` | 3.743x | D0080 |
+
+## Next work
+
+`IMPLEMENTATION_PLAN.md` holds the ordered list. At this tip the four
+post-P1.5 roadmap items are closed and the remaining work is catalog
+breadth needing new device primitives (spec §7): `filters.radiusassign`
+and `filters.label_duplicates` reuse the radius and stable-sort
+machinery rather than kNN; then the Ph 3 grid/morphology
+ground-classification family (smrf, pmf, csf), the hag family, and the
+raster/overlay stages. Feature-kernel prologue/epilogue fusion into
+neighborhood producers (D2's open half) and a `boundary_batch`
+calibration remain the two known engine-side gaps.
+
+## Historical slice records (P1.5, superseded by DECISIONS.md)
+
+The three sections below are kept for the operational detail they carry
+(fixture facts, gate shapes, oracle resource needs). Their forward-looking
+statements — deferred work, "next" items, per-slice counts — were resolved
+by later decisions; trust `DECISIONS.md` and the sections above.
 
 ## D0064/D0065 result
 
@@ -152,8 +203,7 @@ byte-exact against the pinned oracle (sha256
 `46d9fc9f6df539f6da96b1f8c2d3cf8b298e2974a10256e03429e81be51fc142`,
 point-in-time evidence — `writers.las` embeds the UTC creation day-of-year).
 Per-transfer H2D/D2H observation at the neighborhood executor's memcpy sites
-is deliberately deferred (D0066); the stats stay honest rather than
-synthesized.
+was deferred here and delivered in D0077.
 
 Fixture:
 
@@ -182,33 +232,32 @@ bytes within budget, byte-exact output (sha256
 point-in-time). The v3 oracle needs roughly 22 GB host RAM (upstream's
 adjacency map at 21.9M points) and a 3600 s CTest budget.
 
-## Validation already completed (this slice)
+## Validation completed at this tip (a58e94628)
 
-- Host Debug: full 331-test tree passes with the expected corpus skip.
-- Physical SM-89 CUDA Release: full 468-test suite passes with the corpus
-  and fixture-gated skips. Caveat: exporting the 790 MB gate fixture as
-  `PDG_LOCAL_LAS_FILE` to the whole suite activates the optional ≤128 MiB
-  corpus smoke test and fails it by design; run the corpus test without
-  that export (it then skips) and the GPU gates with it.
-- All seven GPU process gates pass in one serial run (v7, v4, v5, v3, v2,
-  v1, direct; exact per-gate timings in the D0067 records).
+- Physical SM-89 CUDA Release: 487/487 with the corpus and fixture-gated
+  skips. Caveat: exporting the 790 MB gate fixture as `PDG_LOCAL_LAS_FILE`
+  to the whole suite activates the optional <=128 MiB corpus smoke test
+  and fails it by design; run the corpus test without that export (it
+  then skips) and the GPU gates with it.
+- Host Debug and the leak-disabled ASan/UBSan tree: 335/335 each.
+- GPU process gates: v2/v3/v6 re-run byte-exactly after D0077 (119.9 s,
+  235.1 s, 371.7 s); v1/v4/v5/v7/direct unchanged since D0071.
 - Compute Sanitizer memcheck, initcheck, racecheck, and synccheck: clean
-  over the resident-context, LOF wrapper, and shared-kNN engine tests.
-- Leak-disabled ASan/UBSan tree: builds and passes with the expected corpus
-  skip.
-- Frozen placement audit: 64/64 with the six LOF rows. Calibration
-  provenance: `verified 63/70 unique raw reports; missing 0; waived-lost 7`.
-- Python byte-compilation, clang-format validation, and `git diff --check`
-  all clean.
+  over the spatial-index, neighborhood-column, LAS point-program, and
+  wrapper tests as each slice touched them.
+- Frozen placement audit: 105/105 at winner accuracy 1.000 over 28 stage
+  models.
+- 22M B2 lanes: every resident neighborhood stage byte-exact (table
+  above); the JIT-forced fused lane byte-exact at 17.529x (D0076).
 
 ## Resume recipe
 
 1. Confirm the branch tip and a clean worktree:
 
    ```sh
-   git switch p1.5/v2-resident-shared-index
+   git switch p1.5/v6-dirty-index-rebuild
    git status --short
-   git log -3 --oneline
+   git log -3 --oneline    # expect a58e94628 at the tip
    ```
 
 2. Recheck resources before any heavy lane. A failed `nvidia-smi` after a
@@ -221,35 +270,35 @@ adjacency map at 21.9M points) and a 3600 s CTest budget.
    nvidia-smi
    ```
 
-3. If revalidation is needed, run one heavy lane at a time. The physical V3
-   gate can be reproduced with:
+3. Rebuild and re-run the fast suites before starting new work:
+
+   ```sh
+   cmake --build build/pdg-cuda-release -j2      # CUDA sources are -j1
+   ctest --test-dir build/pdg-cuda-release -j1 -E corpus
+   ./build/pdg-cuda-release/bin/pdg_placement_audit \
+     --calibration test/data/pdg/placement-calibration-sm89.json | tail -1
+   ```
+
+4. Heavy GPU gates run one at a time with the hash-pinned fixture:
 
    ```sh
    PDG_LOCAL_LAS_FILE="$PWD/build/bench-data/download-3101-nosrs.las" \
    PDG_LOCAL_LAS_SHA256=2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9 \
    ctest --test-dir build/pdg-cuda-release \
-     -R '^pdg_resident_placement_v3_gpu$' --output-on-failure
+     -R '^pdg_resident_placement_(v2|v3|v6)_gpu$' --output-on-failure
    ```
 
-   The same CTest binary registers `v7`, `v4`, `v5`, `v3`, `v2`, `v1`,
-   and `direct` process gates. They are serialized, have resource guards,
-   and skip with code 77 if the required physical fixture/profile is
-   unavailable. The v2 gate has a 900 s timeout and v3 a 3600 s timeout
-   (their host oracles run full KD3 kNN over the 21.9M-point fixture; the
-   v3 oracle also builds upstream LOF's ~22 GB adjacency map).
+   The same binary registers `v7`, `v4`, `v5`, `v1`, and `direct`. They are
+   serialized, have resource guards, and skip with code 77 when the
+   required fixture or profile is unavailable. v2 has a 900 s timeout and
+   v3/v6 3600 s (their host oracles run full KD3 kNN over the 21.9M-point
+   fixture; the v3 oracle also builds upstream LOF's ~22 GB adjacency map).
 
-4. Start the next test-first branch, suggested name:
-   `p1.5/v6-dirty-index-rebuild`. V6 places an XYZ-mutating stage between
-   two neighborhood stages and must show predicted-versus-reported index
-   rebuild counts in `--stats` (spec V6), on top of the planner's
-   shared-index lifetime accounting (D0051) and invalidation contract.
-
-5. Toward E6, requalify approximatecoplanar break-even under resident
-   execution with a B lane once its acceptance definition can be met; the
-   v2/v3 gates are validation evidence, not B1/B2 evidence. The retained
-   LOF calibration lanes (2.8–5.2x) are D4 calibration data, not B2.
-
-6. After V6: E1, E4, E7, and the remaining B1/B2 lanes.
+5. Start the next catalog slice on a fresh branch from this tip, following
+   the slice shape above. `build/diagnostics/profile-work/` holds the
+   reusable calibration ladder scripts (`calibrate-*.sh`, `rescal-*.sh`)
+   and the resident refit helper (`refit-resident-models.py`); copy and
+   adapt rather than re-deriving the protocol.
 
 ## Known guardrails and traps
 
@@ -262,9 +311,12 @@ adjacency map at 21.9M points) and a 3600 s CTest budget.
   lane allocation, the preflight probe, the spill boundary fact, and the
   placement peak. Keep the context and placement sides symmetric.
 - Delegated neighborhood regions are whole-view: exactly one selected region,
-  no cardinality change, no context lanes, and the scratch constant
-  (`NeighborhoodExecutorScratchBytesPerPoint = 146`) must track the executor
-  if its per-point footprint changes.
+  no cardinality change, and no context lanes. Every payload declares its own
+  per-point scratch in the preflight switch (the eigen family shares
+  `NeighborhoodExecutorScratchBytesPerPoint = 146`; LOF, nndistance,
+  optimalneighborhood, and neighborclassifier compute theirs from the
+  retained adjacency). A new stage must add its branch or the budget check
+  is wrong.
 - Model anchoring: one measured non-point-program model per region;
   point-program content joins at zero incremental cost; two measured models
   in one region are `mixed_calibration_models` by design.
@@ -272,9 +324,11 @@ adjacency map at 21.9M points) and a 3600 s CTest budget.
   ordinals; resident-selected executions must keep running against the
   dedicated row-backed `pdal::PointTable` behind the fail-closed
   offset-partition guard.
-- The shared-index neighborhood executor's
-  `selected_device_calibration_matches_executor=false` is honest, not a bug;
-  do not synthesize observation events to flip it.
+- `planner_resident_boundary_batch` still reports
+  `selected_device_calibration_matches_executor=false`; that is honest, not
+  a bug. Flip it only by measuring that executor's own calibration, never
+  by synthesizing observation events (the shared-index executor earned its
+  true in D0077 the measured way).
 - Do not update placement coefficients or bless outputs without the evidence
   required by `spec.md` and `DECISIONS.md`.
 - Keep the large fixture local and hash-registered. Never commit, upload,
