@@ -665,9 +665,34 @@ audit 64/64), and the v3 gate validates the 21.9M-point fixture byte-exact
 through the same delegated whole-view region machinery as V2, with
 calibration lanes measuring 2.8–5.2x over pinned PDAL.
 
-Next, in order: V6 dirty-index rebuild accounting, then E1, E4, E6, E7,
-and B1/B2 for the remaining loads. No catalog-wide stage port may bypass
-this interface.
+D0068 completes V6/E4 (dirty-index rebuild accounting, predicted ==
+observed == 2 in --stats) and B0015 satisfies E6 with resident B2 lanes
+(approximatecoplanar 1.809x, LOF 4.576x, byte-exact). D0069 records the
+first ncu evidence (B1 rooflines; E7 marginal fused-op cost measured at
+zero registers/occupancy/DRAM delta). D0070 stages the fused-chain
+kernels to 52% of DRAM peak and attributes the residue to interpreter
+issue cost; D0071 closes E1 by NVRTC-specializing each fused program
+into a straight-line kernel at 89.4% of DRAM peak, byte-exact. P1.5 is
+complete: V1–V7, E1–E7, and B1/B2/B3 all hold with recorded evidence.
+
+Post-P1.5, in order:
+
+1. Host-side resident attach/publish loops: the coplanar resident path
+   spends most of its 52 s wall in whole-view getField/setField gather
+   and publish loops, not GPU work (B0015). Move these boundaries onto
+   the row-backed physical layout the D0062 machinery already proved.
+2. Catalog-wide stage ports strictly through the resident interface
+   (spec §6), watching the two known fusion failure modes:
+   register-pressure occupancy cliffs and dimension-footprint DRAM
+   growth.
+3. Extend endpoint fusion and fused-program JIT specialization beyond
+   the format-7/8, 36-byte-stride LAS envelope (D0071 scope statement).
+4. Per-transfer H2D/D2H observation at the shared-index executor's
+   memcpy sites and a dedicated calibration so its
+   `selected_device_calibration_matches_executor` flag can flip true the
+   honest way (deferred in D0066/D0067).
+
+No catalog-wide stage port may bypass the resident interface.
 
 ## P2 — Shared spatial engine and feature family
 
