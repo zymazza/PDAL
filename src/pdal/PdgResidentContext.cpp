@@ -770,6 +770,11 @@ public:
         return m_phaseSeconds;
     }
 
+    [[nodiscard]] ResidentPhaseSeconds& phaseAccumulator() noexcept
+    {
+        return m_phaseSeconds;
+    }
+
 private:
     enum class State
     {
@@ -1607,6 +1612,11 @@ ResidentExecutionContext::phaseSeconds() const noexcept
     return m_impl->phaseSeconds();
 }
 
+ResidentPhaseSeconds& ResidentExecutionContext::phaseAccumulator() noexcept
+{
+    return m_impl->phaseAccumulator();
+}
+
 std::size_t ResidentExecutionContext::observedOutputPointCount() const noexcept
 {
     return m_impl->observedOutputPointCount();
@@ -1648,6 +1658,12 @@ ResidentExecutionContext& requireResidentExecutionContext()
         throw std::logic_error(
             "resident execution marker has no active planner scope");
     return *ActiveResidentContext;
+}
+
+ResidentPhaseSeconds* activeResidentPhaseSeconds() noexcept
+{
+    return ActiveResidentContext ? &ActiveResidentContext->phaseAccumulator()
+                                 : nullptr;
 }
 
 } // namespace pdal::pdg_detail

@@ -185,6 +185,36 @@ TEST(PdgLofFilter, CudaPathMatchesUpstreamBitsIncludingTieRepair)
     }
 }
 
+TEST(PdgLofFilter, RowBackedBoundariesMatchTheFieldPathBitForBit)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    // The semantic per-field boundary is the reference; the row-backed
+    // fast path must engage on a row-backed PointTable (the proof hook
+    // throws if it does not) and produce identical bits.
+    LofOutcome fieldPath;
+    {
+        ScopedEnvironment disableRows("PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY",
+                                      "1");
+        fieldPath = runLof(std::string(pdg::HybridLofStage), 5, false);
+    }
+    ScopedEnvironment proveRows("PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY", "1");
+    const LofOutcome rowPath =
+        runLof(std::string(pdg::HybridLofStage), 5, false);
+    expectBitEqual(rowPath, fieldPath);
+}
+
 TEST(PdgLofFilter, ReplicatesUpstreamStatefulMinptsIncrementAcrossViews)
 {
     // Upstream increments its minpts member once per filter() call, so a

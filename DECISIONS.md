@@ -3183,3 +3183,62 @@ their historical text.
   with recorded physical evidence. Catalog-wide stage ports may resume
   strictly through the resident interface per the milestone's closing
   rule.
+
+## D0072 — Measure the attach boundary honestly; move it onto physical rows
+
+- Date: 2026-08-08
+- Status: accepted post-P1.5 checkpoint; the whole-view attach boundary is
+  measured, row-backed, and observable; the roadmap's first optimization
+  surface is corrected to the kNN gather kernel
+- Context: The post-P1.5 roadmap's first item assumed, from B0015's prose,
+  that the resident coplanar lane spends most of its 52 s wall in the
+  whole-view attach getField/setField loops. That attribution had never
+  been measured: D0062's `host_boundary_phase_seconds` accounting covered
+  only the boundary_batch executor's tile lanes, and the attach machinery
+  in PdgNeighborhood.cpp recorded nothing. Poor-man's stack sampling was
+  unavailable (`kernel.yama.ptrace_scope=1`, no perf/nsys installed, sudo
+  out of bounds), so the measurement instrument became permanent phase
+  accounting extended to the attach path itself.
+- Decision: The attach machinery accounts its host boundary work into the
+  active resident context's phase counters through a new
+  `activeResidentPhaseSeconds()` accessor: whole-view XYZ gather and
+  output-column pack loops as `upload_pack`, result-transfer stream waits
+  as `spill_wait`, and column publication as `spill_publish`. `--stats`
+  now reports one aggregate `host_boundary_phase_seconds` surface for both
+  resident executors; a run without an active context records nothing.
+- Decision: The attach gather and publish boundaries reuse the D0062
+  row-backed fast path: when the PointView layout's declared dimension
+  offsets exactly partition the record (the same fail-closed test as
+  `bindLayout`, applied as a predicate) and the stored type equals the
+  transferred type, columns copy bytes directly through `getPoint()` rows;
+  every other table — and every per-point null row — keeps the semantic
+  per-field path, which performs the identical conversion.
+  `PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY` forces the field path for
+  differential runs; `PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY` is a proof
+  hook that fails the invocation if the direct path does not engage, and
+  every tryCuda* entry rethrows the proof failure rather than swallowing
+  it into a fallback.
+- Evidence: On the 21,970,934-point fixture the resident coplanar lane is
+  byte-identical across the pre-change binary, the forced field path, and
+  the row path (output SHA-256
+  98db2d0efe1bc8f6bec0718ba8c735d091d8e2b325a15d54d948cbefeed58e87). The
+  measured phases refute the roadmap premise: with the old field loops
+  upload_pack is 0.600 s, spill_publish 0.273 s, and spill_wait 0.001 s of
+  a 50.7 s wall (~1.7% combined); the row path lowers them to 0.446 s and
+  0.175 s with wall unchanged within noise. The dominant measured cost is
+  `knnGatherKernel`: the D0069 B1 reports record 3.12 s (coplanar, k=8)
+  and 3.61 s (LOF, k=11) on the 4M fixture at 8.6% SM throughput, 0.02%
+  DRAM, and 12.2% L1 — a latency-bound traversal, roughly 17–20 s at 22M
+  scale. Validation: host Debug and the
+  leak-disabled ASan/UBSan trees pass 332/332; the physical SM-89 CUDA
+  Release suite is green with only the corpus and fixture-gated skips; the
+  v2, v3, and v6 hash-pinned process gates pass byte-exactly in serial
+  runs (147.5 s, 271.5 s, 405.3 s); and the new unit differential proves
+  the direct path engages under the proof hook and matches the field path
+  bit for bit.
+- Consequences: The roadmap's first post-P1.5 item is rewritten: the
+  attach boundary is closed as an optimization surface (0.62 s remaining
+  at 22M) and the kNN gather kernel becomes the measured target, under the
+  exact tie/incomplete status contract and the D3 fixed-scheduler rule.
+  Placement coefficients, frozen audits, and production defaults are
+  untouched; no coverage or selection claim changes.

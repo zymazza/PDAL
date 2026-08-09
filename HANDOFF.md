@@ -26,6 +26,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   benchmark class holds with recorded evidence. ncu profiling runs
   unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set).
+- D0072 (post-P1.5 slice): the whole-view attach boundary is row-backed,
+  measured, and closed as an optimization surface; the resident
+  neighborhood lanes' measured bottleneck is `knnGatherKernel`
+  (IMPLEMENTATION_PLAN item 1). Attach boundary loops report into
+  `host_boundary_phase_seconds`;
+  `PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY` /
+  `PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY` force and prove the paths.
 
 Create the next branch from the handoff branch tip. Do not resume breadth-first
 stage ports before P1.5 closes.

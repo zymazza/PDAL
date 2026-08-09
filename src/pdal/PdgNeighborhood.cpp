@@ -1,4 +1,5 @@
 #include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <pdal/KDIndex.hpp>
 
@@ -19,10 +20,12 @@
 #include <array>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <memory>
@@ -40,6 +43,120 @@ constexpr pdg::DimensionId X(pdg::StandardDimension::X);
 constexpr pdg::DimensionId Y(pdg::StandardDimension::Y);
 constexpr pdg::DimensionId Z(pdg::StandardDimension::Z);
 
+class NeighborhoodProofFailure final : public std::runtime_error
+{
+public:
+    explicit NeighborhoodProofFailure(const char* message)
+        : std::runtime_error(message)
+    {
+    }
+};
+
+// Aggregates one boundary loop's wall time into the active resident
+// context's phase counters; a null accumulator (no active context, or a
+// direct one-stage invocation) records nothing.
+void accumulatePhaseSeconds(double* accumulator,
+                            std::chrono::steady_clock::time_point started)
+{
+    if (accumulator)
+        *accumulator += std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - started)
+                            .count();
+}
+
+// D0062 proved that PointView rows match the layout's dimension offsets
+// byte-for-byte only when the declared offsets exactly partition the
+// record — sorted, contiguous, and summing to the point stride. A layout
+// whose offsets are not byte offsets (a finalized column table rewrites
+// them into per-dimension ordinals) must keep the semantic field path.
+bool rowOffsetsArePhysical(const PointLayout& layout)
+{
+    struct Span
+    {
+        std::size_t offset = 0;
+        std::size_t size = 0;
+    };
+    const DimTypeList dims = layout.dimTypes();
+    if (dims.empty() || !layout.pointSize())
+        return false;
+    std::vector<Span> spans;
+    spans.reserve(dims.size());
+    for (const DimType& dim : dims)
+        spans.push_back(
+            {layout.dimOffset(dim.m_id), Dimension::size(dim.m_type)});
+    std::sort(spans.begin(), spans.end(),
+              [](const Span& left, const Span& right)
+              { return left.offset < right.offset; });
+    std::size_t expected = 0;
+    for (const Span& span : spans)
+    {
+        if (span.offset != expected)
+            return false;
+        expected += span.size;
+    }
+    return expected == layout.pointSize();
+}
+
+bool rowBoundaryUsable(PointView& view)
+{
+    return !std::getenv("PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY") &&
+           rowOffsetsArePhysical(*view.layout());
+}
+
+void requireRowBoundary(bool direct)
+{
+    if (!direct && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY"))
+        throw NeighborhoodProofFailure(
+            "required row-backed neighborhood boundary did not engage");
+}
+
+// Copies one PointView column into a densely packed buffer. A row-backed
+// table whose stored type equals the transferred type copies the identical
+// bytes directly out of each physical row; every other table keeps the
+// semantic per-field path, which performs the same conversion one point at
+// a time.
+void gatherColumnFromView(PointView& view, Dimension::Id id,
+                          Dimension::Type type, bool physicalRows,
+                          std::byte* destination, std::size_t stride)
+{
+    const bool direct = physicalRows && view.layout()->dimType(id) == type;
+    requireRowBoundary(direct);
+    const std::size_t offset = direct ? view.layout()->dimOffset(id) : 0U;
+    for (PointId point = 0; point < view.size(); ++point)
+    {
+        std::byte* target =
+            destination + static_cast<std::size_t>(point) * stride;
+        if (direct)
+            if (const char* row = view.getPoint(point))
+            {
+                std::memcpy(target, row + offset, stride);
+                continue;
+            }
+        view.getField(reinterpret_cast<char*>(target), id, type, point);
+    }
+}
+
+void publishColumnToView(PointView& view, Dimension::Id id,
+                         Dimension::Type type, bool physicalRows,
+                         const std::byte* source, std::size_t stride)
+{
+    const bool direct = physicalRows && view.layout()->dimType(id) == type;
+    requireRowBoundary(direct);
+    const std::size_t offset = direct ? view.layout()->dimOffset(id) : 0U;
+    for (PointId point = 0; point < view.size(); ++point)
+    {
+        const std::byte* value =
+            source + static_cast<std::size_t>(point) * stride;
+        if (direct)
+            if (char* row = view.getPoint(point))
+            {
+                std::memcpy(row + offset, value, stride);
+                continue;
+            }
+        view.setField(id, type, point, value);
+    }
+}
+
 pdg::PointBatch gather(PointView& view, pdg::DimensionRegistry& dimensions,
                        pdg::MemoryResource& memory)
 {
@@ -50,16 +167,17 @@ pdg::PointBatch gather(PointView& view, pdg::DimensionRegistry& dimensions,
     for (pdg::DimensionId dimension : {X, Y, Z})
         batch.materialize(dimension, pdg::DimensionType::Double);
     batch.setSize(size);
-    for (PointId point = 0; point < view.size(); ++point)
-    {
-        const std::size_t offset = static_cast<std::size_t>(point);
-        batch.data<double>(X)[offset] =
-            view.getFieldAs<double>(Dimension::Id::X, point);
-        batch.data<double>(Y)[offset] =
-            view.getFieldAs<double>(Dimension::Id::Y, point);
-        batch.data<double>(Z)[offset] =
-            view.getFieldAs<double>(Dimension::Id::Z, point);
-    }
+    ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+    const auto started = std::chrono::steady_clock::now();
+    const bool physicalRows = rowBoundaryUsable(view);
+    const std::pair<pdg::DimensionId, Dimension::Id> coordinates[]{
+        {X, Dimension::Id::X}, {Y, Dimension::Id::Y}, {Z, Dimension::Id::Z}};
+    for (const auto& [device, pointView] : coordinates)
+        gatherColumnFromView(
+            view, pointView, Dimension::Type::Double, physicalRows,
+            reinterpret_cast<std::byte*>(batch.data<double>(device)),
+            sizeof(double));
+    accumulatePhaseSeconds(phases ? &phases->uploadPack : nullptr, started);
     return batch;
 }
 
@@ -233,6 +351,9 @@ EigenResult computeEigenSystem(const PointView& view,
 namespace
 {
 template <typename Output, typename WholeQuery, typename TiledQuery>
+// NeighborhoodProofFailure must not be swallowed into a fallback: every
+// tryCuda* entry rethrows it so a required proof that did not occur fails
+// the invocation instead of silently changing paths.
 bool tryCudaRadiusOutput(PointView& view, double radius,
                          std::vector<Output>& output, bool requireCuda,
                          WholeQuery&& wholeQuery, TiledQuery&& tiledQuery)
@@ -362,6 +483,10 @@ bool tryCudaRadiusOutput(PointView& view, double radius,
         PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         return true;
     }
+    catch (const NeighborhoodProofFailure&)
+    {
+        throw;
+    }
     catch (const pdg::CudaError&)
     {
         if (requireCuda)
@@ -400,15 +525,6 @@ struct ResidentNeighborhood
     std::unique_ptr<pdg::SpatialIndex> index;
     std::map<std::uint32_t, std::unique_ptr<CachedCudaEigenSystems>>
         eigenSystems;
-};
-
-class NeighborhoodProofFailure final : public std::runtime_error
-{
-public:
-    explicit NeighborhoodProofFailure(const char* message)
-        : std::runtime_error(message)
-    {
-    }
 };
 
 thread_local std::optional<std::uint64_t> RequiredBridgeRebuildRegion;
@@ -627,10 +743,11 @@ void prepareOutputColumns(ResidentNeighborhood& resident, PointView& view,
         std::byte* host =
             static_cast<std::byte*>(resident.host->rawData(column.device));
         const std::size_t stride = pdg::dimensionTypeSize(column.physical);
-        for (PointId point = 0; point < view.size(); ++point)
-            view.getField(reinterpret_cast<char*>(
-                              host + static_cast<std::size_t>(point) * stride),
-                          column.pointView, column.pointViewType, point);
+        ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+        const auto started = std::chrono::steady_clock::now();
+        gatherColumnFromView(view, column.pointView, column.pointViewType,
+                             rowBoundaryUsable(view), host, stride);
+        accumulatePhaseSeconds(phases ? &phases->uploadPack : nullptr, started);
         PDG_CUDA_CHECK(cudaMemcpyAsync(resident.device->rawData(column.device),
                                        host, resident.pointCount * stride,
                                        cudaMemcpyHostToDevice, stream));
@@ -666,21 +783,27 @@ void copyOutputColumnsToHost(ResidentNeighborhood& resident,
             3U * sizeof(double), resident.pointCount, cudaMemcpyDeviceToHost,
             stream));
     }
+    ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+    const auto waitStarted = std::chrono::steady_clock::now();
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr, waitStarted);
 }
 
 void publishOutputColumns(const ResidentNeighborhood& resident, PointView& view,
                           std::span<const OutputColumn> columns)
 {
+    ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+    const auto started = std::chrono::steady_clock::now();
+    const bool physicalRows = rowBoundaryUsable(view);
     for (const OutputColumn& column : columns)
     {
         const std::byte* values = static_cast<const std::byte*>(
             resident.host->rawData(column.device));
         const std::size_t stride = pdg::dimensionTypeSize(column.physical);
-        for (PointId point = 0; point < view.size(); ++point)
-            view.setField(column.pointView, column.pointViewType, point,
-                          values + static_cast<std::size_t>(point) * stride);
+        publishColumnToView(view, column.pointView, column.pointViewType,
+                            physicalRows, values, stride);
     }
+    accumulatePhaseSeconds(phases ? &phases->spillPublish : nullptr, started);
 }
 
 std::vector<OutputColumn> covarianceColumns(std::uint32_t features)
@@ -1144,7 +1267,13 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
                                        resident->pointCount,
                                        cudaMemcpyDeviceToHost, stream));
-        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto waitStarted = std::chrono::steady_clock::now();
+            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                                   waitStarted);
+        }
         const bool exact =
             std::none_of(status.begin(), status.end(), [](std::uint8_t value)
                          { return (value & pdg::KnnSearchIncomplete) != 0U; });
@@ -1282,7 +1411,13 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             neighborStatus.data(), deviceNeighborStatus->data(),
             resident->pointCount, cudaMemcpyDeviceToHost, stream));
-        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto waitStarted = std::chrono::steady_clock::now();
+            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                                   waitStarted);
+        }
         const bool complete =
             std::none_of(status.begin(), status.end(), [](std::uint8_t value)
                          { return (value & pdg::KnnSearchIncomplete) != 0U; });
@@ -1544,11 +1679,13 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                 std::byte* destination =
                     static_cast<std::byte*>(resident->host->rawData(dimension));
                 const std::size_t stride = pdg::dimensionTypeSize(physical);
-                for (PointId point = 0; point < view.size(); ++point)
-                    view.getField(reinterpret_cast<char*>(
-                                      destination +
-                                      static_cast<std::size_t>(point) * stride),
-                                  pointView, pointViewType, point);
+                ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+                const auto started = std::chrono::steady_clock::now();
+                gatherColumnFromView(view, pointView, pointViewType,
+                                     rowBoundaryUsable(view), destination,
+                                     stride);
+                accumulatePhaseSeconds(phases ? &phases->uploadPack : nullptr,
+                                       started);
                 PDG_CUDA_CHECK(
                     cudaMemcpyAsync(resident->device->rawData(dimension),
                                     destination, resident->pointCount * stride,
@@ -1575,7 +1712,13 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                                            bytes, cudaMemcpyDeviceToHost,
                                            stream));
         }
+        ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+        const auto waitStarted = std::chrono::steady_clock::now();
         PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                               waitStarted);
+        const auto publishStarted = std::chrono::steady_clock::now();
+        const bool physicalRows = rowBoundaryUsable(view);
         for (pdg::DimensionId write : program.writes)
         {
             const auto column =
@@ -1585,11 +1728,11 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
             const std::size_t stride = pdg::dimensionTypeSize(column->physical);
             const std::byte* source =
                 static_cast<const std::byte*>(resident->host->rawData(write));
-            for (PointId point = 0; point < view.size(); ++point)
-                view.setField(column->pointView, column->pointViewType, point,
-                              source +
-                                  static_cast<std::size_t>(point) * stride);
+            publishColumnToView(view, column->pointView, column->pointViewType,
+                                physicalRows, source, stride);
         }
+        accumulatePhaseSeconds(phases ? &phases->spillPublish : nullptr,
+                               publishStarted);
         if (region.last)
             ResidentPointViewAccess::clear(view);
         return true;
@@ -1603,6 +1746,11 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
         if (requireColumnReuse)
             throw;
         return false;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
     }
     catch (const pdg::CudaError&)
     {

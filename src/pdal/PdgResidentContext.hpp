@@ -30,11 +30,14 @@ enum class ResidentBoundaryDirection
 // compared against oracle output.
 struct ResidentPhaseSeconds
 {
-    // Serializing PointView records into pinned upload tiles.
+    // Serializing PointView records into pinned upload tiles, and gathering
+    // whole-view attach columns out of the PointView.
     double uploadPack = 0.0;
-    // Blocking on lane completion events before a drain may read.
+    // Blocking on lane completion events or attach result transfers before
+    // a drain may read.
     double spillWait = 0.0;
-    // Publishing written columns and survivor appends into the PointView.
+    // Publishing written columns, survivor appends, and attach result
+    // columns into the PointView.
     double spillPublish = 0.0;
 };
 
@@ -91,6 +94,9 @@ public:
     // the input cardinality until a declared cardinality change executes.
     [[nodiscard]] std::size_t observedOutputPointCount() const noexcept;
     [[nodiscard]] const ResidentPhaseSeconds& phaseSeconds() const noexcept;
+    // Mutable accumulator for attach-machinery boundary loops that execute
+    // outside the context's tile lanes (the shared-index whole-view path).
+    [[nodiscard]] ResidentPhaseSeconds& phaseAccumulator() noexcept;
 
 private:
     class Impl;
@@ -123,6 +129,12 @@ private:
 };
 
 [[nodiscard]] ResidentExecutionContext& requireResidentExecutionContext();
+
+// The active context's boundary phase accumulator, or null when no resident
+// execution context is active on this thread. Attach-machinery boundary
+// loops record their host wall time here so `--stats` reports one aggregate
+// `host_boundary_phase_seconds` surface for every resident executor.
+[[nodiscard]] ResidentPhaseSeconds* activeResidentPhaseSeconds() noexcept;
 
 } // namespace pdg_detail
 } // namespace pdal
