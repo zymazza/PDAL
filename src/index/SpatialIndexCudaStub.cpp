@@ -56,6 +56,17 @@ void knnRankCovariancesDevice(const SpatialIndex&, std::uint32_t, Covariance3d*,
     throw std::logic_error("CUDA spatial index support is not compiled");
 }
 
+void copyCoordinateColumnsToHost(const SpatialIndex&, double*, double*, double*)
+{
+    throw std::logic_error("CUDA spatial index support is not compiled");
+}
+
+void knnAdjacencyHostDevice(const SpatialIndex&, std::uint32_t, std::uint32_t*,
+                            double*, std::uint8_t*)
+{
+    throw std::logic_error("CUDA spatial index support is not compiled");
+}
+
 void knnLofValuesDevice(const SpatialIndex&, std::uint32_t, double*, double*,
                         double*, std::uint8_t*, std::uint8_t*, std::uint8_t*)
 {

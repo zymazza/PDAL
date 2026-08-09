@@ -65,6 +65,12 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                           Covariance3d* covariances, std::uint8_t* status);
 void knnEigenSystemsDevice(const SpatialIndex& index, std::uint32_t neighbors,
                            EigenSystem3d* systems, std::uint8_t* status);
+void copyCoordinateColumnsToHost(const SpatialIndex& index, double* hostX,
+                                 double* hostY, double* hostZ);
+void knnAdjacencyHostDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                            std::uint32_t* hostIds,
+                            double* hostSquaredDistances,
+                            std::uint8_t* hostStatus);
 void knnRankCovariancesDevice(const SpatialIndex& index,
                               std::uint32_t neighbors,
                               Covariance3d* hostCovariances,
@@ -202,6 +208,15 @@ private:
                                               std::uint32_t neighbors,
                                               EigenSystem3d* systems,
                                               std::uint8_t* status);
+    friend void detail::copyCoordinateColumnsToHost(const SpatialIndex& index,
+                                                    double* hostX,
+                                                    double* hostY,
+                                                    double* hostZ);
+    friend void detail::knnAdjacencyHostDevice(const SpatialIndex& index,
+                                               std::uint32_t neighbors,
+                                               std::uint32_t* hostIds,
+                                               double* hostSquaredDistances,
+                                               std::uint8_t* hostStatus);
     friend void detail::knnRankCovariancesDevice(const SpatialIndex& index,
                                                  std::uint32_t neighbors,
                                                  Covariance3d* hostCovariances,
@@ -233,6 +248,11 @@ private:
     friend void knnRankValues(const SpatialIndex& index,
                               std::uint32_t neighbors, double threshold,
                               std::uint8_t* ranks, std::uint8_t* status);
+    friend void knnOptimalValues(const SpatialIndex& index,
+                                 std::uint32_t minimumK,
+                                 std::uint32_t maximumK,
+                                 std::uint64_t* optimalK,
+                                 double* optimalRadius, std::uint8_t* status);
     friend void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                              double* kDistances, double* reachabilityDensities,
                              double* outlierFactors, std::uint8_t* status,

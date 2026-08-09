@@ -1464,6 +1464,158 @@ void knnRankValues(const SpatialIndex& index, std::uint32_t neighbors,
     }
 }
 
+void knnOptimalValues(const SpatialIndex& index, std::uint32_t minimumK,
+                      std::uint32_t maximumK, std::uint64_t* optimalK,
+                      double* optimalRadius, std::uint8_t* status)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before querying");
+    validateKnnNeighbors(maximumK);
+    if (minimumK < 1U || minimumK > maximumK)
+        throw std::invalid_argument(
+            "optimal neighborhood requires 1 <= min_k <= max_k");
+    if (index.m_config.dimensions != 3U)
+        throw std::invalid_argument(
+            "optimal neighborhood requires a three-dimensional index");
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0)
+        return;
+    if (batch.size() < static_cast<std::size_t>(maximumK))
+        throw std::invalid_argument(
+            "optimal neighborhood requires at least max_k input points");
+    if (!optimalK || !optimalRadius || !status)
+        throw std::invalid_argument(
+            "optimal neighborhood outputs cannot be null");
+
+    const std::size_t resultCount =
+        batch.size() * static_cast<std::size_t>(maximumK);
+    std::vector<std::uint32_t> pointIds(resultCount);
+    std::vector<double> squaredDistances(resultCount);
+    if (batch.memoryKind() == MemoryKind::Device)
+        detail::knnAdjacencyHostDevice(index, maximumK, pointIds.data(),
+                                       squaredDistances.data(), status);
+    else
+        knnGather(index, maximumK, pointIds.data(), squaredDistances.data(),
+                  status);
+
+    // Verbatim transcription of upstream's Welford covariance sweep and
+    // host-transcendental eigenentropy selection; rows are independent, so
+    // the worker split is bit-exact.
+    const double* x = batch.memoryKind() == MemoryKind::Device
+                          ? nullptr
+                          : batch.data<double>(X);
+    const double* y = x ? batch.data<double>(Y) : nullptr;
+    const double* z = x ? batch.data<double>(Z) : nullptr;
+    std::vector<double> hostX;
+    std::vector<double> hostY;
+    std::vector<double> hostZ;
+    if (!x)
+    {
+        hostX.resize(batch.size());
+        hostY.resize(batch.size());
+        hostZ.resize(batch.size());
+        detail::copyCoordinateColumnsToHost(index, hostX.data(), hostY.data(),
+                                            hostZ.data());
+        x = hostX.data();
+        y = hostY.data();
+        z = hostZ.data();
+    }
+    const auto sweepRange = [&](std::size_t begin, std::size_t end)
+    {
+        for (std::size_t point = begin; point < end; ++point)
+        {
+            if ((status[point] & KnnSearchIncomplete) != 0U)
+            {
+                optimalK[point] = 0U;
+                optimalRadius[point] = 0.0;
+                continue;
+            }
+            const std::size_t row = point * static_cast<std::size_t>(maximumK);
+            double minimumEntropy = (std::numeric_limits<double>::max)();
+            std::uint64_t bestK = 0U;
+            double bestSquared = 0.0;
+            double mx = 0.0;
+            double my = 0.0;
+            double mz = 0.0;
+            Eigen::Matrix3d accumulated = Eigen::Matrix3d::Zero(3, 3);
+            const auto update = [&](std::size_t item)
+            {
+                const std::uint32_t q = pointIds[row + item];
+                const double dx = x[q] - mx;
+                const double dy = y[q] - my;
+                const double dz = z[q] - mz;
+                const double n = double(item + 1);
+                mx += dx / n;
+                my += dy / n;
+                mz += dz / n;
+                const double scale = (n - 1) / n;
+                accumulated(0, 0) = accumulated(0, 0) + scale * dx * dx;
+                accumulated(1, 1) = accumulated(1, 1) + scale * dy * dy;
+                accumulated(2, 2) = accumulated(2, 2) + scale * dz * dz;
+                accumulated(1, 0) = accumulated(0, 1) =
+                    accumulated(0, 1) + scale * dx * dy;
+                accumulated(2, 0) = accumulated(0, 2) =
+                    accumulated(0, 2) + scale * dx * dz;
+                accumulated(1, 2) = accumulated(2, 1) =
+                    accumulated(2, 1) + scale * dy * dz;
+                return n;
+            };
+            for (std::size_t k = 0; k + 1U < minimumK; ++k)
+                update(k);
+            for (std::size_t k = minimumK - 1U; k < maximumK; ++k)
+            {
+                const double n = update(k);
+                Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(
+                    accumulated / (n - 1));
+                if (solver.info() != Eigen::Success)
+                    throw std::runtime_error(
+                        "Cannot perform eigen decomposition.");
+                const Eigen::Vector3d values = solver.eigenvalues();
+                double lambda2 = (std::max)(values[2], 0.0);
+                double lambda1 = (std::max)(values[1], 0.0);
+                double lambda0 = (std::max)(values[0], 0.0);
+                const double sum = lambda2 + lambda1 + lambda0;
+                lambda2 /= sum;
+                lambda1 /= sum;
+                lambda0 /= sum;
+                const double entropy = -(lambda0 * std::log(lambda0) +
+                                         lambda1 * std::log(lambda1) +
+                                         lambda2 * std::log(lambda2));
+                if (entropy < minimumEntropy)
+                {
+                    minimumEntropy = entropy;
+                    bestK = static_cast<std::uint64_t>(k + 1U);
+                    bestSquared = squaredDistances[row + k];
+                }
+            }
+            optimalK[point] = bestK;
+            optimalRadius[point] = std::sqrt(bestSquared);
+        }
+    };
+    const std::size_t workers =
+        (std::min<
+            std::size_t>)((std::max<
+                              std::size_t>)(std::thread::hardware_concurrency(),
+                                            1U),
+                          (std::max<std::size_t>)(batch.size() / 16384U, 1U));
+    if (workers <= 1U)
+        sweepRange(0, batch.size());
+    else
+    {
+        std::vector<std::thread> threads;
+        const std::size_t chunk = (batch.size() + workers - 1U) / workers;
+        for (std::size_t worker = 0; worker < workers; ++worker)
+        {
+            const std::size_t begin = worker * chunk;
+            const std::size_t end = (std::min)(begin + chunk, batch.size());
+            if (begin < end)
+                threads.emplace_back(sweepRange, begin, end);
+        }
+        for (std::thread& thread : threads)
+            thread.join();
+    }
+}
+
 void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                   double* kDistances, double* reachabilityDensities,
                   double* outlierFactors, std::uint8_t* status,

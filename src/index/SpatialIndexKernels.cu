@@ -1756,6 +1756,70 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
+void copyCoordinateColumnsToHost(const SpatialIndex& index, double* hostX,
+                                 double* hostY, double* hostZ)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "coordinate copy requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(hostX, batch.rawData(X),
+                                   batch.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(hostY, batch.rawData(Y),
+                                   batch.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(hostZ, batch.rawData(Z),
+                                   batch.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
+void knnAdjacencyHostDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                            std::uint32_t* hostIds,
+                            double* hostSquaredDistances,
+                            std::uint8_t* hostStatus)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest adjacency requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+    NvtxRange range(index.m_config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_adjacency"
+                        : "pdg::index.uniform_grid.knn_adjacency");
+    MemoryResource& memory = batch.memoryResource();
+    const std::size_t resultCount =
+        batch.size() * static_cast<std::size_t>(neighbors);
+    std::unique_ptr<Allocation> deviceIds = memory.allocate(
+        resultCount * sizeof(std::uint32_t), alignof(std::uint32_t));
+    std::unique_ptr<Allocation> deviceDistances =
+        memory.allocate(resultCount * sizeof(double), alignof(double));
+    std::unique_ptr<Allocation> deviceStatus =
+        memory.allocate(batch.size(), alignof(std::uint8_t));
+    knnGatherDevice(index, neighbors,
+                    static_cast<std::uint32_t*>(deviceIds->data()),
+                    static_cast<double*>(deviceDistances->data()),
+                    static_cast<std::uint8_t*>(deviceStatus->data()));
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(hostIds, deviceIds->data(),
+                                   resultCount * sizeof(std::uint32_t),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(
+        hostSquaredDistances, deviceDistances->data(),
+        resultCount * sizeof(double), cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(hostStatus, deviceStatus->data(),
+                                   batch.size(), cudaMemcpyDeviceToHost,
+                                   stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
 void knnRankCovariancesDevice(const SpatialIndex& index,
                               std::uint32_t neighbors,
                               Covariance3d* hostCovariances,
