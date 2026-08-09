@@ -677,16 +677,15 @@ complete: V1–V7, E1–E7, and B1/B2/B3 all hold with recorded evidence.
 
 Post-P1.5, in order:
 
-1. The resident neighborhood kNN gather kernel. D0072 measured the
-   whole-view attach boundary loops at 0.87 s of the coplanar lane's
-   50.7 s wall — B0015's prose attribution to those loops was wrong —
-   and moved them onto the D0062 row-backed layout anyway (0.62 s
-   after). The dominant measured cost is `knnGatherKernel` itself:
-   3.12 s (coplanar, k=8) and 3.61 s (LOF, k=11) on the 4M B1 lanes at
-   under 9% SM throughput and 0.02% DRAM — a latency-bound traversal
-   with an order of magnitude of headroom. Optimize its work
-   distribution and memory access shape under the exact
-   tie/incomplete status contract and the D3 fixed-scheduler rule.
+1. ~~The resident neighborhood kNN gather kernel.~~ Done for the
+   uniform-grid backend (D0073): Morton-ordered queries, a register
+   worst-entry quick reject, contiguous sorted-order candidate loads,
+   and a certified float prefilter around the consumer-Ada FP64 pipe
+   take the 4M kernel from 3.13 s to 1.40 s (coplanar, k=8) and 3.61 s
+   to 1.05 s (LOF, k=11), byte-exact at every step; B0016 records the
+   end-to-end resident lanes. The BVH gather keeps the id-indirect
+   loads and inherits this series only if a profile ever shows it
+   selected on a hot path.
 2. Catalog-wide stage ports strictly through the resident interface
    (spec §6), watching the two known fusion failure modes:
    register-pressure occupancy cliffs and dimension-footprint DRAM

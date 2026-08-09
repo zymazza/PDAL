@@ -16,8 +16,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -310,6 +315,125 @@ TEST(CudaSpatialIndex, TiledRadiusMosaicMatchesWholeViewAcrossGhostSeams)
     EXPECT_EQ(recovered, expected);
     EXPECT_EQ(recoveredStats.executionLaneCount, 2U);
     EXPECT_EQ(recoveredStats.laneReuseCount, tiles.tiles().size() - 2U);
+}
+
+class ScopedEnvironment
+{
+public:
+    ScopedEnvironment(const char* name, const char* value) : m_name(name)
+    {
+        if (const char* prior = std::getenv(name))
+            m_prior = prior;
+        if (value)
+            ::setenv(name, value, 1);
+        else
+            ::unsetenv(name);
+    }
+
+    ~ScopedEnvironment()
+    {
+        if (m_prior)
+            ::setenv(m_name.c_str(), m_prior->c_str(), 1);
+        else
+            ::unsetenv(m_name.c_str());
+    }
+
+private:
+    std::string m_name;
+    std::optional<std::string> m_prior;
+};
+
+TEST(CudaSpatialIndex, KnnDistancePrefilterNeverChangesABit)
+{
+    if (!spatialDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    // A quantized cloud dense with duplicate points and coincident
+    // distances keeps candidates at and around the retained boundary,
+    // where an unsound prefilter margin would first change a bit.
+    constexpr std::size_t Count = 4099;
+    constexpr std::uint32_t Neighbors = 11;
+    pdg::DimensionRegistry dimensions;
+    pdg::CoordinateEncoding coordinates{{0.001, 0.001, 0.001},
+                                        {500000.0, 4800000.0, 100.0}};
+    pdg::HostMemoryResource hostMemory;
+    std::unique_ptr<pdg::MemoryResource> deviceMemory =
+        pdg::makeCudaMemoryResource(256U * 1024U * 1024U);
+    pdg::PointBatch host(Count, coordinates, dimensions, hostMemory);
+    pdg::PointBatch device(Count, coordinates, dimensions, *deviceMemory);
+    for (pdg::PointBatch* batch : {&host, &device})
+    {
+        batch->materialize(X, pdg::DimensionType::Double);
+        batch->materialize(Y, pdg::DimensionType::Double);
+        batch->materialize(Z, pdg::DimensionType::Double);
+        batch->setSize(Count);
+    }
+    for (std::size_t point = 0; point < Count; ++point)
+    {
+        // Coarse 0.5-unit quantization with every fourth point duplicating
+        // its predecessor: many exactly-equal squared distances.
+        const std::size_t base = point - (point % 4U == 3U ? 1U : 0U);
+        host.hostSpan<double>(X)[point] =
+            500000.0 + static_cast<double>((base * 7919U) % 97U) * 0.5;
+        host.hostSpan<double>(Y)[point] =
+            4800000.0 + static_cast<double>((base * 1543U) % 89U) * 0.5;
+        host.hostSpan<double>(Z)[point] =
+            100.0 + static_cast<double>((base * 313U) % 83U) * 0.5;
+    }
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(device.nativeStreamHandle());
+    for (pdg::DimensionId dimension : {X, Y, Z})
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            device.rawData(dimension), host.rawData(dimension),
+            Count * sizeof(double), cudaMemcpyHostToDevice, stream));
+
+    const pdg::UniformGridConfig config =
+        pdg::makeKnnGridConfig(host, 3, Neighbors);
+    const std::size_t resultCount = Count * Neighbors;
+    const auto run = [&](const char* disable)
+    {
+        ScopedEnvironment scope("PDG_DISABLE_KNN_DISTANCE_PREFILTER", disable);
+        pdg::SpatialIndex index(device, config);
+        index.build();
+        std::unique_ptr<pdg::Allocation> ids = deviceMemory->allocate(
+            resultCount * sizeof(std::uint32_t), alignof(std::uint32_t));
+        std::unique_ptr<pdg::Allocation> distances = deviceMemory->allocate(
+            resultCount * sizeof(double), alignof(double));
+        std::unique_ptr<pdg::Allocation> status =
+            deviceMemory->allocate(Count, alignof(std::uint8_t));
+        pdg::knnGather(index, Neighbors,
+                       static_cast<std::uint32_t*>(ids->data()),
+                       static_cast<double*>(distances->data()),
+                       static_cast<std::uint8_t*>(status->data()));
+        std::vector<std::uint32_t> hostIds(resultCount);
+        std::vector<double> hostDistances(resultCount);
+        std::vector<std::uint8_t> hostStatus(Count);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(hostIds.data(), ids->data(),
+                                       resultCount * sizeof(std::uint32_t),
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(hostDistances.data(), distances->data(),
+                                       resultCount * sizeof(double),
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(hostStatus.data(), status->data(), Count,
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        return std::tuple{hostIds, hostDistances, hostStatus};
+    };
+
+    const auto [filteredIds, filteredDistances, filteredStatus] = run(nullptr);
+    const auto [exactIds, exactDistances, exactStatus] = run("1");
+    EXPECT_EQ(filteredStatus, exactStatus);
+    EXPECT_EQ(filteredIds, exactIds);
+    // Bitwise, not value, comparison: NaN placeholders must agree too.
+    ASSERT_EQ(filteredDistances.size(), exactDistances.size());
+    for (std::size_t item = 0; item < filteredDistances.size(); ++item)
+    {
+        std::uint64_t filteredBits = 0;
+        std::uint64_t exactBits = 0;
+        std::memcpy(&filteredBits, &filteredDistances[item], sizeof(double));
+        std::memcpy(&exactBits, &exactDistances[item], sizeof(double));
+        ASSERT_EQ(filteredBits, exactBits) << "row " << item;
+    }
 }
 
 TEST(CudaSpatialIndex, KnnGatherMatchesUniqueHostOrder)

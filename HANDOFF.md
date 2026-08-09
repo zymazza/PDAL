@@ -33,6 +33,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   `host_boundary_phase_seconds`;
   `PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY` /
   `PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY` force and prove the paths.
+- D0073: the uniform-grid kNN gather is rebuilt around the measured
+  FP64-pipe roofline (Morton-ordered queries, register quick reject,
+  contiguous sorted candidates, certified float prefilter), 2.2-3.4x on
+  the 4M kernels, byte-exact throughout.
+  `PDG_DISABLE_KNN_DISTANCE_PREFILTER` forces the exact path; kNN device
+  indexes now carry 36 B/point of sorted candidate copies behind the
+  `knnCandidateArrays` config flag (planner estimate 112 B/point), and
+  the kNN launchers fail closed without them.
 
 Create the next branch from the handoff branch tip. Do not resume breadth-first
 stage ports before P1.5 closes.

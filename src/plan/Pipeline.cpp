@@ -1317,6 +1317,11 @@ void finishPlan(std::vector<PlannedStage>& stages,
     // each stores an outward-rounded min/max float bound for three axes.
     constexpr std::size_t MortonBvhBoundsBytesPerPoint =
         2U * 6U * sizeof(float);
+    // The kNN gather kernels additionally keep the coordinates gathered in
+    // sorted order: three doubles for the exact contiguous candidate loads
+    // and three origin-shifted floats for the certified distance prefilter.
+    constexpr std::size_t SortedCoordinateBytesPerPoint =
+        3U * sizeof(double) + 3U * sizeof(float);
     summary.deterministic = options.deterministic;
     std::vector<DimensionId> filterWrites;
     for (const PlannedStage& stage : stages)
@@ -1333,7 +1338,8 @@ void finishPlan(std::vector<PlannedStage>& stages,
             const std::size_t bytes =
                 stage.descriptor.index.kind == IndexKind::Knn
                     ? UniformGridPersistentBytesPerPoint +
-                          MortonBvhBoundsBytesPerPoint
+                          MortonBvhBoundsBytesPerPoint +
+                          SortedCoordinateBytesPerPoint
                     : UniformGridPersistentBytesPerPoint;
             summary.indexBytesPerPoint =
                 (std::max)(summary.indexBytesPerPoint, bytes);
@@ -1475,7 +1481,8 @@ void finishPlan(std::vector<PlannedStage>& stages,
             stage.preferredResidency != MemoryKind::Device ? 0U
             : stage.descriptor.index.kind == IndexKind::Knn
                 ? UniformGridPersistentBytesPerPoint +
-                      MortonBvhBoundsBytesPerPoint
+                      MortonBvhBoundsBytesPerPoint +
+                      SortedCoordinateBytesPerPoint
             : stage.descriptor.index.kind == IndexKind::Radius
                 ? UniformGridPersistentBytesPerPoint
                 : 0U;

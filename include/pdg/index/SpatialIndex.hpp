@@ -93,6 +93,11 @@ struct UniformGridConfig
     std::array<double, 3> origin{0.0, 0.0, 0.0};
     std::array<std::uint32_t, 3> maximumCell{0, 0, 0};
     SpatialIndexBackend backend = SpatialIndexBackend::UniformGrid;
+    // Set by the kNN config builders: a device uniform-grid build then also
+    // gathers the sorted-order candidate coordinate copies (three doubles
+    // plus three prefilter floats per point) that the exact kNN kernels
+    // require. Radius-only indexes never pay for them.
+    bool knnCandidateArrays = false;
 };
 
 // Builds the exact grid frame from finite logical-double coordinates. The
@@ -230,6 +235,16 @@ private:
     std::unique_ptr<Allocation> m_uniqueKeys;
     std::unique_ptr<Allocation> m_cellOffsets;
     std::unique_ptr<Allocation> m_cellCounts;
+    // Device-only copy of the batch coordinates gathered into sorted-point
+    // order (x, then y, then z, each `capacity` doubles). Candidate loops
+    // read it contiguously instead of gathering through sortedPointIds; the
+    // stored doubles are bit-identical to the batch columns.
+    std::unique_ptr<Allocation> m_sortedCoordinates;
+    // Grid-origin-shifted float copies in the same order (x, y, z, each
+    // `capacity` floats). They feed only the certified distance prefilter,
+    // whose rounding margin makes skipping provably identical to the exact
+    // double path; they never contribute a stored output bit.
+    std::unique_ptr<Allocation> m_sortedFloatCoordinates;
     std::size_t m_bvhLeafBase = 0;
     std::unique_ptr<Allocation> m_bvhBounds;
 };

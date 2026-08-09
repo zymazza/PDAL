@@ -342,7 +342,12 @@ UniformGridConfig makeKnnGridConfig(const PointBatch& hostBatch,
         throw std::invalid_argument(
             "uniform spatial index currently supports at most INT_MAX points");
     if (hostBatch.size() == 0)
-        return makeUniformGridConfig(hostBatch, dimensions, 1.0);
+    {
+        UniformGridConfig config =
+            makeUniformGridConfig(hostBatch, dimensions, 1.0);
+        config.knnCandidateArrays = true;
+        return config;
+    }
 
     const std::array<const double*, 3> values{
         hostBatch.data<double>(X), hostBatch.data<double>(Y),
@@ -372,7 +377,12 @@ UniformGridConfig makeKnnGridConfig(const PointBatch& hostBatch,
     }
 
     if (maximumSpan == 0.0)
-        return makeUniformGridConfig(hostBatch, dimensions, 1.0);
+    {
+        UniformGridConfig config =
+            makeUniformGridConfig(hostBatch, dimensions, 1.0);
+        config.knnCandidateArrays = true;
+        return config;
+    }
 
     // Aim for roughly k candidates across the 3x3 (2D) or 3x3x3
     // (3D) neighborhood surrounding a query cell. This is only a search
@@ -387,7 +397,10 @@ UniformGridConfig makeKnnGridConfig(const PointBatch& hostBatch,
     double cellSize = maximumSpan / cellsAcross;
     if (!std::isfinite(cellSize) || cellSize <= 0.0)
         cellSize = maximumSpan;
-    return makeUniformGridConfig(hostBatch, dimensions, cellSize);
+    UniformGridConfig config =
+        makeUniformGridConfig(hostBatch, dimensions, cellSize);
+    config.knnCandidateArrays = true;
+    return config;
 }
 
 UniformGridConfig makeMortonBvhConfig(const PointBatch& hostBatch,
@@ -583,6 +596,18 @@ void SpatialIndex::allocateStorage()
                                     alignof(std::uint32_t));
     m_cellCounts = memory.allocate(capacity * sizeof(std::uint32_t),
                                    alignof(std::uint32_t));
+    // The contiguous-candidate copies exist only where the uniform-grid
+    // device kNN kernels read them; host mirrors and radius-only or BVH
+    // indexes keep gathering through sortedPointIds.
+    if (m_batch->memoryKind() == MemoryKind::Device &&
+        m_config.knnCandidateArrays &&
+        m_config.backend == SpatialIndexBackend::UniformGrid)
+    {
+        m_sortedCoordinates =
+            memory.allocate(capacity * 3U * sizeof(double), alignof(double));
+        m_sortedFloatCoordinates =
+            memory.allocate(capacity * 3U * sizeof(float), alignof(float));
+    }
 }
 
 void SpatialIndex::allocateBvhStorage()
@@ -703,7 +728,9 @@ std::size_t SpatialIndex::allocatedBytes() const noexcept
     const auto bytes = [](const std::unique_ptr<Allocation>& allocation)
     { return allocation ? allocation->size() : 0U; };
     return bytes(m_sortedKeys) + bytes(m_sortedPointIds) + bytes(m_uniqueKeys) +
-           bytes(m_cellOffsets) + bytes(m_cellCounts) + bytes(m_bvhBounds);
+           bytes(m_cellOffsets) + bytes(m_cellCounts) +
+           bytes(m_sortedCoordinates) + bytes(m_sortedFloatCoordinates) +
+           bytes(m_bvhBounds);
 }
 
 MemoryKind SpatialIndex::memoryKind() const noexcept

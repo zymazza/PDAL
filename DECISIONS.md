@@ -3242,3 +3242,75 @@ their historical text.
   exact tie/incomplete status contract and the D3 fixed-scheduler rule.
   Placement coefficients, frozen audits, and production defaults are
   untouched; no coverage or selection claim changes.
+
+## D0073 — kNN gather rebuilt around the FP64 pipe: Morton order, quick reject, contiguous candidates, certified float prefilter
+
+- Date: 2026-08-09
+- Status: accepted post-P1.5 optimization checkpoint; the uniform-grid kNN
+  gather kernel is measured to each bottleneck and rebuilt around it with
+  byte-exact outputs at every step
+- Context: D0072 corrected the resident-lane attribution to
+  `knnGatherKernel` (3.12 s coplanar k=8 / 3.61 s LOF k=11 on the 4M
+  fixture at 8.6% SM, 0.02% DRAM). The full ncu series then walked the
+  kernel through three distinct regimes: (1) 63% idle lanes and 57.5e9
+  local-load sectors (~1.8 TB) from the per-candidate insertion scan of
+  the local-memory best arrays, tex-throttle dominant; (2) after the local
+  traffic fell 18x, dependent-load latency chains; (3) after contiguous
+  candidate loads, SASS sampling put ~75% of stalls on DSETP/DADD/DMUL —
+  the FP64 pipe itself, which issues at 1/64 FP32 rate on consumer Ada
+  (about 176 SM-cycles per candidate-warp for the ~11-op distance/compare
+  chain), the arithmetic that reproduces the measured duration.
+- Decision (all output-content-preserving, each measured on the 4M lane):
+  1. Queries walk in the index's Morton order (`sortedPointIds[slot]`) so
+     warps process spatially adjacent points; pure thread-to-query
+     remapping. 3.13 s -> 2.74 s.
+  2. A register-cached copy of the worst retained entry rejects candidates
+     before they touch the local arrays. The (distance, id) precedence is
+     a strict total order, so "worst precedes candidate" is exactly the
+     insertion-past-capacity discard. 2.74 s -> 1.85 s; local-load
+     sectors 37.7e9 -> 2.1e9.
+  3. The index build gathers the batch coordinates into sorted order
+     (three doubles per point) so candidate loops read bit-identical
+     operands contiguously instead of gathering through the ids.
+     1.85 s -> 1.75 s.
+  4. A certified float prefilter skips the FP64 chain for candidates whose
+     margin-reduced float squared distance provably exceeds the round-up
+     float of the current worst. Coordinates are grid-origin-shifted
+     floats (extent E, unit u = 2^-24): per-axis difference error is
+     bounded by 3Eu, the float sum's true value by
+     S(1-4u) - 2*(3Eu)*sqrt(3S) - 3*(3Eu)^2; the shipped constants are
+     built from 2^-23 with a further 2x inflation of the absolute terms
+     and 64-ulp relative slack, an order of magnitude beyond every
+     rounding the chain consumes (including the double path's own).
+     Equality can never be certified, so ties always reach the exact
+     path. 1.75 s -> 1.40 s (2.24x cumulative); LOF k=11
+     3.61 s -> 1.05 s (3.4x). `PDG_DISABLE_KNN_DISTANCE_PREFILTER`
+     forces the exact path; a frame too large for float squared
+     distances disables the filter on the host side.
+- Decision: The sorted candidate copies (24 B/point doubles + 12 B/point
+  prefilter floats) are allocated only for device uniform-grid indexes
+  whose config carries the new `knnCandidateArrays` intent flag set by the
+  kNN config builders; radius-only and BVH indexes never pay for them.
+  The kNN launchers fail closed if the arrays are absent,
+  `SpatialIndex::allocatedBytes` reports them, and the planner's kNN index
+  estimate grows to 112 B/point (28 grid + 48 BVH bounds + 36 sorted
+  copies) in both the summary and lifetime formulas.
+- Measured dead ends (reverted): `__launch_bounds__(64, 21)` forced 40
+  registers and spilled (1.88 s); 128-thread blocks were neutral.
+- Evidence: every step byte-identical on the 4M coplanar and LOF lane
+  outputs (SHA-256 490955d7... and 19c6f60a...). New differential
+  `KnnDistancePrefilterNeverChangesABit` (tie-dense quantized cloud,
+  prefilter on/off, bitwise). Full validation: host Debug and the
+  leak-disabled ASan/UBSan trees pass 332/332; the physical SM-89 CUDA
+  Release suite passes with only the corpus and fixture-gated skips;
+  memcheck, initcheck, racecheck, and synccheck are clean over the
+  spatial-index, neighborhood-column, and LOF tests; and the v2, v3, and
+  v6 hash-pinned 22M gates pass byte-exactly in serial runs (149.6 s,
+  268.8 s, 407.1 s).
+- Consequences: The uniform-grid kNN primitive that feeds every shared
+  neighborhood family more than halves its device cost; roadmap item 1
+  is closed for the uniform-grid backend. The BVH gather keeps the
+  original id-indirect loads and remains a candidate for the same series
+  if a profile ever shows it selected on a hot path. Placement time
+  coefficients are unchanged in this entry; resident B2 lanes are
+  re-measured in B0016.

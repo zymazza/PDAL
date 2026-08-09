@@ -1450,7 +1450,7 @@ TEST(PipelinePlan, CompilesDefaultNormalOnTheSharedKnnIndex)
     const auto& program = std::get<pdg::NormalProgram>(stage.payload);
     EXPECT_EQ(program.neighbors, 12);
     EXPECT_FALSE(program.alwaysUp);
-    EXPECT_EQ(plan.summary().indexBytesPerPoint, 76U);
+    EXPECT_EQ(plan.summary().indexBytesPerPoint, 112U);
 
     for (
         std::string_view unsupported : {
@@ -1540,7 +1540,7 @@ TEST(PipelinePlan, CompilesApproximateCoplanarWithDirectNeighborCount)
     EXPECT_EQ(program.neighbors, 12);
     EXPECT_DOUBLE_EQ(program.threshold1, 30.5);
     EXPECT_DOUBLE_EQ(program.threshold2, 4.25);
-    EXPECT_EQ(plan.summary().indexBytesPerPoint, 76U);
+    EXPECT_EQ(plan.summary().indexBytesPerPoint, 112U);
 
     for (
         std::string_view unsupported : {

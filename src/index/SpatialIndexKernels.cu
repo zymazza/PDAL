@@ -12,8 +12,10 @@
 #include <nvtx3/nvToolsExt.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -182,6 +184,91 @@ __global__ void radiusCountsKernel(
         if (outputValues)
             outputValues[query] = __dmul_rn(static_cast<double>(count), factor);
     }
+}
+
+// Gathers the batch coordinates into sorted-point order so candidate loops
+// read them contiguously. The double copies are bit-identical to their
+// batch column sources; the float copies are grid-origin-shifted and feed
+// only the certified distance prefilter, never a stored output bit.
+__global__ void gatherSortedCoordinatesKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    double originX, double originY, double originZ,
+    const std::uint32_t* sortedPointIds, double* sortedX, double* sortedY,
+    double* sortedZ, float* sortedFloatX, float* sortedFloatY,
+    float* sortedFloatZ)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t item = thread; item < size; item += grid)
+    {
+        const std::uint32_t point = sortedPointIds[item];
+        const double pointX = x[point];
+        const double pointY = y[point];
+        const double pointZ = z ? z[point] : 0.0;
+        sortedX[item] = pointX;
+        sortedY[item] = pointY;
+        sortedZ[item] = pointZ;
+        sortedFloatX[item] = __double2float_rn(__dsub_rn(pointX, originX));
+        sortedFloatY[item] = __double2float_rn(__dsub_rn(pointY, originY));
+        sortedFloatZ[item] =
+            z ? __double2float_rn(__dsub_rn(pointZ, originZ)) : 0.0F;
+    }
+}
+
+// Certified float prefilter for the exact kNN candidate loop. A candidate
+// whose float squared distance, reduced by a rigorous rounding margin,
+// still exceeds the round-up float of the current worst retained entry is
+// provably a candidate the exact double path would discard, so the double
+// arithmetic can be skipped without changing any output bit.
+//
+// Margin derivation, per axis with shifted coordinates in [0, E):
+// stored/query floats err by at most E*u (u = 2^-24 relative rounding),
+// their float difference by 3*E*u =: e, each squared term by
+// e*(2*|difference| + e), and the three-term float sum by a factor within
+// (1 +- 4u). With S the computed float sum, the true squared distance is
+// at least S*(1-4u) - 2*e*sqrt(3*S) - 3*e^2. The constants below are built
+// from uu = 2^-23 (double the unit) with a further 2x inflation on the
+// absolute terms and 64*uu of relative slack, an order of magnitude beyond
+// every rounding factor the chain consumes, including the final float
+// evaluation of the bound itself and the double path's own rounding.
+struct KnnPrefilterConstants
+{
+    bool enabled = false;
+    float scale = 0.0F;
+    float linear = 0.0F;
+    float constant = 0.0F;
+};
+
+KnnPrefilterConstants knnPrefilterConstants(const UniformGridConfig& config)
+{
+    if (std::getenv("PDG_DISABLE_KNN_DISTANCE_PREFILTER"))
+        return {};
+    double extent = 0.0;
+    for (std::uint8_t axis = 0; axis < config.dimensions; ++axis)
+        extent =
+            (std::max)(extent,
+                       (static_cast<double>(config.maximumCell[axis]) + 1.0) *
+                           config.cellSize);
+    constexpr double uu = 1.1920928955078125e-7; // 2^-23
+    const double e = 3.0 * extent * uu;
+    const double linear = 2.0 * 2.0 * std::sqrt(3.0) * e;
+    const double constant = 2.0 * 3.0 * e * e;
+    const double scale = 1.0 - 64.0 * uu;
+    // A frame too large for float squared distances (4*E^2 must stay well
+    // inside float range) disables the prefilter; the exact path is the
+    // unconditional fallback.
+    if (!std::isfinite(extent) || extent <= 0.0 ||
+        4.0 * extent * extent > 1.0e37 || !std::isfinite(linear))
+        return {};
+    KnnPrefilterConstants constants;
+    constants.enabled = true;
+    constants.scale = std::nextafterf(static_cast<float>(scale), 0.0F);
+    constants.linear = std::nextafterf(static_cast<float>(linear),
+                                       (std::numeric_limits<float>::max)());
+    constants.constant = std::nextafterf(static_cast<float>(constant),
+                                         (std::numeric_limits<float>::max)());
+    return constants;
 }
 
 __device__ bool neighborPrecedes(double leftDistance, std::uint32_t leftPoint,
@@ -451,6 +538,9 @@ __global__ void knnGatherKernel(
     std::uint32_t maximumCellZ, const std::uint64_t* uniqueKeys,
     const std::uint32_t* cellOffsets, const std::uint32_t* cellCounts,
     std::uint32_t cellCount, const std::uint32_t* sortedPointIds,
+    const double* sortedX, const double* sortedY, const double* sortedZ,
+    const float* sortedFloatX, const float* sortedFloatY,
+    const float* sortedFloatZ, KnnPrefilterConstants prefilter,
     std::uint32_t neighbors, std::uint32_t* outputPoints,
     double* outputDistances, double* outputMeans, double* outputNnDistances,
     KnnDistanceMode nnDistanceMode, Covariance3d* outputCovariances,
@@ -459,8 +549,13 @@ __global__ void knnGatherKernel(
     const std::size_t thread =
         static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
-    for (std::size_t query = thread; query < size; query += grid)
+    // Walk queries in the index's Morton order so each warp processes
+    // spatially adjacent points: shells, cell lookups, and candidate loops
+    // become warp-coherent. The per-query computation and its output slot
+    // are unchanged — this is purely a thread-to-query assignment.
+    for (std::size_t slot = thread; slot < size; slot += grid)
     {
+        const std::size_t query = sortedPointIds[slot];
         const double queryCoordinates[3] = {x[query], y[query],
                                             dimensions == 3 ? z[query] : 0.0};
         const double origin[3] = {originX, originY, originZ};
@@ -483,6 +578,25 @@ __global__ void knnGatherKernel(
         double bestDistances[MaximumKnnNeighbors + 1U];
         std::uint32_t retained = 0U;
         std::uint32_t visited = 0U;
+        // Register-cached copy of the worst retained entry, valid only once
+        // the retained set is full. Rejecting a candidate against it is
+        // exactly the insertion-position-past-capacity discard: the
+        // (distance, id) precedence is a strict total order, so "worst
+        // precedes candidate" if and only if the candidate would land at or
+        // past capacity. This keeps the common rejected candidate out of
+        // the local-memory arrays entirely.
+        double worstDistance = 0.0;
+        std::uint32_t worstPoint = 0U;
+        // Round-up float image of worstDistance for the certified
+        // prefilter; +inf until the retained set is full, which makes the
+        // prefilter test vacuously false before any eviction can happen.
+        float worstFloat = CUDART_INF_F;
+        const float queryFloat[3] = {
+            __double2float_rn(__dsub_rn(queryCoordinates[0], originX)),
+            __double2float_rn(__dsub_rn(queryCoordinates[1], originY)),
+            dimensions == 3
+                ? __double2float_rn(__dsub_rn(queryCoordinates[2], originZ))
+                : 0.0F};
         std::uint32_t maximumShell =
             queryCell[0] > maximumCell[0] - queryCell[0]
                 ? queryCell[0]
@@ -565,22 +679,68 @@ __global__ void knnGatherKernel(
                         {
                             const std::uint32_t candidate =
                                 sortedPointIds[item];
+                            // Certified float prefilter: skip the double
+                            // path when the margin-reduced float squared
+                            // distance provably exceeds the current worst.
+                            // worstFloat is +inf until the set is full.
+                            if (prefilter.enabled)
+                            {
+                                const float dxF = __fsub_rn(queryFloat[0],
+                                                            sortedFloatX[item]);
+                                const float dyF = __fsub_rn(queryFloat[1],
+                                                            sortedFloatY[item]);
+                                float squaredF = __fadd_rn(__fmul_rn(dxF, dxF),
+                                                           __fmul_rn(dyF, dyF));
+                                if (dimensions == 3)
+                                {
+                                    const float dzF = __fsub_rn(
+                                        queryFloat[2], sortedFloatZ[item]);
+                                    squaredF = __fadd_rn(squaredF,
+                                                         __fmul_rn(dzF, dzF));
+                                }
+                                const float lower = __fsub_rn(
+                                    __fmul_rn(squaredF, prefilter.scale),
+                                    __fmaf_rn(prefilter.linear,
+                                              __fsqrt_rn(squaredF),
+                                              prefilter.constant));
+                                if (lower > worstFloat)
+                                {
+                                    ++visited;
+                                    continue;
+                                }
+                            }
+                            // The sorted copies hold bit-identical doubles,
+                            // so the exactly-rounded arithmetic sees the
+                            // same operands as a gather through the ids.
                             const double dx =
-                                __dsub_rn(queryCoordinates[0], x[candidate]);
+                                __dsub_rn(queryCoordinates[0], sortedX[item]);
                             const double dy =
-                                __dsub_rn(queryCoordinates[1], y[candidate]);
+                                __dsub_rn(queryCoordinates[1], sortedY[item]);
                             double distance =
                                 __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
                             if (dimensions == 3)
                             {
                                 const double dz = __dsub_rn(queryCoordinates[2],
-                                                            z[candidate]);
+                                                            sortedZ[item]);
                                 distance =
                                     __dadd_rn(distance, __dmul_rn(dz, dz));
+                            }
+                            if (retained == retainedCapacity &&
+                                neighborPrecedes(worstDistance, worstPoint,
+                                                 distance, candidate))
+                            {
+                                ++visited;
+                                continue;
                             }
                             retainNeighbor(candidate, distance,
                                            retainedCapacity, retained,
                                            bestPoints, bestDistances);
+                            if (retained == retainedCapacity)
+                            {
+                                worstDistance = bestDistances[retained - 1U];
+                                worstPoint = bestPoints[retained - 1U];
+                                worstFloat = __double2float_ru(worstDistance);
+                            }
                             ++visited;
                         }
                     }
@@ -1148,6 +1308,25 @@ void buildUniformGridDevice(SpatialIndex& index)
         static_cast<std::uint32_t*>(index.m_cellOffsets->data()), hostCellCount,
         stream));
 
+    if (index.m_sortedCoordinates)
+    {
+        auto* sortedCoordinates =
+            static_cast<double*>(index.m_sortedCoordinates->data());
+        auto* sortedFloatCoordinates =
+            static_cast<float*>(index.m_sortedFloatCoordinates->data());
+        gatherSortedCoordinatesKernel<<<launchBlocks(batch.size()), BlockSize,
+                                        0, stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.origin[0], config.origin[1], config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            sortedCoordinates, sortedCoordinates + batch.capacity(),
+            sortedCoordinates + 2U * batch.capacity(), sortedFloatCoordinates,
+            sortedFloatCoordinates + batch.capacity(),
+            sortedFloatCoordinates + 2U * batch.capacity());
+        PDG_CUDA_CHECK(cudaGetLastError());
+    }
+
     if (config.backend == SpatialIndexBackend::MortonBvh &&
         index.m_bvhLeafBase > 1U)
     {
@@ -1300,6 +1479,9 @@ void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
+    if (!index.m_sortedCoordinates)
+        throw std::invalid_argument(
+            "exact kNN queries require a kNN-configured device spatial index");
     knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
                       stream>>>(
         batch.data<double>(X), batch.data<double>(Y),
@@ -1312,8 +1494,18 @@ void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
         static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
         static_cast<std::uint32_t>(index.m_cellCount),
         static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
-        neighbors, pointIds, squaredDistances, nullptr, nullptr,
-        KnnDistanceMode::Kth, nullptr, status);
+        static_cast<const double*>(index.m_sortedCoordinates->data()),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            2U * batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            2U * batch.capacity(),
+        knnPrefilterConstants(config), neighbors, pointIds, squaredDistances,
+        nullptr, nullptr, KnnDistanceMode::Kth, nullptr, status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1349,6 +1541,9 @@ void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
+    if (!index.m_sortedCoordinates)
+        throw std::invalid_argument(
+            "exact kNN queries require a kNN-configured device spatial index");
     knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
                       stream>>>(
         batch.data<double>(X), batch.data<double>(Y),
@@ -1361,8 +1556,18 @@ void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
         static_cast<std::uint32_t>(index.m_cellCount),
         static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
-        neighbors, nullptr, nullptr, means, nullptr, KnnDistanceMode::Kth,
-        nullptr, status);
+        static_cast<const double*>(index.m_sortedCoordinates->data()),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            2U * batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            2U * batch.capacity(),
+        knnPrefilterConstants(config), neighbors, nullptr, nullptr, means,
+        nullptr, KnnDistanceMode::Kth, nullptr, status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1399,6 +1604,9 @@ void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
+    if (!index.m_sortedCoordinates)
+        throw std::invalid_argument(
+            "exact kNN queries require a kNN-configured device spatial index");
     knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
                       stream>>>(
         batch.data<double>(X), batch.data<double>(Y),
@@ -1411,7 +1619,18 @@ void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
         static_cast<std::uint32_t>(index.m_cellCount),
         static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
-        neighbors, nullptr, nullptr, nullptr, values, mode, nullptr, status);
+        static_cast<const double*>(index.m_sortedCoordinates->data()),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            2U * batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            2U * batch.capacity(),
+        knnPrefilterConstants(config), neighbors, nullptr, nullptr, nullptr,
+        values, mode, nullptr, status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1447,6 +1666,9 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
+    if (!index.m_sortedCoordinates)
+        throw std::invalid_argument(
+            "exact kNN queries require a kNN-configured device spatial index");
     knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
                       stream>>>(
         batch.data<double>(X), batch.data<double>(Y), batch.data<double>(Z),
@@ -1458,8 +1680,18 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
         static_cast<std::uint32_t>(index.m_cellCount),
         static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
-        neighbors, nullptr, nullptr, nullptr, nullptr, KnnDistanceMode::Kth,
-        covariances, status);
+        static_cast<const double*>(index.m_sortedCoordinates->data()),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            2U * batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            2U * batch.capacity(),
+        knnPrefilterConstants(config), neighbors, nullptr, nullptr, nullptr,
+        nullptr, KnnDistanceMode::Kth, covariances, status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
