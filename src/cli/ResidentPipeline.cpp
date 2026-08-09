@@ -305,7 +305,12 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
             return stage.residentRegion != NoResidentRegion &&
                    (std::holds_alternative<ApproximateCoplanarProgram>(
                         stage.payload) ||
-                    std::holds_alternative<LofProgram>(stage.payload));
+                    std::holds_alternative<LofProgram>(stage.payload) ||
+                    std::holds_alternative<NnDistanceProgram>(stage.payload) ||
+                    std::holds_alternative<NormalProgram>(stage.payload) ||
+                    std::holds_alternative<EigenvaluesProgram>(stage.payload) ||
+                    std::holds_alternative<CovarianceFeaturesProgram>(
+                        stage.payload));
         });
 }
 

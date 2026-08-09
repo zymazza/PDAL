@@ -372,10 +372,10 @@ TEST(ResidentPipeline, LeavesHostDecisionUntouched)
     EXPECT_TRUE(rewritten.selectedStageIds.empty());
 }
 
-TEST(ResidentPipeline, FailsClosedForUnsupportedSelectedRegion)
+TEST(ResidentPipeline, MaterializesASharedKnnNormalRegion)
 {
-    // filters.normal carries a neighborhood payload without a V2 resident
-    // emission yet; its selected region must keep failing closed.
+    // The catalog port admits filters.normal as a whole-view shared-index
+    // producer with the same region shape as the V2 family.
     constexpr std::string_view Pipeline = R"([
       {"type":"readers.las","filename":"in.las"},
       {"type":"filters.normal","knn":8},
@@ -384,9 +384,17 @@ TEST(ResidentPipeline, FailsClosedForUnsupportedSelectedRegion)
     const pdg::Plan plan = compile(Pipeline);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
-    EXPECT_FALSE(rewritten.executable);
-    EXPECT_EQ(rewritten.reason,
-              "selected resident region has no point-program executor");
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U}));
+    const Json document = Json::parse(rewritten.json);
+    const Json& stages =
+        document.is_object() ? document.at("pipeline") : document;
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridNormalStage);
+    EXPECT_EQ(neighborhood.at("knn"), 8);
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 9U);
+    EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
+    EXPECT_TRUE(neighborhood.at("pdg_region_last").get<bool>());
 }
 
 TEST(ResidentPipeline, RejectsPartialOrInconsistentSelection)

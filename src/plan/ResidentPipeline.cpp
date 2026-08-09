@@ -47,14 +47,26 @@ ResidentPipelineRewrite unavailable(std::string reason)
 bool isNeighborhoodProducer(const StagePayload& payload)
 {
     return std::holds_alternative<ApproximateCoplanarProgram>(payload) ||
-           std::holds_alternative<LofProgram>(payload);
+           std::holds_alternative<LofProgram>(payload) ||
+           std::holds_alternative<NnDistanceProgram>(payload) ||
+           std::holds_alternative<NormalProgram>(payload) ||
+           std::holds_alternative<EigenvaluesProgram>(payload) ||
+           std::holds_alternative<CovarianceFeaturesProgram>(payload);
 }
 
 std::string_view neighborhoodWrapperType(const StagePayload& payload)
 {
-    return std::holds_alternative<LofProgram>(payload)
-               ? HybridLofStage
-               : HybridApproximateCoplanarStage;
+    if (std::holds_alternative<LofProgram>(payload))
+        return HybridLofStage;
+    if (std::holds_alternative<NnDistanceProgram>(payload))
+        return HybridNnDistanceStage;
+    if (std::holds_alternative<NormalProgram>(payload))
+        return HybridNormalStage;
+    if (std::holds_alternative<EigenvaluesProgram>(payload))
+        return HybridEigenvaluesStage;
+    if (std::holds_alternative<CovarianceFeaturesProgram>(payload))
+        return HybridCovarianceFeaturesStage;
+    return HybridApproximateCoplanarStage;
 }
 
 // Emits one shared-index neighborhood region: wrapper nodes for declared

@@ -268,7 +268,7 @@ public:
                 {
                     // A whole-view shared-kNN payload retaining its full
                     // adjacency: per point, `neighbors` id/squared-distance
-                    // pairs plus the two status streams.
+                    // pairs plus the three status streams.
                     if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
                         stage->descriptor.index.neighbors < 2U ||
                         stage->descriptor.index.neighbors > 64U)
@@ -282,7 +282,43 @@ public:
                                        stage->descriptor.index.neighbors) *
                                            (sizeof(std::uint32_t) +
                                             sizeof(double)) +
-                                       2U);
+                                       3U);
+                }
+                else if (std::holds_alternative<pdg::NormalProgram>(
+                             stage->payload) ||
+                         std::holds_alternative<pdg::EigenvaluesProgram>(
+                             stage->payload) ||
+                         std::holds_alternative<pdg::CovarianceFeaturesProgram>(
+                             stage->payload))
+                {
+                    // The eigen family shares the coplanar executor's cached
+                    // eigensystem, covariance scratch, and status streams.
+                    if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors < 3U ||
+                        stage->descriptor.index.neighbors > 64U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared kNN index request");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   NeighborhoodExecutorScratchBytesPerPoint);
+                }
+                else if (std::holds_alternative<pdg::NnDistanceProgram>(
+                             stage->payload))
+                {
+                    // One double distance column plus a one-byte status
+                    // stream.
+                    if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors < 2U ||
+                        stage->descriptor.index.neighbors > 64U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared kNN index request");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   sizeof(double) + 1U);
                 }
                 else
                     throw std::invalid_argument(

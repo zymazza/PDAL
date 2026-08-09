@@ -2,6 +2,7 @@
 #include <pdg/index/SpatialIndex.hpp>
 
 #include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <pdal/Filter.hpp>
 #include <pdal/KDIndex.hpp>
@@ -98,6 +99,14 @@ private:
             .setHidden();
         args.add("pdg_region_last", "Internal resident-region final marker",
                  m_region.last, true)
+            .setHidden();
+        args.add("pdg_resident_context",
+                 "Internal planner-owned resident execution marker",
+                 m_residentContext, false)
+            .setHidden();
+        args.add("pdg_execution_region",
+                 "Internal planner-owned execution region identifier",
+                 m_executionRegion, std::uint64_t(0))
             .setHidden();
     }
 
@@ -349,13 +358,35 @@ private:
         log()->get(LogLevel::Debug)
             << "Processing " << view.size() << " points in " << m_threads
             << " threads.\n";
+        const bool eligible = !m_optimal && !m_radiusArg->set() &&
+                              m_stride == 1U && m_knn >= 2 && m_knn < 64;
+        if (m_residentContext)
+        {
+            pdg_detail::ResidentExecutionContext& context =
+                pdg_detail::requireResidentExecutionContext();
+            const auto region = static_cast<std::size_t>(m_executionRegion);
+            context.beginDelegatedRegion(view, region);
+            std::shared_ptr<const pdg_detail::CudaNeighborhoodResults>
+                residentResults;
+            const bool usedCuda =
+                eligible &&
+                pdg_detail::tryCudaCovarianceFeatureColumns(
+                    view, static_cast<std::uint32_t>(m_knn) + 1U, m_region,
+                    deviceMode(), deviceFeatures(), residentResults,
+                    /*requireCuda=*/true);
+            if (!usedCuda)
+                throwError("planner-selected resident shared-index "
+                           "covariancefeatures path was not used");
+            handleCudaStatus(view, *residentResults);
+            if (m_region.last)
+                context.endDelegatedRegion(view, region);
+            return;
+        }
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
             (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
         std::shared_ptr<const pdg_detail::CudaNeighborhoodResults> results;
-        const bool eligible = !m_optimal && !m_radiusArg->set() &&
-                              m_stride == 1U && m_knn >= 2 && m_knn < 64;
         const bool usedCuda =
             requestCuda && eligible &&
             pdg_detail::tryCudaCovarianceFeatureColumns(
@@ -380,6 +411,8 @@ private:
     int m_minK = 3;
     FeatureMode m_mode = FeatureMode::Sqrt;
     bool m_optimal = false;
+    bool m_residentContext = false;
+    std::uint64_t m_executionRegion = 0;
     pdg_detail::CudaNeighborhoodRegion m_region;
 };
 

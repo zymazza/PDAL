@@ -2,6 +2,7 @@
 #include <pdg/index/SpatialIndex.hpp>
 
 #include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <pdal/Filter.hpp>
 #include <pdal/KDIndex.hpp>
@@ -50,6 +51,14 @@ private:
             .setHidden();
         args.add("pdg_region_last", "Internal resident-region final marker",
                  m_region.last, true)
+            .setHidden();
+        args.add("pdg_resident_context",
+                 "Internal planner-owned resident execution marker",
+                 m_residentContext, false)
+            .setHidden();
+        args.add("pdg_execution_region",
+                 "Internal planner-owned execution region identifier",
+                 m_executionRegion, std::uint64_t(0))
             .setHidden();
     }
 
@@ -163,6 +172,30 @@ private:
 
     void filter(PointView& view) override
     {
+        if (m_residentContext)
+        {
+            pdg_detail::ResidentExecutionContext& context =
+                pdg_detail::requireResidentExecutionContext();
+            const auto region = static_cast<std::size_t>(m_executionRegion);
+            context.beginDelegatedRegion(view, region);
+            std::shared_ptr<const pdg_detail::CudaNeighborhoodResults>
+                residentResults;
+            const bool eligibleResident = !m_radiusArg->set() &&
+                                          m_stride == 1U && m_knn >= 2 &&
+                                          m_knn < 64;
+            const bool usedCuda =
+                eligibleResident &&
+                pdg_detail::tryCudaEigenvalueColumns(
+                    view, static_cast<std::uint32_t>(m_knn) + 1U, m_region,
+                    m_normalize, residentResults, /*requireCuda=*/true);
+            if (!usedCuda)
+                throwError("planner-selected resident shared-index "
+                           "eigenvalues path was not used");
+            handleCudaStatus(view, *residentResults);
+            if (m_region.last)
+                context.endDelegatedRegion(view, region);
+            return;
+        }
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
@@ -189,6 +222,8 @@ private:
     double m_radius = 0.0;
     Arg* m_radiusArg = nullptr;
     int m_minK = 3;
+    bool m_residentContext = false;
+    std::uint64_t m_executionRegion = 0;
     pdg_detail::CudaNeighborhoodRegion m_region;
 };
 
