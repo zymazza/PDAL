@@ -64,6 +64,17 @@ void accumulatePhaseSeconds(double* accumulator,
                             .count();
 }
 
+// Observed physical transfers of the whole-view attach machinery. The
+// planner-selected region identifier follows the IndexBuild convention
+// (region.id is one-based; an unplanned one-stage invocation reports
+// region zero), and record() is a no-op without an execution scope.
+void observeTransfer(pdg::ExecutionEventKind kind, std::uint64_t regionId,
+                     std::size_t bytes)
+{
+    pdg::ExecutionObservationScope::record(
+        kind, regionId ? static_cast<std::size_t>(regionId) - 1U : 0U, bytes);
+}
+
 // D0062 proved that PointView rows match the layout's dimension offsets
 // byte-for-byte only when the declared offsets exactly partition the
 // record — sorted, contiguous, and summing to the point stride. A layout
@@ -572,6 +583,8 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
     PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), cached.deviceStatus->data(),
                                    status.size(), cudaMemcpyDeviceToHost,
                                    stream));
+    observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
+                    status.size());
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
     std::size_t repairCount = 0;
     for (std::uint8_t value : status)
@@ -586,6 +599,8 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
     PDG_CUDA_CHECK(cudaMemcpyAsync(systems.data(), cached.deviceSystems->data(),
                                    systems.size() * sizeof(pdg::EigenSystem3d),
                                    cudaMemcpyDeviceToHost, stream));
+    observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
+                    systems.size() * sizeof(pdg::EigenSystem3d));
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
     KD3Index& index = view.build3dIndex();
     for (PointId point = 0; point < view.size(); ++point)
@@ -607,9 +622,13 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
     PDG_CUDA_CHECK(cudaMemcpyAsync(cached.deviceSystems->data(), systems.data(),
                                    systems.size() * sizeof(pdg::EigenSystem3d),
                                    cudaMemcpyHostToDevice, stream));
+    observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident.region,
+                    systems.size() * sizeof(pdg::EigenSystem3d));
     PDG_CUDA_CHECK(cudaMemcpyAsync(cached.deviceStatus->data(), status.data(),
                                    status.size(), cudaMemcpyHostToDevice,
                                    stream));
+    observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident.region,
+                    status.size());
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
 
@@ -654,10 +673,14 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     const cudaStream_t stream =
         static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
     for (pdg::DimensionId dimension : {X, Y, Z})
+    {
         PDG_CUDA_CHECK(cudaMemcpyAsync(resident->device->rawData(dimension),
                                        resident->host->rawData(dimension),
                                        resident->host->size() * sizeof(double),
                                        cudaMemcpyHostToDevice, stream));
+        observeTransfer(pdg::ExecutionEventKind::HostToDevice, region.id,
+                        resident->host->size() * sizeof(double));
+    }
 
     resident->index =
         std::make_unique<pdg::SpatialIndex>(*resident->device, config);
@@ -751,6 +774,8 @@ void prepareOutputColumns(ResidentNeighborhood& resident, PointView& view,
         PDG_CUDA_CHECK(cudaMemcpyAsync(resident.device->rawData(column.device),
                                        host, resident.pointCount * stride,
                                        cudaMemcpyHostToDevice, stream));
+        observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident.region,
+                        resident.pointCount * stride);
     }
 }
 
@@ -768,10 +793,14 @@ void copyOutputColumnsToHost(ResidentNeighborhood& resident,
         PDG_CUDA_CHECK(cudaMemcpyAsync(resident.host->rawData(column.device),
                                        resident.device->rawData(column.device),
                                        bytes, cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
+                        bytes);
     }
     PDG_CUDA_CHECK(cudaMemcpyAsync(
         cached.host->status.data(), cached.deviceProjectionStatus->data(),
         resident.pointCount, cudaMemcpyDeviceToHost, stream));
+    observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
+                    resident.pointCount);
     if (copyEigenvalues)
     {
         if (!cached.hostEigenvalues)
@@ -782,6 +811,8 @@ void copyOutputColumnsToHost(ResidentNeighborhood& resident,
             cached.deviceSystems->data(), sizeof(pdg::EigenSystem3d),
             3U * sizeof(double), resident.pointCount, cudaMemcpyDeviceToHost,
             stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
+                        resident.pointCount * 3U * sizeof(double));
     }
     ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
     const auto waitStarted = std::chrono::steady_clock::now();
@@ -1264,9 +1295,13 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                 pdg::DimensionId(pdg::StandardDimension::NNDistance)),
             resident->pointCount * sizeof(double), cudaMemcpyDeviceToHost,
             stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount * sizeof(double));
         PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
                                        resident->pointCount,
                                        cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount);
         {
             ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
             const auto waitStarted = std::chrono::steady_clock::now();
@@ -1316,6 +1351,9 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                     pdg::DimensionId(pdg::StandardDimension::NNDistance)),
                 resident->pointCount * sizeof(double), cudaMemcpyHostToDevice,
                 stream));
+            observeTransfer(pdg::ExecutionEventKind::HostToDevice,
+                            resident->region,
+                            resident->pointCount * sizeof(double));
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         }
         publishOutputColumns(*resident, view, NnDistanceColumns);
@@ -1441,20 +1479,31 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
             static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
         for (const pdg::DimensionId column :
              {nnDistance, reachability, outlierFactor})
+        {
             PDG_CUDA_CHECK(
                 cudaMemcpyAsync(resident->host->rawData(column),
                                 resident->device->rawData(column),
                                 resident->pointCount * sizeof(double),
                                 cudaMemcpyDeviceToHost, stream));
+            observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                            resident->region,
+                            resident->pointCount * sizeof(double));
+        }
         PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
                                        resident->pointCount,
                                        cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount);
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             neighborStatus.data(), deviceNeighborStatus->data(),
             resident->pointCount, cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount);
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             closureStatus.data(), deviceClosureStatus->data(),
             resident->pointCount, cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount);
         {
             ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
             const auto waitStarted = std::chrono::steady_clock::now();
@@ -1567,11 +1616,16 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
             // Keep device columns canonical for a retained region's bridges.
             for (const pdg::DimensionId column :
                  {nnDistance, reachability, outlierFactor})
+            {
                 PDG_CUDA_CHECK(
                     cudaMemcpyAsync(resident->device->rawData(column),
                                     resident->host->rawData(column),
                                     resident->pointCount * sizeof(double),
                                     cudaMemcpyHostToDevice, stream));
+                observeTransfer(pdg::ExecutionEventKind::HostToDevice,
+                                resident->region,
+                                resident->pointCount * sizeof(double));
+            }
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         }
         publishOutputColumns(*resident, view, LofColumns);
@@ -1754,6 +1808,9 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                     cudaMemcpyAsync(resident->device->rawData(dimension),
                                     destination, resident->pointCount * stride,
                                     cudaMemcpyHostToDevice, stream));
+                observeTransfer(pdg::ExecutionEventKind::HostToDevice,
+                                resident->region,
+                                resident->pointCount * stride);
             }
             columns.push_back({dimension, pointView, pointViewType, physical});
         }
@@ -1775,6 +1832,8 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                                            resident->device->rawData(write),
                                            bytes, cudaMemcpyDeviceToHost,
                                            stream));
+            observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                            resident->region, bytes);
         }
         ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
         const auto waitStarted = std::chrono::steady_clock::now();

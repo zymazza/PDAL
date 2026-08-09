@@ -41,6 +41,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   indexes now carry 36 B/point of sorted candidate copies behind the
   `knnCandidateArrays` config flag (planner estimate 112 B/point), and
   the kNN launchers fail closed without them.
+- D0077: the shared-index executor observes every attach transfer and
+  its six models carry resident-executor provenance (audit 87/87);
+  `selected_device_calibration_matches_executor` is true for whole-view
+  executions and stays false for boundary_batch until that executor gets
+  its own calibration. All four post-P1.5 roadmap items are closed.
 - D0076: the fused-program JIT specializes all admitted LAS formats;
   `PDG_DEBUG_FUSED_JIT` dumps the NVRTC log/source on compile failure;
   keep the identity source minimal (helpers emit conditionally).

@@ -3468,3 +3468,47 @@ their historical text.
   unchanged; widening that envelope stays with the catalog work. The
   interpreter remains the always-available fallback and the JIT
   differential oracle.
+
+## D0077 — The shared-index executor observes its transfers and matches its calibration
+
+- Date: 2026-08-09
+- Status: accepted; roadmap item 4 closes and with it every recorded
+  post-P1.5 roadmap item
+- Context: The shared-index neighborhood executor reported
+  `selected_device_calibration_matches_executor: false` honestly since
+  D0066/D0067: its models were measured on forced hybrid-CUDA lanes, not
+  on the planner-selected resident executor, and its attach machinery's
+  physical transfers were invisible to `--stats` (H2D/D2H totals held
+  zero for whole-view runs). The six models also predated the D0073/74
+  kernel rebuild and overestimated device cost at scale.
+- Decision: The whole-view attach machinery records every physical
+  transfer as HostToDevice/DeviceToHost observation events with the
+  planner-owned region identifier (IndexBuild convention): the XYZ
+  gather, output-column preparation, result and status returns for the
+  eigen family, NNDistance, and LOF (all three status streams), the
+  tie/incomplete repair writebacks in both directions, and the resident
+  assignment bridge's uploads and spills.
+- Decision: All six shared-index stage models are re-measured against the
+  planner-selected resident executor itself: 36 clean ladders
+  (`resident-cal-<family>-{250k..16m}.json`, every lane byte-exact with
+  stats-proven `planner_resident_shared_index` execution, case status
+  `clean-resident-shared-index`). The refreshed fits also capture the
+  D0073/74 kernel wins (device slopes now 990–1087 ns/point across the
+  family; LOF's host slope rises to its true 9527 ns/point). The audit
+  stands at 87/87 with winner accuracy 1.000. A whole-view execution
+  whose every applied region calibration is one of the six
+  resident-provenance models now reports
+  `selected_device_calibration_matches_executor: true`; the
+  boundary_batch executor still has no calibration of its own and keeps
+  reporting false honestly.
+- Evidence: v2/v3/v6 22M gates pass byte-exactly with the flag asserted
+  true for the shared-index executor; the full CUDA suite passes 475/475
+  and both host trees 332/332; a 4M whole-view run reports the observed
+  transfer totals (100 MB across four uploads, 8 MB across two returns
+  for the coplanar family) where every prior recording showed zero.
+- Consequences: All four recorded post-P1.5 roadmap items are closed
+  (D0072–D0077, B0016–B0018). Remaining catalog breadth needs new device
+  primitives (spec §7: estimaterank, optimalneighborhood,
+  neighborclassifier, the grid/morphology families). The D4
+  calibration-match story is now honest for every executor that has a
+  calibration; only boundary_batch remains, deliberately, false.

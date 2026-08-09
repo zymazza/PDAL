@@ -708,10 +708,14 @@ Post-P1.5, in order:
    minimal source and 17.5x 22M lane. Endpoint-fusion admission
    (which pipelines reach the native executor) stays with the catalog
    work.
-4. Per-transfer H2D/D2H observation at the shared-index executor's
-   memcpy sites and a dedicated calibration so its
-   `selected_device_calibration_matches_executor` flag can flip true the
-   honest way (deferred in D0066/D0067).
+4. ~~Per-transfer H2D/D2H observation + shared-index executor
+   calibration.~~ Done (D0077): the attach machinery records every
+   physical transfer as observation events, all six shared-index models
+   are re-measured against the resident executor itself (36 byte-exact
+   ladders, audit 87/87, coefficients refreshed for the D0073/74
+   kernels), and the calibration-match flag reports true for whole-view
+   executions; boundary_batch remains honestly false pending its own
+   calibration.
 
 No catalog-wide stage port may bypass the resident interface.
 

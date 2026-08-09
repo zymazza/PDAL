@@ -713,11 +713,33 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     }
     else if (residentSchedule)
     {
+        // The shared-index neighborhood models were re-measured against the
+        // planner-selected resident executor itself (D0077 ladders, status
+        // clean-resident-shared-index), so a whole-view execution whose
+        // every applied region calibration is one of those models matches
+        // its calibration honestly. The boundary_batch executor still has
+        // no calibration of its own and keeps reporting false.
+        static constexpr std::string_view ResidentCalibratedModels[] = {
+            "approximatecoplanar", "lof",     "normal",
+            "eigenvalues",         "nndistance", "covariancefeatures"};
+        const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
+        const bool calibrationMatchesExecutor =
+            sharedIndex && !runtime.regionCalibrations.empty() &&
+            std::all_of(
+                runtime.regionCalibrations.begin(),
+                runtime.regionCalibrations.end(),
+                [](const PlacementRegionCalibration& calibration)
+                {
+                    return std::find(std::begin(ResidentCalibratedModels),
+                                     std::end(ResidentCalibratedModels),
+                                     calibration.model) !=
+                           std::end(ResidentCalibratedModels);
+                });
         execution = {
-            {"executor", planDeclaresNeighborhoodRegion(plan)
-                             ? "planner_resident_shared_index"
-                             : "planner_resident_boundary_batch"},
-            {"selected_device_calibration_matches_executor", false},
+            {"executor", sharedIndex ? "planner_resident_shared_index"
+                                     : "planner_resident_boundary_batch"},
+            {"selected_device_calibration_matches_executor",
+             calibrationMatchesExecutor},
             {"boundary_accounting_matches_prediction",
              boundaryAccountingMatches.value_or(false)},
             {"rewrite_executable", rewrite.executable},

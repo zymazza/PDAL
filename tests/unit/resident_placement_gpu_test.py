@@ -656,9 +656,11 @@ def main():
             execution = stats["execution"]
             assert execution["executor"] == (
                 "planner_resident_shared_index"), execution
+            # D0077: the shared-index models carry resident-executor
+            # provenance, so the calibration-match flag holds true.
             assert (
                 execution["selected_device_calibration_matches_executor"]
-                is False
+                is True
             ), execution
             assert execution["rewrite_executable"] is True, execution
             assert execution["resident_preflight"]["accepted"] is True, (
@@ -727,9 +729,11 @@ def main():
             execution = stats["execution"]
             assert execution["executor"] == (
                 "planner_resident_shared_index"), execution
+            # D0077: the shared-index models carry resident-executor
+            # provenance, so the calibration-match flag holds true.
             assert (
                 execution["selected_device_calibration_matches_executor"]
-                is False
+                is True
             ), execution
             assert execution["rewrite_executable"] is True, execution
             assert execution["resident_preflight"]["accepted"] is True, (
