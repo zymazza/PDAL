@@ -1191,3 +1191,43 @@ Raw reports and SHA-256 values:
   `4ab7e687f278638cb2648d4d0f315ff44830662cddee33b687de54332de13c9d`;
 - `build/benchmarks/resident-lof-22m-032af19bf.json`:
   `dd432d23aae037cb1602a702f945c0c6908c3dcc08c2bab23b3a980e66e985f5`.
+
+## B0016 — Resident shared-index lanes after D0073: flat, and why
+
+- Recorded: 2026-08-09
+- Clean source checkpoint: `5ef1c491c` (D0073 kNN gather series); pinned
+  upstream `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4; exact Release, real SM 89 code
+- Protocol: identical to B0015 (one warmup, three measured samples per
+  executable, alternating order, frozen time, byte-identical artifacts,
+  stats-based `planner_resident_shared_index` proof per candidate run).
+- Classification: B2 exact end-to-end measurements over the hash-pinned
+  21,970,934-point fixture, recorded as the honest null result of the
+  D0073 kernel series at scale.
+
+| B2 class | Pinned PDAL median (min–max) | PDG median (min–max) | PDG/PDAL |
+| --- | ---: | ---: | ---: |
+| resident approximatecoplanar+ferry (V2 class) | 95.235079 s (94.772515–95.721092) | 53.826694 s (53.662695–56.785650) | **1.769x** |
+| resident lof+assign (V3 class) | 206.902547 s (204.477581–216.947769) | 45.574433 s (45.533200–45.988071) | **4.540x** |
+
+Both lanes are byte-exact but statistically flat against B0015 (1.809x,
+4.576x) despite D0073's 2.2–3.4x kernel wins on the 4M fixture. The
+follow-up 22M measurement explains it: `knnGatherKernel` runs 32.20 s at
+22M (60% of the coplanar lane wall) at 12.8% achieved occupancy with
+0.39% SM and 0.01% DRAM throughput — an idle-GPU work-imbalance tail, not
+a throughput limit. Isolated outlier points walk enormous empty shell
+rings (the 4M prefix is spatially compact and has no such tail, which is
+why every D0069–D0073 kernel figure measured there looked
+throughput-bound). A forced Morton-BVH backend run is byte-identical and
+brings the 22M gather to 21.73 s — better, still tail-dominated. The
+D0073 optimizations are real for the dense majority of queries and stay;
+the tail is the next surface (device shell budget with host repair of
+the declared-incomplete rows).
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-coplanar-22m-5ef1c491c.json`:
+  `bc1f27486a5604a4e4c8d53e7c4098cd66f7deadfa5841a9d34df520be6f6560`;
+- `build/benchmarks/resident-lof-22m-5ef1c491c.json`:
+  `bca12de0f9ddff55b206195b70e461279ff501117c65f0e74d620060b0803fe0`.
