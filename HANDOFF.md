@@ -41,6 +41,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   indexes now carry 36 B/point of sorted candidate copies behind the
   `knnCandidateArrays` config flag (planner estimate 112 B/point), and
   the kNN launchers fail closed without them.
+- D0076: the fused-program JIT specializes all admitted LAS formats;
+  `PDG_DEBUG_FUSED_JIT` dumps the NVRTC log/source on compile failure;
+  keep the identity source minimal (helpers emit conditionally).
 - D0075: normal/eigenvalues/covariancefeatures/nndistance execute under
   the resident planner (first catalog-port tranche, 3.96-4.36x
   byte-exact lanes, audit 88/88 over 25 models). The resident CLI's log

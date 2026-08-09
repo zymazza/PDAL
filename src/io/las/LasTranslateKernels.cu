@@ -1580,8 +1580,89 @@ bool jitExpression(const FusedPointProgram& program, std::uint16_t begin,
     return true;
 }
 
+// Mandatory record bytes per LAS point format; a header may declare a
+// larger stride with extra bytes, which stage untouched and unread.
+constexpr std::size_t minimumRecordLength(std::uint8_t format) noexcept
+{
+    constexpr std::size_t lengths[] = {20U, 28U, 26U, 34U, 57U,
+                                       63U, 30U, 36U, 38U};
+    return format <= 8U ? lengths[format] : ~std::size_t{0};
+}
+
+// Emits the straight-line specialization of translatePointFields for one
+// constant record format: the canonical 36-byte record is built from the
+// staged source record with the same operations, in the same order, as
+// the interpreter. Identity formats (7/8 at the canonical stride) emit
+// nothing; the record stages in place.
+std::string jitTranslateStatements(std::uint8_t inputFormat)
+{
+    std::string text;
+    text += "            const u8* source = stagedInput + (u64)threadIdx.x * "
+            "%STRIDE%U;\n";
+    text += "            jitStoreLe32(record, jitLoadLe32(source));\n";
+    text += "            jitStoreLe32(record + 4, jitLoadLe32(source + 4));\n";
+    text += "            jitStoreLe32(record + 8, jitLoadLe32(source + 8));\n";
+    text += "            record[12] = source[12]; record[13] = source[13];\n";
+    if (inputFormat <= 3U)
+    {
+        text += "            { const u8 returns = source[14];\n";
+        text += "              const u8 classification = source[15];\n";
+        text += "              const u8 returnNumber = returns & 0x07U;\n";
+        text += "              const u8 numberOfReturns = (returns >> 3U) & "
+                "0x07U;\n";
+        text += "              record[14] = (u8)(returnNumber | "
+                "(u8)(numberOfReturns << 4U));\n";
+        text += "              u8 outputClassification = classification & "
+                "0x1fU;\n";
+        text += "              u8 overlap = 0;\n";
+        text += "              if (outputClassification == 12U)\n";
+        text += "              { outputClassification = 0; overlap = 1; }\n";
+        text += "              record[15] = (u8)(((classification >> 5U) & "
+                "0x01U) | (((classification >> 6U) & 0x01U) << 1U) | "
+                "(((classification >> 7U) & 0x01U) << 2U) | (overlap << 3U) | "
+                "(((returns >> 6U) & 0x01U) << 6U) | (((returns >> 7U) & "
+                "0x01U) << 7U));\n";
+        text += "              record[16] = outputClassification;\n";
+        text += "              record[17] = source[17];\n";
+        text += "              jitStoreLeSigned16(record + 18, "
+                "jitLegacyScanAngle(source[16]));\n";
+        text += "              record[20] = source[18]; record[21] = "
+                "source[19];\n";
+        if (inputFormat == 1U || inputFormat == 3U)
+            text += "              for (unsigned i = 0; i < 8U; ++i) "
+                    "record[22 + i] = source[20 + i];\n";
+        else
+            text += "              for (unsigned i = 0; i < 8U; ++i) "
+                    "record[22 + i] = 0U;\n";
+        if (inputFormat == 2U || inputFormat == 3U)
+        {
+            const unsigned colorOffset = inputFormat == 2U ? 20U : 28U;
+            text += "              for (unsigned i = 0; i < 6U; ++i) "
+                    "record[30 + i] = source[" +
+                    std::to_string(colorOffset) + "U + i];\n";
+        }
+        else
+            text += "              for (unsigned i = 0; i < 6U; ++i) "
+                    "record[30 + i] = 0U;\n";
+        text += "            }\n";
+    }
+    else
+    {
+        text += "            for (unsigned i = 14U; i < 30U; ++i) record[i] = "
+                "source[i];\n";
+        if (inputFormat == 7U || inputFormat == 8U)
+            text += "            for (unsigned i = 30U; i < 36U; ++i) "
+                    "record[i] = source[i];\n";
+        else
+            text += "            for (unsigned i = 30U; i < 36U; ++i) "
+                    "record[i] = 0U;\n";
+    }
+    return text;
+}
+
 std::optional<std::string>
-generateFusedKernelSource(const FusedPointProgram& program)
+generateFusedKernelSource(const FusedPointProgram& program,
+                          std::uint8_t inputFormat, std::size_t inputStride)
 {
     std::string body;
     int temporary = 0;
@@ -1669,7 +1750,7 @@ __device__ __forceinline__ double jitLoadLeDouble(const u8* b)
   return __longlong_as_double((s64)bits); }
 __device__ __forceinline__ void jitStoreLe16(u8* b, u16 v)
 { b[0] = (u8)v; b[1] = (u8)(v >> 8U); }
-__device__ __forceinline__ void jitStoreLeDouble(u8* b, double v)
+%HELPERS%__device__ __forceinline__ void jitStoreLeDouble(u8* b, double v)
 { u64 bits = (u64)__double_as_longlong(v);
   for (unsigned s = 0; s < 64U; s += 8U) b[s / 8U] = (u8)(bits >> s); }
 __device__ __forceinline__ double jitQuietNan()
@@ -1703,6 +1784,7 @@ extern "C" __global__ void __launch_bounds__(256, 5) pdgJitFusedKernel(
     __shared__ int sharedMaximum[3];
     __shared__ u64 sharedReturns[15];
     extern __shared__ u8 staged[];
+%STAGES%
     if (threadIdx.x < 3U)
     { sharedMinimum[threadIdx.x] = 0x7fffffff;
       sharedMaximum[threadIdx.x] = -0x7fffffff - 1; }
@@ -1713,11 +1795,13 @@ extern "C" __global__ void __launch_bounds__(256, 5) pdgJitFusedKernel(
     {
         const u64 count = pointCount - base < blockPoints
                               ? pointCount - base : blockPoints;
-        jitBlockCopy(staged, input + base * 36U, count * 36U);
+        jitBlockCopy(stagedInput, input + base * %STRIDE%U,
+                     count * %STRIDE%U);
         __syncthreads();
         if (threadIdx.x < count)
         {
-            u8* record = staged + (u64)threadIdx.x * 36U;
+            u8* record = stagedOutput + (u64)threadIdx.x * 36U;
+%TRANSLATE%
 %BODY%
             const int px = jitLoadLe32(record);
             const int py = jitLoadLe32(record + 4);
@@ -1733,7 +1817,7 @@ extern "C" __global__ void __launch_bounds__(256, 5) pdgJitFusedKernel(
                 atomicAdd(sharedReturns + returnNumber - 1U, 1ULL);
         }
         __syncthreads();
-        jitBlockCopy(output + base * 36U, staged, count * 36U);
+        jitBlockCopy(output + base * 36U, stagedOutput, count * 36U);
         __syncthreads();
     }
     if (threadIdx.x < 3U && sharedMinimum[threadIdx.x] != 0x7fffffff)
@@ -1744,8 +1828,53 @@ extern "C" __global__ void __launch_bounds__(256, 5) pdgJitFusedKernel(
         atomicAdd(summary->returns + threadIdx.x, sharedReturns[threadIdx.x]);
 }
 )";
-    const std::string token = "%BODY%";
-    source.replace(source.find(token), token.size(), body);
+    const bool identity = (inputFormat == 7U || inputFormat == 8U) &&
+                          inputStride == OutputPointBytes;
+    // The identity layout stages one canonical span in place; every other
+    // format stages the source records ahead of the canonical output span
+    // and rebuilds each record exactly as the interpreter's
+    // translatePointFields does.
+    const std::string stages =
+        identity ? "    u8* stagedInput = staged;\n"
+                   "    u8* stagedOutput = staged;\n"
+                 : "    u8* stagedInput = staged;\n"
+                   "    u8* stagedOutput = staged + (u64)blockDim.x * " +
+                       std::to_string(inputStride) + "U;\n";
+    const std::string translate =
+        identity ? std::string() : jitTranslateStatements(inputFormat);
+    const auto substitute =
+        [&source](const char* token, const std::string& value)
+    {
+        const std::size_t position = source.find(token);
+        source.replace(position, std::string_view(token).size(), value);
+    };
+    // The specialization helpers exist only when the translate block needs
+    // them so the identity source (and its compile time) stays minimal.
+    const std::string helpers =
+        identity ? std::string()
+                 : "__device__ __forceinline__ void jitStoreLe32(u8* b, int "
+                   "v)\n"
+                   "{ u32 bits = (u32)v;\n"
+                   "  b[0] = (u8)bits; b[1] = (u8)(bits >> 8U);\n"
+                   "  b[2] = (u8)(bits >> 16U); b[3] = (u8)(bits >> 24U); }\n"
+                   "__device__ __forceinline__ void jitStoreLeSigned16(u8* b, "
+                   "short v)\n"
+                   "{ jitStoreLe16(b, (u16)v); }\n"
+                   "__device__ __forceinline__ short jitLegacyScanAngle(u8 "
+                   "encoded)\n"
+                   "{ const int rank = encoded <= 127U ? (int)encoded : "
+                   "(int)encoded - 256;\n"
+                   "  const int scaled = rank * 500;\n"
+                   "  return (short)(scaled >= 0 ? (scaled + 1) / 3 : (scaled "
+                   "- 1) / 3); }\n";
+    substitute("%HELPERS%", helpers);
+    substitute("%STAGES%", stages);
+    substitute("%TRANSLATE%", translate);
+    const std::string stride =
+        std::to_string(identity ? OutputPointBytes : inputStride);
+    while (source.find("%STRIDE%") != std::string::npos)
+        substitute("%STRIDE%", stride);
+    substitute("%BODY%", body);
     return source;
 }
 
@@ -1754,11 +1883,20 @@ extern "C" __global__ void __launch_bounds__(256, 5) pdgJitFusedKernel(
 CUfunction jitFusedKernel(const FusedPointProgram& program,
                           std::uint8_t inputFormat, std::size_t inputStride)
 {
-    if ((inputFormat != 7U && inputFormat != 8U) ||
-        inputStride != OutputPointBytes || std::getenv("PDG_DISABLE_FUSED_JIT"))
+    // Every host-admitted LAS record format specializes (the waveform
+    // formats 4/5 stay outside the native envelope); the stride must
+    // cover the format's mandatory fields and one block's input and
+    // output spans must fit the staged shared budget the launch sites
+    // verify.
+    if (inputFormat > 8U || inputFormat == 4U || inputFormat == 5U ||
+        inputStride < minimumRecordLength(inputFormat) ||
+        static_cast<std::size_t>(StagedBlockSize) *
+                (inputStride + OutputPointBytes) >
+            48U * 1024U ||
+        std::getenv("PDG_DISABLE_FUSED_JIT"))
         return nullptr;
     const std::optional<std::string> source =
-        generateFusedKernelSource(program);
+        generateFusedKernelSource(program, inputFormat, inputStride);
     if (!source)
         return nullptr;
     static std::mutex mutex;
@@ -1792,6 +1930,20 @@ CUfunction jitFusedKernel(const FusedPointProgram& program,
     const char* options[] = {architecture.c_str(), "--std=c++17"};
     const bool built =
         nvrtcCompileProgram(compiled, 2, options) == NVRTC_SUCCESS;
+    if (!built && std::getenv("PDG_DEBUG_FUSED_JIT"))
+    {
+        std::size_t logBytes = 0;
+        std::string log;
+        if (nvrtcGetProgramLogSize(compiled, &logBytes) == NVRTC_SUCCESS &&
+            logBytes)
+        {
+            log.resize(logBytes);
+            nvrtcGetProgramLog(compiled, log.data());
+        }
+        std::fprintf(stderr,
+                     "pdg fused JIT compile failed:\n%s\n--- source\n%s\n",
+                     log.c_str(), source->c_str());
+    }
     std::string ptx;
     if (built)
     {

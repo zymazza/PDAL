@@ -3429,3 +3429,42 @@ their historical text.
   kernel wins on the hybrid path they were measured on; the deferred
   calibration item owns refreshing them alongside the shared-index
   executor calibration.
+
+## D0076 — Fused-program JIT specializes every admitted LAS record format
+
+- Date: 2026-08-09
+- Status: accepted; roadmap item 3 closes for the fused-program JIT
+- Context: D0071's NVRTC specialization admitted only identity records —
+  format 7/8 at the canonical 36-byte stride — so every other admitted
+  input format kept the interpreter for fused chains. The interpreter's
+  `translatePointFields` already rebuilds the canonical record from any
+  admitted format.
+- Decision: `generateFusedKernelSource` takes the input format and stride
+  and emits a two-region staged kernel for non-identity inputs: the
+  source records stage at their stride ahead of the canonical output
+  span, and a straight-line, constant-format specialization of
+  `translatePointFields` rebuilds each record — legacy bit repacking
+  including the classification-12 overlap move and the exact
+  legacy-scan-angle rounding, per-format GPS/color placement, and
+  modern-format copies — before the unchanged program body and pack
+  statements run. Identity inputs keep the in-place single-span layout.
+  Admission widens to every host-admitted format (0-3, 6-8; waveform
+  formats stay outside the native envelope) with stride and
+  shared-budget guards; format 8 at its native 38-byte stride becomes
+  JIT-eligible for the first time. `PDG_DEBUG_FUSED_JIT` dumps the NVRTC
+  log and generated source on a failed compilation.
+- Evidence: `FusedJitSpecializesEveryAdmittedFormat` runs the fused
+  matrix across formats 0-3/6/7/8 under `PDG_REQUIRE_FUSED_JIT` (an
+  interpreter fallback is a hard failure) and matches the host oracle
+  bit for bit; the pre-existing format matrix and the full CUDA suite
+  pass 475/475 with memcheck and racecheck clean over the LAS tests.
+  The 22M format-7 JIT-forced B2 lane re-runs byte-exact at
+  17.529x (candidate 0.449-0.498 s, identity source kept minimal via conditional helper emission) against the 18.568x D0071 reference
+  (`build/benchmarks/jit-assign-ferry-fused-22m-multiformat.json`,
+  c10b30d48b4ea46023ca416aa38415ad5b8f52aef12fb8f0319bac48c8f98e96).
+- Consequences: Fused chains reaching the direct native executor now
+  specialize regardless of input record format. Endpoint-fusion
+  admission itself (which pipelines reach the native executor) is
+  unchanged; widening that envelope stays with the catalog work. The
+  interpreter remains the always-available fallback and the JIT
+  differential oracle.

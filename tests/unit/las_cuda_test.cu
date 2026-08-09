@@ -423,6 +423,54 @@ TEST(CudaLasPointIo, CanonicalColumnsRoundTripEverySupportedField)
     EXPECT_TRUE(std::equal(actual.begin(), actual.end(), expectedRecords));
 }
 
+TEST(CudaLasPointProgram, FusedJitSpecializesEveryAdmittedFormat)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError& error)
+    {
+        GTEST_SKIP() << "CUDA runtime is unavailable: " << error.what();
+    }
+
+    // The requirement hook makes an interpreter fallback a hard failure,
+    // so this matrix proves the NVRTC specialization engages and matches
+    // the host oracle bit for bit on every admitted record format.
+    struct ScopedRequireJit
+    {
+        ScopedRequireJit()
+        {
+            ::setenv("PDG_REQUIRE_FUSED_JIT", "1", 1);
+        }
+        ~ScopedRequireJit()
+        {
+            ::unsetenv("PDG_REQUIRE_FUSED_JIT");
+        }
+    } scopedRequireJit;
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::AssignProgram program = exactCudaPointProgram(dimensions);
+    ASSERT_TRUE(pdg::assignSupportsExactDevice(program));
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    constexpr std::array<std::uint8_t, 7> Formats{0, 1, 2, 3, 6, 7, 8};
+    for (const std::uint8_t pointFormat : Formats)
+    {
+        SCOPED_TRACE(static_cast<int>(pointFormat));
+        const auto bytes = syntheticCudaLas(pointFormat, 65537);
+        const pdg::las::FileView file(bytes);
+        auto expected = pdg::las::translateDefault(file, metadata, 1);
+        pdg::las::applyDefaultPointProgram(expected, file, program, dimensions,
+                                           3);
+        std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+        pdg::las::translateDefaultPointProgramCudaInto(
+            file, metadata, program, dimensions, actual, 4093);
+        EXPECT_EQ(actual, expected);
+    }
+}
+
 TEST(CudaLasPointProgram, FusedProgramMatchesHostAcrossFormatsAndChunks)
 {
     try

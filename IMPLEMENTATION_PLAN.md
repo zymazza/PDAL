@@ -699,8 +699,15 @@ Post-P1.5, in order:
    88/88). Remaining breadth needs new device primitives
    (estimaterank, optimalneighborhood, neighborclassifier, the
    grid/morphology families), not admission work.
-3. Extend endpoint fusion and fused-program JIT specialization beyond
-   the format-7/8, 36-byte-stride LAS envelope (D0071 scope statement).
+3. ~~Extend fused-program JIT specialization beyond the format-7/8,
+   36-byte-stride LAS envelope.~~ Done (D0076): the NVRTC generator
+   specializes every host-admitted record format (0-3, 6-8, format 8 at
+   its native 38-byte stride for the first time) with a straight-line
+   constant-format decode mirroring the interpreter, proven bit-exact
+   under a required-JIT format matrix; the identity path keeps its
+   minimal source and 17.5x 22M lane. Endpoint-fusion admission
+   (which pipelines reach the native executor) stays with the catalog
+   work.
 4. Per-transfer H2D/D2H observation at the shared-index executor's
    memcpy sites and a dedicated calibration so its
    `selected_device_calibration_matches_executor` flag can flip true the
