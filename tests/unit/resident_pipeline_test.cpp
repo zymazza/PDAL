@@ -372,6 +372,27 @@ TEST(ResidentPipeline, LeavesHostDecisionUntouched)
     EXPECT_TRUE(rewritten.selectedStageIds.empty());
 }
 
+TEST(ResidentPipeline, MaterializesASharedKnnOptimalNeighborhoodRegion)
+{
+    constexpr std::string_view Pipeline = R"([
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.optimalneighborhood","min_k":10,"max_k":14},
+      {"type":"writers.las","filename":"out.las"}
+    ])";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json document = Json::parse(rewritten.json);
+    const Json& stages =
+        document.is_object() ? document.at("pipeline") : document;
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridOptimalNeighborhoodStage);
+    EXPECT_EQ(neighborhood.at("max_k"), 14);
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 14U);
+    EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
+}
+
 TEST(ResidentPipeline, MaterializesASharedKnnEstimateRankRegion)
 {
     constexpr std::string_view Pipeline = R"([

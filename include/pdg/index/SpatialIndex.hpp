@@ -249,10 +249,9 @@ private:
                               std::uint32_t neighbors, double threshold,
                               std::uint8_t* ranks, std::uint8_t* status);
     friend void knnOptimalValues(const SpatialIndex& index,
-                                 std::uint32_t minimumK,
-                                 std::uint32_t maximumK,
-                                 std::uint64_t* optimalK,
-                                 double* optimalRadius, std::uint8_t* status);
+                                 std::uint32_t minimumK, std::uint32_t maximumK,
+                                 std::uint64_t* optimalK, double* optimalRadius,
+                                 std::uint8_t* status);
     friend void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                              double* kDistances, double* reachabilityDensities,
                              double* outlierFactors, std::uint8_t* status,
@@ -364,6 +363,15 @@ void knnEigenSystems(const SpatialIndex& index, std::uint32_t neighbors,
 // consumers repair them and tie rows from the compatibility index.
 void knnRankValues(const SpatialIndex& index, std::uint32_t neighbors,
                    double threshold, std::uint8_t* ranks, std::uint8_t* status);
+
+// Reproduces filters.optimalneighborhood's per-point selection: one
+// distance-sorted max_k adjacency, the Welford incremental covariance
+// sweep over k in [min_k, max_k], the host eigen solve, and the
+// host-transcendental eigenentropy minimization. Outputs and statuses
+// are host-visible on both memory kinds.
+void knnOptimalValues(const SpatialIndex& index, std::uint32_t minimumK,
+                      std::uint32_t maximumK, std::uint64_t* optimalK,
+                      double* optimalRadius, std::uint8_t* status);
 
 void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                   double* kDistances, double* reachabilityDensities,

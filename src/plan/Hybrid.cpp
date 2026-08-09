@@ -812,13 +812,37 @@ bool eligibleEstimateRankStage(const Json& stage)
            neighbors >= 3 && neighbors <= 64;
 }
 
+bool eligibleOptimalNeighborhoodStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "min_k", "max_k"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.optimalneighborhood")
+        return false;
+    const auto unsignedOption = [&](const char* name, std::int64_t fallback)
+    {
+        return stage.contains(name) && stage.at(name).is_number_unsigned()
+                   ? stage.at(name).get<std::int64_t>()
+                   : fallback;
+    };
+    const std::int64_t minimumK = unsignedOption("min_k", 10);
+    const std::int64_t maximumK = unsignedOption("max_k", 14);
+    return (!stage.contains("min_k") ||
+            stage.at("min_k").is_number_unsigned()) &&
+           (!stage.contains("max_k") ||
+            stage.at("max_k").is_number_unsigned()) &&
+           minimumK >= 1 && minimumK <= maximumK && maximumK <= 64;
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
            eligibleApproximateCoplanarStage(stage) || eligibleLofStage(stage) ||
            eligibleEigenvaluesStage(stage) ||
            eligibleCovarianceFeaturesStage(stage) ||
-           eligibleEstimateRankStage(stage);
+           eligibleEstimateRankStage(stage) ||
+           eligibleOptimalNeighborhoodStage(stage);
 }
 
 std::uint32_t neighborhoodRequest(const Json& stage)
@@ -843,6 +867,13 @@ std::uint32_t neighborhoodRequest(const Json& stage)
                                      : 10;
         return static_cast<std::uint32_t>(minimumPoints) + 1U;
     }
+    if (type == "filters.optimalneighborhood")
+    {
+        const std::int64_t maximumK =
+            stage.contains("max_k") ? stage.at("max_k").get<std::int64_t>()
+                                    : 14;
+        return static_cast<std::uint32_t>(maximumK);
+    }
     const std::int64_t defaultNeighbors =
         type == "filters.covariancefeatures" ? 10 : 8;
     const std::int64_t neighbors = stage.contains("knn")
@@ -866,6 +897,8 @@ std::string_view neighborhoodReplacement(const Json& stage)
         return HybridLofStage;
     if (type == "filters.estimaterank")
         return HybridEstimateRankStage;
+    if (type == "filters.optimalneighborhood")
+        return HybridOptimalNeighborhoodStage;
     return HybridCovarianceFeaturesStage;
 }
 

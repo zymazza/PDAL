@@ -85,6 +85,78 @@ std::uint8_t computeRankExact(const PointView& view, const PointIdList& ids,
     return static_cast<std::uint8_t>(svd.rank());
 }
 
+// Verbatim transcription of the pinned OptimalNeighborhood per-point
+// selection for the tie/incomplete repair: the KD3 max_k query, the
+// Welford covariance sweep, and the host-transcendental eigenentropy
+// minimization in upstream's accumulation order.
+void computeOptimalExact(const PointView& view, const KD3Index& index,
+                         PointId point, std::uint32_t minimumK,
+                         std::uint32_t maximumK, std::uint64_t& optimalK,
+                         double& optimalRadius)
+{
+    PointIdList ids(maximumK);
+    std::vector<double> squaredDistances(maximumK);
+    index.knnSearch(point, maximumK, &ids, &squaredDistances);
+    double minimumEntropy = (std::numeric_limits<double>::max)();
+    std::uint64_t bestK = 0U;
+    double bestSquared = 0.0;
+    double mx = 0.0;
+    double my = 0.0;
+    double mz = 0.0;
+    Eigen::Matrix3d accumulated = Eigen::Matrix3d::Zero(3, 3);
+    const auto update = [&](std::size_t item)
+    {
+        const PointId q = ids[item];
+        const double dx = view.getFieldAs<double>(Dimension::Id::X, q) - mx;
+        const double dy = view.getFieldAs<double>(Dimension::Id::Y, q) - my;
+        const double dz = view.getFieldAs<double>(Dimension::Id::Z, q) - mz;
+        const double n = double(item + 1);
+        mx += dx / n;
+        my += dy / n;
+        mz += dz / n;
+        const double scale = (n - 1) / n;
+        accumulated(0, 0) = accumulated(0, 0) + scale * dx * dx;
+        accumulated(1, 1) = accumulated(1, 1) + scale * dy * dy;
+        accumulated(2, 2) = accumulated(2, 2) + scale * dz * dz;
+        accumulated(1, 0) = accumulated(0, 1) =
+            accumulated(0, 1) + scale * dx * dy;
+        accumulated(2, 0) = accumulated(0, 2) =
+            accumulated(0, 2) + scale * dx * dz;
+        accumulated(1, 2) = accumulated(2, 1) =
+            accumulated(2, 1) + scale * dy * dz;
+        return n;
+    };
+    for (std::size_t k = 0; k + 1U < minimumK; ++k)
+        update(k);
+    for (std::size_t k = minimumK - 1U; k < maximumK; ++k)
+    {
+        const double n = update(k);
+        Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(accumulated /
+                                                              (n - 1));
+        if (solver.info() != Eigen::Success)
+            throw std::runtime_error("Cannot perform eigen decomposition.");
+        const Eigen::Vector3d values = solver.eigenvalues();
+        double lambda2 = (std::max)(values[2], 0.0);
+        double lambda1 = (std::max)(values[1], 0.0);
+        double lambda0 = (std::max)(values[0], 0.0);
+        const double sum = lambda2 + lambda1 + lambda0;
+        lambda2 /= sum;
+        lambda1 /= sum;
+        lambda0 /= sum;
+        const double entropy =
+            -(lambda0 * std::log(lambda0) + lambda1 * std::log(lambda1) +
+              lambda2 * std::log(lambda2));
+        if (entropy < minimumEntropy)
+        {
+            minimumEntropy = entropy;
+            bestK = static_cast<std::uint64_t>(k + 1U);
+            bestSquared = squaredDistances[k];
+        }
+    }
+    optimalK = bestK;
+    optimalRadius = std::sqrt(bestSquared);
+}
+
 namespace
 {
 constexpr pdg::DimensionId X(pdg::StandardDimension::X);
@@ -786,6 +858,13 @@ constexpr OutputColumn ApproximateCoplanarColumns[]{
      Dimension::Id::Coplanar, pdg::DimensionType::Unsigned8,
      Dimension::Type::Unsigned8}};
 
+constexpr OutputColumn OptimalColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::OptimalKNN),
+     Dimension::Id::OptimalKNN, pdg::DimensionType::Unsigned64,
+     Dimension::Type::Unsigned64},
+    {pdg::DimensionId(pdg::StandardDimension::OptimalRadius),
+     Dimension::Id::OptimalRadius}};
+
 constexpr OutputColumn RankColumns[]{
     {pdg::DimensionId(pdg::StandardDimension::Rank), Dimension::Id::Rank,
      pdg::DimensionType::Unsigned8, Dimension::Type::Unsigned8}};
@@ -1409,6 +1488,162 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         }
         publishOutputColumns(*resident, view, NnDistanceColumns);
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+}
+
+bool tryCudaOptimalNeighborhoodColumns(PointView& view, std::uint32_t minimumK,
+                                       std::uint32_t maximumK,
+                                       CudaNeighborhoodRegion region,
+                                       bool requireCuda)
+{
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0 && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (minimumK < 1U || minimumK > maximumK || maximumK > 64U ||
+        static_cast<std::size_t>(view.size()) < maximumK)
+    {
+        invalidateRegion();
+        return false;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matches(*resident, view, region, maximumK))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident neighborhood index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild had no CUDA "
+                        "device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, maximumK);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild was not "
+                        "created");
+                return false;
+            }
+            if (region.id != 0)
+                ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        prepareOutputColumns(*resident, view, OptimalColumns);
+        const pdg::DimensionId optimalKnn(pdg::StandardDimension::OptimalKNN);
+        const pdg::DimensionId optimalRadius(
+            pdg::StandardDimension::OptimalRadius);
+        std::vector<std::uint8_t> status(resident->pointCount);
+        auto* hostK =
+            static_cast<std::uint64_t*>(resident->host->rawData(optimalKnn));
+        auto* hostRadius =
+            static_cast<double*>(resident->host->rawData(optimalRadius));
+        {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto waitStarted = std::chrono::steady_clock::now();
+            pdg::knnOptimalValues(*resident->index, minimumK, maximumK, hostK,
+                                  hostRadius, status.data());
+            accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                                   waitStarted);
+        }
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount *
+                            (static_cast<std::size_t>(maximumK) *
+                                 (sizeof(std::uint32_t) + sizeof(double)) +
+                             1U));
+
+        std::size_t repairRows = 0;
+        for (std::uint8_t value : status)
+            repairRows += static_cast<std::size_t>(
+                (value & (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) !=
+                0U);
+        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") &&
+            repairRows == 0U)
+            throw NeighborhoodProofFailure(
+                "required resident neighborhood tie repair did not occur");
+        if (repairRows != 0U)
+        {
+            const KD3Index& index = view.build3dIndex();
+            for (PointId point = 0; point < view.size(); ++point)
+            {
+                if ((status[static_cast<std::size_t>(point)] &
+                     (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) == 0U)
+                    continue;
+                computeOptimalExact(
+                    view, index, point, minimumK, maximumK,
+                    hostK[static_cast<std::size_t>(point)],
+                    hostRadius[static_cast<std::size_t>(point)]);
+            }
+        }
+        // Keep the device columns canonical for a retained region's bridges.
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(
+            cudaMemcpyAsync(resident->device->rawData(optimalKnn),
+                            resident->host->rawData(optimalKnn),
+                            resident->pointCount * sizeof(std::uint64_t),
+                            cudaMemcpyHostToDevice, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(resident->device->rawData(optimalRadius),
+                                       resident->host->rawData(optimalRadius),
+                                       resident->pointCount * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+        observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident->region,
+                        resident->pointCount *
+                            (sizeof(std::uint64_t) + sizeof(double)));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        publishOutputColumns(*resident, view, OptimalColumns);
         closeRegion();
         return true;
     }
@@ -2125,6 +2360,12 @@ bool tryCudaApproximateCoplanarColumn(
 
 bool tryCudaNnDistanceColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
                               pdg::KnnDistanceMode, bool)
+{
+    return false;
+}
+
+bool tryCudaOptimalNeighborhoodColumns(PointView&, std::uint32_t, std::uint32_t,
+                                       CudaNeighborhoodRegion, bool)
 {
     return false;
 }

@@ -52,7 +52,8 @@ bool isNeighborhoodProducer(const StagePayload& payload)
            std::holds_alternative<NormalProgram>(payload) ||
            std::holds_alternative<EigenvaluesProgram>(payload) ||
            std::holds_alternative<CovarianceFeaturesProgram>(payload) ||
-           std::holds_alternative<EstimateRankProgram>(payload);
+           std::holds_alternative<EstimateRankProgram>(payload) ||
+           std::holds_alternative<OptimalNeighborhoodProgram>(payload);
 }
 
 std::string_view neighborhoodWrapperType(const StagePayload& payload)
@@ -69,6 +70,8 @@ std::string_view neighborhoodWrapperType(const StagePayload& payload)
         return HybridCovarianceFeaturesStage;
     if (std::holds_alternative<EstimateRankProgram>(payload))
         return HybridEstimateRankStage;
+    if (std::holds_alternative<OptimalNeighborhoodProgram>(payload))
+        return HybridOptimalNeighborhoodStage;
     return HybridApproximateCoplanarStage;
 }
 

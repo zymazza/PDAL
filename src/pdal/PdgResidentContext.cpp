@@ -306,6 +306,28 @@ public:
                         (std::max)(delegatedScratchBytesPerPoint,
                                    NeighborhoodExecutorScratchBytesPerPoint);
                 }
+                else if (std::holds_alternative<
+                             pdg::OptimalNeighborhoodProgram>(stage->payload))
+                {
+                    // The whole-view sweep retains its full adjacency: per
+                    // point, max_k id/squared-distance pairs, the two output
+                    // columns, and a status byte.
+                    if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors < 1U ||
+                        stage->descriptor.index.neighbors > 64U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared kNN index request");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   static_cast<std::size_t>(
+                                       stage->descriptor.index.neighbors) *
+                                           (sizeof(std::uint32_t) +
+                                            sizeof(double)) +
+                                       sizeof(std::uint64_t) + sizeof(double) +
+                                       1U);
+                }
                 else if (std::holds_alternative<pdg::NnDistanceProgram>(
                              stage->payload))
                 {

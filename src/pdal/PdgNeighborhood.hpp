@@ -10,6 +10,8 @@
 #include <memory>
 #include <vector>
 
+#include <pdal/KDIndex.hpp>
+
 namespace pdal::pdg_detail
 {
 
@@ -96,6 +98,18 @@ tryCudaEigenvalueColumns(PointView& view, std::uint32_t neighbors,
 [[nodiscard]] std::uint8_t computeRankExact(const PointView& view,
                                             const PointIdList& ids,
                                             double threshold);
+// Verbatim transcription of the pinned OptimalNeighborhood per-point
+// selection; the wrapper's host fallback and the tie/incomplete repair
+// share it.
+void computeOptimalExact(const PointView& view, const KD3Index& index,
+                         PointId point, std::uint32_t minimumK,
+                         std::uint32_t maximumK, std::uint64_t& optimalK,
+                         double& optimalRadius);
+
+[[nodiscard]] bool tryCudaOptimalNeighborhoodColumns(
+    PointView& view, std::uint32_t minimumK, std::uint32_t maximumK,
+    CudaNeighborhoodRegion region, bool requireCuda);
+
 [[nodiscard]] bool tryCudaEstimateRankColumn(PointView& view,
                                              std::uint32_t neighbors,
                                              CudaNeighborhoodRegion region,

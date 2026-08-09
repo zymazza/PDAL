@@ -46,8 +46,10 @@ if(PDG_ENABLE_CUDA)
         approximatecoplanar_pdal_test.cpp
         estimaterank_pdal_test.cpp
         lof_pdal_test.cpp
+        optimalneighborhood_pdal_test.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgEstimateRankFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgOptimalNeighborhoodFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgLofFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborhood.cpp
         color_map_cuda_test.cu

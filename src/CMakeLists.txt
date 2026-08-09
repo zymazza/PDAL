@@ -171,6 +171,7 @@ add_executable(pdg_engine
     pdal/PdgNNDistanceFilter.cpp
     pdal/PdgNeighborhood.cpp
     pdal/PdgNormalFilter.cpp
+    pdal/PdgOptimalNeighborhoodFilter.cpp
     pdal/PdgOrderFilter.cpp
     pdal/PdgOutlierFilter.cpp
     pdal/PdgPointProgramFilter.cpp

@@ -727,6 +727,26 @@ compileApproximateCoplanarStage(const Json& node, StageDescriptor& descriptor)
     return program;
 }
 
+OptimalNeighborhoodProgram
+compileOptimalNeighborhoodStage(const Json& node, StageDescriptor& descriptor)
+{
+    OptimalNeighborhoodProgram program;
+    program.minimumK =
+        static_cast<std::uint32_t>(unsignedOption(node, "min_k", 10U));
+    program.maximumK =
+        static_cast<std::uint32_t>(unsignedOption(node, "max_k", 14U));
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::OptimalKNN),
+                         DimensionId(StandardDimension::OptimalRadius)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors = program.maximumK;
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
 EstimateRankProgram compileEstimateRankStage(const Json& node,
                                              StageDescriptor& descriptor)
 {
@@ -2648,6 +2668,40 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                     compileApproximateCoplanarStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.descriptor.placementModel = "approximatecoplanar";
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.optimalneighborhood")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes = (!node.contains("min_k") ||
+                                      node.at("min_k").is_number_unsigned()) &&
+                                     (!node.contains("max_k") ||
+                                      node.at("max_k").is_number_unsigned());
+            const std::int64_t minimumK =
+                node.contains("min_k") && node.at("min_k").is_number_unsigned()
+                    ? node.at("min_k").get<std::int64_t>()
+                    : 10;
+            const std::int64_t maximumK =
+                node.contains("max_k") && node.at("max_k").is_number_unsigned()
+                    ? node.at("max_k").get<std::int64_t>()
+                    : 14;
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "min_k", "max_k"}) &&
+                optionTypes && minimumK >= 1 && minimumK <= maximumK &&
+                maximumK <= 64;
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileOptimalNeighborhoodStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "optimalneighborhood";
                 stage.native = true;
             }
             else

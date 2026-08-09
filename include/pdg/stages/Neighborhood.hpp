@@ -49,6 +49,13 @@ struct EstimateRankProgram
     double threshold = 0.01;
 };
 
+// filters.optimalneighborhood's self-inclusive k range.
+struct OptimalNeighborhoodProgram
+{
+    std::uint32_t minimumK = 10;
+    std::uint32_t maximumK = 14;
+};
+
 struct NormalProgram
 {
     std::int32_t neighbors = 8;

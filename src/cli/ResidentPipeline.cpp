@@ -311,7 +311,10 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                     std::holds_alternative<EigenvaluesProgram>(stage.payload) ||
                     std::holds_alternative<CovarianceFeaturesProgram>(
                         stage.payload) ||
-                    std::holds_alternative<EstimateRankProgram>(stage.payload));
+                    std::holds_alternative<EstimateRankProgram>(
+                        stage.payload) ||
+                    std::holds_alternative<OptimalNeighborhoodProgram>(
+                        stage.payload));
         });
 }
 
