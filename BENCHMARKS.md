@@ -1231,3 +1231,37 @@ Raw reports and SHA-256 values:
   `bc1f27486a5604a4e4c8d53e7c4098cd66f7deadfa5841a9d34df520be6f6560`;
 - `build/benchmarks/resident-lof-22m-5ef1c491c.json`:
   `bca12de0f9ddff55b206195b70e461279ff501117c65f0e74d620060b0803fe0`.
+
+## B0017 — Resident shared-index lanes with the device shell budget
+
+- Recorded: 2026-08-09
+- Clean source checkpoint: `b7772889a` (D0074 shell budget and repair
+  contracts; lanes run from its exact code state); pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4; exact Release, real SM 89 code
+- Protocol: identical to B0015/B0016 (one warmup, three measured samples
+  per executable, alternating order, frozen time, byte-identical
+  artifacts, stats-based `planner_resident_shared_index` proof).
+- Classification: B2 exact end-to-end measurements over the hash-pinned
+  21,970,934-point fixture after D0073 + D0074.
+
+| B2 class | Pinned PDAL median (min–max) | PDG median (min–max) | PDG/PDAL |
+| --- | ---: | ---: | ---: |
+| resident approximatecoplanar+ferry (V2 class) | 94.430185 s (93.636726–94.509431) | 23.832288 s (23.784436–23.908433) | **3.962x** |
+| resident lof+assign (V3 class) | 210.702836 s (204.486755–231.111637) | 24.908907 s (24.795606–25.067136) | **8.459x** |
+
+Both lanes are byte-exact. Against B0015 (1.809x, 4.576x) the candidate
+walls fall 52.0 s -> 23.8 s and 46.9 s -> 24.9 s: the D0073 dense-regime
+kernel work finally lands end-to-end once D0074's shell budget removes
+the outlier tail that B0016 caught hiding it. The remaining candidate
+wall is no longer kNN-dominated (the 22M gather runs 0.49 s); the
+reader/writer endpoints, index build, and host attach machinery are the
+next surfaces, which the roadmap's calibration and port items own.
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-coplanar-22m-b7772889a.json`:
+  `7a44acf5db2e8eb2d1613d004857708fe04d542831afeea0181c312bcc3981d5`;
+- `build/benchmarks/resident-lof-22m-b7772889a.json`:
+  `a0d92a0692c64e7d8ee2c4765f553deae5815b2041174f36102a7dfcc726ea93`.
