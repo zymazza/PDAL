@@ -795,12 +795,30 @@ bool eligibleLofStage(const Json& stage)
            minimumPoints >= 1 && minimumPoints <= 63;
 }
 
+bool eligibleEstimateRankStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "knn", "thresh"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.estimaterank")
+        return false;
+    const std::int64_t neighbors =
+        stage.contains("knn") && isSigned32Integer(stage.at("knn"))
+            ? stage.at("knn").get<std::int64_t>()
+            : 8;
+    return (!stage.contains("knn") || isSigned32Integer(stage.at("knn"))) &&
+           (!stage.contains("thresh") || stage.at("thresh").is_number()) &&
+           neighbors >= 3 && neighbors <= 64;
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
            eligibleApproximateCoplanarStage(stage) || eligibleLofStage(stage) ||
            eligibleEigenvaluesStage(stage) ||
-           eligibleCovarianceFeaturesStage(stage);
+           eligibleCovarianceFeaturesStage(stage) ||
+           eligibleEstimateRankStage(stage);
 }
 
 std::uint32_t neighborhoodRequest(const Json& stage)
@@ -846,6 +864,8 @@ std::string_view neighborhoodReplacement(const Json& stage)
         return HybridApproximateCoplanarStage;
     if (type == "filters.lof")
         return HybridLofStage;
+    if (type == "filters.estimaterank")
+        return HybridEstimateRankStage;
     return HybridCovarianceFeaturesStage;
 }
 

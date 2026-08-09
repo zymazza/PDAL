@@ -42,6 +42,13 @@ struct LofProgram
     std::int32_t minimumPoints = 10;
 };
 
+// filters.estimaterank's self-inclusive knn and its SVD rank threshold.
+struct EstimateRankProgram
+{
+    std::int32_t neighbors = 8;
+    double threshold = 0.01;
+};
+
 struct NormalProgram
 {
     std::int32_t neighbors = 8;

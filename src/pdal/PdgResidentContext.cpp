@@ -289,6 +289,8 @@ public:
                          std::holds_alternative<pdg::EigenvaluesProgram>(
                              stage->payload) ||
                          std::holds_alternative<pdg::CovarianceFeaturesProgram>(
+                             stage->payload) ||
+                         std::holds_alternative<pdg::EstimateRankProgram>(
                              stage->payload))
                 {
                     // The eigen family shares the coplanar executor's cached

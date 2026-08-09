@@ -91,6 +91,16 @@ tryCudaEigenvalueColumns(PointView& view, std::uint32_t neighbors,
                          CudaNeighborhoodRegion region, bool normalize,
                          std::shared_ptr<const CudaNeighborhoodResults>& result,
                          bool requireCuda);
+// Verbatim transcription of the pinned MathUtils computeRank chain; the
+// wrapper's host fallback and the tie/incomplete repair share it.
+[[nodiscard]] std::uint8_t computeRankExact(const PointView& view,
+                                            const PointIdList& ids,
+                                            double threshold);
+[[nodiscard]] bool tryCudaEstimateRankColumn(PointView& view,
+                                             std::uint32_t neighbors,
+                                             CudaNeighborhoodRegion region,
+                                             double threshold,
+                                             bool requireCuda);
 [[nodiscard]] bool tryCudaApproximateCoplanarColumn(
     PointView& view, std::uint32_t neighbors, CudaNeighborhoodRegion region,
     double threshold1, double threshold2,

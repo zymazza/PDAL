@@ -727,6 +727,24 @@ compileApproximateCoplanarStage(const Json& node, StageDescriptor& descriptor)
     return program;
 }
 
+EstimateRankProgram compileEstimateRankStage(const Json& node,
+                                             StageDescriptor& descriptor)
+{
+    EstimateRankProgram program;
+    program.neighbors = signed32Option(node, "knn", 8);
+    program.threshold =
+        node.contains("thresh") ? node.at("thresh").get<double>() : 0.01;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    descriptor.writes = {DimensionId(StandardDimension::Rank)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors = static_cast<std::uint32_t>(program.neighbors);
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
 LofProgram compileLofStage(const Json& node, StageDescriptor& descriptor)
 {
     LofProgram program;
@@ -2630,6 +2648,34 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                     compileApproximateCoplanarStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.descriptor.placementModel = "approximatecoplanar";
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.estimaterank")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("knn") || isSigned32Integer(node.at("knn"))) &&
+                (!node.contains("thresh") || node.at("thresh").is_number());
+            const std::int64_t neighbors =
+                node.contains("knn") && isSigned32Integer(node.at("knn"))
+                    ? node.at("knn").get<std::int64_t>()
+                    : 8;
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "knn", "thresh"}) &&
+                optionTypes && neighbors >= 3 && neighbors <= 64;
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileEstimateRankStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "estimaterank";
                 stage.native = true;
             }
             else

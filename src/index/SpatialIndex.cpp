@@ -2,6 +2,7 @@
 #include <pdg/index/SpatialIndex.hpp>
 
 #include <Eigen/Eigenvalues>
+#include <Eigen/SVD>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1376,6 +1378,89 @@ void knnCovariances(const SpatialIndex& index, std::uint32_t neighbors,
         covariance.yz /= divisor;
         covariance.zz /= divisor;
         covariances[query] = covariance;
+    }
+}
+
+void knnRankValues(const SpatialIndex& index, std::uint32_t neighbors,
+                   double threshold, std::uint8_t* ranks, std::uint8_t* status)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before querying");
+    validateKnnNeighbors(neighbors);
+    if (neighbors < 3U)
+        throw std::invalid_argument(
+            "k-nearest rank requires at least three neighbors");
+    if (index.m_config.dimensions != 3U)
+        throw std::invalid_argument(
+            "k-nearest rank requires a three-dimensional index");
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0)
+        return;
+    if (batch.size() < static_cast<std::size_t>(neighbors))
+        throw std::invalid_argument(
+            "k-nearest rank requires at least k input points");
+    if (!ranks || !status)
+        throw std::invalid_argument("k-nearest rank outputs cannot be null");
+
+    // The covariances carry PDAL's exact float-demeaned arithmetic on either
+    // memory kind; the decomposition itself stays on the host because the
+    // oracle's Eigen JacobiSVD is host-only, and bit-identical rank demands
+    // the oracle's own solver. Rows are independent, so the host pass
+    // parallelizes without changing a bit. `ranks` and `status` are
+    // host-visible on both paths.
+    std::vector<Covariance3d> covariances(batch.size());
+    if (batch.memoryKind() == MemoryKind::Device)
+        detail::knnRankCovariancesDevice(index, neighbors, covariances.data(),
+                                         status);
+    else
+        knnCovariances(index, neighbors, covariances.data(), status);
+
+    const auto rankRange = [&](std::size_t begin, std::size_t end)
+    {
+        for (std::size_t point = begin; point < end; ++point)
+        {
+            if ((status[point] & KnnSearchIncomplete) != 0U)
+            {
+                ranks[point] = 0U;
+                continue;
+            }
+            const Covariance3d& covariance = covariances[point];
+            Eigen::Matrix3d matrix;
+            matrix(0, 0) = covariance.xx;
+            matrix(0, 1) = covariance.xy;
+            matrix(0, 2) = covariance.xz;
+            matrix(1, 0) = covariance.xy;
+            matrix(1, 1) = covariance.yy;
+            matrix(1, 2) = covariance.yz;
+            matrix(2, 0) = covariance.xz;
+            matrix(2, 1) = covariance.yz;
+            matrix(2, 2) = covariance.zz;
+            Eigen::JacobiSVD<Eigen::Matrix3d> svd(matrix);
+            svd.setThreshold(static_cast<float>(threshold));
+            ranks[point] = static_cast<std::uint8_t>(svd.rank());
+        }
+    };
+    const std::size_t workers =
+        (std::min<
+            std::size_t>)((std::max<
+                              std::size_t>)(std::thread::hardware_concurrency(),
+                                            1U),
+                          (std::max<std::size_t>)(batch.size() / 65536U, 1U));
+    if (workers <= 1U)
+        rankRange(0, batch.size());
+    else
+    {
+        std::vector<std::thread> threads;
+        const std::size_t chunk = (batch.size() + workers - 1U) / workers;
+        for (std::size_t worker = 0; worker < workers; ++worker)
+        {
+            const std::size_t begin = worker * chunk;
+            const std::size_t end = (std::min)(begin + chunk, batch.size());
+            if (begin < end)
+                threads.emplace_back(rankRange, begin, end);
+        }
+        for (std::thread& thread : threads)
+            thread.join();
     }
 }
 

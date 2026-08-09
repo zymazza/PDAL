@@ -310,7 +310,8 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                     std::holds_alternative<NormalProgram>(stage.payload) ||
                     std::holds_alternative<EigenvaluesProgram>(stage.payload) ||
                     std::holds_alternative<CovarianceFeaturesProgram>(
-                        stage.payload));
+                        stage.payload) ||
+                    std::holds_alternative<EstimateRankProgram>(stage.payload));
         });
 }
 
@@ -720,21 +721,22 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         // its calibration honestly. The boundary_batch executor still has
         // no calibration of its own and keeps reporting false.
         static constexpr std::string_view ResidentCalibratedModels[] = {
-            "approximatecoplanar", "lof",     "normal",
-            "eigenvalues",         "nndistance", "covariancefeatures"};
+            "approximatecoplanar", "lof",        "normal",
+            "eigenvalues",         "nndistance", "covariancefeatures",
+            "estimaterank"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
         const bool calibrationMatchesExecutor =
             sharedIndex && !runtime.regionCalibrations.empty() &&
-            std::all_of(
-                runtime.regionCalibrations.begin(),
-                runtime.regionCalibrations.end(),
-                [](const PlacementRegionCalibration& calibration)
-                {
-                    return std::find(std::begin(ResidentCalibratedModels),
-                                     std::end(ResidentCalibratedModels),
-                                     calibration.model) !=
-                           std::end(ResidentCalibratedModels);
-                });
+            std::all_of(runtime.regionCalibrations.begin(),
+                        runtime.regionCalibrations.end(),
+                        [](const PlacementRegionCalibration& calibration)
+                        {
+                            return std::find(
+                                       std::begin(ResidentCalibratedModels),
+                                       std::end(ResidentCalibratedModels),
+                                       calibration.model) !=
+                                   std::end(ResidentCalibratedModels);
+                        });
         execution = {
             {"executor", sharedIndex ? "planner_resident_shared_index"
                                      : "planner_resident_boundary_batch"},

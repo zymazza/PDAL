@@ -41,6 +41,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   indexes now carry 36 B/point of sorted candidate copies behind the
   `knnCandidateArrays` config flag (planner estimate 112 B/point), and
   the kNN launchers fail closed without them.
+- D0078: filters.estimaterank is native and resident (device covariances
+  + host-threaded oracle JacobiSVD; computeRankExact transcription; 26
+  models, audit 93/93). JacobiSVD has no device annotations — a device
+  decomposition cannot be oracle-exact without a proven bit-exact
+  replica.
 - D0077: the shared-index executor observes every attach transfer and
   its six models carry resident-executor provenance (audit 87/87);
   `selected_device_calibration_matches_executor` is true for whole-view

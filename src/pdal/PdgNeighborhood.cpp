@@ -11,6 +11,7 @@
 #include <pdg/index/SpatialTile.hpp>
 
 #include <Eigen/Eigenvalues>
+#include <Eigen/SVD>
 
 #if PDG_HAS_CUDA
 #include <cuda_runtime_api.h>
@@ -37,6 +38,53 @@
 
 namespace pdal::pdg_detail
 {
+
+// Verbatim transcription of the pinned MathUtils computeCentroid,
+// computeCovariance, and computeRank (the symbols are not exported from
+// libpdalcpp): the online double centroid, the float-cast demeaned matrix
+// held in doubles, the sample covariance, and Eigen's JacobiSVD with the
+// float-cast threshold.
+std::uint8_t computeRankExact(const PointView& view, const PointIdList& ids,
+                              double threshold)
+{
+    double mx = 0.0;
+    double my = 0.0;
+    double mz = 0.0;
+    int n = 0;
+    for (auto const& j : ids)
+    {
+        auto update = [&n](double value, double average)
+        {
+            double delta = value - average;
+            double deltaN = delta / n;
+            return average + deltaN;
+        };
+        n++;
+        mx = update(view.getFieldAs<double>(Dimension::Id::X, j), mx);
+        my = update(view.getFieldAs<double>(Dimension::Id::Y, j), my);
+        mz = update(view.getFieldAs<double>(Dimension::Id::Z, j), mz);
+    }
+
+    Eigen::MatrixXd demeaned(3, static_cast<Eigen::Index>(ids.size()));
+    Eigen::Index k = 0;
+    for (auto const& j : ids)
+    {
+        demeaned(0, k) = static_cast<float>(
+            view.getFieldAs<double>(Dimension::Id::X, j) - mx);
+        demeaned(1, k) = static_cast<float>(
+            view.getFieldAs<double>(Dimension::Id::Y, j) - my);
+        demeaned(2, k) = static_cast<float>(
+            view.getFieldAs<double>(Dimension::Id::Z, j) - mz);
+        k++;
+    }
+    const Eigen::Matrix3d covariance =
+        demeaned * demeaned.transpose() / static_cast<double>(ids.size() - 1U);
+
+    Eigen::JacobiSVD<Eigen::Matrix3d> svd(covariance);
+    svd.setThreshold(static_cast<float>(threshold));
+    return static_cast<std::uint8_t>(svd.rank());
+}
+
 namespace
 {
 constexpr pdg::DimensionId X(pdg::StandardDimension::X);
@@ -738,6 +786,10 @@ constexpr OutputColumn ApproximateCoplanarColumns[]{
      Dimension::Id::Coplanar, pdg::DimensionType::Unsigned8,
      Dimension::Type::Unsigned8}};
 
+constexpr OutputColumn RankColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::Rank), Dimension::Id::Rank,
+     pdg::DimensionType::Unsigned8, Dimension::Type::Unsigned8}};
+
 constexpr OutputColumn LofColumns[]{
     {pdg::DimensionId(pdg::StandardDimension::NNDistance),
      Dimension::Id::NNDistance},
@@ -1381,6 +1433,153 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
     }
 }
 
+bool tryCudaEstimateRankColumn(PointView& view, std::uint32_t neighbors,
+                               CudaNeighborhoodRegion region, double threshold,
+                               bool requireCuda)
+{
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0 && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (neighbors < 3U || neighbors > 64U ||
+        static_cast<std::size_t>(view.size()) < neighbors)
+    {
+        invalidateRegion();
+        return false;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matches(*resident, view, region, neighbors))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident neighborhood index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild had no CUDA "
+                        "device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, neighbors);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild was not "
+                        "created");
+                return false;
+            }
+            if (region.id != 0)
+                ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        prepareOutputColumns(*resident, view, RankColumns);
+        const pdg::DimensionId rank(pdg::StandardDimension::Rank);
+        // knnRankValues lands host-visible ranks and statuses: the device
+        // side computes the exact float-demeaned covariances and the host
+        // runs the oracle's own JacobiSVD.
+        std::vector<std::uint8_t> status(resident->pointCount);
+        auto* hostRanks =
+            static_cast<std::uint8_t*>(resident->host->rawData(rank));
+        {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto waitStarted = std::chrono::steady_clock::now();
+            pdg::knnRankValues(*resident->index, neighbors, threshold,
+                               hostRanks, status.data());
+            accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                                   waitStarted);
+        }
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount *
+                            (sizeof(pdg::Covariance3d) + 1U));
+
+        // Tie or incomplete rows recompute through the compatibility index
+        // with upstream's own computeRank, which is the oracle by identity.
+        std::size_t repairRows = 0;
+        for (std::uint8_t value : status)
+            repairRows += static_cast<std::size_t>(
+                (value & (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) !=
+                0U);
+        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") &&
+            repairRows == 0U)
+            throw NeighborhoodProofFailure(
+                "required resident neighborhood tie repair did not occur");
+        if (repairRows != 0U)
+        {
+            KD3Index& index = view.build3dIndex();
+            for (PointId point = 0; point < view.size(); ++point)
+            {
+                if ((status[static_cast<std::size_t>(point)] &
+                     (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) == 0U)
+                    continue;
+                const PointIdList ids = index.neighbors(
+                    point, static_cast<point_count_t>(neighbors));
+                hostRanks[static_cast<std::size_t>(point)] =
+                    computeRankExact(view, ids, threshold);
+            }
+        }
+        // Keep the device column canonical for a retained region's bridges.
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            resident->device->rawData(rank), resident->host->rawData(rank),
+            resident->pointCount, cudaMemcpyHostToDevice, stream));
+        observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident->region,
+                        resident->pointCount);
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        publishOutputColumns(*resident, view, RankColumns);
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+}
+
 bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
                        CudaNeighborhoodRegion region, bool requireCuda)
 {
@@ -1926,6 +2125,12 @@ bool tryCudaApproximateCoplanarColumn(
 
 bool tryCudaNnDistanceColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
                               pdg::KnnDistanceMode, bool)
+{
+    return false;
+}
+
+bool tryCudaEstimateRankColumn(PointView&, std::uint32_t,
+                               CudaNeighborhoodRegion, double, bool)
 {
     return false;
 }

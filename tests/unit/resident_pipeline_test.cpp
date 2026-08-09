@@ -372,6 +372,29 @@ TEST(ResidentPipeline, LeavesHostDecisionUntouched)
     EXPECT_TRUE(rewritten.selectedStageIds.empty());
 }
 
+TEST(ResidentPipeline, MaterializesASharedKnnEstimateRankRegion)
+{
+    constexpr std::string_view Pipeline = R"([
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.estimaterank","knn":8,"thresh":0.01},
+      {"type":"writers.las","filename":"out.las"}
+    ])";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U}));
+    const Json document = Json::parse(rewritten.json);
+    const Json& stages =
+        document.is_object() ? document.at("pipeline") : document;
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridEstimateRankStage);
+    EXPECT_EQ(neighborhood.at("knn"), 8);
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 8U);
+    EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
+    EXPECT_TRUE(neighborhood.at("pdg_region_last").get<bool>());
+}
+
 TEST(ResidentPipeline, MaterializesASharedKnnNormalRegion)
 {
     // The catalog port admits filters.normal as a whole-view shared-index

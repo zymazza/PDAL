@@ -190,16 +190,15 @@ struct FallbackStagePlan
     std::string optionsJson;
 };
 
-using StagePayload =
-    std::variant<FileStagePlan, FerryProgram, AssignProgram, PredicateProgram,
-                 OrdinalProgram, LocateProgram, TransformationProgram,
-                 RobustProgram, OrderingProgram, MortonProgram, GroupByProgram,
-                 ReturnsProgram, MergeProgram, DividerProgram, SplitterProgram,
-                 ColorinterpProgram, StatsProgram, InfoProgram,
-                 ExpressionStatsProgram, OutlierProgram, RadialDensityProgram,
-                 NnDistanceProgram, LofProgram, NormalProgram,
-                 ApproximateCoplanarProgram, EigenvaluesProgram,
-                 CovarianceFeaturesProgram, FallbackStagePlan>;
+using StagePayload = std::variant<
+    FileStagePlan, FerryProgram, AssignProgram, PredicateProgram,
+    OrdinalProgram, LocateProgram, TransformationProgram, RobustProgram,
+    OrderingProgram, MortonProgram, GroupByProgram, ReturnsProgram,
+    MergeProgram, DividerProgram, SplitterProgram, ColorinterpProgram,
+    StatsProgram, InfoProgram, ExpressionStatsProgram, OutlierProgram,
+    RadialDensityProgram, NnDistanceProgram, LofProgram, NormalProgram,
+    ApproximateCoplanarProgram, EigenvaluesProgram, CovarianceFeaturesProgram,
+    EstimateRankProgram, FallbackStagePlan>;
 
 struct PlannedStage
 {

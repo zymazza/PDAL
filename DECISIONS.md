@@ -3512,3 +3512,46 @@ their historical text.
   neighborclassifier, the grid/morphology families). The D4
   calibration-match story is now honest for every executor that has a
   calibration; only boundary_batch remains, deliberately, false.
+
+## D0078 — filters.estimaterank goes native and resident
+
+- Date: 2026-08-09
+- Status: accepted; the first new-primitive catalog slice after the
+  post-P1.5 roadmap lands end to end
+- Context: filters.estimaterank (spec §7.5) had no PDG path at all:
+  upstream computes, per point, the rank of the self-inclusive KD3
+  neighborhood — an online double centroid, a float-cast demeaned matrix
+  held in doubles, the sample covariance, and Eigen's JacobiSVD with the
+  float-cast threshold (MathUtils computeRank).
+- Decision: A `knnRankValues` primitive computes the covariances on the
+  device through the exact shared-kNN machinery
+  (`knnRankCovariancesDevice` lands them host-side) and decomposes on the
+  host with Eigen's own JacobiSVD across worker threads — rows are
+  independent, so the parallel pass is bit-identical, and host Eigen is
+  the oracle's solver by identity; JacobiSVD carries no device
+  annotations, so a device decomposition could not be oracle-exact.
+  `computeRankExact` transcribes the unexported upstream chain verbatim
+  and serves the wrapper's host fallback and the tie/incomplete repair.
+- Decision: `PdgEstimateRankFilter` (`filters.pdg_estimaterank`) is the
+  exact wrapper with the standard hybrid gating (knn 3..64) and the
+  delegated resident branch; the hybrid rewrite qualifies
+  `{knn, thresh}` option envelopes; the planner compiles an
+  `EstimateRankProgram` on the measured `estimaterank` model
+  (resident-executor provenance, ladder
+  `resident-cal-estimaterank-{250k..16m}`, every lane byte-exact with
+  stats-proven `planner_resident_shared_index` execution) and admits it
+  through the whole-view region chain with the eigen-family scratch
+  declaration. The SM-89 profile grows to 26 models; the audit stands at
+  93/93 with winner accuracy 1.000.
+- Evidence: Unit differentials pin bit-equality against upstream on the
+  host path, the CUDA path with a forced tie-repair dataset, and a
+  one-shell-budget run that routes every row through the repair; the
+  resident emission test pins the wrapper rewrite; the full CUDA suite
+  passes 479/479 and both host trees 333/333. The 22M resident lane is
+  byte-exact at 4.155x over pinned PDAL (three-run B2 protocol) with the calibration-match flag true
+  (`build/benchmarks/resident-estimaterank-22m.json`, 9ef79212e12981335e90cc17609cb669b8d7a7aac0ef92b59f65f6fd37e5fedd).
+- Consequences: The §7.5 flagship family is fully native and resident
+  except `filters.optimalneighborhood`, which is the next slice (its
+  distance-sorted prefix-covariance sweep needs a new kernel shape).
+  The host-side SVD finale is a measured candidate for future device
+  work only if a bit-exact device JacobiSVD replica is proven.

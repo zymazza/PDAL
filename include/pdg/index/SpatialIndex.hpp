@@ -65,6 +65,10 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                           Covariance3d* covariances, std::uint8_t* status);
 void knnEigenSystemsDevice(const SpatialIndex& index, std::uint32_t neighbors,
                            EigenSystem3d* systems, std::uint8_t* status);
+void knnRankCovariancesDevice(const SpatialIndex& index,
+                              std::uint32_t neighbors,
+                              Covariance3d* hostCovariances,
+                              std::uint8_t* hostStatus);
 void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                         double* kDistances, double* reachabilityDensities,
                         double* outlierFactors, std::uint8_t* status,
@@ -198,6 +202,10 @@ private:
                                               std::uint32_t neighbors,
                                               EigenSystem3d* systems,
                                               std::uint8_t* status);
+    friend void detail::knnRankCovariancesDevice(const SpatialIndex& index,
+                                                 std::uint32_t neighbors,
+                                                 Covariance3d* hostCovariances,
+                                                 std::uint8_t* hostStatus);
     friend void detail::knnLofValuesDevice(
         const SpatialIndex& index, std::uint32_t neighbors, double* kDistances,
         double* reachabilityDensities, double* outlierFactors,
@@ -222,6 +230,9 @@ private:
     friend void knnEigenSystems(const SpatialIndex& index,
                                 std::uint32_t neighbors, EigenSystem3d* systems,
                                 std::uint8_t* status);
+    friend void knnRankValues(const SpatialIndex& index,
+                              std::uint32_t neighbors, double threshold,
+                              std::uint8_t* ranks, std::uint8_t* status);
     friend void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                              double* kDistances, double* reachabilityDensities,
                              double* outlierFactors, std::uint8_t* status,
@@ -326,6 +337,14 @@ void knnEigenSystems(const SpatialIndex& index, std::uint32_t neighbors,
 // (status | neighborStatus) over the row's neighbors so consumers can
 // identify that second hop; for an incomplete own row it mirrors the own
 // status.
+// Reproduces filters.estimaterank's per-point rank: the float-demeaned
+// neighborhood covariance decomposed by Eigen's fixed 3x3 JacobiSVD with
+// the stage threshold cast to float. `neighbors` is upstream's
+// self-inclusive knn. Incomplete rows report zero and their status bit;
+// consumers repair them and tie rows from the compatibility index.
+void knnRankValues(const SpatialIndex& index, std::uint32_t neighbors,
+                   double threshold, std::uint8_t* ranks, std::uint8_t* status);
+
 void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                   double* kDistances, double* reachabilityDensities,
                   double* outlierFactors, std::uint8_t* status,

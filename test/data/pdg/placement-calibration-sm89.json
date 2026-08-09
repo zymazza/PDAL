@@ -182,6 +182,13 @@
    "host_ns_per_point": 4396.264753367529,
    "device_ns_per_point": 990.5971252981246,
    "minimum_device_points": 250000
+  },
+  "estimaterank": {
+   "host_fixed_ns": 27127612.124431267,
+   "device_fixed_ns": 193217335.34935838,
+   "host_ns_per_point": 4372.373230856109,
+   "device_ns_per_point": 993.5218764129231,
+   "minimum_device_points": 250000
   }
  },
  "pipelines": {
@@ -458,6 +465,18 @@
    {
     "type": "filters.nndistance",
     "k": 10
+   },
+   "output.las"
+  ],
+  "estimaterank": [
+   "input.las",
+   {
+    "type": "filters.estimaterank",
+    "knn": 8
+   },
+   {
+    "type": "filters.assign",
+    "value": "UserData = 1 WHERE Rank >= 3"
    },
    "output.las"
   ]
@@ -1848,6 +1867,102 @@
    "report": {
     "path": "build/benchmarks/resident-cal-nndistance-16m.json",
     "sha256": "90ae9bc9945099114dd133cec9b9779c57aa869a8a21233e9a835e0d4ad72537",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-estimaterank-250k",
+   "model": "estimaterank",
+   "pipeline": "estimaterank",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 1.063572855,
+   "device_seconds": 0.506842839,
+   "report": {
+    "path": "build/benchmarks/resident-cal-estimaterank-250k.json",
+    "sha256": "35e3bbaefa7d8ed1b3da07d338086ee4c86780d9d60cb6f3932350f874f1fada",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-estimaterank-1m",
+   "model": "estimaterank",
+   "pipeline": "estimaterank",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 4.300113266,
+   "device_seconds": 1.18299313,
+   "report": {
+    "path": "build/benchmarks/resident-cal-estimaterank-1m.json",
+    "sha256": "f0c2263bc9e8130210e880fd3efe3fc632c8e167c14c5ba4bf1e8fd6d69be9ed",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-estimaterank-2m",
+   "model": "estimaterank",
+   "pipeline": "estimaterank",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 8.634451122,
+   "device_seconds": 2.090721728,
+   "report": {
+    "path": "build/benchmarks/resident-cal-estimaterank-2m.json",
+    "sha256": "a63bcd1b8cdd954ab3d7ea176270a4b5a8eb1cc0fbb906350c7d16b3346ab8bd",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-estimaterank-4m",
+   "model": "estimaterank",
+   "pipeline": "estimaterank",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 17.623321971,
+   "device_seconds": 4.101725308,
+   "report": {
+    "path": "build/benchmarks/resident-cal-estimaterank-4m.json",
+    "sha256": "952a8eec3ad4843209c412bc2c69d1422db699d47296693658769b858322259d",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-estimaterank-8m",
+   "model": "estimaterank",
+   "pipeline": "estimaterank",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 35.384429056,
+   "device_seconds": 8.275028268,
+   "report": {
+    "path": "build/benchmarks/resident-cal-estimaterank-8m.json",
+    "sha256": "05629288a86bf8679b013a47e0c429a87a17840ae93abdf9ca4643918b5afeda",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-estimaterank-16m",
+   "model": "estimaterank",
+   "pipeline": "estimaterank",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 69.793540867,
+   "device_seconds": 16.049551377,
+   "report": {
+    "path": "build/benchmarks/resident-cal-estimaterank-16m.json",
+    "sha256": "fc41065425964fa958b7e6e553905bfe82bf4826bc2485705b09ea04c4f8094f",
     "status": "clean-resident-shared-index"
    }
   }

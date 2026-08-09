@@ -1756,6 +1756,39 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
+void knnRankCovariancesDevice(const SpatialIndex& index,
+                              std::uint32_t neighbors,
+                              Covariance3d* hostCovariances,
+                              std::uint8_t* hostStatus)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest rank requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+    NvtxRange range(index.m_config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_rank_covariances"
+                        : "pdg::index.uniform_grid.knn_rank_covariances");
+    MemoryResource& memory = batch.memoryResource();
+    std::unique_ptr<Allocation> deviceCovariances = memory.allocate(
+        batch.size() * sizeof(Covariance3d), alignof(Covariance3d));
+    std::unique_ptr<Allocation> deviceStatus =
+        memory.allocate(batch.size(), alignof(std::uint8_t));
+    knnCovariancesDevice(index, neighbors,
+                         static_cast<Covariance3d*>(deviceCovariances->data()),
+                         static_cast<std::uint8_t*>(deviceStatus->data()));
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(hostCovariances, deviceCovariances->data(),
+                                   batch.size() * sizeof(Covariance3d),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(hostStatus, deviceStatus->data(),
+                                   batch.size(), cudaMemcpyDeviceToHost,
+                                   stream));
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
 void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                         double* kDistances, double* reachabilityDensities,
                         double* outlierFactors, std::uint8_t* status,

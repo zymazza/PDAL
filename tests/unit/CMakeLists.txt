@@ -44,8 +44,10 @@ if(PDG_ENABLE_CUDA)
     target_compile_definitions(pdg_unit_tests PRIVATE PDG_UNIT_TESTING=1)
     target_sources(pdg_unit_tests PRIVATE
         approximatecoplanar_pdal_test.cpp
+        estimaterank_pdal_test.cpp
         lof_pdal_test.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgEstimateRankFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgLofFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborhood.cpp
         color_map_cuda_test.cu

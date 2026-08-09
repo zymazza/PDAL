@@ -161,6 +161,7 @@ add_executable(pdg_engine
     pdal/PdgCovarianceFeaturesFilter.cpp
     pdal/PdgDividerFilter.cpp
     pdal/PdgEigenvaluesFilter.cpp
+    pdal/PdgEstimateRankFilter.cpp
     pdal/PdgGroupByFilter.cpp
     pdal/PdgInfoFilter.cpp
     pdal/PdgLocateFilter.cpp
