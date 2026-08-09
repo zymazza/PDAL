@@ -170,6 +170,7 @@ add_executable(pdg_engine
     pdal/PdgMortonOrderFilter.cpp
     pdal/PdgNNDistanceFilter.cpp
     pdal/PdgNeighborhood.cpp
+    pdal/PdgNeighborClassifierFilter.cpp
     pdal/PdgNormalFilter.cpp
     pdal/PdgOptimalNeighborhoodFilter.cpp
     pdal/PdgOrderFilter.cpp

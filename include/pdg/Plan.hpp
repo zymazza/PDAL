@@ -198,7 +198,8 @@ using StagePayload = std::variant<
     StatsProgram, InfoProgram, ExpressionStatsProgram, OutlierProgram,
     RadialDensityProgram, NnDistanceProgram, LofProgram, NormalProgram,
     ApproximateCoplanarProgram, EigenvaluesProgram, CovarianceFeaturesProgram,
-    EstimateRankProgram, OptimalNeighborhoodProgram, FallbackStagePlan>;
+    EstimateRankProgram, OptimalNeighborhoodProgram, NeighborClassifierProgram,
+    FallbackStagePlan>;
 
 struct PlannedStage
 {

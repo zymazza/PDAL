@@ -157,6 +157,33 @@ void computeOptimalExact(const PointView& view, const KD3Index& index,
     optimalRadius = std::sqrt(bestSquared);
 }
 
+// Verbatim transcription of NeighborClassifierFilter's per-point vote for
+// the tie/incomplete repair and the wrapper's host fallback: the ordered
+// count map, the first maximal element, the strict k/2 threshold, and the
+// changed-only application against the original values.
+std::uint8_t computeNeighborVoteExact(const PointView& view,
+                                      const KD3Index& index, PointId point,
+                                      std::uint32_t neighbors)
+{
+    PointIdList ids(neighbors);
+    std::vector<double> squaredDistances(neighbors);
+    index.knnSearch(point, neighbors, &ids, &squaredDistances);
+    const double threshold = double(ids.size()) / 2.0;
+    std::map<int, unsigned int> counts;
+    for (const PointId id : ids)
+        counts[view.getFieldAs<int>(Dimension::Id::Classification, id)]++;
+    const auto winner =
+        *std::max_element(counts.begin(), counts.end(),
+                          [](const std::pair<const int, unsigned int>& left,
+                             const std::pair<const int, unsigned int>& right)
+                          { return left.second < right.second; });
+    const int oldValue =
+        view.getFieldAs<int>(Dimension::Id::Classification, point);
+    if (winner.second > threshold && oldValue != winner.first)
+        return static_cast<std::uint8_t>(winner.first);
+    return static_cast<std::uint8_t>(oldValue);
+}
+
 namespace
 {
 constexpr pdg::DimensionId X(pdg::StandardDimension::X);
@@ -858,6 +885,11 @@ constexpr OutputColumn ApproximateCoplanarColumns[]{
      Dimension::Id::Coplanar, pdg::DimensionType::Unsigned8,
      Dimension::Type::Unsigned8}};
 
+constexpr OutputColumn ClassificationColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::Classification),
+     Dimension::Id::Classification, pdg::DimensionType::Unsigned8,
+     Dimension::Type::Unsigned8}};
+
 constexpr OutputColumn OptimalColumns[]{
     {pdg::DimensionId(pdg::StandardDimension::OptimalKNN),
      Dimension::Id::OptimalKNN, pdg::DimensionType::Unsigned64,
@@ -1488,6 +1520,174 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         }
         publishOutputColumns(*resident, view, NnDistanceColumns);
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+}
+
+bool tryCudaNeighborClassifierColumn(PointView& view, std::uint32_t neighbors,
+                                     CudaNeighborhoodRegion region,
+                                     bool requireCuda)
+{
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0 && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (neighbors < 1U || neighbors > 64U ||
+        static_cast<std::size_t>(view.size()) < neighbors)
+    {
+        invalidateRegion();
+        return false;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matches(*resident, view, region, neighbors))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident neighborhood index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild had no CUDA "
+                        "device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, neighbors);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident neighborhood rebuild was not "
+                        "created");
+                return false;
+            }
+            if (region.id != 0)
+                ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        // The vote reads every neighbor's original value and applies the
+        // changed results afterwards, so the results stage in their own
+        // buffers until the repair completes.
+        prepareOutputColumns(*resident, view, ClassificationColumns);
+        const pdg::DimensionId classification(
+            pdg::StandardDimension::Classification);
+        std::unique_ptr<pdg::Allocation> deviceStatus =
+            resident->deviceMemory->allocate(resident->pointCount,
+                                             alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceResults =
+            resident->deviceMemory->allocate(resident->pointCount,
+                                             alignof(std::uint8_t));
+        {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto waitStarted = std::chrono::steady_clock::now();
+            pdg::knnNeighborVotes(
+                *resident->index, neighbors,
+                static_cast<const std::uint8_t*>(
+                    resident->device->rawData(classification)),
+                static_cast<std::uint8_t*>(deviceResults->data()),
+                static_cast<std::uint8_t*>(deviceStatus->data()));
+            accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                                   waitStarted);
+        }
+        std::vector<std::uint8_t> status(resident->pointCount);
+        std::vector<std::uint8_t> results(resident->pointCount);
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
+                                       resident->pointCount,
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(results.data(), deviceResults->data(),
+                                       resident->pointCount,
+                                       cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        resident->pointCount * 2U);
+        {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto waitStarted = std::chrono::steady_clock::now();
+            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                                   waitStarted);
+        }
+
+        std::size_t repairRows = 0;
+        for (std::uint8_t value : status)
+            repairRows += static_cast<std::size_t>(
+                (value & (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) !=
+                0U);
+        if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") &&
+            repairRows == 0U)
+            throw NeighborhoodProofFailure(
+                "required resident neighborhood tie repair did not occur");
+        if (repairRows != 0U)
+        {
+            const KD3Index& index = view.build3dIndex();
+            for (PointId point = 0; point < view.size(); ++point)
+            {
+                if ((status[static_cast<std::size_t>(point)] &
+                     (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) == 0U)
+                    continue;
+                results[static_cast<std::size_t>(point)] =
+                    computeNeighborVoteExact(view, index, point, neighbors);
+            }
+        }
+        // Publish the final values and keep the device column canonical.
+        std::memcpy(resident->host->rawData(classification), results.data(),
+                    resident->pointCount);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            resident->device->rawData(classification),
+            resident->host->rawData(classification), resident->pointCount,
+            cudaMemcpyHostToDevice, stream));
+        observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident->region,
+                        resident->pointCount);
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        publishOutputColumns(*resident, view, ClassificationColumns);
         closeRegion();
         return true;
     }
@@ -2360,6 +2560,12 @@ bool tryCudaApproximateCoplanarColumn(
 
 bool tryCudaNnDistanceColumns(PointView&, std::uint32_t, CudaNeighborhoodRegion,
                               pdg::KnnDistanceMode, bool)
+{
+    return false;
+}
+
+bool tryCudaNeighborClassifierColumn(PointView&, std::uint32_t,
+                                     CudaNeighborhoodRegion, bool)
 {
     return false;
 }

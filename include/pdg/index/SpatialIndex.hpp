@@ -75,6 +75,9 @@ void knnRankCovariancesDevice(const SpatialIndex& index,
                               std::uint32_t neighbors,
                               Covariance3d* hostCovariances,
                               std::uint8_t* hostStatus);
+void knnNeighborVotesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                            const std::uint8_t* values, std::uint8_t* results,
+                            std::uint8_t* status);
 void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                         double* kDistances, double* reachabilityDensities,
                         double* outlierFactors, std::uint8_t* status,
@@ -221,6 +224,11 @@ private:
                                                  std::uint32_t neighbors,
                                                  Covariance3d* hostCovariances,
                                                  std::uint8_t* hostStatus);
+    friend void detail::knnNeighborVotesDevice(const SpatialIndex& index,
+                                               std::uint32_t neighbors,
+                                               const std::uint8_t* values,
+                                               std::uint8_t* results,
+                                               std::uint8_t* status);
     friend void detail::knnLofValuesDevice(
         const SpatialIndex& index, std::uint32_t neighbors, double* kDistances,
         double* reachabilityDensities, double* outlierFactors,
@@ -252,6 +260,10 @@ private:
                                  std::uint32_t minimumK, std::uint32_t maximumK,
                                  std::uint64_t* optimalK, double* optimalRadius,
                                  std::uint8_t* status);
+    friend void knnNeighborVotes(const SpatialIndex& index,
+                                 std::uint32_t neighbors,
+                                 const std::uint8_t* values,
+                                 std::uint8_t* results, std::uint8_t* status);
     friend void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                              double* kDistances, double* reachabilityDensities,
                              double* outlierFactors, std::uint8_t* status,
@@ -372,6 +384,16 @@ void knnRankValues(const SpatialIndex& index, std::uint32_t neighbors,
 void knnOptimalValues(const SpatialIndex& index, std::uint32_t minimumK,
                       std::uint32_t maximumK, std::uint64_t* optimalK,
                       double* optimalRadius, std::uint8_t* status);
+
+// Reproduces filters.neighborclassifier's per-point vote over the k
+// self-inclusive neighbors' integer values: smallest value among maximal
+// counts, applied only when the count strictly exceeds k/2 and the value
+// changes. `values` and `results` live in the index's memory kind; the
+// result is a pure function of the neighbor set, so device and host
+// agree bit for bit wherever the gather does.
+void knnNeighborVotes(const SpatialIndex& index, std::uint32_t neighbors,
+                      const std::uint8_t* values, std::uint8_t* results,
+                      std::uint8_t* status);
 
 void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                   double* kDistances, double* reachabilityDensities,

@@ -727,6 +727,23 @@ compileApproximateCoplanarStage(const Json& node, StageDescriptor& descriptor)
     return program;
 }
 
+NeighborClassifierProgram
+compileNeighborClassifierStage(const Json& node, StageDescriptor& descriptor)
+{
+    NeighborClassifierProgram program;
+    program.neighbors = signed32Option(node, "k", 0);
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification)};
+    descriptor.writes = {DimensionId(StandardDimension::Classification)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors = static_cast<std::uint32_t>(program.neighbors);
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
 OptimalNeighborhoodProgram
 compileOptimalNeighborhoodStage(const Json& node, StageDescriptor& descriptor)
 {
@@ -2668,6 +2685,36 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                     compileApproximateCoplanarStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.descriptor.placementModel = "approximatecoplanar";
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.neighborclassifier")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                node.contains("k") && isSigned32Integer(node.at("k")) &&
+                (!node.contains("dimension") ||
+                 (node.at("dimension").is_string() &&
+                  node.at("dimension").get<std::string>() == "Classification"));
+            const std::int64_t neighbors =
+                node.contains("k") && isSigned32Integer(node.at("k"))
+                    ? node.at("k").get<std::int64_t>()
+                    : 0;
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "k", "dimension"}) &&
+                optionTypes && neighbors >= 1 && neighbors <= 64;
+            if (supportedOptions)
+            {
+                stage.payload =
+                    compileNeighborClassifierStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "neighborclassifier";
                 stage.native = true;
             }
             else

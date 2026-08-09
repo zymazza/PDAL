@@ -835,6 +835,24 @@ bool eligibleOptimalNeighborhoodStage(const Json& stage)
            minimumK >= 1 && minimumK <= maximumK && maximumK <= 64;
 }
 
+bool eligibleNeighborClassifierStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "k", "dimension"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.neighborclassifier")
+        return false;
+    if (stage.contains("dimension") &&
+        (!stage.at("dimension").is_string() ||
+         stage.at("dimension").get<std::string>() != "Classification"))
+        return false;
+    if (!stage.contains("k") || !isSigned32Integer(stage.at("k")))
+        return false;
+    const std::int64_t neighbors = stage.at("k").get<std::int64_t>();
+    return neighbors >= 1 && neighbors <= 64;
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -842,7 +860,8 @@ bool eligibleNeighborhoodStage(const Json& stage)
            eligibleEigenvaluesStage(stage) ||
            eligibleCovarianceFeaturesStage(stage) ||
            eligibleEstimateRankStage(stage) ||
-           eligibleOptimalNeighborhoodStage(stage);
+           eligibleOptimalNeighborhoodStage(stage) ||
+           eligibleNeighborClassifierStage(stage);
 }
 
 std::uint32_t neighborhoodRequest(const Json& stage)
@@ -867,6 +886,8 @@ std::uint32_t neighborhoodRequest(const Json& stage)
                                      : 10;
         return static_cast<std::uint32_t>(minimumPoints) + 1U;
     }
+    if (type == "filters.neighborclassifier")
+        return static_cast<std::uint32_t>(stage.at("k").get<std::int64_t>());
     if (type == "filters.optimalneighborhood")
     {
         const std::int64_t maximumK =
@@ -899,6 +920,8 @@ std::string_view neighborhoodReplacement(const Json& stage)
         return HybridEstimateRankStage;
     if (type == "filters.optimalneighborhood")
         return HybridOptimalNeighborhoodStage;
+    if (type == "filters.neighborclassifier")
+        return HybridNeighborClassifierStage;
     return HybridCovarianceFeaturesStage;
 }
 

@@ -56,6 +56,13 @@ struct OptimalNeighborhoodProgram
     std::uint32_t maximumK = 14;
 };
 
+// filters.neighborclassifier's self-inclusive vote width over the
+// default Classification dimension.
+struct NeighborClassifierProgram
+{
+    std::int32_t neighbors = 0;
+};
+
 struct NormalProgram
 {
     std::int32_t neighbors = 8;

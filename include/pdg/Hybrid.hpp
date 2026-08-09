@@ -44,6 +44,8 @@ inline constexpr std::string_view HybridApproximateCoplanarStage =
 inline constexpr std::string_view HybridLofStage = "filters.pdg_lof";
 inline constexpr std::string_view HybridOptimalNeighborhoodStage =
     "filters.pdg_optimalneighborhood";
+inline constexpr std::string_view HybridNeighborClassifierStage =
+    "filters.pdg_neighborclassifier";
 inline constexpr std::string_view HybridEstimateRankStage =
     "filters.pdg_estimaterank";
 inline constexpr std::uint64_t AutomaticApproximateCoplanarCudaMinimumPoints =

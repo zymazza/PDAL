@@ -106,6 +106,18 @@ void computeOptimalExact(const PointView& view, const KD3Index& index,
                          std::uint32_t maximumK, std::uint64_t& optimalK,
                          double& optimalRadius);
 
+// Verbatim transcription of NeighborClassifierFilter's per-point vote;
+// the wrapper's host fallback and the tie/incomplete repair share it.
+[[nodiscard]] std::uint8_t computeNeighborVoteExact(const PointView& view,
+                                                    const KD3Index& index,
+                                                    PointId point,
+                                                    std::uint32_t neighbors);
+
+[[nodiscard]] bool
+tryCudaNeighborClassifierColumn(PointView& view, std::uint32_t neighbors,
+                                CudaNeighborhoodRegion region,
+                                bool requireCuda);
+
 [[nodiscard]] bool tryCudaOptimalNeighborhoodColumns(
     PointView& view, std::uint32_t minimumK, std::uint32_t maximumK,
     CudaNeighborhoodRegion region, bool requireCuda);

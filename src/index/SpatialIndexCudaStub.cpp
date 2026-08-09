@@ -67,6 +67,12 @@ void knnAdjacencyHostDevice(const SpatialIndex&, std::uint32_t, std::uint32_t*,
     throw std::logic_error("CUDA spatial index support is not compiled");
 }
 
+void knnNeighborVotesDevice(const SpatialIndex&, std::uint32_t,
+                            const std::uint8_t*, std::uint8_t*, std::uint8_t*)
+{
+    throw std::logic_error("CUDA spatial index support is not compiled");
+}
+
 void knnLofValuesDevice(const SpatialIndex&, std::uint32_t, double*, double*,
                         double*, std::uint8_t*, std::uint8_t*, std::uint8_t*)
 {

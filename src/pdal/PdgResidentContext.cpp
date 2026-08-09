@@ -328,6 +328,26 @@ public:
                                        sizeof(std::uint64_t) + sizeof(double) +
                                        1U);
                 }
+                else if (std::holds_alternative<pdg::NeighborClassifierProgram>(
+                             stage->payload))
+                {
+                    // One staged result byte plus a status byte on top of
+                    // the planner's Classification column estimate.
+                    if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors < 1U ||
+                        stage->descriptor.index.neighbors > 64U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared kNN index request");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   static_cast<std::size_t>(
+                                       stage->descriptor.index.neighbors) *
+                                           (sizeof(std::uint32_t) +
+                                            sizeof(double)) +
+                                       2U);
+                }
                 else if (std::holds_alternative<pdg::NnDistanceProgram>(
                              stage->payload))
                 {

@@ -1464,6 +1464,69 @@ void knnRankValues(const SpatialIndex& index, std::uint32_t neighbors,
     }
 }
 
+void knnNeighborVotes(const SpatialIndex& index, std::uint32_t neighbors,
+                      const std::uint8_t* values, std::uint8_t* results,
+                      std::uint8_t* status)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before querying");
+    validateKnnNeighbors(neighbors);
+    if (index.m_config.dimensions != 3U)
+        throw std::invalid_argument(
+            "neighbor vote requires a three-dimensional index");
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0)
+        return;
+    if (batch.size() < static_cast<std::size_t>(neighbors))
+        throw std::invalid_argument(
+            "neighbor vote requires at least k input points");
+    if (!values || !results || !status)
+        throw std::invalid_argument("neighbor vote buffers cannot be null");
+    if (batch.memoryKind() == MemoryKind::Device)
+    {
+        detail::knnNeighborVotesDevice(index, neighbors, values, results,
+                                       status);
+        return;
+    }
+
+    const std::size_t resultCount =
+        batch.size() * static_cast<std::size_t>(neighbors);
+    std::vector<std::uint32_t> pointIds(resultCount);
+    std::vector<double> squaredDistances(resultCount);
+    knnGather(index, neighbors, pointIds.data(), squaredDistances.data(),
+              status);
+    for (std::size_t query = 0; query < batch.size(); ++query)
+    {
+        const std::uint8_t oldValue = values[query];
+        if ((status[query] & KnnSearchIncomplete) != 0U)
+        {
+            results[query] = oldValue;
+            continue;
+        }
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        std::uint32_t bestCount = 0U;
+        std::uint32_t bestValue = 0U;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const std::uint32_t candidate = values[pointIds[row + item]];
+            std::uint32_t count = 0U;
+            for (std::uint32_t other = 0; other < neighbors; ++other)
+                count += static_cast<std::uint32_t>(
+                    values[pointIds[row + other]] == candidate);
+            if (count > bestCount ||
+                (count == bestCount && candidate < bestValue))
+            {
+                bestCount = count;
+                bestValue = candidate;
+            }
+        }
+        const bool apply = 2U * bestCount > neighbors &&
+                           bestValue != static_cast<std::uint32_t>(oldValue);
+        results[query] =
+            apply ? static_cast<std::uint8_t>(bestValue) : oldValue;
+    }
+}
+
 void knnOptimalValues(const SpatialIndex& index, std::uint32_t minimumK,
                       std::uint32_t maximumK, std::uint64_t* optimalK,
                       double* optimalRadius, std::uint8_t* status)

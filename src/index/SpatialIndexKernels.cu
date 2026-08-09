@@ -1224,6 +1224,53 @@ __global__ void lofClosureKernel(const std::uint32_t* pointIds,
     }
 }
 
+// Reproduces NeighborClassifierFilter's per-point vote: the k
+// self-inclusive neighbors' integer values counted with the winner
+// taken as the smallest value among maximal counts (std::map iteration
+// order), applied only when the count strictly exceeds k/2 and the
+// value changes. Purely integer arithmetic; the result is a function of
+// the neighbor set alone, so it is exact wherever the gather is.
+__global__ void neighborVoteKernel(const std::uint32_t* pointIds,
+                                   const std::uint8_t* values,
+                                   const std::uint8_t* status, std::size_t size,
+                                   std::uint32_t neighbors,
+                                   std::uint8_t* results)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        const std::uint8_t oldValue = values[query];
+        if ((status[query] & KnnSearchIncomplete) != 0U)
+        {
+            results[query] = oldValue;
+            continue;
+        }
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        std::uint32_t bestCount = 0U;
+        std::uint32_t bestValue = 0U;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const std::uint32_t candidate = values[pointIds[row + item]];
+            std::uint32_t count = 0U;
+            for (std::uint32_t other = 0; other < neighbors; ++other)
+                count += static_cast<std::uint32_t>(
+                    values[pointIds[row + other]] == candidate);
+            if (count > bestCount ||
+                (count == bestCount && candidate < bestValue))
+            {
+                bestCount = count;
+                bestValue = candidate;
+            }
+        }
+        const bool apply = 2U * bestCount > neighbors &&
+                           bestValue != static_cast<std::uint32_t>(oldValue);
+        results[query] =
+            apply ? static_cast<std::uint8_t>(bestValue) : oldValue;
+    }
+}
+
 __global__ void eigenSystemsKernel(const Covariance3d* covariances,
                                    std::size_t size, EigenSystem3d* systems,
                                    std::uint8_t* status)
@@ -1851,6 +1898,37 @@ void knnRankCovariancesDevice(const SpatialIndex& index,
                                    batch.size(), cudaMemcpyDeviceToHost,
                                    stream));
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+
+void knnNeighborVotesDevice(const SpatialIndex& index, std::uint32_t neighbors,
+                            const std::uint8_t* values, std::uint8_t* results,
+                            std::uint8_t* status)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA neighbor vote requires a device spatial index");
+    if (batch.size() == 0)
+        return;
+    NvtxRange range(index.m_config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_neighbor_votes"
+                        : "pdg::index.uniform_grid.knn_neighbor_votes");
+    MemoryResource& memory = batch.memoryResource();
+    const std::size_t resultCount =
+        batch.size() * static_cast<std::size_t>(neighbors);
+    std::unique_ptr<Allocation> pointIds = memory.allocate(
+        resultCount * sizeof(std::uint32_t), alignof(std::uint32_t));
+    std::unique_ptr<Allocation> squaredDistances =
+        memory.allocate(resultCount * sizeof(double), alignof(double));
+    knnGatherDevice(index, neighbors,
+                    static_cast<std::uint32_t*>(pointIds->data()),
+                    static_cast<double*>(squaredDistances->data()), status);
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    neighborVoteKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        static_cast<const std::uint32_t*>(pointIds->data()), values, status,
+        batch.size(), neighbors, results);
+    PDG_CUDA_CHECK(cudaGetLastError());
 }
 
 void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
