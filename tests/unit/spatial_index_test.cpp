@@ -380,8 +380,10 @@ TEST(SpatialIndex, KnnLofValuesMatchUpstreamThreePassAlgorithm)
     std::vector<double> factors(batch.size());
     std::vector<std::uint8_t> status(batch.size());
     std::vector<std::uint8_t> neighborStatus(batch.size());
+    std::vector<std::uint8_t> closureStatus(batch.size());
     pdg::knnLofValues(index, Neighbors, kDistances.data(), densities.data(),
-                      factors.data(), status.data(), neighborStatus.data());
+                      factors.data(), status.data(), neighborStatus.data(),
+                      closureStatus.data());
 
     // Reference: filters.lof's exact three passes over the brute-force
     // adjacency, including the ordered online means.
@@ -442,8 +444,10 @@ TEST(SpatialIndex, KnnLofValuesReportAmbiguousNeighborRows)
     std::vector<double> factors(batch.size());
     std::vector<std::uint8_t> status(batch.size());
     std::vector<std::uint8_t> neighborStatus(batch.size());
+    std::vector<std::uint8_t> closureStatus(batch.size());
     pdg::knnLofValues(index, 3, kDistances.data(), densities.data(),
-                      factors.data(), status.data(), neighborStatus.data());
+                      factors.data(), status.data(), neighborStatus.data(),
+                      closureStatus.data());
     EXPECT_EQ(status[4] & pdg::KnnDistanceTie, 0U);
     EXPECT_EQ(neighborStatus[4] & pdg::KnnDistanceTie, pdg::KnnDistanceTie);
     // The equidistant midpoint and the duplicate pair are ambiguous outright.

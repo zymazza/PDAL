@@ -51,7 +51,7 @@ void knnEigenSystemsDevice(const SpatialIndex&, std::uint32_t, EigenSystem3d*,
 }
 
 void knnLofValuesDevice(const SpatialIndex&, std::uint32_t, double*, double*,
-                        double*, std::uint8_t*, std::uint8_t*)
+                        double*, std::uint8_t*, std::uint8_t*, std::uint8_t*)
 {
     throw std::logic_error("CUDA spatial index support is not compiled");
 }

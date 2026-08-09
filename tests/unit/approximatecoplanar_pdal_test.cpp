@@ -147,6 +147,35 @@ TEST(PdgApproximateCoplanarFilter,
 }
 
 TEST(PdgApproximateCoplanarFilter,
+     DeviceShellBudgetRepairsIncompleteRowsExactly)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    const FilterOutcome oracle =
+        runApproximateCoplanar("filters.approximatecoplanar", 8);
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    // A one-shell budget declares the widely separated clusters incomplete
+    // on device; the eigen-family host repair must reproduce upstream
+    // exactly.
+    ScopedEnvironment budget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    const FilterOutcome candidate = runApproximateCoplanar(
+        std::string(pdg::HybridApproximateCoplanarStage), 8);
+    ASSERT_TRUE(oracle.error.empty()) << oracle.error;
+    ASSERT_TRUE(candidate.error.empty()) << candidate.error;
+    EXPECT_EQ(candidate.coplanar, oracle.coplanar);
+}
+
+TEST(PdgApproximateCoplanarFilter,
      CudaSolverFailureMatchesUpstreamPrefixMutation)
 {
     try

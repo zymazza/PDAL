@@ -258,9 +258,37 @@ private:
                                            host.size(), cudaMemcpyDeviceToHost,
                                            stream));
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            // Incomplete rows are repaired from the compatibility index in
+            // upstream's exact operation order; the mean distance has no
+            // cross-row dependency, so the repair is per-row.
+            std::size_t incompleteRows = 0;
             for (std::uint8_t pointStatus : status)
-                if ((pointStatus & pdg::KnnSearchIncomplete) != 0U)
-                    return false;
+                incompleteRows += static_cast<std::size_t>(
+                    (pointStatus & pdg::KnnSearchIncomplete) != 0U);
+            if (incompleteRows != 0U)
+            {
+                KD3Index& kdIndex = view.build3dIndex();
+                const point_count_t count =
+                    static_cast<point_count_t>(neighbors);
+                for (PointId point = 0; point < view.size(); ++point)
+                {
+                    if ((status[static_cast<std::size_t>(point)] &
+                         pdg::KnnSearchIncomplete) == 0U)
+                        continue;
+                    PointIdList pointIds(count);
+                    std::vector<double> squaredDistances(count);
+                    kdIndex.knnSearch(point, count, &pointIds,
+                                      &squaredDistances);
+                    double& value = distances[static_cast<std::size_t>(point)];
+                    value = 0.0;
+                    for (std::size_t neighbor = 1; neighbor < count; ++neighbor)
+                    {
+                        const double delta =
+                            std::sqrt(squaredDistances[neighbor]) - value;
+                        value += delta / static_cast<double>(neighbor);
+                    }
+                }
+            }
             return true;
         }
         catch (const pdg::CudaError&)

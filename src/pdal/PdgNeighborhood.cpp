@@ -1274,13 +1274,49 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
                                    waitStarted);
         }
-        const bool exact =
-            std::none_of(status.begin(), status.end(), [](std::uint8_t value)
-                         { return (value & pdg::KnnSearchIncomplete) != 0U; });
-        if (!exact)
+        // The k-distance is tie-invariant, so only incomplete rows need
+        // repair; each is recomputed from the compatibility index in
+        // upstream's exact operation order for the declared mode.
+        std::size_t incompleteRows = 0;
+        for (std::uint8_t value : status)
+            incompleteRows += static_cast<std::size_t>(
+                (value & pdg::KnnSearchIncomplete) != 0U);
+        if (incompleteRows != 0U)
         {
-            ResidentPointViewAccess::clear(view);
-            return false;
+            double* hostValues = resident->host->data<double>(
+                pdg::DimensionId(pdg::StandardDimension::NNDistance));
+            KD3Index& index = view.build3dIndex();
+            for (PointId point = 0; point < view.size(); ++point)
+            {
+                if ((status[static_cast<std::size_t>(point)] &
+                     pdg::KnnSearchIncomplete) == 0U)
+                    continue;
+                PointIdList indices(neighbors);
+                std::vector<double> squaredDistances(neighbors);
+                index.knnSearch(point, neighbors, &indices, &squaredDistances);
+                double value = 0.0;
+                if (mode == pdg::KnnDistanceMode::Kth)
+                    value = std::sqrt(squaredDistances[neighbors - 1U]);
+                else
+                {
+                    for (std::size_t neighbor = 1U;
+                         neighbor < static_cast<std::size_t>(neighbors);
+                         ++neighbor)
+                        value += std::sqrt(squaredDistances[neighbor]);
+                    value /= static_cast<double>(neighbors - 1U);
+                }
+                hostValues[static_cast<std::size_t>(point)] = value;
+            }
+            // Keep the device column canonical for a retained region's
+            // bridges.
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                resident->device->rawData(
+                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                resident->host->rawData(
+                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                resident->pointCount * sizeof(double), cudaMemcpyHostToDevice,
+                stream));
+            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         }
         publishOutputColumns(*resident, view, NnDistanceColumns);
         closeRegion();
@@ -1386,16 +1422,21 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
         std::unique_ptr<pdg::Allocation> deviceNeighborStatus =
             resident->deviceMemory->allocate(resident->pointCount,
                                              alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceClosureStatus =
+            resident->deviceMemory->allocate(resident->pointCount,
+                                             alignof(std::uint8_t));
         pdg::knnLofValues(
             *resident->index, neighbors,
             resident->device->data<double>(nnDistance),
             resident->device->data<double>(reachability),
             resident->device->data<double>(outlierFactor),
             static_cast<std::uint8_t*>(deviceStatus->data()),
-            static_cast<std::uint8_t*>(deviceNeighborStatus->data()));
+            static_cast<std::uint8_t*>(deviceNeighborStatus->data()),
+            static_cast<std::uint8_t*>(deviceClosureStatus->data()));
 
         std::vector<std::uint8_t> status(resident->pointCount);
         std::vector<std::uint8_t> neighborStatus(resident->pointCount);
+        std::vector<std::uint8_t> closureStatus(resident->pointCount);
         const cudaStream_t stream =
             static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
         for (const pdg::DimensionId column :
@@ -1411,6 +1452,9 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
         PDG_CUDA_CHECK(cudaMemcpyAsync(
             neighborStatus.data(), deviceNeighborStatus->data(),
             resident->pointCount, cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            closureStatus.data(), deviceClosureStatus->data(),
+            resident->pointCount, cudaMemcpyDeviceToHost, stream));
         {
             ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
             const auto waitStarted = std::chrono::steady_clock::now();
@@ -1418,41 +1462,62 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
             accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
                                    waitStarted);
         }
-        const bool complete =
-            std::none_of(status.begin(), status.end(), [](std::uint8_t value)
-                         { return (value & pdg::KnnSearchIncomplete) != 0U; });
-        if (!complete)
-        {
-            ResidentPointViewAccess::clear(view);
-            return false;
-        }
 
-        // Host closure repair. The k-distance is tie-invariant and needs no
-        // repair once the search is complete. An ambiguous own row rebuilds
-        // its reachability density and factor from the compatibility index;
-        // any row reaching an ambiguous row rebuilds only its factor, using
-        // the repaired densities.
+        // Host closure repair. A tie leaves the k-distance exact but makes
+        // the retained adjacency ambiguous: the own row rebuilds density
+        // and factor, and any row reaching it rebuilds only its factor. An
+        // incomplete row's k-distance itself is unknown, so wrongness
+        // reaches one hop further: the own row rebuilds k-distance,
+        // density, and factor; a row reaching it rebuilds density and
+        // factor (its reachability read the unknown k-distance); and a row
+        // reaching one of those rebuilds only its factor. All rebuilt
+        // values come from the compatibility index in upstream's exact
+        // operation order, k-distances first so densities read repaired
+        // values and densities before factors.
         std::size_t ambiguousRows = 0;
-        std::size_t affectedRows = 0;
+        std::size_t incompleteRows = 0;
+        std::size_t repairRows = 0;
+        const auto repairsKDistance = [&](std::size_t point)
+        { return (status[point] & pdg::KnnSearchIncomplete) != 0U; };
+        const auto repairsDensity = [&](std::size_t point)
+        {
+            return (status[point] &
+                    (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) != 0U ||
+                   (neighborStatus[point] & pdg::KnnSearchIncomplete) != 0U;
+        };
+        const auto repairsFactor = [&](std::size_t point)
+        {
+            return repairsDensity(point) ||
+                   (neighborStatus[point] & pdg::KnnDistanceTie) != 0U ||
+                   (closureStatus[point] & pdg::KnnSearchIncomplete) != 0U;
+        };
         for (std::size_t point = 0; point < resident->pointCount; ++point)
         {
             ambiguousRows += static_cast<std::size_t>(
                 (status[point] & pdg::KnnDistanceTie) != 0U);
-            affectedRows += static_cast<std::size_t>(
-                ((status[point] | neighborStatus[point]) &
-                 pdg::KnnDistanceTie) != 0U);
+            incompleteRows += static_cast<std::size_t>(repairsKDistance(point));
+            repairRows += static_cast<std::size_t>(repairsFactor(point));
         }
         if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") &&
             ambiguousRows == 0U)
             throw NeighborhoodProofFailure(
                 "required resident neighborhood tie repair did not occur");
-        if (ambiguousRows != 0U)
+        if (repairRows != 0U)
         {
             double* hostDensities = resident->host->data<double>(reachability);
             double* hostFactors = resident->host->data<double>(outlierFactor);
-            const double* hostKDistances =
-                resident->host->data<double>(nnDistance);
+            double* hostKDistances = resident->host->data<double>(nnDistance);
             KD3Index& index = view.build3dIndex();
+            for (PointId point = 0; point < view.size(); ++point)
+            {
+                if (!repairsKDistance(static_cast<std::size_t>(point)))
+                    continue;
+                PointIdList indices(neighbors);
+                std::vector<double> squaredDistances(neighbors);
+                index.knnSearch(point, neighbors, &indices, &squaredDistances);
+                hostKDistances[static_cast<std::size_t>(point)] =
+                    std::sqrt(squaredDistances[neighbors - 1U]);
+            }
             const auto onlineLofPasses =
                 [&](PointId point, const auto& contribution)
             {
@@ -1470,8 +1535,7 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
             };
             for (PointId point = 0; point < view.size(); ++point)
             {
-                if ((status[static_cast<std::size_t>(point)] &
-                     pdg::KnnDistanceTie) == 0U)
+                if (!repairsDensity(static_cast<std::size_t>(point)))
                     continue;
                 const double mean = onlineLofPasses(
                     point,
@@ -1488,8 +1552,7 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
             for (PointId point = 0; point < view.size(); ++point)
             {
                 const std::size_t offset = static_cast<std::size_t>(point);
-                if (((status[offset] | neighborStatus[offset]) &
-                     pdg::KnnDistanceTie) == 0U)
+                if (!repairsFactor(offset))
                     continue;
                 const double density = hostDensities[offset];
                 hostFactors[offset] = onlineLofPasses(
@@ -1502,7 +1565,8 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
                     });
             }
             // Keep device columns canonical for a retained region's bridges.
-            for (const pdg::DimensionId column : {reachability, outlierFactor})
+            for (const pdg::DimensionId column :
+                 {nnDistance, reachability, outlierFactor})
                 PDG_CUDA_CHECK(
                     cudaMemcpyAsync(resident->device->rawData(column),
                                     resident->host->rawData(column),

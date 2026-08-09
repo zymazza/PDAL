@@ -240,6 +240,28 @@ struct KnnPrefilterConstants
     float constant = 0.0F;
 };
 
+// Device shell budget for the exact kNN walk. A query that cannot prove
+// completeness within this many shells reports KnnSearchIncomplete and is
+// repaired exactly on the host through the per-family repair contracts;
+// this keeps a handful of isolated outlier points from serializing the
+// kernel while the rest of the device drains (B0016). The ceiling stays
+// MaximumKnnShell; the budget only decides where the device stops trying.
+std::uint32_t knnDeviceShellBudget()
+{
+    constexpr std::uint32_t DefaultBudget = 32U;
+    const char* text = std::getenv("PDG_KNN_DEVICE_SHELL_BUDGET");
+    if (!text || !*text)
+        return DefaultBudget;
+    errno = 0;
+    char* end = nullptr;
+    const unsigned long value = std::strtoul(text, &end, 10);
+    if (errno || end == text || *end != '\0' || value == 0UL ||
+        value > MaximumKnnShell)
+        throw std::invalid_argument(
+            "PDG_KNN_DEVICE_SHELL_BUDGET must be an integer in [1, 4096]");
+    return static_cast<std::uint32_t>(value);
+}
+
 KnnPrefilterConstants knnPrefilterConstants(const UniformGridConfig& config)
 {
     if (std::getenv("PDG_DISABLE_KNN_DISTANCE_PREFILTER"))
@@ -541,10 +563,10 @@ __global__ void knnGatherKernel(
     const double* sortedX, const double* sortedY, const double* sortedZ,
     const float* sortedFloatX, const float* sortedFloatY,
     const float* sortedFloatZ, KnnPrefilterConstants prefilter,
-    std::uint32_t neighbors, std::uint32_t* outputPoints,
-    double* outputDistances, double* outputMeans, double* outputNnDistances,
-    KnnDistanceMode nnDistanceMode, Covariance3d* outputCovariances,
-    std::uint8_t* outputStatus)
+    std::uint32_t shellBudget, std::uint32_t neighbors,
+    std::uint32_t* outputPoints, double* outputDistances, double* outputMeans,
+    double* outputNnDistances, KnnDistanceMode nnDistanceMode,
+    Covariance3d* outputCovariances, std::uint8_t* outputStatus)
 {
     const std::size_t thread =
         static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -614,8 +636,12 @@ __global__ void knnGatherKernel(
                     : maximumCell[2] - queryCell[2];
             maximumShell = maximumShell > zShell ? maximumShell : zShell;
         }
-        const std::uint32_t shellLimit =
+        std::uint32_t shellLimit =
             maximumShell < MaximumKnnShell ? maximumShell : MaximumKnnShell;
+        // The budget bounds device effort, not correctness: an unproven
+        // walk reports KnnSearchIncomplete exactly as an exhausted
+        // MaximumKnnShell walk always has, and the host repairs the row.
+        shellLimit = shellLimit < shellBudget ? shellLimit : shellBudget;
         bool provenComplete = false;
         for (std::uint32_t shell = 0U; shell <= shellLimit; ++shell)
         {
@@ -1166,6 +1192,38 @@ __global__ void lofFactorKernel(const std::uint32_t* pointIds,
     }
 }
 
+// Second status propagation for the LOF closure: the OR of
+// (status | neighborStatus) over the row's retained neighbors identifies
+// rows whose factor read a density that itself read an incomplete
+// k-distance. An incomplete own row mirrors its own status.
+__global__ void lofClosureKernel(const std::uint32_t* pointIds,
+                                 const std::uint8_t* status,
+                                 const std::uint8_t* neighborStatus,
+                                 std::size_t size, std::uint32_t neighbors,
+                                 std::uint8_t* neighborNeighborStatus)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        if ((status[query] & KnnSearchIncomplete) != 0U)
+        {
+            neighborNeighborStatus[query] = KnnSearchIncomplete;
+            continue;
+        }
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        std::uint8_t observed = KnnExact;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const std::uint32_t neighbor = pointIds[row + item];
+            observed = static_cast<std::uint8_t>(observed | status[neighbor] |
+                                                 neighborStatus[neighbor]);
+        }
+        neighborNeighborStatus[query] = observed;
+    }
+}
+
 __global__ void eigenSystemsKernel(const Covariance3d* covariances,
                                    std::size_t size, EigenSystem3d* systems,
                                    std::uint8_t* status)
@@ -1504,8 +1562,9 @@ void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
             batch.capacity(),
         static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
             2U * batch.capacity(),
-        knnPrefilterConstants(config), neighbors, pointIds, squaredDistances,
-        nullptr, nullptr, KnnDistanceMode::Kth, nullptr, status);
+        knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
+        pointIds, squaredDistances, nullptr, nullptr, KnnDistanceMode::Kth,
+        nullptr, status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1566,8 +1625,9 @@ void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
             batch.capacity(),
         static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
             2U * batch.capacity(),
-        knnPrefilterConstants(config), neighbors, nullptr, nullptr, means,
-        nullptr, KnnDistanceMode::Kth, nullptr, status);
+        knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
+        nullptr, nullptr, means, nullptr, KnnDistanceMode::Kth, nullptr,
+        status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1629,8 +1689,8 @@ void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
             batch.capacity(),
         static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
             2U * batch.capacity(),
-        knnPrefilterConstants(config), neighbors, nullptr, nullptr, nullptr,
-        values, mode, nullptr, status);
+        knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
+        nullptr, nullptr, nullptr, values, mode, nullptr, status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1690,15 +1750,17 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
             batch.capacity(),
         static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
             2U * batch.capacity(),
-        knnPrefilterConstants(config), neighbors, nullptr, nullptr, nullptr,
-        nullptr, KnnDistanceMode::Kth, covariances, status);
+        knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
+        nullptr, nullptr, nullptr, nullptr, KnnDistanceMode::Kth, covariances,
+        status);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
 void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                         double* kDistances, double* reachabilityDensities,
                         double* outlierFactors, std::uint8_t* status,
-                        std::uint8_t* neighborStatus)
+                        std::uint8_t* neighborStatus,
+                        std::uint8_t* neighborNeighborStatus)
 {
     const PointBatch& batch = *index.m_batch;
     if (batch.memoryKind() != MemoryKind::Device)
@@ -1733,6 +1795,9 @@ void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         static_cast<const std::uint32_t*>(pointIds->data()),
         reachabilityDensities, status, batch.size(), neighbors, outlierFactors,
         neighborStatus);
+    lofClosureKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        static_cast<const std::uint32_t*>(pointIds->data()), status,
+        neighborStatus, batch.size(), neighbors, neighborNeighborStatus);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

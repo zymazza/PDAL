@@ -572,10 +572,12 @@ TEST(CudaSpatialIndex, KnnGatherMatchesUniqueHostOrder)
         std::vector<double> expectedFactors(Count);
         std::vector<std::uint8_t> expectedLofStatus(Count);
         std::vector<std::uint8_t> expectedNeighborStatus(Count);
+        std::vector<std::uint8_t> expectedClosureStatus(Count);
         pdg::knnLofValues(hostIndex, Neighbors, expectedKDistances.data(),
                           expectedDensities.data(), expectedFactors.data(),
                           expectedLofStatus.data(),
-                          expectedNeighborStatus.data());
+                          expectedNeighborStatus.data(),
+                          expectedClosureStatus.data());
         std::unique_ptr<pdg::Allocation> deviceKDistances =
             deviceMemory->allocate(Count * sizeof(double), alignof(double));
         std::unique_ptr<pdg::Allocation> deviceDensities =
@@ -584,13 +586,16 @@ TEST(CudaSpatialIndex, KnnGatherMatchesUniqueHostOrder)
             deviceMemory->allocate(Count * sizeof(double), alignof(double));
         std::unique_ptr<pdg::Allocation> deviceNeighborStatus =
             deviceMemory->allocate(Count, alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceClosureStatus =
+            deviceMemory->allocate(Count, alignof(std::uint8_t));
         pdg::knnLofValues(
             deviceIndex, Neighbors,
             static_cast<double*>(deviceKDistances->data()),
             static_cast<double*>(deviceDensities->data()),
             static_cast<double*>(deviceFactors->data()),
             static_cast<std::uint8_t*>(deviceStatus->data()),
-            static_cast<std::uint8_t*>(deviceNeighborStatus->data()));
+            static_cast<std::uint8_t*>(deviceNeighborStatus->data()),
+            static_cast<std::uint8_t*>(deviceClosureStatus->data()));
         std::vector<double> actualKDistances(Count);
         std::vector<double> actualDensities(Count);
         std::vector<double> actualFactors(Count);
@@ -610,9 +615,14 @@ TEST(CudaSpatialIndex, KnnGatherMatchesUniqueHostOrder)
         PDG_CUDA_CHECK(cudaMemcpyAsync(actualNeighborStatus.data(),
                                        deviceNeighborStatus->data(), Count,
                                        cudaMemcpyDeviceToHost, stream));
+        std::vector<std::uint8_t> actualClosureStatus(Count);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(actualClosureStatus.data(),
+                                       deviceClosureStatus->data(), Count,
+                                       cudaMemcpyDeviceToHost, stream));
         PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         EXPECT_EQ(actualStatus, expectedLofStatus);
         EXPECT_EQ(actualNeighborStatus, expectedNeighborStatus);
+        EXPECT_EQ(actualClosureStatus, expectedClosureStatus);
         EXPECT_EQ(actualKDistances, expectedKDistances);
         EXPECT_EQ(actualDensities, expectedDensities);
         EXPECT_EQ(actualFactors, expectedFactors);

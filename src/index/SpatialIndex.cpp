@@ -1382,7 +1382,8 @@ void knnCovariances(const SpatialIndex& index, std::uint32_t neighbors,
 void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                   double* kDistances, double* reachabilityDensities,
                   double* outlierFactors, std::uint8_t* status,
-                  std::uint8_t* neighborStatus)
+                  std::uint8_t* neighborStatus,
+                  std::uint8_t* neighborNeighborStatus)
 {
     if (!index.m_valid)
         throw std::logic_error("spatial index must be built before querying");
@@ -1397,14 +1398,14 @@ void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
         throw std::invalid_argument(
             "local outlier factor requires at least k + 1 input points");
     if (!kDistances || !reachabilityDensities || !outlierFactors || !status ||
-        !neighborStatus)
+        !neighborStatus || !neighborNeighborStatus)
         throw std::invalid_argument(
             "local outlier factor outputs cannot be null");
     if (batch.memoryKind() == MemoryKind::Device)
     {
-        detail::knnLofValuesDevice(index, neighbors, kDistances,
-                                   reachabilityDensities, outlierFactors,
-                                   status, neighborStatus);
+        detail::knnLofValuesDevice(
+            index, neighbors, kDistances, reachabilityDensities, outlierFactors,
+            status, neighborStatus, neighborNeighborStatus);
         return;
     }
 
@@ -1470,6 +1471,23 @@ void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
         }
         outlierFactors[point] = mean;
         neighborStatus[point] = observed;
+    }
+    for (std::size_t point = 0; point < batch.size(); ++point)
+    {
+        if (!complete(point))
+        {
+            neighborNeighborStatus[point] = KnnSearchIncomplete;
+            continue;
+        }
+        const std::size_t row = point * static_cast<std::size_t>(neighbors);
+        std::uint8_t observed = KnnExact;
+        for (std::uint32_t item = 0; item < neighbors; ++item)
+        {
+            const std::uint32_t neighbor = pointIds[row + item];
+            observed = static_cast<std::uint8_t>(observed | status[neighbor] |
+                                                 neighborStatus[neighbor]);
+        }
+        neighborNeighborStatus[point] = observed;
     }
 }
 

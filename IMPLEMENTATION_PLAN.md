@@ -677,19 +677,19 @@ complete: V1–V7, E1–E7, and B1/B2/B3 all hold with recorded evidence.
 
 Post-P1.5, in order:
 
-1. The resident neighborhood kNN gather kernel — dense regime done,
-   tail regime open. D0073 (Morton-ordered queries, register worst-entry
+1. ~~The resident neighborhood kNN gather kernel.~~ Closed for the
+   uniform-grid backend. D0073 rebuilt the dense regime around the
+   consumer-Ada FP64 pipe (Morton-ordered queries, register worst-entry
    quick reject, contiguous sorted candidates, certified float
-   prefilter) takes the 4M kernel from 3.13 s to 1.40 s (coplanar k=8)
-   and 3.61 s to 1.05 s (LOF k=11), byte-exact throughout. B0016 then
-   shows the 22M lanes flat: the full cloud has an outlier tail the 4M
-   prefix lacks — isolated points walking huge empty shell rings put
-   the 22M kernel at 32.2 s with the GPU 87% idle (BVH 21.7 s, same
-   tail). Next: a device shell budget that declares such rows
-   `KnnSearchIncomplete` and extends the existing host KD3 repair
-   contracts (eigen family already repairs incomplete rows; NNDistance
-   needs per-row repair; LOF needs the incomplete closure with a
-   second status-propagation hop mirroring the tie design).
+   prefilter); B0016 exposed the 22M outlier tail those 4M figures
+   hid; D0074 closed it with a device shell budget feeding the exact
+   incomplete-row host repair contracts (eigen family pre-existing,
+   NNDistance and statistical outlier per-row, LOF with a
+   two-hop closure). Net: the 22M gather kernel 32.2 s -> 0.49 s and
+   the B0017 lanes reach 3.962x (coplanar) and 8.459x (LOF),
+   byte-exact. The BVH gather keeps its bound-driven traversal.
+   Placement recalibration for the now-faster families is deferred to
+   item 4's calibration work.
 2. Catalog-wide stage ports strictly through the resident interface
    (spec §6), watching the two known fusion failure modes:
    register-pressure occupancy cliffs and dimension-footprint DRAM

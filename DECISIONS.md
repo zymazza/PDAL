@@ -3314,3 +3314,67 @@ their historical text.
   if a profile ever shows it selected on a hot path. Placement time
   coefficients are unchanged in this entry; resident B2 lanes are
   re-measured in B0016.
+
+## D0074 — Device shell budget: the kNN tail moves to the host repair contracts
+
+- Date: 2026-08-09
+- Status: accepted; the outlier-tail regime B0016 identified is closed and
+  roadmap item 1 completes for the uniform-grid backend
+- Context: B0016 measured the 22M `knnGatherKernel` at 32.20 s with the
+  GPU 87% idle: a small population of isolated points walks enormous
+  empty shell rings (up to MaximumKnnShell = 4096 shells of ~24*s^2 cells,
+  each a binary-search probe) while every other lane drains. The exact
+  status contract already had the right shape — a row that cannot prove
+  completeness reports `KnnSearchIncomplete`, and the eigen family
+  repaired such rows on the host since D0045 — but the LOF, NNDistance,
+  and statistical-outlier consumers still treated any incomplete row as a
+  whole-stage device failure, and nothing bounded how long the device
+  would try before declaring one.
+- Decision: The uniform-grid kNN walk stops trying at a device shell
+  budget (default 32 shells, `PDG_KNN_DEVICE_SHELL_BUDGET` in [1, 4096]);
+  rows beyond it report the existing `KnnSearchIncomplete` and carry
+  placeholder values. The budget bounds effort, never correctness:
+  MaximumKnnShell remains the frame ceiling, and every consumer repairs
+  declared-incomplete rows exactly on the host through the compatibility
+  index in upstream's operation order:
+  - eigen family: unchanged (D0045 machinery already covers
+    Tie | Incomplete rows);
+  - NNDistance: per-row recompute for the declared mode (kth
+    `sqrt(sq[k-1])`; average `sum of sqrt over 1..k-1 then divide`);
+  - statistical outlier: per-row ordered online mean recompute;
+  - LOF: the closure extends one hop beyond ties because an incomplete
+    row's k-distance itself is unknown. A new `lofClosureKernel` emits
+    `neighborNeighborStatus` = OR of (status | neighborStatus) over each
+    row's retained neighbors, and `knnLofValues` gains that output. The
+    host repairs: own incomplete -> k-distance, density, and factor; a
+    row reaching an incomplete row -> density and factor (its
+    reachability read the unknown k-distance); a row reaching one of
+    those -> factor only. Tie rules are unchanged, k-distances repair
+    before densities and densities before factors, and the repaired
+    NNDistance column joins the device writeback that keeps a retained
+    region's bridges canonical.
+- Evidence: On the 21,970,934-point fixture the gather kernel falls
+  32.20 s -> 0.491 s (65x) byte-identically; the coplanar resident lane
+  wall falls 50.7 s -> 23.9 s outside the harness. Even the 4M lanes
+  drop to ~4.1-4.3 s wall — the D0069-D0073 4M kernel figures were
+  themselves tail-inflated, which is why the D0073 series measured
+  throughput-bound at 4M yet stayed flat at 22M. Unit differentials
+  force the extreme: a one-shell budget routes essentially every row
+  through the repair contracts and must reproduce upstream bit for bit
+  (`PdgLofFilter.DeviceShellBudgetRepairsIncompleteRowsBitForBit`,
+  `PdgApproximateCoplanarFilter.DeviceShellBudgetRepairsIncompleteRowsExactly`),
+  and the LOF host/device mirrors agree on the new closure status. Full
+  validation: the CUDA Release suite passes 474/474 with only corpus and
+  fixture-gated skips; memcheck/initcheck/racecheck/synccheck are clean
+  over the index, LOF, and coplanar tests; host Debug and leak-disabled
+  ASan/UBSan trees pass 332/332; and the v2/v3/v6 22M gates pass
+  byte-exactly, each faster than every prior recording (119.5 s,
+  245.8 s, 358.5 s from 147.5-149.6 s, 268.8-271.5 s, 405.3-407.1 s).
+  B0017 records the re-run resident B2 lanes.
+- Consequences: Roadmap item 1 closes for the uniform-grid backend: the
+  dense regime is FP64-pipe-shaped (D0073) and the tail regime is
+  host-repaired (this entry). The BVH gather has no budget and keeps its
+  bound-driven traversal. The placement time coefficients for the lof
+  and neighborhood families now overestimate device cost at scale;
+  recalibration is deferred to the roadmap's calibration item so this
+  entry changes no frozen coefficient.

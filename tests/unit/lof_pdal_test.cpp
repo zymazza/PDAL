@@ -215,6 +215,34 @@ TEST(PdgLofFilter, RowBackedBoundariesMatchTheFieldPathBitForBit)
     expectBitEqual(rowPath, fieldPath);
 }
 
+TEST(PdgLofFilter, DeviceShellBudgetRepairsIncompleteRowsBitForBit)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    for (const bool withDuplicates : {false, true})
+    {
+        const LofOutcome oracle = runLof("filters.lof", 5, withDuplicates);
+        // A one-shell budget declares nearly every row incomplete, forcing
+        // the k-distance, density, and factor closure repair to produce
+        // the entire result; it must still match upstream bit for bit.
+        ScopedEnvironment budget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+        const LofOutcome candidate =
+            runLof(std::string(pdg::HybridLofStage), 5, withDuplicates);
+        expectBitEqual(candidate, oracle);
+    }
+}
+
 TEST(PdgLofFilter, ReplicatesUpstreamStatefulMinptsIncrementAcrossViews)
 {
     // Upstream increments its minpts member once per filter() call, so a

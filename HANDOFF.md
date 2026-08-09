@@ -41,6 +41,15 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   indexes now carry 36 B/point of sorted candidate copies behind the
   `knnCandidateArrays` config flag (planner estimate 112 B/point), and
   the kNN launchers fail closed without them.
+- D0074: the kNN device walk stops at a shell budget (default 32,
+  `PDG_KNN_DEVICE_SHELL_BUDGET`); declared-incomplete rows are repaired
+  exactly on the host by every consumer (eigen family pre-existing;
+  NNDistance and statistical outlier per-row; LOF via the two-hop
+  closure on the new `neighborNeighborStatus` output of `knnLofValues`).
+  22M gather 32.2 s -> 0.49 s; B0017 lanes 3.962x / 8.459x byte-exact.
+  A one-shell budget in tests routes everything through the repairs and
+  must stay bit-identical — keep that differential passing whenever the
+  repair predicates change.
 
 Create the next branch from the handoff branch tip. Do not resume breadth-first
 stage ports before P1.5 closes.

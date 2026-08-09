@@ -68,7 +68,8 @@ void knnEigenSystemsDevice(const SpatialIndex& index, std::uint32_t neighbors,
 void knnLofValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                         double* kDistances, double* reachabilityDensities,
                         double* outlierFactors, std::uint8_t* status,
-                        std::uint8_t* neighborStatus);
+                        std::uint8_t* neighborStatus,
+                        std::uint8_t* neighborNeighborStatus);
 } // namespace detail
 
 inline constexpr std::uint8_t KnnExact = 0U;
@@ -200,7 +201,8 @@ private:
     friend void detail::knnLofValuesDevice(
         const SpatialIndex& index, std::uint32_t neighbors, double* kDistances,
         double* reachabilityDensities, double* outlierFactors,
-        std::uint8_t* status, std::uint8_t* neighborStatus);
+        std::uint8_t* status, std::uint8_t* neighborStatus,
+        std::uint8_t* neighborNeighborStatus);
     friend void radiusCounts(const SpatialIndex& index, double radius,
                              std::uint32_t* counts);
     friend void radiusScaledValues(const SpatialIndex& index, double radius,
@@ -223,7 +225,8 @@ private:
     friend void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                              double* kDistances, double* reachabilityDensities,
                              double* outlierFactors, std::uint8_t* status,
-                             std::uint8_t* neighborStatus);
+                             std::uint8_t* neighborStatus,
+                             std::uint8_t* neighborNeighborStatus);
 
     PointBatch* m_batch = nullptr;
     UniformGridConfig m_config;
@@ -315,10 +318,18 @@ void knnEigenSystems(const SpatialIndex& index, std::uint32_t neighbors,
 // statuses so consumers can repair exactly the affected closure — an
 // ambiguous own row invalidates the density and the factor, while an
 // ambiguous neighbor row alone invalidates only the factor. The k-distance is
-// distance-valued and therefore tie-invariant.
+// distance-valued and therefore tie-invariant. An incomplete row differs
+// from a tie in that its k-distance itself is unknown, so wrongness reaches
+// one hop further: a neighbor's incomplete k-distance invalidates this
+// row's density, and a neighbor's invalidated density invalidates this
+// row's factor. `neighborNeighborStatus` receives the OR of
+// (status | neighborStatus) over the row's neighbors so consumers can
+// identify that second hop; for an incomplete own row it mirrors the own
+// status.
 void knnLofValues(const SpatialIndex& index, std::uint32_t neighbors,
                   double* kDistances, double* reachabilityDensities,
                   double* outlierFactors, std::uint8_t* status,
-                  std::uint8_t* neighborStatus);
+                  std::uint8_t* neighborStatus,
+                  std::uint8_t* neighborNeighborStatus);
 
 } // namespace pdg
