@@ -3598,3 +3598,48 @@ their historical text.
   ground-classification families (Ph 3). The per-k eigen solve is
   device-annotated Eigen, so a future device sweep with host-side
   entropy-only comparison is a measured optimization candidate.
+
+## D0080 — filters.neighborclassifier goes native and resident
+
+- Date: 2026-08-09
+- Status: accepted; the §7.3 kNN vote joins the resident catalog
+- Context: filters.neighborclassifier reclassifies each point by a
+  majority vote over its k self-inclusive neighbors: an ordered count map
+  over the neighbors' integer values, the first maximal element, a strict
+  k/2 threshold, and a changed-only two-phase application that reads
+  every vote against the original values. Its `domain`, `candidate`, and
+  non-Classification `dimension` forms load other point sets or evaluate
+  range predicates.
+- Decision: The vote is a pure function of the neighbor set and integer
+  values, so `knnNeighborVotes` runs it entirely on device: per query the
+  kernel counts each candidate value across the row and keeps the
+  smallest value among maximal counts, reproducing `std::map`'s ordered
+  first-maximal selection without a map. Results stage separately from
+  the source column so the two-phase semantics hold, and rows carrying a
+  tie or incomplete status are repaired with `computeNeighborVoteExact`,
+  the verbatim upstream transcription that the wrapper's host fallback
+  also uses.
+- Decision: `PdgNeighborClassifierFilter`
+  (`filters.pdg_neighborclassifier`) accepts the
+  `{k, dimension=Classification}` envelope with 1 <= k <= 64; `domain`,
+  `candidate`, and other dimensions keep the pinned upstream stage. The
+  planner compiles a `NeighborClassifierProgram` on the measured
+  `neighborclassifier` model (resident-executor provenance,
+  `resident-cal-neighborclassifier-{250k..16m}`, every lane byte-exact
+  with stats-proven `planner_resident_shared_index` execution) and admits
+  it through the whole-view region chain; the stage joins the
+  calibration-match set. The SM-89 profile holds 28 models with the audit
+  at 105/105, winner accuracy 1.000.
+- Evidence: Unit differentials pin bit-equality against upstream on the
+  host path, the CUDA path with forced tie repair, and a
+  one-shell-budget full-repair run; the region emission test pins the
+  rewrite; the full CUDA suite passes 487/487 and both host trees
+  335/335. The 22M resident lane is byte-exact at 3.743x over pinned
+  PDAL (86.2 s -> 23.0 s, three-run B2 protocol,
+  `build/benchmarks/resident-neighborclassifier-22m.json`,
+  512e871dd9c3298a714cda13d72a7ed369e03640fec713332fa5c226ada90ee6).
+- Consequences: Eight neighborhood stages now execute resident with
+  measured models. The remaining §7 breadth needs different machinery:
+  radiusassign and label_duplicates (radius and sort primitives rather
+  than kNN), then the Ph 3 grid/morphology ground-classification and
+  raster families.

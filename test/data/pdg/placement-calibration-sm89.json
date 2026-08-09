@@ -196,6 +196,13 @@
    "host_ns_per_point": 6431.156586069055,
    "device_ns_per_point": 1167.2887542536657,
    "minimum_device_points": 250000
+  },
+  "neighborclassifier": {
+   "host_fixed_ns": 0.0,
+   "device_fixed_ns": 126610942.40784068,
+   "host_ns_per_point": 3721.0713612740547,
+   "device_ns_per_point": 954.6708793776946,
+   "minimum_device_points": 250000
   }
  },
  "pipelines": {
@@ -497,6 +504,14 @@
    {
     "type": "filters.assign",
     "value": "UserData = 1 WHERE OptimalKNN >= 12"
+   },
+   "output.las"
+  ],
+  "neighborclassifier": [
+   "input.las",
+   {
+    "type": "filters.neighborclassifier",
+    "k": 7
    },
    "output.las"
   ]
@@ -2079,6 +2094,102 @@
    "report": {
     "path": "build/benchmarks/resident-cal-optimalneighborhood-16m.json",
     "sha256": "c664137a4039b7e52011a0a3f12799188e9c092345dda9ace2c6962a24c8f54e",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-neighborclassifier-250k",
+   "model": "neighborclassifier",
+   "pipeline": "neighborclassifier",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 0.894699828,
+   "device_seconds": 0.45605238,
+   "report": {
+    "path": "build/benchmarks/resident-cal-neighborclassifier-250k.json",
+    "sha256": "19c45215e377358807b0cacffd52a7afdef4c24cb61769b7373076da7215d505",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-neighborclassifier-1m",
+   "model": "neighborclassifier",
+   "pipeline": "neighborclassifier",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 3.631720743,
+   "device_seconds": 1.091374083,
+   "report": {
+    "path": "build/benchmarks/resident-cal-neighborclassifier-1m.json",
+    "sha256": "3617145595ebdc2ab9f4f48a54b683a0f6286082c0a59eecd242df6d77d724d3",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-neighborclassifier-2m",
+   "model": "neighborclassifier",
+   "pipeline": "neighborclassifier",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 7.277836291,
+   "device_seconds": 1.899114207,
+   "report": {
+    "path": "build/benchmarks/resident-cal-neighborclassifier-2m.json",
+    "sha256": "512a7ab8bfb9df6452f1e866367bb8f51f2eda189d3a8c02a58452ad5ce7234e",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-neighborclassifier-4m",
+   "model": "neighborclassifier",
+   "pipeline": "neighborclassifier",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 15.016897625,
+   "device_seconds": 3.949603773,
+   "report": {
+    "path": "build/benchmarks/resident-cal-neighborclassifier-4m.json",
+    "sha256": "8e483f8f02ae67290425f68e39d2e623fb724d60782de46b99f47b800d833344",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-neighborclassifier-8m",
+   "model": "neighborclassifier",
+   "pipeline": "neighborclassifier",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 29.569610246,
+   "device_seconds": 7.799347626,
+   "report": {
+    "path": "build/benchmarks/resident-cal-neighborclassifier-8m.json",
+    "sha256": "c57412f3ae8aa8f3db991b8be2b4ce1fb2f8bddd334d05f84c11920107d07b34",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-neighborclassifier-16m",
+   "model": "neighborclassifier",
+   "pipeline": "neighborclassifier",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 59.503425623,
+   "device_seconds": 15.397638566,
+   "report": {
+    "path": "build/benchmarks/resident-cal-neighborclassifier-16m.json",
+    "sha256": "8ed8ef1fdd3986ac67aeba742a0764323ccacdbfb7ca3ad589483b812c299e68",
     "status": "clean-resident-shared-index"
    }
   }

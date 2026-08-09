@@ -733,7 +733,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             "nndistance",
             "covariancefeatures",
             "estimaterank",
-            "optimalneighborhood"};
+            "optimalneighborhood",
+            "neighborclassifier"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
         const bool calibrationMatchesExecutor =
             sharedIndex && !runtime.regionCalibrations.empty() &&
