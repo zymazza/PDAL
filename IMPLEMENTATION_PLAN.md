@@ -900,9 +900,20 @@ explicit `count=3`, including the pinned three-term inverse-squared-distance
 operation order, strict cutoff/bounds behavior, real binary64 squared-distance
 overflow, candidate-boundary tie/incomplete repair, and repaired resident
 bridges. The controlled 1,000,002-point pipeline is exact at 1.482696x pinned
-PDAL and remains a forced, data-dependent gate. HAG-NN `count >= 4`, HAG
+PDAL and remains a forced, data-dependent gate. D0098/B0036 extend the same
+planner-owned lane to explicit `count=4`, preserve the pinned four-term
+operation order, prove a distinct fifth candidate on both index backends, and
+repair fourth/fifth boundary ties, grid incompleteness, nonfinite Z, and
+insufficient grounds before publication. Its controlled complete pipeline is
+exact at 1.587001x pinned PDAL. The lane is GPU-native and
+performance-qualified for that forced fixture, but remains host-selected by
+default because admission is data-dependent. HAG-NN `count >= 5`, HAG
 Delaunay `count >= 4` and its default ten, `hag_dem`, the remaining
-raster/overlay catalog, and the rest of this phase are next.
+raster/overlay catalog, and the rest of this phase remain open. Before another
+stage port, the implemented catalog is being re-audited under separate
+functionally-supported, GPU-native, performance-qualified, and
+automatically-selected classifications, with the next order driven by
+end-to-end pipeline profiles rather than stage count.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.

@@ -1079,7 +1079,10 @@ switch; five consecutive physical CUDA matrices must remain byte-exact.
 Direct wrapper tests pin the three-term upstream operation order and compare
 NaNs by representation-aware semantics where the oracle produces them. A real
 squared-distance overflow fixture separates finite coordinates by at least
-`1.4e154` and must positively prove tie repair on both index backends. Strict
+`1.4e154` and positively proves tie repair on the UniformGrid backend. The
+Morton BVH rejects that binary32-incompatible coordinate span before query, so
+it is not an overflow tie proof; an ordinary representable candidate-boundary
+fixture proves BVH tie repair instead. Strict
 cutoff tests include equality, partial selection, and negative
 `max_distance`. Resident tests execute terminal counts one/two/three and a
 nonterminal count-three HAG-to-assignment bridge after native,
@@ -1102,6 +1105,28 @@ the otherwise-identical assertion with `pdal:` versus `pdg:`. Ordinary host
 and CUDA matrices retain its byte-exact comparison. No automatic model,
 `count >= 4`, wider Delaunay, `filters.hag_dem`, or complete HAG-family claim
 follows.
+
+D0098 extends the same bounded contract to explicit `count=4`. The combined
+process matrix has 74 host cases and 66 physical CUDA cases. Count-four rows
+cover unique interpolation with a distinct fifth ground candidate on forced
+UniformGrid and MortonBvh, same-XY selection, equality/partial/negative
+`max_distance`, inclusive and outside bounds, large finite values, signed
+zero, subnormal distances, weight overflow, nonfinite XY/Z, one/three/no-ground
+repair, fourth/fifth boundary ties on both backends, UniformGrid squared-
+distance-overflow repair, bounded-grid incompleteness, and explicit count-five
+host ownership. Five consecutive physical CUDA matrices must remain
+byte-exact.
+
+Direct tests preserve the four-term pinned accumulation order and exercise
+terminal counts one through four plus native, insufficient-ground,
+fourth/fifth-tie, and incomplete count-four assignment bridges. Preflight
+budgets 51 bytes per point: three masks/status bytes, four source ids, and four
+binary64 squared distances. B0036 performance-qualifies only the forced,
+data-dependent 1,000,002-point fixture at 1.587001x pinned PDAL; it does not
+authorize automatic selection. Host ASan/UBSan covers 439 registrations and
+physical CUDA Release covers 678, with their documented skips. Memcheck,
+initcheck, racecheck, and synccheck cover the 12-test count-four, masked-index,
+and resident-lifecycle lane.
 
 ## P1.5 descriptor-planned fusion lane
 

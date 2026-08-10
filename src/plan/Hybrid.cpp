@@ -1240,7 +1240,7 @@ bool eligibleHagNnStage(const Json& stage)
     if (stage.contains("count") &&
         (!isUnsignedInteger(stage.at("count")) ||
          stage.at("count").get<std::uint64_t>() < 1U ||
-         stage.at("count").get<std::uint64_t>() > 3U))
+         stage.at("count").get<std::uint64_t>() > 4U))
         return false;
     if (stage.contains("max_distance") &&
         (!stage.at("max_distance").is_number() ||

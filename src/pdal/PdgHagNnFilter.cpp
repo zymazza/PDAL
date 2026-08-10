@@ -70,8 +70,8 @@ double interpolateGround(PointViewPtr ground, const PointIdList& ids,
 } // unnamed namespace
 
 // Exact compatibility wrapper for the pinned filters.hag_nn implementation.
-// The native count-one/two/three lane consumes one planner-owned 2D index and a
-// masked ground reference domain. Every other option shape, and any
+// The native count-one/two/three/four lane consumes one planner-owned 2D index
+// and a masked ground reference domain. Every other option shape, and any
 // data-dependent nearest-distance ambiguity, executes the original ordered
 // host algorithm.
 class PdgHagNnFilter final : public Filter
@@ -212,7 +212,7 @@ private:
 #if PDG_HAS_CUDA
         NvtxRange range("pdg::filters.hag_nn");
 #endif
-        const bool eligible = m_count >= 1U && m_count <= 3U;
+        const bool eligible = m_count >= 1U && m_count <= 4U;
         const pdg::HagNnProgram program{static_cast<std::uint32_t>(m_count),
                                         m_maximumDistance, m_allowExtrapolation,
                                         m_groundClass};

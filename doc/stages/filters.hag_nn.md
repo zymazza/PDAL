@@ -110,29 +110,31 @@ or {ref}`filters.smrf` to label ground returns, as shown
 ## PDG compatibility and acceleration
 
 PDG preserves the pinned PDAL behavior and diagnostics for every option form.
-Exact CUDA paths are available for whole-view `count=1`, `count=2`, and
-`count=3` execution with finite binary64 coordinates, an unsigned-byte
+Exact CUDA paths are available for whole-view counts one through four with
+finite binary64 coordinates, an unsigned-byte
 `Classification` column, enough ground references, and a provably ordered
 nearest-ground result. They query the planner-owned two-dimensional spatial
 index; they do not build a private index. Ground points retain exact positive
 zero. Count one uses precise binary64 subtraction in the same order as PDAL;
-counts two and three preserve the pinned ordered inverse-squared-distance
+counts two through four preserve the pinned ordered inverse-squared-distance
 interpolation, strict `max_distance` cutoff, and inclusive ground bounds used
 when extrapolation is disabled.
 
 Equal-distance candidate-boundary ties, an incomplete bounded grid query,
-nonfinite XY, no ground points, count-two/count-three nonfinite Z or too few
-ground references, `count >= 4`, unsupported options, and an unavailable CUDA
+nonfinite XY, no ground points, count-two-through-four nonfinite Z or too few
+ground references, `count >= 5`, unsupported options, and an unavailable CUDA
 device retain the original host behavior. For a planner-selected resident
 pipeline, a repaired host HAG column can be republished for an adjacent
 point-program bridge. A following three-dimensional neighborhood stage rebuilds
 the shared index instead of reusing the HAG two-dimensional index.
 
-These lanes remain host-selected by default. On the controlled 1,000,002-point
-fixtures recorded in B0032, B0033, and B0035, the exact complete pipelines
+These GPU-native lanes remain host-selected by default. On the controlled
+1,000,002-point fixtures recorded in B0032, B0033, B0035, and B0036, the exact
+complete pipelines
 measured 1.513x pinned PDAL for count one, 1.493x for count two, and 1.483x for
-count three. Those data-dependent results do not establish automatic placement
-or complete the broader HAG family.
+count three, and 1.587x for count four. Those forced measurements
+performance-qualify only the named fixtures; the data-dependent proof gate does
+not establish automatic selection or complete the broader HAG family.
 
 ## Options
 

@@ -961,7 +961,7 @@ TEST(HybridPipeline, GatesCountOneHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":5}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -995,7 +995,7 @@ TEST(HybridPipeline, GatesCountTwoHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":5}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -1029,7 +1029,41 @@ TEST(HybridPipeline, GatesCountThreeHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":5}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridHagNnStage), 0U);
+    }
+}
+
+TEST(HybridPipeline, GatesCountFourHagNnReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.hag_nn","count":4,"class":9,
+       "max_distance":17.5,"allow_extrapolation":false},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridHagNnStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridHagNnStage), 1U);
+    EXPECT_NE(enabled.json.find("\"pdg_region_neighbors\":4"),
+              std::string::npos);
+    EXPECT_NE(enabled.json.find("\"pdg_region_dimensions\":2"),
+              std::string::npos);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":5}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })

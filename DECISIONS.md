@@ -4769,3 +4769,66 @@ their historical text.
   automatic model. HAG-NN counts four and greater, Delaunay counts four and
   greater/default ten, `filters.hag_dem`, the remaining P3 catalog, and the
   phase exit remain open.
+
+## D0098 — Extend exact shared-index HAG interpolation to count four
+
+- Date: 2026-08-10
+- Status: accepted as a GPU-native and forced-fixture performance-qualified
+  `filters.hag_nn,count=4` slice; rejected as automatically selected, a claim
+  about ordinary-data speedup, `count >= 5` admission, complete HAG-family
+  coverage, or P3 exit.
+- Context: the pinned wider HAG-NN branch uses the same ordered inverse-
+  squared-distance recurrence for any requested count. D0097 stopped at three
+  only because its admission, scratch budget, and exact evidence were bounded
+  there. Count four adds one id, one binary64 squared distance, one ordered
+  arithmetic term, and a fifth-candidate proof; it does not introduce a new
+  index or algorithm.
+- Decision: admit explicit counts one through four under the existing option,
+  finite-coordinate, ground-cardinality, and whole-view envelope. The
+  planner-owned masked two-dimensional index remains the only spatial index.
+  Count-four preflight budgets 51 bytes per point: source mask, ground mask,
+  status, four 32-bit ids, and four binary64 squared distances. Count five and
+  wider remain pinned-host owned.
+- Decision: preserve the pinned four-term loop order, strict squared
+  `max_distance` cutoff including negative inputs, inclusive no-extrapolation
+  bounds, same-XY branch, positive-zero ground rows, and exact translation-unit
+  arithmetic flags. A distinct fifth reference is queried to prove that the
+  selected fourth candidate is unique. Fourth/fifth or internal ties,
+  incomplete bounded-grid search, nonfinite Z, or fewer than four grounds run
+  the original host filter before publication. Native and repaired HAG columns
+  may feed the existing adjacent point-program bridge.
+- Decision: correct D0097's over-broad overflow-backend wording. Finite values
+  separated by about `1.4e154` prove binary64 squared-distance overflow and tie
+  repair only through UniformGrid. MortonBvh rejects that span at its binary32
+  coordinate-frame admission before issuing a query, so it is not a BVH tie
+  proof. A representable third/fourth or fourth/fifth boundary fixture remains
+  the positive BVH tie proof. No correctness behavior changes with this
+  evidence correction.
+- Evidence: the combined matrix contains 74 host and 66 physical CUDA cases.
+  Both forced backends execute a successful count-four query with five
+  distinctly ordered ground references and prove fourth/fifth boundary repair;
+  UniformGrid separately proves true squared-distance-overflow repair. The
+  matrix also covers same XY, cutoff equality/partial/negative cases, inclusive
+  bounds, disabled extrapolation, large finite and signed-zero/subnormal/weight-
+  overflow arithmetic, nonfinite XY/Z, one/three/no-ground fallback, incomplete
+  grid search, exact diagnostics, and count-five host ownership. Five
+  consecutive current-code CUDA matrices are byte-exact.
+- Evidence: focused units execute terminal counts one through four and native,
+  insufficient-ground, tied-fifth, and incomplete count-four assignment
+  bridges. Host ASan/UBSan passes 438 tests plus one expected corpus skip in
+  439 registrations. Physical SM-89 CUDA Release passes 669 tests plus nine
+  documented corpus/placement skips in 678 registrations. Memcheck, initcheck,
+  racecheck, and synccheck are clean over the 12-test count-four, masked-index,
+  and resident-lifecycle lane.
+- Evidence: B0036 measures the exact complete forced pipeline on the controlled
+  1,000,002-point fixture at 0.975764572 s pinned PDAL versus 0.614848287 s PDG,
+  or 1.587001x. Its 18-launch profile identifies masked `knnGatherKernel` as
+  the limiter at 3.06 ms, 72.35% compute throughput, 81.58% memory throughput,
+  64 registers per thread, and 50.01% achieved occupancy. The exact four-term
+  `hagNnKernel` takes 73.63 microseconds and is memory-bound.
+- Consequences: count four is functionally supported, GPU-native inside its
+  proof envelope, and performance-qualified only for the named forced fixture.
+  It is not automatically selected. Per the post-D0098 reprioritization, no
+  count-five or other new stage port begins before the implemented catalog is
+  audited under those four independent categories and the next work is chosen
+  from an end-to-end pipeline profile.

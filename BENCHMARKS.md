@@ -2514,3 +2514,88 @@ insufficient ground references, and device/index refusal retain pinned host
 behavior. This result admits no automatic placement model, HAG-NN
 `count >= 4`, wider/default HAG Delaunay, complete HAG-family claim, or P3
 exit.
+
+## B0036 — Exact count-four HAG-NN interpolation on the shared 2D index
+
+- Recorded: 2026-08-10 16:11:05 UTC.
+- Source state: branch `p3-skewness-resident`, parent
+  `32b0539ebc5a1ebce7b1a52f1d8cec18ad2bbf7a`; measured from the D0098 dirty
+  working tree with digest
+  `a2f5010e9b55f3536c5dd9912b992e21f612470c966cd5b60cbaef994aa5eeba`.
+  Pinned upstream is `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM,
+  NVMe/ext4, Linux 7.1.3, `powersave` governor; NVIDIA GeForce RTX 4090
+  (24,564 MiB), driver 610.43.03, CUDA 13.3.73, SM 89; Release GCC/nvcc,
+  `-O3 -DNDEBUG`, exact mode.
+- Input: deterministic LAS 1.4 point format 7, 1,000,002 points, 40,000,701
+  bytes, SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  The fixture recipe `bench/pipelines/hag_nn_count4_fixture.json` has SHA-256
+  `838d0b3971f79162ddd51e18dcb667bc57bcff7a981a189a0b7407b52ccf7fa2`.
+  Ground points occupy `Y == 0`; the `Y / 5` X offset makes the first four
+  references and fourth/fifth candidate boundary unique.
+- Pipeline: reader -> `filters.hag_nn,count=4` -> LAS writer with
+  `extra_dims=all`. Template SHA-256 is
+  `33efd621047e0e532c9abca37aa16633f0b8c2842a9f30bb18117b2f1a81e677`;
+  materialized pipeline SHA-256 is
+  `dff38e1365d2590f0987e3be94b35d8e672065cdaae0e952076bcaa74aa07441`.
+- Protocol: one warmup per executable, three measured samples each,
+  alternating oracle/candidate order, warm page cache without explicit
+  eviction. Candidate mode is `hybrid-cuda` with CUDA hybrid execution
+  required; the timer covers the equivalent complete processes.
+
+```sh
+python3 scripts/pdg/benchmark_translate.py \
+  --oracle build/pdg-cuda-release/bin/pdal \
+  --candidate build/pdg-cuda-release/bin/pdg \
+  --input build/bench-data/hag-nn-count4-unique-grid-1m.las \
+  --pipeline bench/pipelines/hag_nn_count4.json \
+  --input-label hag-nn-count4-unique-grid-1000002 \
+  --work-dir build/benchmarks/work-hag-nn-count4 \
+  --report build/benchmarks/hag-nn-count4-hybrid-1m.json \
+  --candidate-mode hybrid-cuda --warmups 1 --runs 3 \
+  --frozen-time-library build/pdg-cuda-release/lib/libpdg_frozen_time.so
+```
+
+| Executable | Median | Min-max | p5-p95 | M points/s |
+| --- | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 0.975764572 s | 0.971668118-0.989212047 s | 0.972077763-0.987867300 s | 1.024839 |
+| Forced exact PDG | 0.614848287 s | 0.613306274-0.636218973 s | 0.613460475-0.634081904 s | 1.626421 |
+
+Median speedup is **1.587001x**. Every measured output is 48,000,909 bytes
+with SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`;
+the output manifest SHA-256 is
+`26c6d541985158522b3e2683680287a53ba0096de6139177cf006b017aa51bba`.
+The raw report SHA-256 is
+`cb8f378011fb27a50cba5bf2a415ee156ab460e993d066f3d5412e4e59d515a7`.
+
+Nsight Compute command:
+
+```sh
+PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+PDG_REQUIRE_CUDA_HYBRID=1 \
+ncu --set basic --target-processes all --force-overwrite \
+  -o build/profiles/hag-nn-count4-1m \
+  build/pdg-cuda-release/bin/pdg pipeline \
+  build/profiles/hag-nn-count4-1m-pipeline.json
+```
+
+The 18-launch report identifies masked `knnGatherKernel` as the limiter:
+3.06 ms, 72.35% compute throughput, 81.58% memory throughput, 2.51% DRAM
+throughput, 64 registers per thread, 50.01% achieved versus 66.67%
+theoretical occupancy, 15,626 blocks, and 7.63 waves per SM. The exact
+`hagNnKernel` takes 73.63 microseconds, reaches 63.12% compute and 78.77%
+memory/DRAM throughput, uses 30 registers per thread, and reaches 85.64%
+achieved versus 100% theoretical occupancy. The report SHA-256 is
+`9fdd399a7239ca0eaf8de6ea21d2656bb6e116664a4f6d62050b0f0e7a275d1a`;
+its materialized pipeline SHA-256 is
+`391692e601221e23a1620fd9f0fd540651aa3c41803c7d1c7744cc8792bb1c4d`.
+
+Classification: GPU-native and performance-qualified only for this positive
+forced, data-dependent fixture. The fixture has a unique selected quartet and
+a distinct fifth ground reference. Ordinary data can trigger exact
+tie/incomplete repair; nonfinite values, insufficient ground references, and
+device/index refusal retain pinned host behavior. No automatically selected
+model, ordinary-data speedup, HAG-NN `count >= 5`, wider/default HAG Delaunay,
+complete HAG-family claim, or P3 exit follows.

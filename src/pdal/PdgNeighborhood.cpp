@@ -1913,7 +1913,7 @@ bool tryCudaHagNnColumn(PointView& view, const pdg::HagNnProgram& program,
         if (region.id != 0U && region.last)
             ResidentPointViewAccess::clear(view);
     };
-    if (neighbors < 1U || neighbors > 3U ||
+    if (neighbors < 1U || neighbors > 4U ||
         region.maximumNeighbors < neighbors || region.maximumNeighbors > 64U ||
         view.empty())
     {

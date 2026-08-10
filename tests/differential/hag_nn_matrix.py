@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact process matrix for the bounded filters.hag_nn count-one/two/three lanes."""
+"""Exact process matrix for the bounded filters.hag_nn count-one through four lanes."""
 
 from __future__ import annotations
 
@@ -136,6 +136,57 @@ CASES = (
     Case("count-three-no-ground-diagnostic", "no-ground", {
         "type": "filters.hag_nn", "count": 3,
     }, verbose=True, cuda_required=False),
+    Case("count-four-interpolation", "count-four-interpolation", {
+        "type": "filters.hag_nn", "count": 4, "max_distance": 100.0,
+        "allow_extrapolation": True,
+    }),
+    Case("count-four-uniform-grid-unique", "count-four-unique", {
+        "type": "filters.hag_nn", "count": 4,
+    }, backend="grid", cuda_required=True),
+    Case("count-four-bvh-unique", "count-four-unique", {
+        "type": "filters.hag_nn", "count": 4,
+    }, backend="bvh", cuda_required=True),
+    Case("count-four-same-xy", "same-xy-count-four", {
+        "type": "filters.hag_nn", "count": 4,
+    }),
+    Case("count-four-max-distance-equality", "count-four-boundary", {
+        "type": "filters.hag_nn", "count": 4,
+        "max_distance": 4.0,
+    }),
+    Case("count-four-max-distance-partial-cutoff", "count-four-boundary", {
+        "type": "filters.hag_nn", "count": 4,
+        "max_distance": 2.5,
+    }),
+    Case("count-four-negative-max-distance", "count-four-boundary", {
+        "type": "filters.hag_nn", "count": 4,
+        "max_distance": -4.0,
+    }),
+    Case("count-four-no-extrapolation", "count-four-outside", {
+        "type": "filters.hag_nn", "count": 4,
+        "allow_extrapolation": False,
+    }),
+    Case("count-four-large-finite-coordinates", "count-four-large-finite", {
+        "type": "filters.hag_nn", "count": 4,
+    }),
+    Case("count-four-underflow", "count-four-underflow", {
+        "type": "filters.hag_nn", "count": 4,
+    }),
+    Case("count-four-signed-zero", "count-four-signed-zero", {
+        "type": "filters.hag_nn", "count": 4,
+    }),
+    Case("count-four-inclusive-ground-bounds", "count-four-bounds-edge", {
+        "type": "filters.hag_nn", "count": 4,
+        "allow_extrapolation": False,
+    }),
+    Case("count-four-insufficient-one-ground", "one-ground", {
+        "type": "filters.hag_nn", "count": 4,
+    }, cuda_required=False, proof="insufficient"),
+    Case("count-four-insufficient-three-grounds", "three-grounds", {
+        "type": "filters.hag_nn", "count": 4,
+    }, cuda_required=False, proof="insufficient"),
+    Case("count-four-no-ground-diagnostic", "no-ground", {
+        "type": "filters.hag_nn", "count": 4,
+    }, verbose=True, cuda_required=False),
     Case("count-two-nonfinite-z-host-repair", "nonfinite-z", {
         "type": "filters.hag_nn", "count": 2,
     }, cuda_required=False, proof="nonfinite-z"),
@@ -144,6 +195,12 @@ CASES = (
     }, cuda_required=False, proof="nonfinite-z"),
     Case("count-three-nonfinite-xy-host-repair", "nonfinite-xy", {
         "type": "filters.hag_nn", "count": 3,
+    }, cuda_required=False),
+    Case("count-four-nonfinite-z-host-repair", "count-four-nonfinite-z", {
+        "type": "filters.hag_nn", "count": 4,
+    }, cuda_required=False, proof="nonfinite-z"),
+    Case("count-four-nonfinite-xy-host-repair", "nonfinite-xy", {
+        "type": "filters.hag_nn", "count": 4,
     }, cuda_required=False),
     Case("count-two-tie-host-repair", "tie", {
         "type": "filters.hag_nn", "count": 2,
@@ -157,9 +214,18 @@ CASES = (
     Case("count-three-distance-overflow-uniform-grid", "distance-overflow", {
         "type": "filters.hag_nn", "count": 3,
     }, backend="grid", cuda_required=False, proof="tie"),
-    Case("count-three-distance-overflow-morton-bvh", "distance-overflow", {
-        "type": "filters.hag_nn", "count": 3,
-    }, backend="bvh", cuda_required=False, proof="tie"),
+    Case("count-four-fourth-fifth-boundary-tie-uniform-grid",
+         "fourth-fifth-boundary-tie", {
+             "type": "filters.hag_nn", "count": 4,
+         }, backend="grid", cuda_required=False, proof="tie"),
+    Case("count-four-fourth-fifth-boundary-tie-morton-bvh",
+         "fourth-fifth-boundary-tie", {
+             "type": "filters.hag_nn", "count": 4,
+         }, backend="bvh", cuda_required=False, proof="tie"),
+    Case("count-four-distance-overflow-uniform-grid",
+         "count-four-distance-overflow", {
+             "type": "filters.hag_nn", "count": 4,
+         }, backend="grid", cuda_required=False, proof="tie"),
     Case("count-two-boundary-tie-uniform-grid", "boundary-tie", {
         "type": "filters.hag_nn", "count": 2,
     }, backend="grid", cuda_required=False, proof="tie"),
@@ -172,8 +238,11 @@ CASES = (
     Case("count-three-incomplete-grid", "count-three-incomplete", {
         "type": "filters.hag_nn", "count": 3,
     }, backend="grid", cuda_required=False, proof="incomplete"),
-    Case("count-four-host-fallback", "count-three-interpolation", {
+    Case("count-four-incomplete-grid", "count-four-incomplete", {
         "type": "filters.hag_nn", "count": 4,
+    }, backend="grid", cuda_required=False, proof="incomplete"),
+    Case("count-five-host-fallback", "count-four-interpolation", {
+        "type": "filters.hag_nn", "count": 5,
     }, hybrid=False, cuda=False),
     Case("where-fallback", "unique", {
         "type": "filters.hag_nn", "where": "Classification != 2",
@@ -216,12 +285,19 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
     if kind == "same-xy-count-three":
         return [(0.0, 0.0, 10.0, 2), (0.0, 0.0, 14.0, 1),
                 (2.0, 0.0, 18.0, 2), (4.0, 0.0, 20.0, 2)]
+    if kind == "same-xy-count-four":
+        return [(0.0, 0.0, 10.0, 2), (0.0, 0.0, 14.0, 1),
+                (2.0, 0.0, 18.0, 2), (4.0, 0.0, 20.0, 2),
+                (7.0, 0.0, 24.0, 2)]
     if kind == "one-ground":
         return [(0.0, 0.0, 10.0, 2), (1.0, 0.0, 17.0, 1),
                 (100.0, 100.0, 21.0, 1)]
     if kind == "two-grounds":
         return [(0.0, 0.0, 10.0, 2), (2.0, 0.0, 12.0, 2),
                 (10.0, 0.0, 17.0, 1)]
+    if kind == "three-grounds":
+        return [(0.0, 0.0, 10.0, 2), (2.0, 0.0, 12.0, 2),
+                (5.0, 0.0, 14.0, 2), (10.0, 0.0, 17.0, 1)]
     if kind == "all-ground":
         return [(0.0, 0.0, 10.0, 2), (1.0, 0.0, 17.0, 2)]
     if kind == "count-three-unique":
@@ -230,22 +306,51 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
     if kind == "count-three-interpolation":
         return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
                 (8.0, 0.0, 14.0, 2), (3.0, 0.0, 100.0, 1)]
+    if kind == "count-four-unique":
+        return [(0.0, 0.0, 10.0, 2), (1.0, 0.0, 18.0, 2),
+                (3.0, 0.0, 14.0, 2), (7.0, 0.0, 22.0, 2),
+                (11.0, 0.0, 26.0, 2),
+                (1.4, 0.0, 30.0, 1)]
+    if kind == "count-four-interpolation":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
+                (8.0, 0.0, 14.0, 2), (12.0, 0.0, 22.0, 2),
+                (3.0, 0.0, 100.0, 1)]
     if kind == "count-three-boundary":
         return [(1.0, 0.0, 10.0, 2), (2.0, 0.0, 18.0, 2),
                 (3.0, 0.0, 14.0, 2), (0.0, 0.0, 30.0, 1)]
+    if kind == "count-four-boundary":
+        return [(1.0, 0.0, 10.0, 2), (2.0, 0.0, 18.0, 2),
+                (3.0, 0.0, 14.0, 2), (4.0, 0.0, 22.0, 2),
+                (0.0, 0.0, 30.0, 1)]
     if kind == "count-three-bounds-edge":
         return [(0.0, 0.0, 10.0, 2), (5.0, 4.0, 30.0, 2),
                 (0.0, 2.0, 100.0, 1), (2.0, 0.0, 20.0, 2)]
+    if kind == "count-four-bounds-edge":
+        return [(0.0, 0.0, 10.0, 2), (5.0, 4.0, 30.0, 2),
+                (0.0, 4.0, 18.0, 2), (2.0, 0.0, 20.0, 2),
+                (0.0, 1.0, 100.0, 1)]
     if kind == "count-three-outside":
         return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
                 (8.0, 0.0, 14.0, 2), (100.0, 0.0, 120.0, 1)]
+    if kind == "count-four-outside":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
+                (8.0, 0.0, 14.0, 2), (12.0, 0.0, 22.0, 2),
+                (100.0, 0.0, 120.0, 1)]
     if kind == "count-three-nonfinite-z":
         return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
                 (8.0, 0.0, float("nan"), 2), (6.0, 0.0, 30.0, 1)]
+    if kind == "count-four-nonfinite-z":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
+                (8.0, 0.0, 18.0, 2),
+                (12.0, 0.0, float("nan"), 2), (6.0, 0.0, 30.0, 1)]
     if kind == "third-fourth-boundary-tie":
         return [(1.0, 0.0, 10.0, 2), (0.0, 1.0, 14.0, 2),
                 (-1.0, 0.0, 18.0, 2), (0.0, -1.0, 22.0, 2),
                 (0.0, 0.0, 30.0, 1)]
+    if kind == "fourth-fifth-boundary-tie":
+        return [(1.0, 0.0, 10.0, 2), (2.0, 0.0, 14.0, 2),
+                (3.0, 0.0, 18.0, 2), (4.0, 0.0, 22.0, 2),
+                (-4.0, 0.0, 26.0, 2), (0.0, 0.0, 30.0, 1)]
     if kind == "tie":
         return [(0.0, 0.0, 10.0, 2), (2.0, 0.0, 20.0, 2),
                 (1.0, 0.0, 100.0, 1)]
@@ -258,20 +363,42 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
     if kind == "count-three-incomplete":
         return [(0.0, 0.0, 20.0, 1), (5001.0, 0.0, 10.0, 2),
                 (5002.0, 0.0, 11.0, 2), (5003.0, 0.0, 12.0, 2)]
+    if kind == "count-four-incomplete":
+        return [(0.0, 0.0, 20.0, 1), (5001.0, 0.0, 10.0, 2),
+                (5002.0, 0.0, 11.0, 2), (5003.0, 0.0, 12.0, 2),
+                (5004.0, 0.0, 13.0, 2)]
     if kind == "count-three-large-finite":
         return [(8.0e153, 8.0e153, 10.0, 2), (1.0e154, 8.0e153, 14.0, 2),
                 (8.0e153, 1.0e154, 18.0, 2),
+                (8.4e153, 8.6e153, 30.0, 1)]
+    if kind == "count-four-large-finite":
+        return [(8.0e153, 8.0e153, 10.0, 2),
+                (1.0e154, 8.0e153, 14.0, 2),
+                (8.0e153, 1.0e154, 18.0, 2),
+                (1.0e154, 1.0e154, 22.0, 2),
                 (8.4e153, 8.6e153, 30.0, 1)]
     if kind == "distance-overflow":
         return [(1.4e154, 0.0, 10.0, 2), (1.5e154, 0.0, 14.0, 2),
                 (1.6e154, 0.0, 18.0, 2), (1.7e154, 0.0, 22.0, 2),
                 (0.0, 0.0, 30.0, 1)]
+    if kind == "count-four-distance-overflow":
+        return [(1.4e154, 0.0, 10.0, 2), (1.5e154, 0.0, 14.0, 2),
+                (1.6e154, 0.0, 18.0, 2), (1.7e154, 0.0, 22.0, 2),
+                (1.8e154, 0.0, 26.0, 2), (0.0, 0.0, 30.0, 1)]
     if kind == "count-three-underflow":
         return [(1.0e-160, 0.0, 10.0, 2), (2.0e-160, 0.0, 14.0, 2),
                 (4.0e-160, 0.0, 18.0, 2), (0.0, 0.0, 30.0, 1)]
+    if kind == "count-four-underflow":
+        return [(1.0e-160, 0.0, 10.0, 2), (2.0e-160, 0.0, 14.0, 2),
+                (4.0e-160, 0.0, 18.0, 2), (8.0e-160, 0.0, 22.0, 2),
+                (0.0, 0.0, 30.0, 1)]
     if kind == "count-three-signed-zero":
         return [(-0.0, 0.0, 10.0, 2), (5.0, -0.0, 14.0, 2),
                 (0.0, 3.0, 18.0, 2), (1.0, 0.5, 30.0, 1)]
+    if kind == "count-four-signed-zero":
+        return [(-0.0, 0.0, 10.0, 2), (5.0, -0.0, 14.0, 2),
+                (0.0, 3.0, 18.0, 2), (7.0, 2.0, 22.0, 2),
+                (1.0, 0.5, 30.0, 1)]
     if kind == "max-boundary":
         return [(0.0, 0.0, 10.0, 2), (5.0, 0.0, 30.0, 2),
                 (2.0, 0.0, 100.0, 1)]
