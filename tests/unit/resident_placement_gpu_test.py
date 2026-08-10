@@ -802,6 +802,58 @@ def main():
             assert direct_execution["index_builds"]["observed"] == 1, (
                 direct_execution)
 
+            # Admission and atomic publication fail before data execution.
+            # An existing output remains untouched and no per-process
+            # temporary is left behind.
+            direct_digest = sha256(direct_output)
+            existing = run([
+                str(args.pdg), "resident", str(direct_pipeline),
+            ], direct_environment)
+            assert existing.returncode != 0, existing
+            assert "required direct resident LAS output path was not used" in (
+                existing.stderr), existing.stderr
+            assert sha256(direct_output) == direct_digest
+            assert not list(resident.glob(
+                "candidate-direct.las.pdg-resident-output-*")), resident
+
+            serialized_output = resident / "candidate-serialized-write.las"
+            serialized_pipeline = resident / "candidate-serialized-write.json"
+            serialized_pipeline.write_text(json.dumps({"pipeline": [
+                {"type": "readers.las", "filename": str(large_input)},
+                {"type": "filters.lof", "minpts": 10},
+                {"type": "filters.assign", "value": [
+                    ("UserData = 1 WHERE LocalOutlierFactor >= 1.2"),
+                    "Classification = 7",
+                ]},
+                {"type": "writers.las", "filename": str(serialized_output)},
+            ]}), encoding="utf-8")
+            serialized = run([
+                str(args.pdg), "resident", str(serialized_pipeline),
+            ], direct_environment)
+            assert serialized.returncode != 0, serialized
+            assert "required direct resident LAS output path was not used" in (
+                serialized.stderr), serialized.stderr
+            assert not serialized_output.exists()
+
+            option_output = resident / "candidate-writer-option.las"
+            option_pipeline = resident / "candidate-writer-option.json"
+            option_pipeline.write_text(json.dumps({"pipeline": [
+                {"type": "readers.las", "filename": str(large_input)},
+                {"type": "filters.lof", "minpts": 10},
+                {"type": "filters.assign",
+                 "value": ("UserData = 1 WHERE "
+                           "LocalOutlierFactor >= 1.2")},
+                {"type": "writers.las", "filename": str(option_output),
+                 "extra_dims": "all"},
+            ]}), encoding="utf-8")
+            option = run([
+                str(args.pdg), "resident", str(option_pipeline),
+            ], direct_environment)
+            assert option.returncode != 0, option
+            assert "required direct resident LAS output path was not used" in (
+                option.stderr), option.stderr
+            assert not option_output.exists()
+
             print(json.dumps({
                 "v3": {
                     "point_count": point_count,

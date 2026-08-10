@@ -2,6 +2,7 @@
 """Process smoke for the explicit resident command and stats boundary."""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -101,6 +102,73 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert plain_output.read_bytes() == oracle_output.read_bytes()
     assert plain.stdout == candidate.stdout == ""
     assert plain.stderr == candidate.stderr == oracle.stderr
+
+    # The experimental endpoint never promotes a small or empty graph merely
+    # because its output shape is supported. Placement remains authoritative,
+    # and the ordinary writer must stay byte-exact.
+    experimental_dir = root / "experimental-small"
+    experimental_dir.mkdir()
+    experimental_output = experimental_dir / "out.las"
+    experimental_stats = experimental_dir / "stats.json"
+    experimental_environment = os.environ.copy()
+    experimental_environment[
+        "PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
+    experimental = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(experimental_dir / "pipeline.json",
+                      experimental_output)),
+         "--stats", str(experimental_stats)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=experimental_environment,
+    )
+    assert experimental.returncode == 0, experimental.stderr
+    assert experimental_output.read_bytes() == oracle_output.read_bytes()
+    experimental_report = json.loads(
+        experimental_stats.read_text(encoding="utf-8"))
+    assert experimental_report["execution"]["direct_las_output"] is False
+
+    empty_input = INPUT.parent / "no-points.las"
+    assert empty_input.is_file(), empty_input
+    empty_candidate = experimental_dir / "empty.las"
+    empty_oracle = oracle_dir / "empty.las"
+    empty_stats = experimental_dir / "empty-stats.json"
+    empty = subprocess.run(
+        [str(PDG), "resident",
+         str(pipeline(experimental_dir / "empty.json", empty_candidate,
+                      source=empty_input)),
+         "--stats", str(empty_stats)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=experimental_environment,
+    )
+    empty_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(pipeline(oracle_dir / "empty.json", empty_oracle,
+                      source=empty_input))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert empty.returncode == empty_reference.returncode == 0, (
+        empty.stderr,
+        empty_reference.stderr,
+    )
+    assert empty.stdout == empty_reference.stdout
+    assert empty.stderr == empty_reference.stderr
+    empty_candidate_bytes = empty_candidate.read_bytes()
+    empty_oracle_bytes = empty_oracle.read_bytes()
+    assert empty_candidate_bytes == empty_oracle_bytes, (
+        len(empty_candidate_bytes),
+        len(empty_oracle_bytes),
+        [(index, left, right) for index, (left, right) in enumerate(
+         zip(empty_candidate_bytes, empty_oracle_bytes)) if left != right][
+             :16],
+    )
+    empty_report = json.loads(empty_stats.read_text(encoding="utf-8"))
+    assert empty_report["execution"]["direct_las_output"] is False
 
     # Stats are a separate artifact. Reject both lexical and symlink-equivalent
     # aliases before the pipeline can create or replace its point output.

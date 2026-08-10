@@ -433,7 +433,7 @@ TEST(LasDefaultTranslation, ConvertsAllSupportedFormatsToPdalDefaults)
 TEST(LasDefaultTranslation, EmptyCloudHasCanonicalZeroBounds)
 {
     const auto bytes = syntheticLasPoints(7, 0);
-    const auto output = pdg::las::translateDefault(
+    auto output = pdg::las::translateDefault(
         pdg::las::FileView(bytes), {1, 2024, pdg::las::oracleSoftwareId()});
     ASSERT_EQ(output.size(), 375U);
     const pdg::las::FileView translated(output);
@@ -444,6 +444,7 @@ TEST(LasDefaultTranslation, EmptyCloudHasCanonicalZeroBounds)
               (std::array<double, 3>{0.0, 0.0, 0.0}));
     EXPECT_EQ(translated.header().pointsByReturn,
               (std::array<std::uint64_t, 15>{}));
+    EXPECT_NO_THROW(pdg::las::overlayDefaultUserData(output, {}));
 }
 
 TEST(LasDefaultTranslation, CallerOwnedOutputMatchesVectorApiExactly)

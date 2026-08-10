@@ -1233,7 +1233,7 @@ int runResidentPipeline(int argc, char** argv)
                 rewrite.preflightReason =
                     "placement selected no executable resident region";
 
-            pdal::PipelineManager manager(ResidentTilePoints);
+            pdal::PipelineManager manager;
             // Stage diagnostics are part of the byte-exact contract, and
             // upstream's log leader names the pdal pipeline application. A
             // resident-selected execution must reproduce a warning-emitting
@@ -1275,7 +1275,7 @@ int runResidentPipeline(int argc, char** argv)
             else
             {
                 const pdal::PipelineManager::ExecResult execution =
-                    manager.execute(pdal::ExecMode::Standard);
+                    manager.execute(pdal::ExecMode::PreferStream);
                 if (execution.m_mode == pdal::ExecMode::None)
                     throw pdal::pdal_error("Couldn't run resident pipeline.");
             }
