@@ -160,13 +160,26 @@ unknown. LOF measures 0.000547915/0.509743845/2.901305423/0.000002499 seconds;
 2.294764896 seconds (79.09% of its resident interval) is already-known exact
 host repair. Reader/table work is material but not dominant in either path.
 
-The single next smallest task is B0048: split nndistance's resident interval
-before proposing a fix. Add stats-only nested attribution for planner-owned
-index configuration/build, nndistance query/projection, the adjacent point-
-program bridge, and upload/spill drill-downs; reuse the same counters for LOF
-where possible. Capture the same exact 4M pair. Proceed only if a reusable
-subphase explains a material complete-pipeline ceiling. Do not optimize the
-reader, publisher, nndistance kernel, widen selection, or resume ports first.
+B0048 is complete at `3af936e2e`. Its stats-only host-call spans split the
+resident interval without adding a synchronization. Clean exact 4M
+nndistance measures 0.121900349 seconds index configuration, 0.008554448
+seconds index-build call wall, 2.233622069 seconds neighborhood
+query/projection, 0.035821079 seconds adjacent assignment bridge, and
+0.106845283 seconds residual inside the 2.506743228-second resident interval.
+The broad query span is 89.10% of resident wall and has zero repair rows. LOF
+shows the same small index/bridge costs; 2.279198769 seconds of its
+2.597038882-second broad query span is already-required exact repair. The
+index, bridge, reader, and publisher are rejected as next targets.
+
+The single next smallest task is B0049: split nndistance's broad query call
+before proposing a fix. Add stats-only attribution for output-column
+materialization/allocation, kernel submission, each result/status transfer
+call, explicit stream wait, status scan/repair, and PointView publication.
+Use CUDA events or retained profile evidence to distinguish queued device work
+without adding a synchronization. Hypothesis, not evidence: the pageable
+`std::vector<uint8_t>` status destination may make its nominally async D2H
+call absorb queued work. Measure that exact boundary before prototyping pinned
+status storage. Do not optimize, widen selection, or resume ports first.
 
 ## Execution status — 2026-08-09
 

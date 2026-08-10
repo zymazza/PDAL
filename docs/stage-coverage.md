@@ -68,7 +68,7 @@ and the production-default-off P1.5 placement model do not add to that count.
 | --- | --- | --- | --- | --- |
 | Pure `readers.las` / `writers.las` format 0–3 and 6–8 translation | Yes | Device translation exists, but the option-free pure-translation path is mapped host | Yes for the mapped-host endpoints in B0001–B0002; no standalone CUDA qualification | No |
 | Direct LAS endpoints inside an eligible compute-heavy fused point-program region | Yes | Yes | Yes, B0005: 18.835x for the accepted fused envelope | Yes, only when the complete compute/work/format selector envelope matches |
-| Direct LAS publication after one resident `UserData`-writing region | Yes in the bounded default LAS/order/cardinality-preserving envelope | The resident filters are GPU-native; canonical translation and final `UserData` overlay are host work | Yes for the named 4M `LOF -> assign` envelope: B0041 is 1.134x its ordinary resident control/9.608x PDAL; B0042's public-command proof is 9.510x; clean option-free B0043 is 9.597x PDAL. B0045 qualifies the named 4M `nndistance(k=10) -> assign` direct endpoint at 5.302x and its clean option-free path at 5.229x. B0046 attributes only 51–52 milliseconds to canonical publication. B0047 places only 0.50–0.51 seconds in reader/table work and 2.52–2.90 seconds in the resident interval, so neither publisher nor reader is the next optimization. B0044's coplanar/normal results remain positive one-shot diagnostics only | Yes only for B0043's exact explicit LOF/default-LAS and B0045's exact explicit nndistance/default-LAS public shapes when the measured resident placement, input/output, device/profile, and preflight gates accept; other direct-publication shapes remain explicit |
+| Direct LAS publication after one resident `UserData`-writing region | Yes in the bounded default LAS/order/cardinality-preserving envelope | The resident filters are GPU-native; canonical translation and final `UserData` overlay are host work | Yes for the named 4M `LOF -> assign` envelope: B0041 is 1.134x its ordinary resident control/9.608x PDAL; B0042's public-command proof is 9.510x; clean option-free B0043 is 9.597x PDAL. B0045 qualifies the named 4M `nndistance(k=10) -> assign` direct endpoint at 5.302x and its clean option-free path at 5.229x. B0046 attributes only 51–52 milliseconds to publication; B0047 rejects reader/table as dominant; B0048 places 2.234 of 2.507 resident seconds in NND's broad query/projection call, while index configuration/build and the adjacent bridge total only 0.166 seconds. B0044's coplanar/normal results remain positive one-shot diagnostics only | Yes only for B0043's exact explicit LOF/default-LAS and B0045's exact explicit nndistance/default-LAS public shapes when the measured resident placement, input/output, device/profile, and preflight gates accept; other direct-publication shapes remain explicit |
 | `filters.assign`, `filters.ferry`, `filters.expression`, `filters.range`, `filters.crop` | Yes | Yes, in their exact fused point-program envelopes | Yes as measured fused regions (B0005 and B0012–B0014), not as arbitrary standalone GPU launches | Yes, only in the measured fused/direct region classes |
 | `filters.decimation`, `filters.head`, `filters.tail` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
 | `filters.locate` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
@@ -485,10 +485,11 @@ evidence in this order:
    endpoint and exact public admission boundary. B0046 localizes more than 92%
    of both exact endpoint captures to rewritten manager execution and rejects
    the 51–52-millisecond publisher as the next target. B0047 places only
-   0.50–0.51 seconds in reader/table work and leaves nndistance's material
-   remainder inside resident wrapper/index/filter execution. B0048 now splits
-   planner-index, query/projection, and adjacent bridge work before any
-   optimization; then fold lightweight point operations into surrounding
+   0.50–0.51 seconds in reader/table work. B0048 rejects index and adjacent
+   bridge work as dominant and localizes 2.234 of 2.507 resident seconds to
+   nndistance's broad query/projection call. B0049 now splits its allocation,
+   transfer, wait, status, and publication boundaries before any optimization;
+   then fold lightweight point operations into surrounding
    resident producers and consumers;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;

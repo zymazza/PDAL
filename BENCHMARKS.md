@@ -3332,3 +3332,65 @@ split planner-owned index configuration/build, nndistance query/projection,
 the adjacent point-program bridge, and boundary work inside the resident
 interval. Proceed only if a reusable subphase has a material complete-pipeline
 ceiling. Selection, compatibility, and the four-category audit are unchanged.
+
+## B0048 — Resident neighborhood call-span attribution
+
+- Recorded: 2026-08-10.
+- Source state: clean `3af936e2e20512a074de47adbeec6039a1af58f7`;
+  pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release exact
+  build, and the hash-pinned 4,000,000-point ALS prefix used by B0041–B0047.
+  Input SHA-256 is
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: which call span owns B0047's material resident remainder? This is
+  one frozen-time attribution capture per already-qualified endpoint, not a
+  new performance claim or calibration lane.
+- Semantics: the four spans below are mutually exclusive host-call wall, not
+  exclusive GPU time. No synchronization was added. Index work queued before
+  return may complete during the later query synchronization. Boundary and
+  repair counters are nested drill-downs inside the outer resident interval;
+  LOF repair is inside its broad query/projection span.
+
+| Exact 4M endpoint | Resident total | Index config | Index build call | Query / projection call | Adjacent bridge | Residual |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `nndistance(k=10) -> assign` | 2.506743228 s | 0.121900349 s | 0.008554448 s | 2.233622069 s | 0.035821079 s | 0.106845283 s |
+| `LOF(minpts=10) -> assign` | 2.882876630 s | 0.120797730 s | 0.009001124 s | 2.597038882 s | 0.037615942 s | 0.118422952 s |
+
+The spans plus residual reconcile exactly to each outer interval. Nndistance
+query/projection is 89.10% of resident wall and has zero repair rows. Its
+nested upload pack, spill wait, and spill publication totals are respectively
+0.084975669, 0.001017481, and 0.037582882 seconds. Index configuration/build
+plus the adjacent bridge total only 0.166275876 seconds, so they cannot explain
+the complete-pipeline ceiling.
+
+LOF exact repair takes 2.279198769 seconds for 12,716 ambiguous, one
+incomplete, and 40,982 repaired rows—87.76% of its broad query span. The
+remaining broad-query wall is about 0.318 seconds before separating nested
+transfers, waits, publication, and device work. This confirms the existing
+repair decision rather than proposing an LOF optimization.
+
+Both candidate outputs compare byte-for-byte with a standard frozen-epoch
+pinned-PDAL run. Nndistance SHA-256 is
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`;
+its retained report is
+`build/benchmarks/b0048-nndistance-resident-work-stats.json`, SHA-256
+`6f7f24434d05f31d4d79d488d2fa1a502ef977dc3fbf704f770d14b3d3c9da77`.
+LOF SHA-256 is
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`;
+its retained report is
+`build/benchmarks/b0048-lof-resident-work-stats.json`, SHA-256
+`fa54c74873819c3c0084a3cc9c306cc1f89d43580d6c2defc1d1d2c42beb690c`.
+
+Validation: Host Debug and CUDA Release compile; the focused host-fallback
+process gate passes in both builds and requires a null inapplicable detail
+object. The hash-pinned 21.97M physical v2 gate passes in 256.54 seconds and
+requires positive applicable spans, a nonnegative residual, one index build,
+exact reconciliation, and pinned bytes. The final rebuilt binary's 4M pair
+additionally covers the reviewed residual clamp.
+
+Decision: reject index, bridge, reader, and publisher work as the next target.
+B0049 must split nndistance's broad query call into output allocation,
+submission, result/status transfer calls, explicit wait, status scan/repair,
+and publication without adding a synchronization. A pageable status-copy
+block is a hypothesis only until that measurement is recorded. Coverage and
+automatic selection are unchanged.

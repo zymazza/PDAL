@@ -5416,3 +5416,46 @@ their historical text.
   bridge, and boundary work, reusing the same surface for LOF where possible.
   Proceed only if one reusable subphase has a material complete-pipeline
   ceiling; ports remain paused.
+
+## D0111 — Treat the NND query wrapper as the only unresolved material surface
+
+- Date: 2026-08-10
+- Status: accepted as a measurement decision; selection, compatibility, and
+  all four coverage categories remain unchanged.
+- Instrumentation: clean commit `3af936e2e` adds four stats-only host-call
+  wall spans inside B0047's direct single-region resident interval: index
+  configuration, index build, neighborhood query/projection, and adjacent
+  point-program bridge. They are mutually exclusive host spans, not exclusive
+  CUDA timings. Existing boundary and repair counters remain nested
+  drill-downs inside the outer interval and are not added to them. In
+  particular, queued index work may complete during the later query sync, and
+  LOF repair is part of its broad query span. Other executors report null.
+- Nndistance evidence: the final-binary exact 4M capture splits its
+  2.506743228-second resident interval into 0.121900349 seconds index
+  configuration, 0.008554448 index-build call wall, 2.233622069 broad
+  query/projection, 0.035821079 adjacent assignment bridge, and 0.106845283
+  residual seconds. Query/projection is 89.10% of resident wall and reports
+  zero repair rows. Nested upload/spill phases total 0.123576032 seconds.
+  Output stays pinned at
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`;
+  stats SHA-256 is
+  `6f7f24434d05f31d4d79d488d2fa1a502ef977dc3fbf704f770d14b3d3c9da77`.
+- LOF evidence: its 2.882876630-second resident interval contains
+  0.120797730 seconds configuration, 0.009001124 build call wall,
+  2.597038882 query/projection, 0.037615942 bridge, and 0.118422952 residual
+  seconds. Exact host repair is 2.279198769 seconds for the established 12,716
+  ambiguous, one incomplete, and 40,982 repaired rows, so it explains 87.76%
+  of the broad query span. Output stays pinned at
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`;
+  stats SHA-256 is
+  `fa54c74873819c3c0084a3cc9c306cc1f89d43580d6c2defc1d1d2c42beb690c`.
+- Decision: reject index construction, the adjacent bridge, reader/table work,
+  and canonical publication as next optimization targets. Keep exact LOF
+  repair. Nndistance's broad query/projection call is the only unresolved
+  material wall surface.
+- Next task: B0049 splits NND output materialization/allocation, query
+  submission, result/status transfer calls, explicit wait, status scan/repair,
+  and PointView publication without introducing a synchronization. The
+  pageable `std::vector<uint8_t>` status destination may make the nominally
+  asynchronous D2H call absorb queued work, but that is an explicit unproven
+  hypothesis until B0049 measures it. Ports remain paused.

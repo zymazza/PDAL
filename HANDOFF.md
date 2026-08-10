@@ -343,6 +343,14 @@ entry.
   kernel work leave 2.256203803 seconds inside the resident interval. LOF's
   matching 2.901305423-second resident interval is 79.09% exact repair. B0048
   must split reusable index/filter/bridge work; no reader optimization follows.
+- **D0111 — B0048 localizes the remaining NND wall to its broad query call.**
+  Clean exact 4M nndistance spends 0.121900349 seconds in index configuration,
+  0.008554448 in index-build call wall, 2.233622069 in query/projection,
+  0.035821079 in the adjacent assignment bridge, and 0.106845283 unattributed
+  inside its 2.506743228-second resident interval. There are zero repair rows.
+  LOF has the same small index/bridge scale; exact repair explains
+  2.279198769 of its 2.597038882-second query span. B0049 must split NND's
+  transfer/wait/status/publication call boundaries before any optimization.
 
 ## Active next task
 
@@ -408,12 +416,20 @@ same phases, with 2.294764896 seconds of its resident interval already
 explained by exact host repair. Graph/prepare and post-spill work are
 sub-millisecond; both established LAS hashes are unchanged.
 
-The single next task is B0048: split nndistance's 2.524-second resident
-interval into planner-index configuration/build, query/projection, adjacent
-point-program bridge, and existing boundary drill-downs, reusing the same
-stats for LOF where possible. Repeat the exact 4M pair. Do not optimize until
-one reusable subphase has a material ceiling, and do not revisit the reader,
-publisher, automatic envelope, or stage-port queue first.
+B0048 is complete. Exact 4M nndistance's 2.506743228-second resident interval
+contains 0.121900349 seconds index configuration, 0.008554448 seconds
+index-build call wall, 2.233622069 seconds broad query/projection,
+0.035821079 seconds adjacent assignment bridge, and 0.106845283 seconds
+residual. LOF's matching broad query span is dominated by known exact repair.
+Both established LAS hashes are unchanged.
+
+The single next task is B0049: split nndistance query/projection into output
+materialization/allocation, query submission, result and status transfer
+calls, explicit wait, status scan/repair, and publication. Do not add a device
+synchronization merely to label queued work. The pageable status-copy blocking
+hypothesis is explicitly unproven until this measurement lands. Do not revisit
+the index, bridge, reader, publisher, automatic envelope, or stage-port queue
+first.
 
 ## Rules that bite
 

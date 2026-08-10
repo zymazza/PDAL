@@ -1211,6 +1211,25 @@ seconds in nndistance/LOF reader-table work, versus
 planner-owned index, neighborhood projection, and adjacent bridge work inside
 that interval before any optimization is proposed.
 
+B0048 adds `execution.resident_work_breakdown_seconds` only when the existing
+stats-enabled direct, single-region neighborhood manager timer is armed. Its
+index-configuration, index-build, neighborhood-query/projection, and adjacent
+point-program-bridge fields are mutually exclusive host-call wall spans inside
+the outer resident interval. They are not exclusive GPU timings: queued index
+work may complete during a later query synchronization. Boundary and repair
+counters are nested drill-downs inside the outer interval and must not be
+added to the four spans; LOF repair is specifically inside the broad query
+span. Host and inapplicable executors must report a null object.
+
+Positive LOF and nndistance tests require every call span to be nonnegative
+and the four applicable spans positive. Their sum must fit inside the B0047
+resident interval, and the emitted nonnegative residual must reconcile the
+outer interval exactly. The 21.97M v2 NND gate passes in 256.54 seconds with
+these assertions and exact pinned output. Clean final-binary 4M captures keep
+the established NND and LOF hashes. B0049 must split the dominant NND broad
+query span without adding a synchronization; any pageable-status-copy
+explanation remains a hypothesis until those call boundaries are measured.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,
