@@ -815,6 +815,32 @@ def main():
             assert_exact(automatic, reference, automatic_output,
                          oracle_output)
 
+            automatic_digest = sha256(automatic_output)
+            automatic_existing = run([
+                str(args.pdg), "pipeline", str(automatic_pipeline),
+            ], automatic_environment)
+            assert automatic_existing.returncode != 0, automatic_existing
+            assert "required automatic resident LAS output path was not used" in (
+                automatic_existing.stderr), automatic_existing.stderr
+            assert sha256(automatic_output) == automatic_digest
+            assert not list(resident.glob(
+                "candidate-automatic.las.pdg-resident-output-*")), resident
+
+            preflight_output = resident / "candidate-preflight-refusal.las"
+            preflight_pipeline = write_lof_pipeline(
+                resident / "candidate-preflight-refusal.json", large_input,
+                preflight_output)
+            preflight_environment = automatic_environment.copy()
+            preflight_environment[
+                "PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE"] = "1"
+            preflight_refusal = run([
+                str(args.pdg), "pipeline", str(preflight_pipeline),
+            ], preflight_environment)
+            assert preflight_refusal.returncode != 0, preflight_refusal
+            assert "required automatic resident LAS output path was not used" in (
+                preflight_refusal.stderr), preflight_refusal.stderr
+            assert not preflight_output.exists()
+
             # Admission and atomic publication fail before data execution.
             # An existing output remains untouched and no per-process
             # temporary is left behind.

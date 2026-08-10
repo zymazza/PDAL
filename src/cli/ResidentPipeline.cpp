@@ -75,6 +75,47 @@ withoutTerminalLasWriter(std::string_view pipelineJson)
     return document.dump();
 }
 
+bool automaticResidentLasOutputEnvelope(std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 4U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& lof = position->at(1U);
+        const Json& assign = position->at(2U);
+        const Json& writer = position->at(3U);
+        if (!reader.is_object() || reader.size() != 2U ||
+            reader.value("type", "") != "readers.las" ||
+            !reader.contains("filename") ||
+            !reader.at("filename").is_string() || !lof.is_object() ||
+            lof.size() != 2U ||
+            lof.value("type", "") != "filters.lof" ||
+            !lof.contains("minpts") || lof.at("minpts") != Json(10) ||
+            !assign.is_object() || assign.size() != 2U ||
+            assign.value("type", "") != "filters.assign" ||
+            !assign.contains("value") || !assign.at("value").is_string() ||
+            assign.at("value").get_ref<const std::string&>() !=
+                "UserData = 1 WHERE LocalOutlierFactor >= 1.2" ||
+            !writer.is_object() || writer.size() != 2U ||
+            writer.value("type", "") != "writers.las" ||
+            !writer.contains("filename") ||
+            !writer.at("filename").is_string())
+            return false;
+        return true;
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 struct LasHeaderFacts
 {
     std::size_t pointCount = 0;
@@ -990,10 +1031,13 @@ bool statsAliasesPipelineFile(const Plan& plan,
 }
 } // unnamed namespace
 
-int runResidentPipeline(int argc, char** argv)
+std::optional<int> runResidentPipelineImpl(int argc, char** argv,
+                                           bool automaticAdmission)
 {
     if (argc != 3 && argc != 5)
     {
+        if (automaticAdmission)
+            return std::nullopt;
         std::cerr << "Usage: pdg resident PIPELINE [--stats FILE]\n";
         return 1;
     }
@@ -1002,12 +1046,16 @@ int runResidentPipeline(int argc, char** argv)
     {
         if (std::string_view(argv[3]) != "--stats")
         {
+            if (automaticAdmission)
+                return std::nullopt;
             std::cerr << "Usage: pdg resident PIPELINE [--stats FILE]\n";
             return 1;
         }
         statsDestination = argv[4];
         if (statsDestination == "-")
         {
+            if (automaticAdmission)
+                return std::nullopt;
             std::cerr << "pdg: --stats requires a file path\n";
             return 1;
         }
@@ -1016,15 +1064,23 @@ int runResidentPipeline(int argc, char** argv)
     const std::optional<std::string> pipelineText = readPipelineFile(argv[2]);
     if (!pipelineText)
     {
+        if (automaticAdmission)
+            return std::nullopt;
         std::cerr << "pdg: unable to read resident pipeline " << argv[2]
                   << '\n';
         return 1;
     }
+    if (automaticAdmission &&
+        !automaticResidentLasOutputEnvelope(*pipelineText))
+        return std::nullopt;
 
+    bool committed = false;
     try
     {
         DimensionRegistry dimensions;
         const Plan plan = compilePipeline(*pipelineText, dimensions);
+        if (automaticAdmission && !supportsDirectResidentLasOutput(plan))
+            return std::nullopt;
         if (!statsDestination.empty())
         {
             const std::filesystem::path statsPath(statsDestination);
@@ -1113,6 +1169,12 @@ int runResidentPipeline(int argc, char** argv)
             direct =
                 tryDirectResidentLas(plan, dimensions, runtime.estimate,
                                      runtime.request.deviceMemoryBudgetBytes);
+        // B0043 qualifies the planner-owned resident LOF path, not the
+        // independent fused LAS executor. If that executor's envelope grows
+        // later, require separate end-to-end evidence before selecting it
+        // through this automatic admission point.
+        if (automaticAdmission && direct)
+            return std::nullopt;
         if (!direct && runtime.available() && runtimeFacts && profile &&
             residentPointViewExecutorSupports(*pipelineText, plan))
         {
@@ -1169,7 +1231,7 @@ int runResidentPipeline(int argc, char** argv)
                 std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") !=
                     nullptr;
             const bool tryDirectResidentLasOutput =
-                requireDirectResidentLasOutput ||
+                automaticAdmission || requireDirectResidentLasOutput ||
                 std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=
                     nullptr;
             if (tryDirectResidentLasOutput &&
@@ -1184,9 +1246,8 @@ int runResidentPipeline(int argc, char** argv)
                     directResidentLasOutput = true;
                 }
             }
-            if (requireDirectResidentLasOutput && !directResidentLasOutput)
-                throw pdal::pdal_error(
-                    "required direct resident LAS output path was not used");
+            if (!directResidentLasOutput && automaticAdmission)
+                return std::nullopt;
 
             std::optional<pdal::pdg_detail::ResidentExecutionScope>
                 residentScope;
@@ -1204,6 +1265,10 @@ int runResidentPipeline(int argc, char** argv)
                         throw pdal::pdal_error(
                             "Pipeline does not start with a reader.");
                     preflight.prepare();
+                    if (automaticAdmission && std::getenv(
+                            "PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE"))
+                        throw pdal::pdal_error(
+                            "injected automatic resident preflight failure");
                     if (!las)
                         throw pdal::pdal_error(
                             "resident preflight has no bounded point count");
@@ -1235,6 +1300,16 @@ int runResidentPipeline(int argc, char** argv)
                 rewrite.preflightReason =
                     "placement selected no executable resident region";
 
+            if (requireDirectResidentLasOutput &&
+                (!directResidentLasOutput || !residentScope))
+                throw pdal::pdal_error(
+                    "required direct resident LAS output path was not used");
+            if (!residentScope)
+            {
+                if (automaticAdmission)
+                    return std::nullopt;
+            }
+
             pdal::PipelineManager manager;
             // Stage diagnostics are part of the byte-exact contract, and
             // upstream's log leader names the pdal pipeline application. A
@@ -1246,6 +1321,7 @@ int runResidentPipeline(int argc, char** argv)
             if (!manager.hasReader())
                 throw pdal::pdal_error(
                     "Pipeline does not start with a reader.");
+            committed = true;
             if (residentScope)
             {
                 // The resident boundary contract packs complete physical
@@ -1299,9 +1375,28 @@ int runResidentPipeline(int argc, char** argv)
     }
     catch (const std::exception& exception)
     {
+        if (automaticAdmission && !committed)
+            return std::nullopt;
         pdal::Utils::printError(exception.what());
         return 1;
     }
+}
+
+int runResidentPipeline(int argc, char** argv)
+{
+    return runResidentPipelineImpl(argc, argv, false).value_or(1);
+}
+
+std::optional<int> tryAutomaticResidentLasPipeline(int argc, char** argv)
+{
+    if (argc != 3 || std::string_view(argv[1]) != "pipeline")
+        return std::nullopt;
+    char residentCommand[] = "resident";
+    std::array<char*, 4> residentArguments{
+        argv[0], residentCommand, argv[2], nullptr};
+    return runResidentPipelineImpl(
+        static_cast<int>(residentArguments.size() - 1U),
+        residentArguments.data(), true);
 }
 
 } // namespace pdg::cli

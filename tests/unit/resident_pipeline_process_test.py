@@ -36,6 +36,24 @@ def pipeline(path: pathlib.Path, output: pathlib.Path,
     return path
 
 
+def lof_pipeline(path: pathlib.Path, output: pathlib.Path,
+                 source: pathlib.Path = INPUT) -> pathlib.Path:
+    document = {
+        "pipeline": [
+            {"type": "readers.las", "filename": str(source)},
+            {"type": "filters.lof", "minpts": 10},
+            {
+                "type": "filters.assign",
+                "value": ("UserData = 1 WHERE "
+                          "LocalOutlierFactor >= 1.2"),
+            },
+            {"type": "writers.las", "filename": str(output)},
+        ]
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
 with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     root = pathlib.Path(temp)
     candidate_dir = root / "candidate"
@@ -184,9 +202,138 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
         env=required_automatic_environment,
     )
     assert required_automatic.returncode != 0, required_automatic
-    assert "required direct resident LAS output path was not used" in (
+    assert "required automatic resident LAS output path was not used" in (
         required_automatic.stderr), required_automatic.stderr
     assert not required_automatic_output.exists()
+
+    # The exact automatic JSON shape still delegates when placement declines.
+    # Its ordinary and explicit-standard public CLI behavior stays upstream.
+    automatic_fallback_output = experimental_dir / "automatic-fallback.las"
+    automatic_fallback_oracle = oracle_dir / "automatic-fallback.las"
+    automatic_fallback = subprocess.run(
+        [str(PDG), "pipeline",
+         str(lof_pipeline(experimental_dir / "automatic-fallback.json",
+                          automatic_fallback_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    automatic_fallback_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(lof_pipeline(oracle_dir / "automatic-fallback.json",
+                          automatic_fallback_oracle))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert automatic_fallback.returncode == (
+        automatic_fallback_reference.returncode) == 0
+    assert automatic_fallback.stdout == automatic_fallback_reference.stdout
+    assert automatic_fallback.stderr == automatic_fallback_reference.stderr
+    assert automatic_fallback_output.read_bytes() == (
+        automatic_fallback_oracle.read_bytes())
+
+    standard_output = experimental_dir / "automatic-standard.las"
+    standard_oracle = oracle_dir / "automatic-standard.las"
+    standard = subprocess.run(
+        [str(PDG), "pipeline",
+         str(lof_pipeline(experimental_dir / "automatic-standard.json",
+                          standard_output)), "--nostream"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    standard_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(lof_pipeline(oracle_dir / "automatic-standard.json",
+                          standard_oracle)), "--nostream"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert standard.returncode == standard_reference.returncode == 0
+    assert standard.stdout == standard_reference.stdout
+    assert standard.stderr == standard_reference.stderr
+    assert standard_output.read_bytes() == standard_oracle.read_bytes()
+
+    stream_output = experimental_dir / "automatic-stream.las"
+    stream_oracle = oracle_dir / "automatic-stream.las"
+    stream = subprocess.run(
+        [str(PDG), "pipeline",
+         str(lof_pipeline(experimental_dir / "automatic-stream.json",
+                          stream_output)), "--stream"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    stream_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(lof_pipeline(oracle_dir / "automatic-stream.json",
+                          stream_oracle)), "--stream"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert stream.returncode == stream_reference.returncode != 0
+    assert stream.stdout == stream_reference.stdout
+    assert stream.stderr == stream_reference.stderr
+    assert not stream_output.exists()
+    assert not stream_oracle.exists()
+
+    # Metadata is an observable public CLI artifact, so an option-bearing
+    # command stays wholly on the existing path. Use the same paths in both
+    # sequential runs to make the complete metadata bytes comparable.
+    metadata_output = root / "automatic-metadata.las"
+    metadata_path = root / "automatic-metadata.json"
+    metadata_pipeline = lof_pipeline(
+        root / "automatic-metadata-pipeline.json", metadata_output)
+    metadata = subprocess.run(
+        [str(PDG), "pipeline", str(metadata_pipeline), "--metadata",
+         str(metadata_path)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert metadata.returncode == 0, metadata.stderr
+    metadata_output_bytes = metadata_output.read_bytes()
+    metadata_bytes = metadata_path.read_bytes()
+    metadata_output.unlink()
+    metadata_path.unlink()
+    metadata_reference = subprocess.run(
+        [str(ORACLE), "pipeline", str(metadata_pipeline), "--metadata",
+         str(metadata_path)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert metadata.returncode == metadata_reference.returncode == 0
+    assert metadata.stdout == metadata_reference.stdout
+    assert metadata.stderr == metadata_reference.stderr
+    assert metadata_output_bytes == metadata_output.read_bytes()
+    assert metadata_bytes == metadata_path.read_bytes()
+
+    # A failure discovered while inspecting an otherwise eligible public
+    # shape delegates before commitment and retains upstream diagnostics.
+    missing_input = root / "missing-input.las"
+    missing_output = root / "missing-output.las"
+    missing_pipeline = lof_pipeline(
+        root / "missing-input.json", missing_output, missing_input)
+    missing = subprocess.run(
+        [str(PDG), "pipeline", str(missing_pipeline)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    missing_reference = subprocess.run(
+        [str(ORACLE), "pipeline", str(missing_pipeline)],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert missing.returncode == missing_reference.returncode != 0
+    assert missing.stdout == missing_reference.stdout
+    assert missing.stderr == missing_reference.stderr
+    assert not missing_output.exists()
 
     # Stats are a separate artifact. Reject both lexical and symlink-equivalent
     # aliases before the pipeline can create or replace its point output.
