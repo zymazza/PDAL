@@ -27,6 +27,7 @@ set(PDG_CORE_SOURCES
     stages/Assign.cpp
     stages/ColorMap.cpp
     stages/Crop.cpp
+    stages/Csf.cpp
     stages/Ferry.cpp
     stages/Histogram.cpp
     stages/Information.cpp
@@ -54,6 +55,7 @@ if (PDG_ENABLE_CUDA)
         io/las/LasTranslateKernels.cu
         stages/AssignKernels.cu
         stages/ColorMapKernels.cu
+        stages/CsfKernels.cu
         stages/FerryKernels.cu
         stages/HistogramKernels.cu
         stages/InformationKernels.cu
@@ -74,6 +76,7 @@ else()
         core/compaction_stub.cpp
         stages/AssignCudaStub.cpp
         stages/ColorMapCudaStub.cpp
+        stages/CsfCudaStub.cpp
         core/cuda_stub.cpp
         index/SpatialIndexCudaStub.cpp
         index/SpatialTileCudaStub.cpp
@@ -167,6 +170,7 @@ add_executable(pdg_engine
     cli/main.cpp
     pdal/PdgApproximateCoplanarFilter.cpp
     pdal/PdgColorinterpFilter.cpp
+    pdal/PdgCsfFilter.cpp
     pdal/PdgCovarianceFeaturesFilter.cpp
     pdal/PdgDividerFilter.cpp
     pdal/PdgEigenvaluesFilter.cpp

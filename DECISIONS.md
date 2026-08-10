@@ -3847,3 +3847,59 @@ their historical text.
   CSF is the next bounded terrain slice; a scalable planner-owned grid, tiled
   halo/seam and mosaic proof, composable raster residency, and the remaining
   terrain/raster catalog are still required.
+
+## D0085 — filters.csf gains a bounded exact serial-oracle CUDA lane
+
+- Date: 2026-08-10
+- Status: accepted for forced and standalone planner-selected execution when
+  the build proves the pinned oracle's serial schedule; automatic placement,
+  smoothing, and composable Grid residency remain disabled by B0023 and the
+  missing scalable workspace
+- Context: upstream CSF transforms `(X, Y, Z)` to `(X, -Z, Y)`, constructs its
+  cloth graph in column/row source order, rasterizes to the first strictly
+  nearer sample, fills voids with ordered scans followed by a graph BFS, and
+  performs in-place constraint relaxation before collision and strict bilinear
+  classification. The constraint loop writes each particle and its neighbors.
+  It is serial in the pinned build, but an OpenMP-enabled build has a racy,
+  schedule-dependent oracle that this exact lane cannot claim to reproduce.
+  The default `smooth=true` path also performs a separate topology-changing
+  postprocess and remains upstream work.
+- Decision: add an exact typed host reference, a precise-FP64 CUDA
+  implementation, and the internal `filters.pdg_csf` wrapper. Native admission
+  requires the explicit serial-oracle capability, `smooth=false`, finite
+  logical-double XYZ and scalar options, unsigned-byte Classification, positive
+  resolution, nonnegative rigidness, zero to 64 iterations, an at-least-2x2
+  cloth with at most 4,096 cells, and the upstream-supported return/class
+  options. The frame, raster/fill, and simulation kernels deliberately execute
+  one thread to preserve source order; final classification is grid-stride.
+  Raster rejection is synchronized before simulation, and rejected direct
+  device input cannot publish Classification. `ignore`, `where`, `debug`,
+  `dir`, smoothing, OpenMP-enabled builds, invalid options, nonfinite values,
+  and larger cloths retain unchanged PDAL or the exact host wrapper.
+- Decision: declare CSF as a whole-view, order/cardinality-preserving Grid
+  stage that reads XYZ, return fields, and Classification and writes
+  Classification without requesting or constructing a spatial index. Its
+  descriptor has no placement model. The resident rewriter admits only a
+  standalone upload-stage-spill region, closes empty delegated regions in
+  `prerun`, and rejects an adjacent Grid bridge. This is a bounded execution
+  boundary, not a reusable planner-owned cloth or Grid product.
+- Evidence: the deterministic process matrix passes 22 host cases and 14
+  forced-CUDA cases, including verbose diagnostics, empty execution,
+  `returns: []`, partial and missing return dimensions, iteration and
+  fractional-resolution boundaries, custom classes, malformed options, and
+  conservative fallback. Eight focused Host Debug/ASan tests, 12 focused
+  physical CUDA tests, five repeated CUDA matrices, and the actual standalone
+  and empty resident lifecycles pass. Host Debug and leak-disabled ASan/UBSan
+  each record 371 passes plus one expected skip in 372 registrations; physical
+  SM-89 CUDA Release records 536 passes plus nine documented skips in 545
+  registrations. Physical SM-89 memcheck reports zero
+  bytes leaked and zero errors; initcheck and synccheck report zero errors;
+  racecheck reports zero hazards. B0023 is byte-identical at 1,000,000 points
+  but measures only 0.289x pinned PDAL. Its profile shows that the exact serial
+  frame and raster/fill kernels take 218.69 ms and 361.55 ms, while the
+  point-parallel classifier takes 58.88 microseconds.
+- Consequences: CSF gains a bounded exact device implementation without
+  closing the CSF catalog item or any P3 exit. Automatic selection remains off.
+  A scalable/tiled planner-owned Grid/cloth product with halo, seam, and mosaic
+  proof is now the next terrain foundation; ELM, skewness balancing, DEM/HAG,
+  and the rest of the phase remain open.

@@ -186,6 +186,15 @@ work is external, irreducibly serial, or loses end-to-end on the supported
 size range; adjacent accelerated regions must still avoid gratuitous host
 round trips.
 
+The bounded CSF lane currently records a 22-case host matrix and a 14-case
+CUDA matrix plus focused lifecycle coverage: eight host tests, 12 physical
+CUDA tests, and five deterministic CUDA matrix repeats. The same lane requires
+the leak-disabled ASan/UBSan preset and
+memcheck/initcheck/racecheck/synccheck over its wrapper and direct-device
+controls after kernel ownership changes. Stage behavior and benchmarks are
+recorded under B0023 as bounded-envelope evidence and are not classified as a
+P3 exit.
+
 Only genuinely linear, single-reader graphs are currently eligible for an
 in-process rewrite. Tagged stages, explicit `inputs`, multiple readers, and
 multiple writers retain the original graph wholesale. This is an exactness
@@ -1301,6 +1310,26 @@ source bits, and every raster address is checked. Its 16-case host/nine-case
 CUDA matrix, actual resident lifecycle, and all four Compute Sanitizer tools
 are required after a PMF kernel or ownership change. B0022 is the negative
 standalone performance baseline.
+
+CSF uses the same whole-view contract with a bounded cloth-simulation envelope:
+`smooth=false`, finite logical-double XYZ, unsigned-byte Classification, at
+least a 2x2 and at most 4,096-cell cloth, `0 <= iterations <= 64`,
+`rigidness >= 0`, and supported returns/classes/`only_ground`. Native admission
+also requires the pinned serial, non-OpenMP oracle capability. Runtime rejection
+applies to `dir`, `debug`, `ignore`, `where`, smoothing, an OpenMP-enabled
+build, invalid options, and nonfinite/oversized cloths. A 22-case host matrix
+and 14-case CUDA matrix are required, plus eight focused host tests and 12
+focused physical CUDA tests. Baseline controls include verbose diagnostics and
+an empty lifecycle case; the CUDA matrix is repeated five times for
+determinism.
+
+Benchmark B0023 on the 1M reference fixture (`SHA-256 e86d960c...`) reports
+PDAL 0.303500380 s versus CUDA 1.049116974 s (ratio 0.289291x) with exact
+output `a3c13a...`; the same-pipeline ncu profile reports 218.69 ms frame time,
+361.55 ms raster, 32.96 ms simulation, and 58.88 µs classification. The
+classifier reaches 79.48% SM throughput, 21.81% DRAM throughput, and 84.28%
+occupancy. The lane remains host-selected in production placement and does not
+claim P3 exit.
 
 This is not the P3 mosaic gate. Before SMRF, PMF, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,

@@ -28,6 +28,27 @@ using default options, and writing only the ground returns to the output file.
 ]
 ```
 
+## PDG execution status
+
+PDG has a byte-exact bounded CUDA implementation for a serial,
+non-OpenMP subset of `filters.csf`: `smooth=false`, finite logical-double XYZ,
+unsigned-byte Classification, a cloth with at least two rows and columns and at
+most 4,096 cells, no more than 64 iterations, nonnegative `rigidness`, positive
+`resolution`, and the supported return/class options. It preserves the pinned
+implementation's coordinate transform, cloth graph order, rasterization and
+void-fill order, in-place constraint/collision schedule, strict interpolation,
+class writes, point order, and tested diagnostics. It does not build a private
+spatial index.
+
+This CUDA lane is available only through forced/experimental or standalone
+planner-selected execution. It is not selected automatically: the B0023
+same-machine exact benchmark measured 0.289x pinned PDAL at 1,000,000 points.
+`smooth=true`, an OpenMP-enabled build, `ignore`, `debug`, `dir`, `where`,
+invalid options, nonfinite coordinates, larger cloths, and adjacent Grid
+composition retain the original PDAL stage or the exact host wrapper. The
+current cloth is neither tiled nor reusable across stages, so this status does
+not claim complete CSF or P3 grid coverage.
+
 ## Options
 
 resolution

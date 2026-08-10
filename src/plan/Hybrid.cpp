@@ -1,5 +1,6 @@
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/stages/Csf.hpp>
 #include <pdg/stages/Histogram.hpp>
 #include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Smrf.hpp>
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1058,6 +1060,104 @@ bool eligiblePmfStage(const Json& stage)
            std::all_of(returns->begin(), returns->end(), validReturn);
 }
 
+bool eligibleCsfStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "smooth", "step", "threshold", "hdiff",
+                             "resolution", "rigidness", "iterations", "returns",
+                             "ground_class", "other_class", "only_ground"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.csf")
+        return false;
+
+    const auto finiteOption = [&](const char* name, double fallback)
+    {
+        if (!stage.contains(name))
+            return fallback;
+        if (!stage.at(name).is_number())
+            return std::numeric_limits<double>::quiet_NaN();
+        return stage.at(name).get<double>();
+    };
+    const auto integerOption = [&](const char* name,
+                                   int fallback) -> std::optional<int>
+    {
+        if (!stage.contains(name))
+            return fallback;
+        if (!stage.at(name).is_number_integer())
+            return std::nullopt;
+        const std::int64_t value = stage.at(name).get<std::int64_t>();
+        if (value < (std::numeric_limits<int>::min)() ||
+            value > (std::numeric_limits<int>::max)())
+            return std::nullopt;
+        return static_cast<int>(value);
+    };
+    CsfProgram program;
+    if (stage.contains("smooth"))
+    {
+        if (!stage.at("smooth").is_boolean())
+            return false;
+        program.smooth = stage.at("smooth").get<bool>();
+    }
+    program.timeStep = finiteOption("step", 0.65);
+    program.classThreshold = finiteOption("threshold", 0.5);
+    program.heightThreshold = finiteOption("hdiff", 0.3);
+    program.resolution = finiteOption("resolution", 1.0);
+    const std::optional<int> rigidness = integerOption("rigidness", 3);
+    const std::optional<int> iterations = integerOption("iterations", 500);
+    if (!rigidness || !iterations)
+        return false;
+    program.rigidness = *rigidness;
+    program.iterations = *iterations;
+    const auto validClass = [&](const char* name)
+    {
+        return !stage.contains(name) ||
+               (isUnsignedInteger(stage.at(name)) &&
+                stage.at(name).get<std::uint64_t>() <= 255U);
+    };
+    if (!validClass("ground_class") || !validClass("other_class") ||
+        (stage.contains("only_ground") &&
+         !stage.at("only_ground").is_boolean()))
+        return false;
+    program.groundClass =
+        stage.contains("ground_class")
+            ? static_cast<std::uint8_t>(
+                  stage.at("ground_class").get<std::uint64_t>())
+            : std::uint8_t{2U};
+    program.otherClass = stage.contains("other_class")
+                             ? static_cast<std::uint8_t>(
+                                   stage.at("other_class").get<std::uint64_t>())
+                             : std::uint8_t{1U};
+    program.onlyGround =
+        stage.contains("only_ground") && stage.at("only_ground").get<bool>();
+    if (!csfProgramWithinExactDeviceEnvelope(program))
+        return false;
+
+    const auto returns = stage.find("returns");
+    if (returns == stage.end())
+        return true;
+    const auto validReturn = [](const Json& value)
+    {
+        if (!value.is_string())
+            return false;
+        std::string text = value.get<std::string>();
+        text.erase(text.begin(),
+                   std::find_if(text.begin(), text.end(), [](unsigned char c)
+                                { return !std::isspace(c); }));
+        text.erase(std::find_if(text.rbegin(), text.rend(), [](unsigned char c)
+                                { return !std::isspace(c); })
+                       .base(),
+                   text.end());
+        return text == "first" || text == "intermediate" || text == "last" ||
+               text == "only";
+    };
+    if (returns->is_string())
+        return validReturn(*returns);
+    return returns->is_array() &&
+           std::all_of(returns->begin(), returns->end(), validReturn);
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -1414,6 +1514,19 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         {
             Json replacement = pipeline->at(index);
             replacement["type"] = HybridPmfStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            automaticInputCardinalityKnown = false;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleCsfStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridCsfStage;
             rewritten.push_back(std::move(replacement));
             ++result.replacementRegions;
             ++result.fusedStages;

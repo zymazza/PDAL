@@ -812,16 +812,18 @@ are recorded with raw benchmark and accuracy artifacts.
 - Test tiles alone and mosaicked, with boundary-heavy halo/seam cases and exact
   raster metadata/block-layout checks.
 
-Progress: D0083/B0021 and D0084/B0022 deliver bounded exact SMRF and PMF
-vertical slices: host/CUDA primitives, descriptor/compiler contracts,
-conservative hybrid fallback, standalone planner-selected regions,
-deterministic process matrices, physical sanitizer evidence, benchmark
-pipelines, and negative standalone placement gates. Both current device
-canvases are limited to 4,096 cells and radius 64; PMF is additionally limited
-to 64 morphology passes. Neither has an automatic model, composable grid
-bridge, or tiling. These slices do not close either catalog item or any P3 exit;
-scalable planner-owned grid storage, halo/seam and mosaic proof, CSF, and the
-rest of this phase remain.
+Progress: D0083/B0021, D0084/B0022, and D0085/B0023 deliver bounded exact SMRF,
+PMF, and serial-oracle CSF vertical slices: host/CUDA primitives,
+descriptor/compiler contracts, conservative hybrid fallback, standalone
+planner-selected regions, deterministic process matrices, physical sanitizer
+evidence, benchmark pipelines, and negative standalone placement gates. All
+three current device canvases are limited to 4,096 cells. SMRF/PMF morphology
+is limited to radius 64, PMF to 64 schedule passes, and CSF to `smooth=false`,
+a serial non-OpenMP oracle, and 64 iterations. None has an automatic model,
+composable Grid product, or tiling. These slices do not close any of the three
+catalog items or any P3 exit; scalable planner-owned Grid/cloth storage,
+halo/seam and mosaic proof, ELM, skewness balancing, and the rest of this phase
+remain.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.

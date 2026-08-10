@@ -1503,3 +1503,48 @@ Raw report and SHA-256:
 
 - `build/benchmarks/pmf-hybrid-1m.json`:
   `d6180c608103ed3ff25f824ba5aebc4114ecc0f84b0635500a0008247c39bb38`.
+
+## B0023 — Bounded exact CSF has a negative standalone CUDA gate
+
+- Date: 2026-08-10 (report timestamp 2026-08-10 UTC)
+- Source state: `p3-csf-resident` at
+  `d2c93163e61f21ff23f7b5e33df302b695a0b119`; the report records dirty
+  working-tree digest
+  `6a0b343c1f36f74777c30b96f6471752d993e1a539e90cd26e2896f8ac64da2f`.
+  Pinned upstream is `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Pipeline: `readers.las -> filters.csf(smooth=false, iterations=32,
+  resolution=25) -> writers.las(extra_dims=all)` from
+  `bench/pipelines/csf.json`. The 1,000,000-point format-7 input has SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  its cloth fits D0085's bounded exact serial-oracle envelope.
+- Protocol: one warmup plus three measured samples per executable, alternating
+  pinned-PDAL/candidate order, frozen time, warm filesystem cache, required
+  `hybrid-cuda` execution, and exact artifact/status/stdout/stderr comparison
+  for every sample.
+- Classification: negative standalone placement gate. It qualifies the forced
+  exact implementation but does not support an automatic selector or a
+  performance claim.
+
+| Points | Pinned PDAL median (min-max) | Forced CUDA median (min-max) | PDG/PDAL | Output SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 1,000,000 | 0.303500 s (0.301668-0.305373) | 1.049117 s (1.001155-1.068897) | **0.289x** | `a3c13a14422a252a1aee9ee92ddeab4f7d3d58456768c84400226c2074f8dada` |
+
+Nsight Compute report `build/profiles/csf-1m.ncu-rep` has SHA-256
+`21b7f2ba46ce2b8d00e32056b3e2dad6802edad4e4cee34cfc057a0396e1a5ef`.
+The exact one-thread frame kernel takes 218.69 ms at 0.12% SM throughput; the
+one-thread raster and source-order void-fill kernel takes 361.55 ms at 0.25%
+SM throughput; and serial simulation takes 32.96 ms at 0.13% SM throughput.
+The final point-parallel classifier takes 58.88 microseconds at 79.48% SM
+throughput, 21.81% DRAM throughput, and 84.28% achieved occupancy. Exact
+source-order frame/raster work therefore dominates this bounded lane. A
+scalable planner-owned cloth/Grid product and an exact composable kernel-chain
+design are the appropriate future work; no placement model is added from this
+result.
+
+Raw report and SHA-256:
+
+- `build/benchmarks/csf-hybrid-1m.json`:
+  `fb3cda49b5bd1eeabea66a1776a32568b56f8ba7507b29a470891e0861d5423f`.

@@ -332,7 +332,8 @@ bool planDeclaresGridRegion(const Plan& plan)
         {
             return stage.residentRegion != NoResidentRegion &&
                    (std::holds_alternative<SmrfProgram>(stage.payload) ||
-                    std::holds_alternative<PmfProgram>(stage.payload));
+                    std::holds_alternative<PmfProgram>(stage.payload) ||
+                    std::holds_alternative<CsfProgram>(stage.payload));
         });
 }
 

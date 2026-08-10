@@ -312,6 +312,23 @@ public:
                         (std::max)(delegatedFixedScratchBytes,
                                    pdg::PmfExactDeviceMaximumFixedScratchBytes);
                 }
+                else if (const auto* csf =
+                             std::get_if<pdg::CsfProgram>(&stage->payload))
+                {
+                    if (stage->descriptor.kind != pdg::StageKind::Grid ||
+                        stage->descriptor.index.kind != pdg::IndexKind::None ||
+                        !pdg::csfProgramWithinExactDeviceEnvelope(*csf))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "csf grid envelope");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   pdg::CsfExactDeviceScratchBytesPerPoint);
+                    delegatedFixedScratchBytes =
+                        (std::max)(delegatedFixedScratchBytes,
+                                   pdg::CsfExactDeviceMaximumFixedScratchBytes);
+                }
                 else if (std::holds_alternative<
                              pdg::ApproximateCoplanarProgram>(stage->payload))
                 {

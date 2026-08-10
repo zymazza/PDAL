@@ -4,6 +4,7 @@
 #include <pdg/Memory.hpp>
 #include <pdg/stages/Assign.hpp>
 #include <pdg/stages/ColorMap.hpp>
+#include <pdg/stages/Csf.hpp>
 #include <pdg/stages/Expression.hpp>
 #include <pdg/stages/Ferry.hpp>
 #include <pdg/stages/Grouping.hpp>
@@ -200,7 +201,7 @@ using StagePayload = std::variant<
     MergeProgram, DividerProgram, SplitterProgram, ColorinterpProgram,
     StatsProgram, InfoProgram, ExpressionStatsProgram, OutlierProgram,
     RadialDensityProgram, RadiusAssignProgram, NnDistanceProgram, LofProgram,
-    LabelDuplicatesProgram, SmrfProgram, PmfProgram, NormalProgram,
+    LabelDuplicatesProgram, SmrfProgram, PmfProgram, CsfProgram, NormalProgram,
     ApproximateCoplanarProgram, EigenvaluesProgram, CovarianceFeaturesProgram,
     EstimateRankProgram, OptimalNeighborhoodProgram, NeighborClassifierProgram,
     FallbackStagePlan>;

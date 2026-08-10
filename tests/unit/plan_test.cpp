@@ -1061,6 +1061,68 @@ TEST(PipelinePlan, CompilesBoundedExactPmfGridContract)
     }
 }
 
+TEST(PipelinePlan, CompilesBoundedExactCsfGridContract)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.csf","smooth":false,
+             "step":1.0,"threshold":0.4,"hdiff":0.2,
+             "resolution":2.0,"rigidness":4,"iterations":3,
+             "returns":[],"ground_class":9,"other_class":9,
+             "only_ground":true}, "out.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(std::holds_alternative<pdg::CsfProgram>(stage.payload));
+    EXPECT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Grid);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::None);
+    EXPECT_TRUE(stage.descriptor.preservesOrder);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_TRUE(stage.descriptor.placementModel.empty());
+    EXPECT_TRUE(stage.descriptor.fusion.pure);
+    EXPECT_TRUE(stage.descriptor.fusion.cardinalityPreserving);
+    EXPECT_TRUE(stage.descriptor.fusion.deterministicSafe);
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::Classification)}));
+    const pdg::CsfProgram& program = std::get<pdg::CsfProgram>(stage.payload);
+    EXPECT_FALSE(program.smooth);
+    EXPECT_DOUBLE_EQ(program.timeStep, 1.0);
+    EXPECT_DOUBLE_EQ(program.classThreshold, 0.4);
+    EXPECT_DOUBLE_EQ(program.heightThreshold, 0.2);
+    EXPECT_DOUBLE_EQ(program.resolution, 2.0);
+    EXPECT_EQ(program.rigidness, 4);
+    EXPECT_EQ(program.iterations, 3);
+    EXPECT_EQ(program.groundClass, 9U);
+    EXPECT_EQ(program.otherClass, 9U);
+    EXPECT_TRUE(program.onlyGround);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.csf"}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"returns":"bogus"}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"resolution":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"iterations":65}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"ground_class":4,"other_class":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"debug":true}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"where":"Z > 0"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+        EXPECT_TRUE(std::holds_alternative<pdg::FallbackStagePlan>(
+            fallback.stages()[1].payload))
+            << unsupported;
+    }
+}
+
 TEST(PipelinePlan, CompilesMortonOrderingAndDelegatesOptionRichForms)
 {
     pdg::DimensionRegistry dimensions;

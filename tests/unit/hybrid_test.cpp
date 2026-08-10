@@ -402,6 +402,43 @@ TEST(HybridPipeline, GatesBoundedExactPmfGridExecution)
     }
 }
 
+TEST(HybridPipeline, GatesBoundedExactCsfGridExecution)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.csf","smooth":false,"step":1.0,
+       "threshold":0.5,"hdiff":0.3,"resolution":1.0,
+       "rigidness":3,"iterations":3,"returns":[],
+       "ground_class":9,"other_class":9,"only_ground":true},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridCsfStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridCsfStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.csf"}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"returns":"bogus"}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"resolution":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"iterations":65}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"debug":true}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"where":"Z > 0"}, "out.las"])",
+            R"(["in.las", {"type":"filters.csf","smooth":false,"ignore":"Classification[7:7]"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridCsfStage), 0U)
+            << unsupported;
+    }
+}
+
 TEST(HybridPipeline, RewritesExactStatsWithoutChangingViewTopology)
 {
     const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(

@@ -2,6 +2,7 @@
 #include <pdg/PointBatch.hpp>
 #include <pdg/stages/ColorMap.hpp>
 #include <pdg/stages/Crop.hpp>
+#include <pdg/stages/Csf.hpp>
 #include <pdg/stages/Expression.hpp>
 #include <pdg/stages/Information.hpp>
 #include <pdg/stages/Locate.hpp>
@@ -1211,6 +1212,44 @@ PmfProgram compilePmfStage(const Json& node, StageDescriptor& descriptor)
                                 : 33.0;
     program.slope =
         node.contains("slope") ? node.at("slope").get<double>() : 1.0;
+    program.groundClass = node.contains("ground_class")
+                              ? node.at("ground_class").get<std::uint8_t>()
+                              : std::uint8_t(2);
+    program.otherClass = node.contains("other_class")
+                             ? node.at("other_class").get<std::uint8_t>()
+                             : std::uint8_t(1);
+    program.onlyGround = node.contains("only_ground")
+                             ? node.at("only_ground").get<bool>()
+                             : false;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification),
+                        DimensionId(StandardDimension::ReturnNumber),
+                        DimensionId(StandardDimension::NumberOfReturns)};
+    descriptor.writes = {DimensionId(StandardDimension::Classification)};
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
+CsfProgram compileCsfStage(const Json& node, StageDescriptor& descriptor)
+{
+    CsfProgram program;
+    program.smooth =
+        node.contains("smooth") ? node.at("smooth").get<bool>() : true;
+    program.timeStep =
+        node.contains("step") ? node.at("step").get<double>() : 0.65;
+    program.classThreshold =
+        node.contains("threshold") ? node.at("threshold").get<double>() : 0.5;
+    program.heightThreshold =
+        node.contains("hdiff") ? node.at("hdiff").get<double>() : 0.3;
+    program.resolution =
+        node.contains("resolution") ? node.at("resolution").get<double>() : 1.0;
+    program.rigidness =
+        node.contains("rigidness") ? node.at("rigidness").get<int>() : 3;
+    program.iterations =
+        node.contains("iterations") ? node.at("iterations").get<int>() : 500;
     program.groundClass = node.contains("ground_class")
                               ? node.at("ground_class").get<std::uint8_t>()
                               : std::uint8_t(2);
@@ -2809,6 +2848,89 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 PmfProgram program = compilePmfStage(node, stage.descriptor);
                 if (pmfProgramWithinExactDeviceEnvelope(program))
+                {
+                    stage.payload = program;
+                    stage.preferredResidency = MemoryKind::Device;
+                    stage.native = true;
+                }
+                else
+                {
+                    stage.descriptor = StageDescriptor{};
+                    stage.descriptor.type = type;
+                    stage.descriptor.kind = StageKind::Grid;
+                    stage.preferredResidency = MemoryKind::Host;
+                    stage.payload = FallbackStagePlan{sourceNode.dump()};
+                }
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.csf")
+        {
+            stage.descriptor.kind = StageKind::Grid;
+            const auto validClass = [&](const char* name)
+            {
+                return !node.contains(name) ||
+                       (isUnsignedInteger(node.at(name)) &&
+                        node.at(name).get<std::uint64_t>() <= 255U);
+            };
+            const auto finiteNumber = [&](const char* name)
+            {
+                return !node.contains(name) ||
+                       (node.at(name).is_number() &&
+                        std::isfinite(node.at(name).get<double>()));
+            };
+            const auto validInteger = [&](const char* name)
+            {
+                if (!node.contains(name))
+                    return true;
+                if (!node.at(name).is_number_integer())
+                    return false;
+                const std::int64_t value = node.at(name).get<std::int64_t>();
+                return value >= (std::numeric_limits<int>::min)() &&
+                       value <= (std::numeric_limits<int>::max)();
+            };
+            const auto validReturn = [](const Json& value)
+            {
+                if (!value.is_string())
+                    return false;
+                const std::string returnName = trim(value.get<std::string>());
+                return returnName == "first" || returnName == "intermediate" ||
+                       returnName == "last" || returnName == "only";
+            };
+            const auto validReturns = [&]
+            {
+                if (!node.contains("returns"))
+                    return true;
+                const Json& values = node.at("returns");
+                if (values.is_string())
+                    return validReturn(values);
+                return values.is_array() &&
+                       std::all_of(values.begin(), values.end(), validReturn);
+            };
+            const bool optionTypes =
+                (!node.contains("smooth") || node.at("smooth").is_boolean()) &&
+                finiteNumber("step") && finiteNumber("threshold") &&
+                finiteNumber("hdiff") && finiteNumber("resolution") &&
+                validInteger("rigidness") && validInteger("iterations") &&
+                validClass("ground_class") && validClass("other_class") &&
+                (!node.contains("only_ground") ||
+                 node.at("only_ground").is_boolean()) &&
+                validReturns();
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "smooth", "step",
+                                "threshold", "hdiff", "resolution", "rigidness",
+                                "iterations", "returns", "ground_class",
+                                "other_class", "only_ground"}) &&
+                optionTypes;
+            if (supportedOptions)
+            {
+                CsfProgram program = compileCsfStage(node, stage.descriptor);
+                if (csfProgramWithinExactDeviceEnvelope(program))
                 {
                     stage.payload = program;
                     stage.preferredResidency = MemoryKind::Device;
