@@ -14,6 +14,10 @@
 #include <pdg/io/LasTranslateCuda.hpp>
 #endif
 
+#include <pdal/Dimension.hpp>
+#include <pdal/PointLayout.hpp>
+#include <pdal/PointView.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -1246,6 +1250,172 @@ tryDirectResidentLasImpl(const pdg::Plan& plan,
 #endif
 }
 
+bool canonicalLasDimension(pdg::DimensionId id) noexcept
+{
+    using pdg::StandardDimension;
+    constexpr StandardDimension Dimensions[]{
+        StandardDimension::X,
+        StandardDimension::Y,
+        StandardDimension::Z,
+        StandardDimension::Intensity,
+        StandardDimension::ReturnNumber,
+        StandardDimension::NumberOfReturns,
+        StandardDimension::ScanDirectionFlag,
+        StandardDimension::EdgeOfFlightLine,
+        StandardDimension::Classification,
+        StandardDimension::Synthetic,
+        StandardDimension::KeyPoint,
+        StandardDimension::Withheld,
+        StandardDimension::Overlap,
+        StandardDimension::ScanAngleRank,
+        StandardDimension::UserData,
+        StandardDimension::PointSourceId,
+        StandardDimension::GpsTime,
+        StandardDimension::ScanChannel,
+        StandardDimension::ClassFlags,
+        StandardDimension::Red,
+        StandardDimension::Green,
+        StandardDimension::Blue};
+    return std::any_of(std::begin(Dimensions), std::end(Dimensions),
+                       [&](StandardDimension candidate)
+                       { return id == pdg::DimensionId(candidate); });
+}
+
+bool directResidentLasOutputPlan(const pdg::Plan& plan)
+{
+    const std::vector<pdg::PlannedStage>& stages = plan.stages();
+    if (!plan.summary().allStagesNative ||
+        plan.summary().residentRegions != 1U || stages.size() < 4U ||
+        stages.front().role != pdg::StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().inputs.empty() ||
+        stages.back().role != pdg::StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" ||
+        stages.back().inputs !=
+            std::vector<std::size_t>{stages.size() - 2U})
+        return false;
+
+    const auto* reader =
+        std::get_if<pdg::FileStagePlan>(&stages.front().payload);
+    const auto* writer =
+        std::get_if<pdg::FileStagePlan>(&stages.back().payload);
+    if (!reader || !writer || !hasLasExtension(reader->filename) ||
+        !hasLasExtension(writer->filename))
+        return false;
+    std::error_code pathError;
+    const std::filesystem::path inputPath =
+        std::filesystem::absolute(reader->filename, pathError)
+            .lexically_normal();
+    if (pathError)
+        return false;
+    const std::filesystem::path outputPath =
+        std::filesystem::absolute(writer->filename, pathError)
+            .lexically_normal();
+    if (pathError || inputPath == outputPath)
+        return false;
+    if (std::filesystem::exists(outputPath, pathError) || pathError)
+        return false;
+
+    bool writesUserData = false;
+    std::optional<std::size_t> residentRegion;
+    for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
+    {
+        const pdg::PlannedStage& stage = stages[index];
+        if (stage.role != pdg::StageRole::Filter || !stage.native ||
+            stage.inputs != std::vector<std::size_t>{index - 1U} ||
+            !stage.descriptor.preservesOrder ||
+            !stage.descriptor.fusion.cardinalityPreserving ||
+            stage.residentRegion == pdg::NoResidentRegion)
+            return false;
+        if (!residentRegion)
+            residentRegion = stage.residentRegion;
+        else if (*residentRegion != stage.residentRegion)
+            return false;
+        for (pdg::DimensionId write : stage.descriptor.writes)
+        {
+            if (!canonicalLasDimension(write))
+                continue;
+            if (write !=
+                pdg::DimensionId(pdg::StandardDimension::UserData))
+                return false;
+            writesUserData = true;
+        }
+    }
+    if (!writesUserData)
+        return false;
+
+    const MappedInput mappedInput(inputPath);
+    return pdg::las::supportsDefaultTranslation(
+        pdg::las::FileView(mappedInput.bytes()));
+}
+
+void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
+                                        const pdal::PointView& view)
+{
+    if (!directResidentLasOutputPlan(plan))
+        throw pdg::las::Error(
+            "resident LAS output is outside the exact direct envelope");
+    const std::vector<pdg::PlannedStage>& stages = plan.stages();
+    const auto& reader = std::get<pdg::FileStagePlan>(stages.front().payload);
+    const auto& writer = std::get<pdg::FileStagePlan>(stages.back().payload);
+    const std::filesystem::path inputPath(reader.filename);
+    const std::filesystem::path outputPath(writer.filename);
+    const MappedInput mappedInput(inputPath);
+    const pdg::las::FileView input(mappedInput.bytes());
+    if (input.header().pointCount != view.size() ||
+        !view.layout()->hasDim(pdal::Dimension::Id::UserData))
+        throw pdg::las::Error(
+            "resident LAS output view does not match the direct input");
+
+    std::error_code error;
+    if (std::filesystem::exists(outputPath, error))
+        throw std::system_error(
+            std::make_error_code(std::errc::file_exists),
+            "resident LAS output already exists");
+    if (error)
+        throw std::system_error(error, "unable to inspect resident LAS output");
+    std::filesystem::path temporaryPath = outputPath;
+    temporaryPath += ".pdg-resident-output-" + std::to_string(::getpid());
+    if (std::filesystem::exists(temporaryPath, error))
+        throw std::system_error(
+            std::make_error_code(std::errc::file_exists),
+            "resident LAS temporary output already exists");
+    if (error)
+        throw std::system_error(
+            error, "unable to inspect resident LAS temporary output");
+
+    bool temporaryOwned = false;
+    try
+    {
+        MappedOutput output(temporaryPath,
+                            pdg::las::defaultTranslationSize(input),
+                            temporaryOwned);
+        pdg::las::translateDefaultInto(input, translationMetadata(),
+                                       output.bytes(), nativeWorkerLimit());
+        std::vector<std::uint8_t> userData(static_cast<std::size_t>(view.size()));
+        for (pdal::PointId point = 0; point < view.size(); ++point)
+            userData[static_cast<std::size_t>(point)] =
+                view.getFieldAs<std::uint8_t>(pdal::Dimension::Id::UserData,
+                                              point);
+        pdg::las::overlayDefaultUserData(output.bytes(), userData);
+        output.close();
+        if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
+            throw std::system_error(errno, std::generic_category(),
+                                    "unable to publish resident LAS output");
+        if (::unlink(temporaryPath.c_str()) == 0)
+            temporaryOwned = false;
+    }
+    catch (...)
+    {
+        if (temporaryOwned)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+        }
+        throw;
+    }
+}
+
 std::filesystem::path oraclePath(const char* executable)
 {
     if (const char* configured = std::getenv("PDG_ORACLE_PDAL");
@@ -1295,6 +1465,24 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
 {
     return tryDirectResidentLasImpl(plan, dimensions, placement,
                                     deviceMemoryBudgetBytes);
+}
+
+bool supportsDirectResidentLasOutput(const Plan& plan)
+{
+    try
+    {
+        return directResidentLasOutputPlan(plan);
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+void publishDirectResidentLasOutput(const Plan& plan,
+                                    const pdal::PointView& view)
+{
+    publishDirectResidentLasOutputImpl(plan, view);
 }
 
 } // namespace pdg::cli

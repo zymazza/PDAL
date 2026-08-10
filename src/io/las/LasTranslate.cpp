@@ -466,4 +466,27 @@ void translateDefaultInto(const FileView& input,
     writeHeader(output, count, summary, metadata);
 }
 
+void overlayDefaultUserData(std::span<std::byte> canonicalOutput,
+                            std::span<const std::uint8_t> values)
+{
+    const FileView output(canonicalOutput);
+    const Header& header = output.header();
+    if (header.versionMajor != 1U || header.versionMinor != 4U ||
+        header.pointDataOffset != OutputHeaderBytes ||
+        header.pointFormat != 7U || header.compressed ||
+        header.pointRecordLength != OutputPointBytes ||
+        !output.vlrs().empty() || !output.evlrs().empty() ||
+        header.pointCount != static_cast<std::uint64_t>(values.size()) ||
+        canonicalOutput.size() < OutputHeaderBytes ||
+        (canonicalOutput.size() - OutputHeaderBytes) % OutputPointBytes != 0U ||
+        (canonicalOutput.size() - OutputHeaderBytes) / OutputPointBytes !=
+            values.size())
+        throw Error("UserData overlay requires a matching canonical default "
+                    "LAS image");
+    constexpr std::size_t UserDataOffset = 17U;
+    for (std::size_t point = 0; point < values.size(); ++point)
+        canonicalOutput[OutputHeaderBytes + point * OutputPointBytes +
+                        UserDataOffset] = static_cast<std::byte>(values[point]);
+}
+
 } // namespace pdg::las

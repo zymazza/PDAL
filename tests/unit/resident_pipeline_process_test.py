@@ -88,6 +88,7 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert report["execution"]["observed_crossings"] == []
     assert report["execution"]["events"] == []
     assert report["execution"]["exact_host_repair"] is None
+    assert report["execution"]["direct_las_output"] is False
 
     plain = subprocess.run(
         [str(PDG), "resident",

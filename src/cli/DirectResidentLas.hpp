@@ -13,6 +13,11 @@ class Plan;
 struct PlanPlacementEstimate;
 } // namespace pdg
 
+namespace pdal
+{
+class PointView;
+}
+
 namespace pdg::cli
 {
 
@@ -38,5 +43,13 @@ struct DirectResidentLasResult
 tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
                      const PlanPlacementEstimate& placement,
                      std::size_t deviceMemoryBudgetBytes);
+
+// Experimental second endpoint envelope: execute the planner-owned resident
+// region through PDAL, then publish its final UserData column through the
+// canonical default LAS image. Static support checks have no output side
+// effects; publication is atomic and throws after cleaning its temporary.
+[[nodiscard]] bool supportsDirectResidentLasOutput(const Plan& plan);
+void publishDirectResidentLasOutput(const Plan& plan,
+                                    const pdal::PointView& view);
 
 } // namespace pdg::cli

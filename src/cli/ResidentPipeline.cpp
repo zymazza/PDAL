@@ -50,6 +50,31 @@ constexpr std::uintmax_t MaximumPipelineBytes = 16U * 1024U * 1024U;
 constexpr std::string_view ResidentValidationBudgetEnvironment =
     "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES";
 
+std::optional<std::string>
+withoutTerminalLasWriter(std::string_view pipelineJson)
+{
+    Json document = Json::parse(pipelineJson, nullptr, false);
+    if (document.is_discarded())
+        return std::nullopt;
+    Json* stages = nullptr;
+    if (document.is_array())
+        stages = &document;
+    else if (document.is_object())
+    {
+        const auto pipeline = document.find("pipeline");
+        if (pipeline != document.end() && pipeline->is_array())
+            stages = &*pipeline;
+    }
+    if (!stages || stages->empty() || !stages->back().is_object())
+        return std::nullopt;
+    const auto type = stages->back().find("type");
+    if (type == stages->back().end() || !type->is_string() ||
+        type->get<std::string>() != "writers.las")
+        return std::nullopt;
+    stages->erase(stages->end() - 1);
+    return document.dump();
+}
+
 struct LasHeaderFacts
 {
     std::size_t pointCount = 0;
@@ -447,6 +472,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const TiledSchedule* residentSchedule,
                std::optional<std::size_t> residentOutputPointCount,
                const pdal::pdg_detail::ResidentPhaseSeconds* residentPhases,
+               bool directResidentLasOutput,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -711,6 +737,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         execution = {
             {"executor", direct->orderedExecutor ? "direct_ordered_las"
                                                  : "direct_fused_las"},
+            {"direct_las_output", true},
             {"selected_device_calibration_matches_executor",
              calibrationMatchesExecutor},
             {"boundary_accounting_matches_prediction",
@@ -767,7 +794,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
         const bool globalGrid = planDeclaresGridRegion(plan);
         const bool calibrationMatchesExecutor =
-            sharedIndex && !runtime.regionCalibrations.empty() &&
+            !directResidentLasOutput && sharedIndex &&
+            !runtime.regionCalibrations.empty() &&
             std::all_of(runtime.regionCalibrations.begin(),
                         runtime.regionCalibrations.end(),
                         [](const PlacementRegionCalibration& calibration)
@@ -779,9 +807,12 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                                    std::end(ResidentCalibratedModels);
                         });
         execution = {
-            {"executor", sharedIndex  ? "planner_resident_shared_index"
+            {"executor", directResidentLasOutput
+                             ? "planner_resident_shared_index_direct_las"
+                         : sharedIndex  ? "planner_resident_shared_index"
                          : globalGrid ? "planner_resident_global_grid"
                                       : "planner_resident_boundary_batch"},
+            {"direct_las_output", directResidentLasOutput},
             {"selected_device_calibration_matches_executor",
              calibrationMatchesExecutor},
             {"boundary_accounting_matches_prediction",
@@ -865,6 +896,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"executor", rewrite.selectedRegions.empty()
                              ? "pdal_standard_host"
                              : "pdal_point_program_wrapper"},
+            {"direct_las_output", false},
             {"selected_device_calibration_matches_executor",
              rewrite.selectedRegions.empty() ? Json(nullptr) : Json(false)},
             {"boundary_accounting_matches_prediction",
@@ -1103,6 +1135,7 @@ int runResidentPipeline(int argc, char** argv)
         std::optional<TiledSchedule> residentSchedule;
         std::optional<std::size_t> residentOutputPointCount;
         std::optional<pdal::pdg_detail::ResidentPhaseSeconds> residentPhases;
+        bool directResidentLasOutput = false;
         if (direct)
         {
             rewrite.executable = true;
@@ -1129,6 +1162,29 @@ int runResidentPipeline(int argc, char** argv)
                 rewrite.selectedRegions.clear();
                 rewrite.selectedStageIds.clear();
             }
+
+            const bool requireDirectResidentLasOutput =
+                std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") !=
+                nullptr;
+            const bool tryDirectResidentLasOutput =
+                requireDirectResidentLasOutput ||
+                std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=
+                    nullptr;
+            if (tryDirectResidentLasOutput &&
+                !rewrite.selectedRegions.empty() &&
+                supportsDirectResidentLasOutput(plan))
+            {
+                const std::optional<std::string> withoutWriter =
+                    withoutTerminalLasWriter(rewrite.json);
+                if (withoutWriter)
+                {
+                    rewrite.json = *withoutWriter;
+                    directResidentLasOutput = true;
+                }
+            }
+            if (requireDirectResidentLasOutput && !directResidentLasOutput)
+                throw pdal::pdal_error(
+                    "required direct resident LAS output path was not used");
 
             std::optional<pdal::pdg_detail::ResidentExecutionScope>
                 residentScope;
@@ -1201,11 +1257,20 @@ int runResidentPipeline(int argc, char** argv)
                     throw pdal::pdal_error("Couldn't run resident pipeline.");
                 pdal::PointTable rowTable;
                 terminal->prepare(rowTable);
-                terminal->execute(rowTable);
+                const pdal::PointViewSet outputViews =
+                    terminal->execute(rowTable);
                 residentSchedule = residentScope->context().schedule();
                 residentOutputPointCount =
                     residentScope->context().observedOutputPointCount();
                 residentPhases = residentScope->context().phaseSeconds();
+                if (directResidentLasOutput)
+                {
+                    if (outputViews.size() != 1U || !*outputViews.begin())
+                        throw pdal::pdal_error(
+                            "direct resident LAS output requires one view");
+                    publishDirectResidentLasOutput(plan,
+                                                   **outputViews.begin());
+                }
             }
             else
             {
@@ -1225,6 +1290,7 @@ int runResidentPipeline(int argc, char** argv)
                           residentSchedule ? &*residentSchedule : nullptr,
                           residentOutputPointCount,
                           residentPhases ? &*residentPhases : nullptr,
+                          directResidentLasOutput,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;

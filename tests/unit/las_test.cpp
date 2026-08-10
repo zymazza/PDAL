@@ -464,6 +464,30 @@ TEST(LasDefaultTranslation, CallerOwnedOutputMatchesVectorApiExactly)
                  pdg::las::Error);
 }
 
+TEST(LasDefaultTranslation, OverlaysCanonicalUserDataWithoutChangingOtherBytes)
+{
+    constexpr std::size_t PointCount = 3U;
+    const auto bytes = syntheticLasPoints(7, PointCount);
+    const pdg::las::FileView input(bytes);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    auto output = pdg::las::translateDefault(input, metadata, 1);
+    auto expected = output;
+    const std::array<std::uint8_t, PointCount> values{0U, 127U, 255U};
+    for (std::size_t point = 0; point < PointCount; ++point)
+        writeValue(expected, 375U + point * 36U + 17U, values[point]);
+
+    pdg::las::overlayDefaultUserData(output, values);
+    EXPECT_EQ(output, expected);
+
+    EXPECT_THROW(pdg::las::overlayDefaultUserData(
+                     output, std::span<const std::uint8_t>(values).first(2U)),
+                 pdg::las::Error);
+    output[104] = std::byte{6};
+    EXPECT_THROW(pdg::las::overlayDefaultUserData(output, values),
+                 pdg::las::Error);
+}
+
 TEST(LasDefaultTranslation, WorkerCountCannotChangeOutputBytes)
 {
     constexpr std::size_t PointCount = 131073;

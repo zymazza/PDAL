@@ -615,6 +615,7 @@ def main():
             execution = stats["execution"]
             assert execution["executor"] == (
                 "planner_resident_shared_index"), execution
+            assert execution["direct_las_output"] is False, execution
             assert execution["rewrite_executable"] is True, execution
             assert execution["resident_preflight"]["accepted"] is True, (
                 execution)
@@ -774,6 +775,33 @@ def main():
             ])
             assert_exact(candidate, reference, candidate_output, oracle_output)
 
+            direct_output = resident / "candidate-direct.las"
+            direct_stats_path = resident / "stats-direct.json"
+            direct_pipeline = write_lof_pipeline(
+                resident / "candidate-direct.json", large_input,
+                direct_output)
+            direct_environment = environment.copy()
+            direct_environment[
+                "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
+            direct = run([
+                str(args.pdg), "resident", str(direct_pipeline), "--stats",
+                str(direct_stats_path),
+            ], direct_environment)
+            assert_exact(direct, reference, direct_output, oracle_output)
+            direct_execution = json.loads(
+                direct_stats_path.read_text(encoding="utf-8"))["execution"]
+            assert direct_execution["executor"] == (
+                "planner_resident_shared_index_direct_las"), direct_execution
+            assert direct_execution["direct_las_output"] is True, (
+                direct_execution)
+            assert direct_execution[
+                "selected_device_calibration_matches_executor"] is False, (
+                    direct_execution)
+            assert direct_execution["selected_regions"] == [0], (
+                direct_execution)
+            assert direct_execution["index_builds"]["observed"] == 1, (
+                direct_execution)
+
             print(json.dumps({
                 "v3": {
                     "point_count": point_count,
@@ -782,6 +810,7 @@ def main():
                     "peak_lane_bytes": schedule["peak_lane_bytes"],
                     "memory_budget_bytes": schedule["memory_budget_bytes"],
                     "output_sha256": sha256(candidate_output),
+                    "direct_output_sha256": sha256(direct_output),
                 }
             }, sort_keys=True))
 

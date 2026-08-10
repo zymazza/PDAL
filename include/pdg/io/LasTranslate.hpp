@@ -25,6 +25,12 @@ void translateDefaultInto(const FileView& input,
                           const DefaultTranslationMetadata& metadata,
                           std::span<std::byte> output,
                           std::size_t maximumWorkers = 0);
+// Overlays one final standard dimension onto the canonical LAS 1.4 / format 7
+// image produced by translateDefaultInto. The narrow first endpoint envelope
+// supports UserData only; callers must retain pinned PDAL for any other writer
+// option, record layout, or cardinality.
+void overlayDefaultUserData(std::span<std::byte> canonicalOutput,
+                            std::span<const std::uint8_t> values);
 [[nodiscard]] std::vector<std::byte>
 translateDefault(const FileView& input,
                  const DefaultTranslationMetadata& metadata,
