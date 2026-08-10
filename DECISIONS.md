@@ -5132,3 +5132,39 @@ their historical text.
 - Consequences: endpoint fusion advances because it moves complete-pipeline
   wall, not because it removes a conceptual boundary. New stage ports remain
   paused and exact LOF host repair remains authoritative.
+
+## D0105 — Carry the qualified endpoint through the public command under proof
+
+- Date: 2026-08-10
+- Status: accepted as a proof-switched public-command envelope; default
+  automatic selection remains pending a side-effect-free delegation boundary.
+- Context: B0041 qualifies the explicit `pdg resident` writer bypass but does
+  not show that the public `pdg pipeline` dispatch/handoff preserves exactness
+  or its measured gain. B0042 must exercise that real command without silently
+  falling back or pretending an explicit diagnostic command is automatic.
+- Decision: `PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT=1` adapts an otherwise
+  option-free public `pipeline FILE` invocation to the existing resident
+  planner and requires its exact direct LAS output. Any missing selection,
+  unsupported CLI shape, or endpoint refusal fails positively. The thin
+  dispatcher recognizes the proof variable. No behavior changes without it.
+- Exactness evidence: the below-placement host process refuses without output;
+  the physical v3 lane now adds the public-command artifact to its ordinary
+  resident, required-direct, and pinned-upstream comparisons. All four paths
+  are exact on the 21.97M local fixture; the expanded gate passes in 282.55
+  seconds. The 4M frozen one-shot also reproduces SHA-256
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`.
+- Performance evidence: on clean `52449afa4`, one warmup and five alternating
+  samples give 35.877380135 seconds pinned PDAL and 3.772574784 seconds for the
+  proof-switched public command, or 9.510051x. The candidate range of
+  3.725892929–3.861949962 seconds overlaps B0041's explicit-resident range, so
+  the public handoff adds no material penalty.
+- Decision: performance-qualify only the named proof-switched 4M
+  LOF/default-LAS public-command envelope. It remains **not automatically
+  selected** because the positive environment variable is required.
+- Next task: B0043 separates automatic admission from committed execution. A
+  refusal must return control before plugin diagnostics, CUDA initialization,
+  pipeline output, or errors so the unchanged public CLI can delegate to its
+  existing exact paths. Only then add option-free positive selection.
+- Consequences: the public integration direction is viable; a default route is
+  not accepted merely because the proof route is fast. New stage ports and a
+  deeper device-column sink remain deferred.

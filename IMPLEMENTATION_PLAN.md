@@ -106,15 +106,17 @@ The measured priority order is:
    implementations may remain force-only and must not be presented as a
    speedup or automatically selected.
 
-The single next smallest task is B0042: prototype option-free `pdg pipeline`
-integration for the already-qualified exact `LOF -> assign -> default LAS`
-resident envelope. Reuse the existing placement decision, resident preflight,
-shared index, and direct publisher; preserve pipeline CLI diagnostics, stream
-flags, metadata behavior, fallback, and atomic output semantics. Begin behind
-one positive proof switch, compare complete option-free bytes and wall against
-both pinned PDAL and explicit `pdg resident`, and enable by default only if the
-public command retains B0041's material gain. This is integration of measured
-work, not a new stage port or a broader resident-output claim.
+The single next smallest task is B0043: build the no-side-effect automatic
+admission/delegation boundary for B0042's qualified public-command envelope.
+B0042's proof-switched `pdg pipeline` route is exact on the physical v3 lane
+and reaches a 3.773-second five-sample median, or 9.510x pinned PDAL, without a
+material handoff penalty. Refactor selection so an unsupported graph, CLI
+option, unavailable profile/device, failed preflight, or output state delegates
+before diagnostics or output, while the exact named LOF/default-LAS graph can
+return a committed resident execution. Add option/metadata/stream/failure
+differentials and an option-free positive selection proof before enabling the
+route by default. B0043 is integration of measured work, not a new stage port
+or a broader resident-output claim.
 
 ## Execution status — 2026-08-09
 

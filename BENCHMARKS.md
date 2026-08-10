@@ -2967,3 +2967,52 @@ are host work. The endpoint is not automatically selected and its calibration
 flag remains false. The 2.5% spill ceiling rejects a deeper device-column sink
 as the next task; B0042 moves the qualified writer bypass toward the option-free
 pipeline command (D0104).
+
+## B0042 — Proof-switched public pipeline resident LAS output
+
+- Recorded: 2026-08-10 18:10:21 UTC.
+- Source state: clean branch `p3-skewness-resident` at
+  `52449afa41d80560b6b230377c0486b1b28c115a`; public-command integration is
+  `d692208e1`. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input/pipeline: identical to B0041. The input, template, and
+  materialized pipeline SHA-256 values remain `02071f83...1cff`,
+  `8d587249...7c04`, and `34d6d794...e044`.
+- Protocol: one warmup and five measured samples per executable, alternating
+  oracle/candidate order, warm page cache, frozen epoch 1700000000. Candidate
+  mode is `default`, not `resident`, and the runner requires
+  `PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT=1`. The proof is stripped from the
+  ambient environment and injected into candidate processes only; refusal or
+  fallback fails the run. Full status/stdout/stderr/artifact equality remains
+  mandatory.
+
+| Execution | Median wall | Range | M points/s |
+| --- | ---: | ---: | ---: |
+| Pinned PDAL | 35.877380135 s | 35.729039381–37.416251163 s | 0.111491 |
+| Proof-switched public PDG pipeline | 3.772574784 s | 3.725892929–3.861949962 s | 1.060284 |
+
+The complete public-command result is **9.510051x** pinned PDAL. Every sample
+produces one 144,000,375-byte artifact with SHA-256
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`
+and manifest SHA-256
+`4d7a4d357a1d94f6e5e61038fc1eb1e5b763f1696983e6da45aecb5dd5890701`.
+The report SHA-256 is
+`3bf8b54dc8017709806794af84bec9d12cb7171c08b3651a4a45848f0d6adead`.
+
+The candidate range overlaps B0041's explicit required-direct range of
+3.657566135–3.925230997 seconds; the 3.773-second public median is 1.96% above
+that separately measured 3.700-second median and does not show a material
+handoff regression. The compute and boundary profile is unchanged from B0041:
+exact host repair dominates, while the surviving spill is only 2.5% of direct
+wall.
+
+The expanded physical v3 gate passes in 282.55 seconds on the 21.97M local
+fixture and compares ordinary resident, required-direct resident,
+proof-switched public pipeline, and pinned upstream outputs. The host process
+test proves a below-placement public candidate refuses without output.
+
+Classification: exact and performance-qualified only for the named
+proof-switched public LOF/default-LAS envelope. It is not automatically
+selected because the environment proof is mandatory. B0043 must implement a
+side-effect-free admission/delegation boundary and complete public CLI option,
+metadata, diagnostic, and failure coverage before default selection (D0105).

@@ -1101,6 +1101,20 @@ spill wait/publication, transfer bytes, and index-build count. These tests
 qualify only the named explicit-resident envelope; option-free selection remains
 B0042 and must add public CLI flag/metadata/fallback coverage.
 
+B0042 adds `PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT=1` as a positive public
+`pdg pipeline` proof. A below-placement host case must fail without output; the
+physical v3 lane must produce a fourth artifact through the public command and
+match the same upstream output as ordinary and explicit-direct resident
+execution. The benchmark runner strips ambient endpoint flags, injects this
+proof only into candidate processes, and accepts it only with
+`--candidate-mode default` plus a pipeline. Its clean repeated report therefore
+cannot pass through the explicit `resident` command or silently delegate.
+
+This remains a proof-switched path. B0043 must make admission separately
+queryable with no output or diagnostics, then cover unsupported graph/options,
+`--stream`/`--nostream`, metadata, warning/error bytes, device/profile/preflight
+refusal, and existing-output behavior before option-free automatic selection.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

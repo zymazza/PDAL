@@ -331,12 +331,21 @@ fallback is exact, including the zero-point GeoTIFF-VLR stream case.
 
 Do not build a device-column sink next: the surviving 100 MB spill measures
 only 0.0825 seconds publication plus 0.00995 seconds wait, about 2.5% of direct
-wall, while authoritative host repair is still 2.330 seconds. The single next
-task is B0042: prototype option-free `pdg pipeline` integration for this exact
-qualified LOF/default-LAS envelope, initially under a positive proof switch.
-It must preserve public CLI flags, diagnostics, metadata, fallback, and atomic
-failure behavior and retain the complete-process gain before default selection.
-Do not begin another stage port.
+wall, while authoritative host repair is still 2.330 seconds.
+
+B0042 proves the public `pdg pipeline` handoff under
+`PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT=1`. The expanded physical v3 gate
+passes in 282.55 seconds, and five clean public-command samples are exact at a
+3.773-second median versus 35.877 seconds pinned PDAL (9.510x). This overlaps
+the explicit resident timing range and is performance-qualified only under the
+positive proof switch; it is not automatically selected.
+
+The single next task is B0043: separate automatic admission from resident
+execution so unsupported graphs, CLI options, device/profile/preflight refusal,
+or output state delegate before observable side effects. Add stream, metadata,
+diagnostic, and failure differentials, then prove the named LOF/default-LAS
+graph selects option-free before enabling it by default. Do not begin another
+stage port.
 
 ## Rules that bite
 
