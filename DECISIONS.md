@@ -5363,3 +5363,56 @@ their historical text.
   bounded CPU profile if such a profiler becomes available. Repeat the same
   exact 4M nndistance and LOF shapes, and proceed only if one shared component
   has a material complete-pipeline ceiling. New stage ports remain paused.
+
+## D0110 — Keep attribution inside the resident interval
+
+- Date: 2026-08-10
+- Status: accepted as a measurement decision; selection, compatibility, and
+  coverage categories are unchanged.
+- Context: D0109 puts more than 92% of both qualified endpoint captures inside
+  rewritten manager execution but cannot distinguish reader/row-table work
+  from planner-owned resident index/filter/bridge work. Individual filter-body
+  timers were rejected before build because they would omit PDAL stage control
+  and the assignment/boundary lifecycle.
+- Instrumentation: clean commit `6cfedcc29` arms one stats-only timeline only
+  for successful direct, single-region shared-index manager execution. The
+  manager start and execute start bracket graph construction and preparation;
+  the first accepted upload marker ends reader/row-table materialization plus
+  initial `Stage::execute` dispatch/finalization; the completed spill ends
+  resident wrapper/index/filter work; execute return ends post-spill control.
+  The four spans are mutually exclusive and reconcile to the existing manager
+  timer. Other host, multi-region, and independent direct executors report a
+  null breakdown. CUDA Release and Host Debug focused process tests pass. The
+  21.97M physical v2 gate additionally runs required-direct nndistance with
+  stats, compares its bytes to pinned PDAL, and positively proves the fields,
+  one planner-owned index build, and exact reconciliation; it passes in
+  257.58 seconds.
+- Nndistance evidence: the clean exact 4M capture splits its
+  3.027606651-second manager interval into 0.000559325 seconds graph/prepare,
+  0.502592322 reader/row-table materialization, 2.524453274 resident
+  upload-through-spill work, and 0.000001730 post-spill control. The resident
+  span is 83.38% of manager wall and 77.43% of total internal pre-stats wall.
+  Its nested upload/spill phases total 0.129679471 seconds; subtracting those
+  and B0044's 0.13857-second dominant kernel leaves 2.256203803 seconds still
+  aggregated inside planner-index/filter/bridge work. Output remains the
+  pinned SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`;
+  stats SHA-256 is
+  `1b5e5d5b66ea52fa14c4ca839252f1c5a48fd5159ed99072d76e91ebae5db499`.
+- LOF evidence: the matching manager interval is 3.411599682 seconds:
+  0.000547915 graph/prepare, 0.509743845 reader/table, 2.901305423 resident,
+  and 0.000002499 post-spill seconds. Exact host repair takes 2.294764896
+  seconds, or 79.09% of the resident interval, and the nested boundary phases
+  total 0.228203354 seconds. Output remains pinned at
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`;
+  stats SHA-256 is
+  `1f816a8dd889bc95c6512f54c4bccc6074f220e09f9c8c08a3f78e0e05c31ca9`.
+- Decision: reader/row-table materialization is a reusable 0.50–0.51-second
+  cost but is not the dominant surface, and no reader optimization follows.
+  Retain exact LOF repair. Nndistance's 2.256-second post-boundary/post-kernel
+  resident remainder is now the only material unresolved component.
+- Next task: B0048 adds nested, stats-only attribution for planner-index
+  configuration/build, nndistance query/projection, the adjacent point-program
+  bridge, and boundary work, reusing the same surface for LOF where possible.
+  Proceed only if one reusable subphase has a material complete-pipeline
+  ceiling; ports remain paused.

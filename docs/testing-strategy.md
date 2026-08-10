@@ -1189,6 +1189,28 @@ work from resident wrapper/index work before any optimization. A stage/kernel
 change, wider selection envelope, or new port cannot be justified by the
 B0046 aggregate.
 
+B0047 partitions only the eligible direct single-region shared-index manager
+timeline. Manager entry through `terminal->execute` entry is graph construction
+and preparation; execute entry through the first accepted upload marker is
+reader/row-table materialization plus initial `Stage::execute` dispatch and
+finalization; accepted upload through completed spill is the resident
+boundary/wrapper/index/filter interval; and completed spill through execute
+return is post-spill stage control. The intervals must be contiguous,
+non-overlapping, nonnegative, and exactly reconcile to
+`pipeline_phase_seconds.rewritten_manager_execution`. Host, multi-region, and
+other direct executors must report a null breakdown.
+
+The physical LOF and nndistance direct paths each require positive reader and
+resident spans, exact output against pinned PDAL, and one planner-owned index
+build. In particular, the v2 gate must keep its option-free automatic
+nndistance comparison and also run a stats-enabled required-direct nndistance
+comparison against the same oracle; it passes on the 21.97M fixture in 257.58
+seconds. Clean 4M attribution captures place only 0.502592322/0.509743845
+seconds in nndistance/LOF reader-table work, versus
+2.524453274/2.901305423 seconds in their resident intervals. B0048 must split
+planner-owned index, neighborhood projection, and adjacent bridge work inside
+that interval before any optimization is proposed.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

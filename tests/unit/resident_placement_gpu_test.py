@@ -189,6 +189,44 @@ def run(command, environment=None):
                           stderr=subprocess.PIPE, env=environment)
 
 
+def assert_manager_execution_breakdown(execution):
+    phases = execution["pipeline_phase_seconds"]
+    assert phases["command_before_stats"] > 0.0, phases
+    assert phases["validation_placement_preflight"] > 0.0, phases
+    assert phases["rewritten_manager_execution"] > 0.0, phases
+    assert phases["canonical_las_publication"] > 0.0, phases
+    assert phases["other_control"] >= 0.0, phases
+    manager_breakdown = execution[
+        "rewritten_manager_execution_breakdown_seconds"]
+    assert manager_breakdown[
+        "matches_rewritten_manager_execution"] is True, manager_breakdown
+    for name in (
+            "manager_graph_and_prepare",
+            "reader_row_table_materialization",
+            "resident_wrapper_index_filter",
+            "post_spill_stage_control",
+            "total"):
+        assert manager_breakdown[name] >= 0.0, manager_breakdown
+    assert manager_breakdown[
+        "reader_row_table_materialization"] > 0.0, manager_breakdown
+    assert manager_breakdown[
+        "resident_wrapper_index_filter"] > 0.0, manager_breakdown
+    manager_parts = sum(
+        manager_breakdown[name] for name in (
+            "manager_graph_and_prepare",
+            "reader_row_table_materialization",
+            "resident_wrapper_index_filter",
+            "post_spill_stage_control",
+        )
+    )
+    assert abs(manager_breakdown["total"] - manager_parts) < 1e-9, (
+        manager_breakdown)
+    assert abs(
+        manager_breakdown["total"] -
+        phases["rewritten_manager_execution"]) < 1e-9, (
+            manager_breakdown, phases)
+
+
 def sha256(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -813,42 +851,7 @@ def main():
                 direct_execution)
             assert direct_execution["index_builds"]["observed"] == 1, (
                 direct_execution)
-            phases = direct_execution["pipeline_phase_seconds"]
-            assert phases["command_before_stats"] > 0.0, phases
-            assert phases["validation_placement_preflight"] > 0.0, phases
-            assert phases["rewritten_manager_execution"] > 0.0, phases
-            assert phases["canonical_las_publication"] > 0.0, phases
-            assert phases["other_control"] >= 0.0, phases
-            manager_breakdown = direct_execution[
-                "rewritten_manager_execution_breakdown_seconds"]
-            assert manager_breakdown[
-                "matches_rewritten_manager_execution"] is True, (
-                    manager_breakdown)
-            for name in (
-                    "manager_graph_and_prepare",
-                    "reader_row_table_materialization",
-                    "resident_wrapper_index_filter",
-                    "post_spill_stage_control",
-                    "total"):
-                assert manager_breakdown[name] >= 0.0, manager_breakdown
-            assert manager_breakdown[
-                "reader_row_table_materialization"] > 0.0, manager_breakdown
-            assert manager_breakdown[
-                "resident_wrapper_index_filter"] > 0.0, manager_breakdown
-            manager_parts = sum(
-                manager_breakdown[name] for name in (
-                    "manager_graph_and_prepare",
-                    "reader_row_table_materialization",
-                    "resident_wrapper_index_filter",
-                    "post_spill_stage_control",
-                )
-            )
-            assert abs(manager_breakdown["total"] - manager_parts) < 1e-9, (
-                manager_breakdown)
-            assert abs(
-                manager_breakdown["total"] -
-                phases["rewritten_manager_execution"]) < 1e-9, (
-                    manager_breakdown, phases)
+            assert_manager_execution_breakdown(direct_execution)
 
             automatic_output = resident / "candidate-automatic.las"
             automatic_pipeline = write_lof_pipeline(
@@ -1039,6 +1042,37 @@ def main():
             assert_exact(nndistance, nndistance_reference,
                          nndistance_output, nndistance_oracle_output)
 
+            nndistance_direct_output = resident / "nndistance-direct.las"
+            nndistance_direct_stats_path = resident / (
+                "nndistance-direct-stats.json")
+            nndistance_direct_pipeline = write_nndistance_pipeline(
+                resident / "nndistance-direct.json", large_input,
+                nndistance_direct_output)
+            direct_environment = environment.copy()
+            direct_environment[
+                "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
+            nndistance_direct = run([
+                str(args.pdg), "resident", str(nndistance_direct_pipeline),
+                "--stats", str(nndistance_direct_stats_path),
+            ], direct_environment)
+            assert_exact(nndistance_direct, nndistance_reference,
+                         nndistance_direct_output,
+                         nndistance_oracle_output)
+            nndistance_direct_execution = json.loads(
+                nndistance_direct_stats_path.read_text(
+                    encoding="utf-8"))["execution"]
+            assert nndistance_direct_execution["executor"] == (
+                "planner_resident_shared_index_direct_las"), (
+                    nndistance_direct_execution)
+            assert nndistance_direct_execution["direct_las_output"] is True, (
+                nndistance_direct_execution)
+            assert nndistance_direct_execution["selected_regions"] == [0], (
+                nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "index_builds"]["observed"] == 1, (
+                    nndistance_direct_execution)
+            assert_manager_execution_breakdown(nndistance_direct_execution)
+
             print(json.dumps({
                 "v2": {
                     "point_count": point_count,
@@ -1049,6 +1083,8 @@ def main():
                     "output_sha256": sha256(candidate_output),
                     "nndistance_automatic_output_sha256": sha256(
                         nndistance_output),
+                    "nndistance_direct_output_sha256": sha256(
+                        nndistance_direct_output),
                 }
             }, sort_keys=True))
 

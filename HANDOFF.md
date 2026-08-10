@@ -336,6 +336,13 @@ entry.
   2.743655928 seconds remains inside reader/table/index/wrapper execution.
   LOF shows the same manager-level dominance, but its known exact host repair
   accounts for 2.287512704 seconds. The writer is rejected as the next target.
+- **D0110 — B0047 rejects reader/table work as the dominant remainder.** Clean
+  exact 4M nndistance splits its 3.027606651-second manager wall into 0.000559325
+  seconds graph/prepare, 0.502592322 reader/table, 2.524453274 resident
+  upload-through-spill, and 0.000001730 post-spill control. Known boundary and
+  kernel work leave 2.256203803 seconds inside the resident interval. LOF's
+  matching 2.901305423-second resident interval is 79.09% exact repair. B0048
+  must split reusable index/filter/bridge work; no reader optimization follows.
 
 ## Active next task
 
@@ -394,12 +401,19 @@ Canonical publication is only 51–52 milliseconds. LOF's aggregate contains
 2.287512704 seconds of already-required host repair; nndistance retains a
 2.743655928-second manager remainder after known boundary and kernel work.
 
-The single next task is B0047: split reader/row-table materialization from
-resident wrapper/index work within that manager aggregate, using additive
-stats-only timings or an equivalent bounded CPU profile. Repeat the exact 4M
-nndistance and LOF captures. Do not optimize until one reusable component has
-a material ceiling; do not revisit publication, widen automatic shapes, or
-resume stage ports first.
+B0047 is complete. Exact 4M nndistance spends 0.502592322 seconds in
+reader/row-table materialization and 2.524453274 seconds from accepted upload
+through completed spill. LOF spends 0.509743845 and 2.901305423 seconds in the
+same phases, with 2.294764896 seconds of its resident interval already
+explained by exact host repair. Graph/prepare and post-spill work are
+sub-millisecond; both established LAS hashes are unchanged.
+
+The single next task is B0048: split nndistance's 2.524-second resident
+interval into planner-index configuration/build, query/projection, adjacent
+point-program bridge, and existing boundary drill-downs, reusing the same
+stats for LOF where possible. Repeat the exact 4M pair. Do not optimize until
+one reusable subphase has a material ceiling, and do not revisit the reader,
+publisher, automatic envelope, or stage-port queue first.
 
 ## Rules that bite
 

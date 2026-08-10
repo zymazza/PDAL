@@ -149,14 +149,24 @@ the reader/table/index/resident-wrapper aggregate. LOF likewise spends
 the already-known exact host repair. Its publication is only 0.051880115
 seconds. Both outputs are byte-identical to pinned PDAL.
 
-The single next smallest task is B0047: split the reusable manager aggregate
-before proposing an optimization. Add stats-only, non-overlapping attribution
-for reader/row-table materialization and each resident wrapper, or use an
-equivalent bounded CPU profile if a suitable profiler is available; capture
-the same exact 4M nndistance and LOF shapes. Proceed only if one shared
-component has a material complete-pipeline ceiling. Canonical publication,
-the 138.57 ms nndistance kernel, wider automatic shapes, and new stage ports
-remain out of scope.
+B0047 is complete at `6cfedcc29`. A stats-enabled single-region manager
+timeline now partitions graph/prepare, reader/row-table materialization, the
+accepted upload-through-spill resident wrapper/index/filter interval, and
+post-spill control without overlap. Clean exact 4M nndistance measures
+0.000559325/0.502592322/2.524453274/0.000001730 seconds respectively. The
+resident interval is 77.43% of internal wall and 83.38% of manager wall;
+after known boundary phases and B0044's kernel it retains a 2.256203803-second
+unknown. LOF measures 0.000547915/0.509743845/2.901305423/0.000002499 seconds;
+2.294764896 seconds (79.09% of its resident interval) is already-known exact
+host repair. Reader/table work is material but not dominant in either path.
+
+The single next smallest task is B0048: split nndistance's resident interval
+before proposing a fix. Add stats-only nested attribution for planner-owned
+index configuration/build, nndistance query/projection, the adjacent point-
+program bridge, and upload/spill drill-downs; reuse the same counters for LOF
+where possible. Capture the same exact 4M pair. Proceed only if a reusable
+subphase explains a material complete-pipeline ceiling. Do not optimize the
+reader, publisher, nndistance kernel, widen selection, or resume ports first.
 
 ## Execution status — 2026-08-09
 

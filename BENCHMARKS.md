@@ -3268,3 +3268,67 @@ Decision: reject canonical publication as the next optimization. B0047 must
 split reader/row-table materialization from resident wrapper/index work inside
 the manager aggregate before proposing a fix. Automatic selection and the
 four-category coverage audit are unchanged (D0109).
+
+## B0047 — Resident manager interval attribution
+
+- Recorded: 2026-08-10.
+- Source state: clean instrumentation commit
+  `6cfedcc29810cf0a675a94ea0ab4b797edb43c29`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release exact
+  build, and the hash-pinned 4,000,000-point ALS prefix used by B0041–B0046.
+  Input SHA-256 is
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: does B0046's dominant manager wall belong to reusable reader/table
+  materialization or to the planner-owned resident index/filter/bridge
+  interval? This is additive attribution of already-qualified paths, not a
+  new performance claim.
+- Protocol: one standard frozen-epoch, stats-enabled required-direct capture
+  for each exact B0045 nndistance and B0043 LOF shape, followed by pinned PDAL.
+  Complete status, diagnostics, and LAS bytes compare exactly. The four
+  contiguous intervals use one manager timeline: graph/prepare; reader/table
+  plus initial execute dispatch/finalization; accepted upload through completed
+  spill; and post-spill control through execute return.
+
+| Exact 4M endpoint | Manager total | Graph / prepare | Reader / row table | Resident upload through spill | Post-spill control |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `nndistance(k=10) -> assign` | 3.027606651 s | 0.000559325 s | 0.502592322 s | 2.524453274 s | 0.000001730 s |
+| `LOF(minpts=10) -> assign` | 3.411599682 s | 0.000547915 s | 0.509743845 s | 2.901305423 s | 0.000002499 s |
+
+Every row reconciles exactly to the manager timer. Nndistance reader/table
+work is 15.42% of its 3.260334816-second internal pre-stats wall, while the
+resident interval is 77.43% of internal wall and 83.38% of manager wall. Its
+upload/spill phases total 0.129679471 seconds. Subtracting those and B0044's
+retained 0.13857-second dominant kernel leaves 2.256203803 seconds unresolved
+inside planner index/filter/bridge work.
+
+LOF reader/table work is 13.97% of its 3.650080685-second internal wall. Its
+2.294764896-second exact host repair accounts for 79.09% of the resident
+interval; boundary phases account for 0.228203354 seconds, leaving
+0.378337173 seconds before subtracting the already-profiled device kernels.
+The known repair remains exact and is not an optimization candidate.
+
+Nndistance output remains SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`;
+its retained stats report is
+`build/benchmarks/b0047-nndistance-manager-stats.json`, SHA-256
+`1b5e5d5b66ea52fa14c4ca839252f1c5a48fd5159ed99072d76e91ebae5db499`.
+LOF output remains SHA-256
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`;
+its retained stats report is
+`build/benchmarks/b0047-lof-manager-stats.json`, SHA-256
+`1f816a8dd889bc95c6512f54c4bccc6074f220e09f9c8c08a3f78e0e05c31ca9`.
+
+Validation: CUDA Release and Host Debug compile, and the focused resident
+process comparison passes in both. The hash-pinned 21.97M physical v2 gate now
+retains the option-free automatic nndistance comparison and adds a
+stats-enabled required-direct comparison against the same oracle. It passes in
+257.58 seconds and proves exact bytes, positive reader/resident spans, one
+planner-owned index build, and exact nanosecond reconciliation. The physical
+LOF path carries the same required-direct assertions.
+
+Decision: reject reader/table work as the dominant next target. B0048 must
+split planner-owned index configuration/build, nndistance query/projection,
+the adjacent point-program bridge, and boundary work inside the resident
+interval. Proceed only if a reusable subphase has a material complete-pipeline
+ceiling. Selection, compatibility, and the four-category audit are unchanged.
