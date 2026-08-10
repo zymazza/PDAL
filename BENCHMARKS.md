@@ -2840,3 +2840,65 @@ Classification: negative exactness gate. The 2.061-second no-repair result is
 a ceiling, not a valid candidate or speed claim. The existing host repair
 remains authoritative; current grid/BVH ordering cannot become selective
 device repair, and no private LOF index is admitted (D0102).
+
+## B0040 — Direct resident LAS publication viability gate
+
+- Recorded: 2026-08-10 17:36:29 UTC.
+- Source state: a dirty, bounded prototype based on clean `a48c82c52`; the
+  tested implementation was subsequently committed as `f7efe38f3` with only
+  non-applicable `ClassFlags` and existing-output admission hardening added.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: the same Ryzen 9 7900, RTX 4090, Release exact-mode
+  build, and 4,000,000-point ALS LAS prefix as B0038. The input is
+  144,000,375 bytes with SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: after B0039 rejects the current index as an exact repair backend,
+  can a reusable exact endpoint still remove enough redundant terminal writer
+  work to move the complete pipeline? The endpoint preserves the full host
+  repair and accepts only one linear resident region whose sole serialized
+  mutation is `UserData` under the default uncompressed LAS writer.
+- Protocol: cheap viability prototype only—zero warmups and one wall sample
+  per candidate, warm page cache, frozen epoch 1700000000. The same-build
+  control and opt-in direct run execute LAS reader -> `filters.lof,minpts=10`
+  -> conditional assign -> LAS writer through the resident planner. This is
+  not a certified timing lane or performance qualification.
+
+| Execution | Wall | Output SHA-256 | Exact |
+| --- | ---: | --- | --- |
+| Same-build ordinary resident | 4.315 s | `e68b4dde...ea42` | Yes |
+| Opt-in direct resident LAS publication | 3.768 s | `e68b4dde...ea42` | Yes |
+
+The direct/control ratio is **1.145x**, a 0.547-second or 12.7% complete-wall
+reduction. Both outputs are 144,000,375 bytes and have full SHA-256
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`.
+The materialized direct and control pipeline hashes are
+`04f3f6046e5c7ff0e0226e8766b679d9b313348899296f7ca71738e70a483a0d`
+and `41224d68349404eeb5dab8a2a79259b781ee42832b5954aa1a7a5bd9624992a3`;
+their stats hashes are
+`222ad269620d515c21bb4991c02de6bbc2039fe029946dd7f02847ac8a67638e`
+and `621f88f3a3d9be80c1799db6c29fd5a4d9da32984128fd2f6c8341184ac0da83`.
+
+The direct executor reports one selected region, one predicted/observed
+planner-owned index, and an intentionally unmatched placement calibration.
+Its exact repair takes 2.278360359 seconds for 12,716 ambiguous rows, one
+incomplete row, and a 40,982-row closure; the control takes 2.320709998
+seconds for the same counts. Upload pack, spill wait, and spill publication
+remain 0.134580323, 0.009352477, and 0.084024074 seconds. The direct path still
+records the ordinary 100,000,000-byte spill, so it does not claim a direct
+device-column sink.
+
+Two cheaper probes bounded the target. Suppressing only dead LOF-column
+PointView writes reduced spill publication from about 0.086 to 0.018 seconds
+but moved wall only to 4.264 seconds, rejecting publication alone as the main
+surface. A direct identity LAS translation took 0.455 seconds versus 1.100
+seconds for pinned PDAL and produced the same 144,000,375-byte SHA-256
+`e98c2cac645ff6ace50f4e4523ee00659aa586d9f8d46b799a8e80d5a2b8c5bb`.
+That predicted a reusable terminal-writer opportunity, which the complete
+prototype confirms.
+
+Classification: positive exact one-shot diagnostic, not a published speed
+claim or performance qualification. The path is opt-in, host-packs its
+canonical LAS image, retains ordinary spill/PointView publication, and has no
+placement model. B0041 must add failure/options/empty differentials, the
+physical v3 gate, clean repeated timing, and a surviving-boundary profile
+before automatic selection is considered (D0103).

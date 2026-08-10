@@ -72,13 +72,14 @@ The measured priority order is:
    at point 40,449's `LocalOutlierFactor`. Retain host repair. Revisit a device
    repair only as a reusable planner-owned upstream-order index, not a private
    LOF structure.
-3. **Fuse resident endpoints and remove host attach/I/O boundaries after the
-   dominant repair cost.** B0038 measures upload packing, spill wait, and spill
-   publication at 0.232 seconds total; an I/O-only pinned-PDAL control takes
-   about 1.10 seconds. Those costs are real secondary surfaces, not the first
-   optimization while exact repair alone consumes 2.340 seconds. B0005 still
-   profiles positioned output and first pinned allocation, not the point VM,
-   as the remaining direct-path limit.
+3. **Fuse resident endpoints and remove redundant writer work after the
+   dominant repair cost.** B0040's first bounded `UserData`-only endpoint
+   prototype preserves the authoritative repair and exact 144,000,375-byte
+   artifact while reducing the same-build 4M resident wall from 4.315 to 3.768
+   seconds, or 12.7%. It bypasses the terminal PDAL writer but still publishes
+   the ordinary resident spill/PointView, so B0041 first qualifies this reusable
+   envelope and then profiles whether a device-column sink can remove enough
+   of the remaining 100 MB spill to justify a deeper interface.
 4. **Extend reusable point-operation fusion around resident producers and
    consumers.** B0014 lifts the same expression class from 1.448x to 18.038x
    by reaching the fused endpoint. Prefer one exact pass for adjacent
@@ -105,15 +106,16 @@ The measured priority order is:
    implementations may remain force-only and must not be presented as a
    speedup or automatically selected.
 
-The single next smallest task is B0040, a bounded direct resident LAS endpoint
-prototype around the exact shared-index `LOF -> assign` region. B0038 measures
-0.232 seconds in upload packing, spill wait, and publication plus about 1.10
-seconds in the pinned LAS I/O-only control; B0039 has deferred the larger repair
-surface because the current index cannot reproduce pinned tie order. Reuse the
-existing direct endpoint machinery, retain the authoritative host repair, and
-measure the complete 4M pipeline before adding a placement model. Stop if the
-prototype cannot remove material PointView/transfer/I/O work. B0040 changes no
-automatic selector and starts no new stage port.
+The single next smallest task is B0041: harden and qualify the positive B0040
+direct resident LAS endpoint before any placement model. Add bounded process
+differentials for empty and small inputs, existing-output/atomic-failure
+behavior, unsupported writer options and serialized-dimension writes, then run
+the physical v3 exact lane and a clean repeated same-machine control/candidate
+measurement. Profile the surviving spill/PointView path. Only if the measured
+remaining boundary is material should a planner-owned device-column LAS sink
+be prototyped; otherwise calibrate the proven host-overlay endpoint. B0041 adds
+no stage port and cannot enable automatic selection without its own accepted
+break-even and failure matrix.
 
 ## Execution status — 2026-08-09
 

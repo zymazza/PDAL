@@ -1065,6 +1065,25 @@ contraction/denormal variability but do not replace the physical matrix:
 libdevice, Eigen device code, and CCCL policies remain toolkit- and
 architecture-sensitive exactness surfaces.
 
+## Experimental direct resident LAS publication
+
+D0103/B0040 adds an opt-in output envelope after one exact, linear,
+order-preserving, cardinality-preserving resident region. The default LAS
+reader/writer must have no options, every serialized write must be `UserData`,
+and input and output must be distinct uncompressed LAS paths. Unsupported
+graphs retain the ordinary writer; `PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT=1`
+turns a refusal into a process failure and positively proves selection.
+
+The canonical-overlay unit starts from the exact LAS 1.4/point-format-7 image,
+changes only byte 17 of each 36-byte record, and rejects count or record-format
+mismatches. The physical resident-v3 process differential runs both the normal
+and required-direct publishers against one pinned oracle artifact, requires
+one selected region and one planner-owned index, checks the executor and
+calibration flags, and compares complete output bytes. B0041 must add
+empty/small, unsupported serialized-write and writer-option cases plus
+existing-output/temporary cleanup failure coverage before this path is eligible
+for performance qualification or automatic placement.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

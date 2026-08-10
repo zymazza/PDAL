@@ -5050,3 +5050,43 @@ their historical text.
 - Consequences: the 2.061-second number is a non-exact ceiling, not a speed
   claim. B0039 is a dirty-snapshot, no-warmup semantic rejection and creates no
   performance qualification, calibration, or automatic selection.
+
+## D0103 — Retain the positive resident LAS endpoint as an opt-in prototype
+
+- Date: 2026-08-10
+- Status: accepted; closes B0040 and authorizes bounded qualification work,
+  without changing the placement model or automatic selector.
+- Context: B0038 measured exact LOF repair as the primary limiter, but also
+  found a reusable secondary endpoint surface. The ordinary resident executor
+  spills a complete PointView and then asks PDAL's LAS writer to decode and
+  repack it. A pinned-PDAL identity translation takes about 1.10 seconds on the
+  4M fixture, while the existing exact direct translator takes 0.455 seconds.
+- Prototype: for one linear, order/cardinality-preserving, all-native resident
+  region, default uncompressed LAS endpoints, and `UserData` as the only
+  serialized mutation, an opt-in executor removes the terminal PDAL writer.
+  It creates the canonical exact default LAS image, overlays the final
+  `UserData` byte, and atomically publishes it. Any other writer option,
+  serialized dimension write, graph shape, input format, missing final column,
+  existing output, or point-count mismatch refuses or fails closed. The
+  ordinary executor remains the default.
+- Evidence: the one-shot 4M direct candidate takes 3.768 seconds versus 4.315
+  seconds for its same-build resident control, a 1.145x ratio and 12.7% wall
+  reduction. Both produce the same 144,000,375-byte SHA-256
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`.
+  Both retain one planner-owned index and the same 12,716 ambiguous, one
+  incomplete, 40,982-row exact repair. The direct path still reports the
+  ordinary 100 MB spill and approximately 0.228 seconds of upload/spill host
+  phases; this gain therefore comes from redundant writer removal, not an
+  unproved device-resident sink.
+- Decision: keep the endpoint behind
+  `PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT` and the positive proof switch
+  `PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT`. Mark its calibration as unmatched.
+  It is a diagnostic prototype, not a performance qualification, speed claim,
+  or automatic selection.
+- Next task: B0041 adds the bounded failure/options/empty process matrix, runs
+  the physical v3 exact lane, and records a clean repeated same-machine
+  control/candidate benchmark. Profile the surviving spill before deciding
+  whether a planner-owned device-column sink is worth implementing.
+- Consequences: the result validates reusable endpoint fusion as the current
+  measured priority and starts no new stage port. Exact LOF host repair remains
+  authoritative, and no private spatial index is introduced.

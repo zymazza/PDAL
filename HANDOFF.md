@@ -322,13 +322,20 @@ the current device values for tie-affected rows first differs at point 40,449's
 differs. The current `(distance, point-id)` grid cannot replace pinned KD3 tie
 order, and a private LOF index is forbidden. Exact host repair remains.
 
-The single next task is B0040: build a bounded direct resident LAS endpoint
-prototype around the existing exact `LOF -> assign` shared-index region. Reuse
-the direct endpoint machinery, preserve host repair and full oracle bytes, and
-measure the complete 4M pipeline. Do not add a placement model or automatic
-selection unless the prototype materially removes the measured 0.232-second
-resident boundary plus useful reader/writer work. Do not begin another stage
-port.
+B0040 is complete as a positive but still diagnostic endpoint prototype. The
+opt-in exact `LOF -> assign` path bypasses the terminal PDAL LAS writer while
+retaining authoritative host repair. On the 4M fixture it produces the same
+144,000,375-byte `e68b4dde...ea42` artifact and lowers a same-build resident
+control from 4.315 to 3.768 seconds, a 12.7% end-to-end reduction. It still
+executes the ordinary 100 MB spill and PointView publication, is not calibrated,
+and is neither performance-qualified nor automatically selected.
+
+The single next task is B0041: bound the endpoint with exact empty/small,
+unsupported-option/dimension, and atomic failure differentials; execute the
+physical v3 process lane; then collect a clean repeated control/candidate
+benchmark and profile the remaining spill. Only a material surviving boundary
+may justify a planner-owned device-column sink. Do not begin another stage port
+or add an automatic selector before that evidence.
 
 ## Rules that bite
 

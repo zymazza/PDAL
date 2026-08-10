@@ -65,6 +65,7 @@ production-default-off P1.5 placement model do not add to that count.
 | --- | --- | --- | --- | --- |
 | Pure `readers.las` / `writers.las` format 0–3 and 6–8 translation | Yes | Device translation exists, but the option-free pure-translation path is mapped host | Yes for the mapped-host endpoints in B0001–B0002; no standalone CUDA qualification | No |
 | Direct LAS endpoints inside an eligible compute-heavy fused point-program region | Yes | Yes | Yes, B0005: 18.835x for the accepted fused envelope | Yes, only when the complete compute/work/format selector envelope matches |
+| Experimental direct LAS publication after one resident `UserData`-writing region | Yes in the bounded default LAS/order/cardinality-preserving envelope | The resident filters are GPU-native; canonical translation and final `UserData` overlay are host work | No; B0040 is a one-shot diagnostic at 1.145x its same-build resident control | No; require/experimental environment only |
 | `filters.assign`, `filters.ferry`, `filters.expression`, `filters.range`, `filters.crop` | Yes | Yes, in their exact fused point-program envelopes | Yes as measured fused regions (B0005 and B0012–B0014), not as arbitrary standalone GPU launches | Yes, only in the measured fused/direct region classes |
 | `filters.decimation`, `filters.head`, `filters.tail` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
 | `filters.locate` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
@@ -471,8 +472,10 @@ evidence in this order:
    ambiguous/incomplete neighborhood closures; B0039 rejects the current
    grid's tie order, so retain exact host repair and defer a new index until it
    is planner-owned and reusable;
-3. prototype a direct resident LAS endpoint and remove measured host attach,
-   packing, publication, and I/O work without changing repair semantics;
+3. qualify B0040's positive direct resident LAS publication envelope, which
+   removes redundant terminal writer work at 1.145x its same-build resident
+   control but still retains the ordinary spill/PointView path; profile that
+   surviving boundary before designing a device-column sink;
 4. fold lightweight point operations into surrounding resident producers and
    consumers;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
