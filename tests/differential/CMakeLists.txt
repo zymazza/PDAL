@@ -551,6 +551,19 @@ set_tests_properties(pdg_smrf_process_matrix_host_exact
         "differential;hybrid;host;exact;smrf;grid;matrix;fallback"
     RESOURCE_LOCKS "smrf_matrix")
 
+add_test(NAME pdg_pmf_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/pmf_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_pmf_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;pmf;grid;matrix;fallback"
+    RESOURCE_LOCKS "pmf_matrix")
+
 add_test(NAME pdg_nndistance_process_matrix_host_exact
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/nndistance_matrix.py
@@ -856,6 +869,20 @@ if(PDG_ENABLE_CUDA)
         PROPERTIES LABELS
             "differential;hybrid;cuda;exact;smrf;grid;matrix"
         RESOURCE_LOCKS "smrf_matrix")
+
+    add_test(NAME pdg_pmf_process_matrix_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/pmf_matrix.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --require-cuda)
+    set_tests_properties(pdg_pmf_process_matrix_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;pmf;grid;matrix"
+        RESOURCE_LOCKS "pmf_matrix")
 
     add_test(NAME pdg_expressionstats_process_matrix_cuda_exact
         COMMAND ${Python3_EXECUTABLE}

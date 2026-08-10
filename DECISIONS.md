@@ -3794,3 +3794,56 @@ their historical text.
   closed. Automatic SMRF selection remains off. A scalable planner-owned grid,
   tiled halo/seam proof, composable raster residency, PMF/CSF, and the remaining
   terrain/raster catalog are still required.
+
+## D0084 — filters.pmf gains a bounded exact global-canvas CUDA lane
+
+- Date: 2026-08-09
+- Status: accepted for forced and standalone planner-selected execution;
+  automatic placement and composable grid residency remain disabled by the
+  negative B0022 gate and the missing scalable workspace
+- Context: upstream PMF rasterizes selected returns, fills voids from a
+  one-nearest two-dimensional cell index, then applies a progressive sequence
+  of morphological openings and strict height comparisons. Compatibility has
+  two non-obvious constraints: the initial raster computes
+  `floor(coordinate - minimum) / cell_size`, while the final point lookup uses
+  `floor((coordinate - minimum) / cell_size)`; and equal-distance empty cells
+  retain upstream's deterministic first cell. Reassociating either expression
+  or replacing the fill with a mathematically equivalent traversal changes
+  exact classification for boundary fixtures.
+- Decision: add an exact typed host reference, a precise-FP64 CUDA
+  implementation, and the internal `filters.pdg_pmf` wrapper. The first device
+  envelope admits finite logical-double XYZ, unsigned-byte Classification, at
+  most 4,096 raster cells, morphology radius at most 64, at most 64 schedule
+  passes, and upstream-supported return/class options. Parallel numeric minima
+  are repaired to the earliest equal source before the raster is published;
+  void fill is an exhaustive deterministic nearest search, and all initial and
+  final raster addresses are validated before use. `ignore`, `where`, invalid
+  options, nonfinite values, and larger workspaces retain unchanged PDAL or the
+  exact host wrapper.
+- Decision: declare PMF as a whole-view, order/cardinality-preserving Grid
+  stage that reads XYZ, return fields, and Classification and writes
+  Classification without requesting a spatial index. Its descriptor has no
+  placement model. Forced/experimental selection rechecks the runtime canvas;
+  required CUDA fails closed when the bounded lane cannot execute. The
+  resident rewriter admits only a standalone upload-stage-spill region and
+  rejects an adjacent grid bridge. This is a planner-selected execution
+  boundary, not a reusable planner-owned grid product.
+- Evidence: the deterministic process matrix passes 16 host cases and nine
+  forced-CUDA cases, including default and explicit return selection, custom
+  exponential and linear schedules, fractional-cell binning, custom classes,
+  `only_ground`, missing/all-zero/partially-zero return fields, empty input,
+  malformed options, and conservative `ignore`/`where` fallback. Host/device
+  primitives, compiler/rewrite contracts, and the actual physical standalone
+  resident lifecycle pass. Host Debug and leak-disabled ASan/UBSan each record
+  363 passes plus one expected skip in 364 registrations; physical SM-89 CUDA
+  Release records 524 passes plus nine documented skips in 533 registrations.
+  Physical SM-89 memcheck, racecheck, initcheck, and synccheck report zero
+  findings. B0022 is byte-identical at 1,000,000 points but measures only
+  0.583x pinned PDAL; its Nsight profile records 74 one-block morphology
+  launches averaging 2.19 microseconds, while the point-parallel raster and
+  classification kernels remain sub-150-microsecond work.
+- Consequences: PMF gains a bounded exact device implementation without
+  closing the PMF catalog item or any P3 exit. Automatic selection remains off.
+  CSF is the next bounded terrain slice; a scalable planner-owned grid, tiled
+  halo/seam and mosaic proof, composable raster residency, and the remaining
+  terrain/raster catalog are still required.

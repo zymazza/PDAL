@@ -9,25 +9,25 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-smrf-resident`, D0083 checkpoint. Nothing from this
+- Branch: `p3-pmf-resident`, D0084 checkpoint. Nothing from this
   branch has been merged.
 - No build, test, sanitizer, profiler, or benchmark process was left
   running; the working tree is clean.
-- Suites at the checkpoint: physical SM-89 CUDA Release records 514 passes and
-  nine documented fixture-gated skips in 523 registrations; Host Debug and
-  leak-disabled ASan/UBSan each record 355 passes and one opt-in corpus skip in
-  356 registrations. The SMRF host/CUDA process matrices and standalone
-  planner-selected lifecycle are exact; focused memcheck, initcheck, racecheck,
+- Suites at the checkpoint: physical SM-89 CUDA Release records 524 passes and
+  nine documented fixture-gated skips in 533 registrations; Host Debug and
+  leak-disabled ASan/UBSan each record 363 passes and one opt-in corpus skip in
+  364 registrations. The SMRF and PMF host/CUDA process matrices and standalone
+  planner-selected lifecycles are exact; focused memcheck, initcheck, racecheck,
   and synccheck are clean. Frozen placement audit remains 112/112 at winner
   accuracy 1.000 over 29 stage models because the negative standalone gate
   correctly adds no model.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
-  at D0077. Catalog breadth is the current work (D0078-D0083 so far).
+  at D0077. Catalog breadth is the current work (D0078-D0084 so far).
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0083)
+## What changed after P1.5 (D0072-D0084)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -99,6 +99,14 @@ entry.
   the actual canvas, and has no automatic model after B0021's 0.599x result.
   Only a standalone upload-stage-spill region is admitted; an adjacent grid
   bridge is rejected until the workspace is planner-owned and composable.
+- **D0084 — bounded PMF grid.** PMF now has an exact typed host mirror and a
+  precise-FP64 CUDA lane for finite logical-double XYZ, unsigned-byte
+  Classification, a global raster of at most 4,096 cells, radius at most 64,
+  and at most 64 morphology passes. It deliberately reproduces upstream's
+  distinct initial fractional-cell binning, later lookup formula, one-nearest
+  empty-cell fill, strict threshold, return filtering, and class writes. B0022
+  is exact but only 0.583x PDAL, so PMF also remains host-selected and admits
+  only a standalone upload-stage-spill region.
 
 ## Rules that bite
 
@@ -176,21 +184,24 @@ producer. It is not in this speedup table because B0020 is a negative
 standalone gate (0.959x at 22M), and no resident end-to-end performance model
 has been accepted.
 
-P3 has started with the bounded D0083 SMRF slice. Exact host and physical
-SM-89 CUDA execution cover the upstream global-raster phase order for finite
-logical-double XYZ, at least a 2x2 canvas, at most 4,096 cells, and morphology
-radius at most 64. The planner can select only a standalone whole-view region;
-it cannot prove runtime canvas dimensions, reuse the grid across a bridge, or
-tile it yet. B0021 is an exact negative standalone gate (0.599x at 1M), so the
-descriptor has no automatic placement model. Unsupported options and runtime
-envelopes retain unchanged PDAL or the exact host wrapper.
+P3 has started with the bounded D0083 SMRF and D0084 PMF slices. Exact host and
+physical SM-89 CUDA execution cover each upstream global-raster phase order for
+finite logical-double XYZ and at most 4,096 cells. The PMF lane additionally
+caps morphology at radius 64 and 64 passes; the SMRF lane requires at least a
+2x2 canvas and caps morphology at radius 64. The planner can select only
+standalone whole-view regions; it cannot prove runtime canvas dimensions,
+reuse either grid across a bridge, or tile them yet. B0021 and B0022 are exact
+negative standalone gates (0.599x and 0.583x at 1M), so neither descriptor has
+an automatic placement model. Unsupported options and runtime envelopes retain
+unchanged PDAL or the exact host wrappers.
 
 ## Next work
 
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
 post-P1.5 roadmap items, radiusassign, label_duplicates, and the bounded first
-SMRF lane are closed. The next smallest P3 slice is PMF, followed by CSF and the
-scalable/tiled SMRF workspace; the HAG family and raster/overlay stages follow.
+SMRF and PMF lanes are closed. The next smallest P3 slice is CSF, followed by
+the scalable/tiled planner-owned grid workspace; the HAG family and
+raster/overlay stages follow.
 Feature-kernel prologue/epilogue fusion into neighborhood producers (D2's open
 half) and a `boundary_batch` calibration remain the two known engine-side gaps.
 

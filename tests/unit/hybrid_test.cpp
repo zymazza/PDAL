@@ -366,6 +366,42 @@ TEST(HybridPipeline, GatesBoundedExactSmrfGridExecution)
     }
 }
 
+TEST(HybridPipeline, GatesBoundedExactPmfGridExecution)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.pmf","cell_size":1.0,"exponential":false,
+       "initial_distance":0.2,"max_distance":1.0,
+       "max_window_size":9.0,"slope":0.4,"returns":[],
+       "ground_class":9,"other_class":9,"only_ground":true},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridPmfStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridPmfStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.pmf","returns":""}, "out.las"])",
+            R"(["in.las", {"type":"filters.pmf","returns":"bogus"}, "out.las"])",
+            R"(["in.las", {"type":"filters.pmf","cell_size":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.pmf","max_window_size":1000}, "out.las"])",
+            R"(["in.las", {"type":"filters.pmf","where":"Z > 0"}, "out.las"])",
+            R"(["in.las", {"type":"filters.pmf","ignore":"Classification[7:7]"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridPmfStage), 0U)
+            << unsupported;
+    }
+}
+
 TEST(HybridPipeline, RewritesExactStatsWithoutChangingViewTopology)
 {
     const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(

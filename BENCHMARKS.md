@@ -1456,3 +1456,50 @@ Raw report and SHA-256:
 
 - `build/benchmarks/smrf-hybrid-1m.json`:
   `03b35796f2d61f2e4341456d3361e76e9447f5f771375231a62b1a4bfb418641`.
+
+## B0022 — Bounded exact PMF has a negative standalone CUDA gate
+
+- Date: 2026-08-09 (report timestamp 2026-08-10 UTC)
+- Source state: `p3-pmf-resident`, parent
+  `a8e1ba971b0152d9ffff3e334e663dcc155b2f28`; the report records dirty
+  working-tree digest
+  `06d766cf6a29a59762e41a1d5cca4061ab5a1d270d8c1fb98dd9380e81577082`.
+  Pinned upstream is `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Pipeline: `readers.las -> filters.pmf(cell_size=25) ->
+  writers.las(extra_dims=all)` from `bench/pipelines/pmf.json`. The
+  1,000,000-point format-7 input has SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  the global canvas and progressive schedule fit D0084's bounded exact
+  envelope and generate 74 one-block morphology launches.
+- Protocol: one warmup plus three measured samples per executable, alternating
+  pinned-PDAL/candidate order, frozen time, warm filesystem cache, required
+  `hybrid-cuda` execution, and exact artifact/status/stdout/stderr comparison
+  for every sample.
+- Classification: negative standalone placement gate. It qualifies the forced
+  exact implementation but does not support an automatic selector or a
+  performance claim.
+
+| Points | Pinned PDAL median (min-max) | Forced CUDA median (min-max) | PDG/PDAL | Output SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 1,000,000 | 0.305074 s (0.304267-0.305288) | 0.523661 s (0.507948-0.547560) | **0.583x** | `ce443a171c98021fbe1b22d27ad75e3cee786febbd7b5f3ea6109aab817707f2` |
+
+Nsight Compute report `build/profiles/pmf-1m.ncu-rep` has SHA-256
+`f67360e497cba29c7ceef4eff38a84594c3a479be45afc94eff4e2e7be28378f`.
+It records 91 launches and 489.34 microseconds of kernel time. The 74
+single-block morphology launches average 2.19 microseconds, 0.43% DRAM
+throughput, 0.07% SM throughput, and 16.10% achieved occupancy. The
+point-parallel minimum-raster kernel takes 147.23 microseconds; lookup
+validation, equal-minimum source repair, and final filtering/classification
+each take at most 31.81 microseconds. The small exact canvas is therefore
+dominated by its serial launch chain and process/transfer boundary, not by
+point-parallel throughput. Kernel-chain fusion, a scalable planner-owned grid,
+and resident composition are the appropriate future performance work; no
+placement model is added from this result.
+
+Raw report and SHA-256:
+
+- `build/benchmarks/pmf-hybrid-1m.json`:
+  `d6180c608103ed3ff25f824ba5aebc4114ecc0f84b0635500a0008247c39bb38`.

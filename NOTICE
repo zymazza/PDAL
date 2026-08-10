@@ -122,6 +122,17 @@ classification, and diagnostics in `src/pdal/PdgSmrfFilter.cpp` and
 2020 Bradley J Chambers and other PDAL contributors and are distributed under
 PDAL's BSD 3-Clause license.
 
+The exact PMF minimum raster, one-nearest void fill, progressive window
+schedule, morphological opening, return selection, classification, and
+diagnostics in `src/pdal/PdgPmfFilter.cpp` and `src/stages/Pmf*` are
+behaviorally derived from upstream `filters/PMFFilter.*` and
+`pdal/private/MathUtils.*` pinned in `cmake/pdg-oracle.cmake`. Those
+implementations are Copyright (c) 2015-2017, 2020 Bradley J Chambers and other
+PDAL contributors and are distributed under PDAL's BSD 3-Clause license. The
+algorithm citation retained by upstream is K. Zhang et al., "A progressive
+morphological filter for removing nonground measurements from airborne LIDAR
+data," IEEE Transactions on Geoscience and Remote Sensing 41(4), 2003.
+
 The vendored Eigen 3-by-3 tridiagonalization specialization in
 `vendor/eigen/Eigen/src/Eigenvalues/Tridiagonalization.h` is modified by PDG
 only to add Eigen's existing `EIGEN_DEVICE_FUNC` annotation. This permits the

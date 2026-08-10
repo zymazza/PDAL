@@ -57,7 +57,7 @@ struct LasHeaderFacts
 };
 
 bool planDeclaresNeighborhoodRegion(const Plan& plan);
-bool planDeclaresSmrfRegion(const Plan& plan);
+bool planDeclaresGridRegion(const Plan& plan);
 
 std::optional<std::size_t>
 residentValidationBudgetOverride(std::size_t defaultBudgetBytes)
@@ -254,7 +254,7 @@ bool residentPointViewExecutorSupports(std::string_view pipelineJson,
     // The PointView row facts describe the tile executor; a shared-index
     // neighborhood plan executes through the whole-view attach machinery and
     // keeps calibration-default accounting.
-    if (planDeclaresNeighborhoodRegion(plan) || planDeclaresSmrfRegion(plan))
+    if (planDeclaresNeighborhoodRegion(plan) || planDeclaresGridRegion(plan))
         return false;
     PlanPlacementEstimate allRegions;
     allRegions.choice = PlacementChoice::Device;
@@ -324,15 +324,16 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
         });
 }
 
-bool planDeclaresSmrfRegion(const Plan& plan)
+bool planDeclaresGridRegion(const Plan& plan)
 {
-    return std::any_of(plan.stages().begin(), plan.stages().end(),
-                       [](const PlannedStage& stage)
-                       {
-                           return stage.residentRegion != NoResidentRegion &&
-                                  std::holds_alternative<SmrfProgram>(
-                                      stage.payload);
-                       });
+    return std::any_of(
+        plan.stages().begin(), plan.stages().end(),
+        [](const PlannedStage& stage)
+        {
+            return stage.residentRegion != NoResidentRegion &&
+                   (std::holds_alternative<SmrfProgram>(stage.payload) ||
+                    std::holds_alternative<PmfProgram>(stage.payload));
+        });
 }
 
 std::vector<PlacementBoundaryExecutionFact>
@@ -753,7 +754,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             "neighborclassifier",
             "radiusassign"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
-        const bool globalGrid = planDeclaresSmrfRegion(plan);
+        const bool globalGrid = planDeclaresGridRegion(plan);
         const bool calibrationMatchesExecutor =
             sharedIndex && !runtime.regionCalibrations.empty() &&
             std::all_of(runtime.regionCalibrations.begin(),
@@ -785,7 +786,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"schedule",
              {{"pipeline_class",
                planDeclaresNeighborhoodRegion(plan) ? "whole_view_neighborhood"
-               : planDeclaresSmrfRegion(plan)       ? "whole_view_grid"
+               : planDeclaresGridRegion(plan)       ? "whole_view_grid"
                : planDeclaresResidentCardinalityChange(plan)
                    ? "ordered_point_program"
                    : "fused_point_program"},

@@ -9,6 +9,7 @@
 #include <pdg/stages/Ordering.hpp>
 #include <pdg/stages/Ordinal.hpp>
 #include <pdg/stages/Partition.hpp>
+#include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Range.hpp>
 #include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Summary.hpp>
@@ -1170,6 +1171,46 @@ SmrfProgram compileSmrfStage(const Json& node, StageDescriptor& descriptor)
     program.cut = node.contains("cut") ? node.at("cut").get<double>() : 0.0;
     program.window = node.contains("window") ? node.at("window").get<double>()
                                              : 18.0 * program.cell;
+    program.groundClass = node.contains("ground_class")
+                              ? node.at("ground_class").get<std::uint8_t>()
+                              : std::uint8_t(2);
+    program.otherClass = node.contains("other_class")
+                             ? node.at("other_class").get<std::uint8_t>()
+                             : std::uint8_t(1);
+    program.onlyGround = node.contains("only_ground")
+                             ? node.at("only_ground").get<bool>()
+                             : false;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification),
+                        DimensionId(StandardDimension::ReturnNumber),
+                        DimensionId(StandardDimension::NumberOfReturns)};
+    descriptor.writes = {DimensionId(StandardDimension::Classification)};
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
+PmfProgram compilePmfStage(const Json& node, StageDescriptor& descriptor)
+{
+    PmfProgram program;
+    program.cellSize =
+        node.contains("cell_size") ? node.at("cell_size").get<double>() : 1.0;
+    program.exponential = node.contains("exponential")
+                              ? node.at("exponential").get<bool>()
+                              : true;
+    program.initialDistance = node.contains("initial_distance")
+                                  ? node.at("initial_distance").get<double>()
+                                  : 0.15;
+    program.maxDistance = node.contains("max_distance")
+                              ? node.at("max_distance").get<double>()
+                              : 2.5;
+    program.maxWindowSize = node.contains("max_window_size")
+                                ? node.at("max_window_size").get<double>()
+                                : 33.0;
+    program.slope =
+        node.contains("slope") ? node.at("slope").get<double>() : 1.0;
     program.groundClass = node.contains("ground_class")
                               ? node.at("ground_class").get<std::uint8_t>()
                               : std::uint8_t(2);
@@ -2709,6 +2750,81 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.descriptor = StageDescriptor{};
                 stage.descriptor.type = type;
                 stage.descriptor.kind = StageKind::Global;
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.pmf")
+        {
+            stage.descriptor.kind = StageKind::Grid;
+            const auto validClass = [&](const char* name)
+            {
+                return !node.contains(name) ||
+                       (isUnsignedInteger(node.at(name)) &&
+                        node.at(name).get<std::uint64_t>() <= 255U);
+            };
+            const auto finiteNumber = [&](const char* name)
+            {
+                return !node.contains(name) ||
+                       (node.at(name).is_number() &&
+                        std::isfinite(node.at(name).get<double>()));
+            };
+            const auto validReturn = [](const Json& value)
+            {
+                if (!value.is_string())
+                    return false;
+                const std::string returnName = trim(value.get<std::string>());
+                return returnName == "first" || returnName == "intermediate" ||
+                       returnName == "last" || returnName == "only";
+            };
+            const auto validReturns = [&]
+            {
+                if (!node.contains("returns"))
+                    return true;
+                const Json& values = node.at("returns");
+                if (values.is_string())
+                    return validReturn(values);
+                return values.is_array() &&
+                       std::all_of(values.begin(), values.end(), validReturn);
+            };
+            const bool optionTypes =
+                finiteNumber("cell_size") &&
+                (!node.contains("exponential") ||
+                 node.at("exponential").is_boolean()) &&
+                finiteNumber("initial_distance") &&
+                finiteNumber("max_distance") &&
+                finiteNumber("max_window_size") && finiteNumber("slope") &&
+                validClass("ground_class") && validClass("other_class") &&
+                (!node.contains("only_ground") ||
+                 node.at("only_ground").is_boolean()) &&
+                validReturns();
+            const bool supportedOptions =
+                hasOnlyOptions(
+                    node, {"type", "tag", "inputs", "cell_size", "exponential",
+                           "initial_distance", "returns", "max_distance",
+                           "max_window_size", "slope", "ground_class",
+                           "other_class", "only_ground"}) &&
+                optionTypes;
+            if (supportedOptions)
+            {
+                PmfProgram program = compilePmfStage(node, stage.descriptor);
+                if (pmfProgramWithinExactDeviceEnvelope(program))
+                {
+                    stage.payload = program;
+                    stage.preferredResidency = MemoryKind::Device;
+                    stage.native = true;
+                }
+                else
+                {
+                    stage.descriptor = StageDescriptor{};
+                    stage.descriptor.type = type;
+                    stage.descriptor.kind = StageKind::Grid;
+                    stage.preferredResidency = MemoryKind::Host;
+                    stage.payload = FallbackStagePlan{sourceNode.dump()};
+                }
+            }
+            else
+            {
                 stage.preferredResidency = MemoryKind::Host;
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
             }

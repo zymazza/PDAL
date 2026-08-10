@@ -57,6 +57,7 @@ dependency matrix remains an F0/P5 release task.
 | Qualified forced ordering CUDA region; host-selected standalone | Exact `filters.sort` typed permutations in linear, order-proven pipelines | PDAL's normal/stable pass sequence, directions, last-dimension priority, duplicate/NaN/signed-zero behavior, custom keys, and the original point view are preserved | 20-case host/ASan matrix, physical 131,103-point properties, forced process differential, and all four direct Compute Sanitizer tools pass. Five-sample 21,970,934-point dirty diagnostics are exact at 1.808x PDAL for CUDA and 1.796x for PDG host; the 0.7% edge is below the automatic-selection margin, so device ordering is reserved for resident compositions |
 | Qualified forced adjacent-label CUDA region; host-selected standalone | Exact unconditioned `filters.label_duplicates` over the current point order, including an index-free resident producer that can feed later point programs or precede a planner-owned neighborhood index | Every selected field is converted to binary64 and compared only with the immediate predecessor; the first `Duplicate` byte is untouched, empty dimensions are vacuously equal, and self-referential `Duplicate` input remains sequential host work | A 15-case host/10-case CUDA process matrix, physical all-type property, upstream-wrapper units, no-index resident composition, and all four Compute Sanitizer tools pass. Exact complete pipelines reach only 0.260x PDAL at 250K, 0.537x at 1M, and 0.959x at 21,970,934, so no standalone placement model or speed claim is accepted (B0020/D0082) |
 | Qualified bounded SMRF CUDA region; host-selected standalone | Exact `filters.smrf` global-canvas execution for finite logical-double XYZ, unsigned-byte Classification, at least a 2x2 and at most a 4,096-cell raster, morphology radius at most 64, supported return selection, class values, `only_ground`, and optional net cutting | Upstream column-major minimum raster, first-source equal minima, ordered eight-nearest inpainting, diamond morphology, masks, provisional surface, finite differences, classification order, warnings, and selected-record preservation are reproduced. Runtime canvas checks fail closed; `dir`, `ignore`, `classbits`, `where`, nonfinite/degenerate/large canvases, and an adjacent grid bridge retain PDAL or the exact host wrapper | A 15-case host/seven-case CUDA process matrix, host/device primitives, compiler/rewrite contracts, actual standalone resident lifecycle, and all four Compute Sanitizer tools pass on physical SM 89. B0021 is byte-exact at 1M but only 0.599x PDAL; 191 one-block morphology launches average 2.16 microseconds. There is no automatic model, tiled/scalable canvas, reusable planner grid, composition speed claim, or P3 exit (D0083) |
+| Qualified bounded PMF CUDA region; host-selected standalone | Exact `filters.pmf` global-canvas execution for finite logical-double XYZ, unsigned-byte Classification, at most 4,096 raster cells, morphology radius at most 64, at most 64 schedule passes, supported return selection, class values, and `only_ground` | Upstream's distinct initial/final fractional-cell binning, first-source equal minima, deterministic one-nearest void fill, progressive exponential/linear windows, column-major morphology, strict height comparison, return diagnostics, and selected-record preservation are reproduced. Runtime canvas checks fail closed; `ignore`, `where`, nonfinite/large canvases, and an adjacent grid bridge retain PDAL or the exact host wrapper | A 16-case host/nine-case CUDA process matrix, host/device primitives, compiler/rewrite contracts, actual standalone resident lifecycle, and all four Compute Sanitizer tools pass on physical SM 89. B0022 is byte-exact at 1M but only 0.583x PDAL; 74 one-block morphology launches average 2.19 microseconds. There is no automatic model, tiled/scalable canvas, reusable planner grid, composition speed claim, or P3 exit (D0084) |
 | Qualified automatic Morton CUDA region | Exact ordinary and reverse `filters.mortonorder` permutations in linear, order-proven pipelines; finite, nondegenerate views with at least 2,000,000 points select CUDA automatically | The upstream most-significant-bit comparator, reverse grid/interleave/reversal, stable duplicate-code order, distinct empty behavior, and complete point views are preserved; smaller, unsupported, disabled, or device-less runs use host execution | 15-case host/ASan matrix, physical 131,103-point dual-mode property, ordinary/reverse forced process differentials, and all four direct Compute Sanitizer tools pass. Clean commit `7b27cb1fb` records option-free ten-sample medians of 1.248x PDAL for ordinary and 1.487x for reverse at 2,000,000 points, and 1.528x ordinary at 4,000,000. A clean option-free Nsight trace proves automatic kernel launch; automatic-path memcheck reports zero errors. B0006 and D0041 record the accepted gate |
 | Qualified forced categorical-partition CUDA region; host-selected standalone | Exact terminal `filters.groupby` chains over one or more input views | PDAL `int64` conversion, source-first output-view ids/file numbering, stable order within each group, empty input, and runtime conversion failures are preserved | 16-case host/ASan matrix, physical ordering property, forced groupby differential, and all four direct primitive sanitizer tools pass. The exact artifact-set benchmark covers four 21,970,934-point outputs but CUDA is 0.913x PDAL, so automatic standalone selection is rejected and resident partition publication remains open |
 | Qualified forced return-partition CUDA region plus native view merge; host-selected standalone | Exact `filters.returns` over one or more views and exact no-option `filters.merge` composition | Fixed first/intermediate/last/only identities, stable source order, malformed return semantics, empty warnings, persistent merge view, SRS warning, and downstream single-view reopening are preserved | 29-case host/ASan matrix, physical 131,103-point property, forced process differential, all four direct primitive sanitizer tools, and 21,970,934-point composition pass. Complete forced CUDA is exact but 0.982x PDAL at full scale, so standalone host selection remains correct |
@@ -82,14 +83,14 @@ diagnostic speedups (2.42x/3.44x) are not a promotion checkpoint.
 The approximate-coplanar tie-repair and resident-composition fixtures each
 retain exact output across five consecutive physical SM-89 runs.
 
-The current aggregate gate records 355 executed passes plus one expected
-opt-in corpus skip in 356 Host Debug registrations and the same 355 plus one
+The current aggregate gate records 363 executed passes plus one expected
+opt-in corpus skip in 364 Host Debug registrations and the same 363 plus one
 skip in the ASan/UBSan preset. Exact-differential CMake injects
 `detect_leaks=0` itself while the separate candidate-focused leak lane remains.
 Three initial sanitizer failures compared process-specific LeakSanitizer
 diagnostics and reran clean under that prescribed mode. Physical CUDA Release
-records 514 passes plus nine documented corpus/full-fixture skips in 523
-registrations in 124.97 seconds. That CUDA aggregate is an explicitly SM-89-only
+records 524 passes plus nine documented corpus/full-fixture skips in 533
+registrations in 129.41 seconds. That CUDA aggregate is an explicitly SM-89-only
 runtime checkpoint. Separately, a
 serialized CUDA 13.3 `all`-architecture build with tests off and the portable
 guard on compiles `pdg_core` 51/51 at `--parallel 1`, including
@@ -138,7 +139,7 @@ The following stages are GPU-native in their documented exact option envelope:
   automatically at the measured persistent-workspace 4M/2M/1M
   one/two/three-expression work curve.
 
-Twenty-three additional filters have complete exact host implementations and
+Twenty-four additional filters have complete exact host implementations and
 CUDA implementations in the documented option envelopes, but are not yet
 counted in the seven qualified filters:
 
@@ -223,6 +224,13 @@ counted in the seven qualified filters:
   gradients, and classification. The device lane is capped at 4,096 cells and
   radius 64; automatic selection, tiled/scalable canvases, and composable grid
   residency remain disabled by B0021/D0083.
+- `filters.pmf`: exact selected-return host execution and a bounded global
+  raster CUDA envelope with the pinned initial/final fractional-cell binning,
+  first-source minima, deterministic one-nearest fill, exponential/linear
+  progressive morphology, strict thresholds, and classification. The device
+  lane is capped at 4,096 cells, radius 64, and 64 schedule passes; automatic
+  selection, tiled/scalable canvases, and composable grid residency remain
+  disabled by B0022/D0084.
 
 These remaining CUDA paths are force/require-only until each path's outstanding
 device differential, Compute Sanitizer, exactness, residency, and same-machine

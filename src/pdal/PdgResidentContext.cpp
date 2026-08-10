@@ -295,6 +295,23 @@ public:
                                    pdg::
                                        SmrfExactDeviceMaximumFixedScratchBytes);
                 }
+                else if (const auto* pmf =
+                             std::get_if<pdg::PmfProgram>(&stage->payload))
+                {
+                    if (stage->descriptor.kind != pdg::StageKind::Grid ||
+                        stage->descriptor.index.kind != pdg::IndexKind::None ||
+                        !pdg::pmfProgramWithinExactDeviceEnvelope(*pmf))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "pmf grid envelope");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   pdg::PmfExactDeviceScratchBytesPerPoint);
+                    delegatedFixedScratchBytes =
+                        (std::max)(delegatedFixedScratchBytes,
+                                   pdg::PmfExactDeviceMaximumFixedScratchBytes);
+                }
                 else if (std::holds_alternative<
                              pdg::ApproximateCoplanarProgram>(stage->payload))
                 {

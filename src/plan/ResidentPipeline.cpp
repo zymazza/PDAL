@@ -65,6 +65,11 @@ bool isSmrfProducer(const StagePayload& payload) noexcept
     return std::holds_alternative<SmrfProgram>(payload);
 }
 
+bool isPmfProducer(const StagePayload& payload) noexcept
+{
+    return std::holds_alternative<PmfProgram>(payload);
+}
+
 std::string_view neighborhoodWrapperType(const StagePayload& payload)
 {
     if (std::holds_alternative<LabelDuplicatesProgram>(payload))
@@ -244,14 +249,17 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
     return emitted;
 }
 
-ResidentPipelineRewrite emitSmrfRegion(const Plan& plan, const Json& pipeline,
+ResidentPipelineRewrite emitGridRegion(const Plan& plan, const Json& pipeline,
                                        const std::vector<bool>& selectedStage,
                                        std::size_t region, std::size_t& index,
                                        Json& rewritten,
                                        ResidentPipelineRewrite& result)
 {
     const PlannedStage& stage = plan.stages()[index];
-    if (!isSmrfProducer(stage.payload) || !selectedStage[index] ||
+    const bool smrf = isSmrfProducer(stage.payload);
+    const bool pmf = isPmfProducer(stage.payload);
+    const std::string_view name = pmf ? "pmf" : "smrf";
+    if ((!smrf && !pmf) || !selectedStage[index] ||
         stage.residentRegion != region || !stage.native ||
         stage.preferredResidency != MemoryKind::Device ||
         stage.descriptor.kind != StageKind::Grid ||
@@ -263,20 +271,20 @@ ResidentPipelineRewrite emitSmrfRegion(const Plan& plan, const Json& pipeline,
         stage.descriptor.mutatesCoordinates ||
         stage.descriptor.fusion.hasWhere ||
         stage.descriptor.fusion.whereMerge != WhereMergeMode::NotApplicable)
-        return unavailable(
-            "selected resident smrf region is outside the declared exact "
-            "envelope");
+        return unavailable("selected resident " + std::string(name) +
+                           " region is outside the declared exact envelope");
     if (!pipeline.at(index).is_object())
-        return unavailable("selected resident smrf stage is not an object");
+        return unavailable("selected resident " + std::string(name) +
+                           " stage is not an object");
     if (index + 1U < plan.stages().size() && selectedStage[index + 1U] &&
         plan.stages()[index + 1U].residentRegion == region)
-        return unavailable(
-            "selected resident smrf region has no composable grid bridge");
+        return unavailable("selected resident " + std::string(name) +
+                           " region has no composable grid bridge");
     if (region > (std::numeric_limits<std::uint64_t>::max)())
         return unavailable("resident region identifier exceeds uint64");
 
     Json replacement = pipeline.at(index);
-    replacement["type"] = HybridSmrfStage;
+    replacement["type"] = pmf ? HybridPmfStage : HybridSmrfStage;
     replacement["pdg_resident_context"] = true;
     replacement["pdg_execution_region"] = static_cast<std::uint64_t>(region);
     rewritten.push_back(std::move(replacement));
@@ -427,10 +435,11 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
                 return emitted;
             continue;
         }
-        if (isSmrfProducer(plan.stages()[index].payload))
+        if (isSmrfProducer(plan.stages()[index].payload) ||
+            isPmfProducer(plan.stages()[index].payload))
         {
             const ResidentPipelineRewrite emitted =
-                emitSmrfRegion(plan, *pipeline, selectedStage, region, index,
+                emitGridRegion(plan, *pipeline, selectedStage, region, index,
                                rewritten, result);
             if (!emitted.executable)
                 return emitted;

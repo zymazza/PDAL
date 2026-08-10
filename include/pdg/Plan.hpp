@@ -15,6 +15,7 @@
 #include <pdg/stages/Ordering.hpp>
 #include <pdg/stages/Ordinal.hpp>
 #include <pdg/stages/Partition.hpp>
+#include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Robust.hpp>
 #include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Summary.hpp>
@@ -199,7 +200,7 @@ using StagePayload = std::variant<
     MergeProgram, DividerProgram, SplitterProgram, ColorinterpProgram,
     StatsProgram, InfoProgram, ExpressionStatsProgram, OutlierProgram,
     RadialDensityProgram, RadiusAssignProgram, NnDistanceProgram, LofProgram,
-    LabelDuplicatesProgram, SmrfProgram, NormalProgram,
+    LabelDuplicatesProgram, SmrfProgram, PmfProgram, NormalProgram,
     ApproximateCoplanarProgram, EigenvaluesProgram, CovarianceFeaturesProgram,
     EstimateRankProgram, OptimalNeighborhoodProgram, NeighborClassifierProgram,
     FallbackStagePlan>;

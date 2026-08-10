@@ -1257,15 +1257,16 @@ to host packing before B0013 re-measured the same byte-identical lanes.
 
 ## Bounded grid-stage qualification
 
-D0083's first SMRF lane uses a deliberately small global canvas rather than
-claiming scalable grid coverage. Its deterministic process matrix compares the
-entire pipeline against pinned PDAL for defaults, explicit cell/window/slope/
-scalar/threshold/cut values, return subsets, custom output classes,
+D0083's SMRF and D0084's PMF lanes use deliberately small global canvases
+rather than claiming scalable grid coverage. Their deterministic process
+matrices compare entire pipelines against pinned PDAL for defaults, explicit
+cell/window/slope/threshold values, return subsets, custom output classes,
 `only_ground`, missing and malformed return metadata, empty selections,
-unsupported options, and host fallback. Named fixtures contain holes,
-equal-distance inpainting ties, a compact elevated object, a low outlier, net
-cuts, return combinations, and preexisting classifications. Every difference
-still reports the ordinary first differing output byte and process diagnostics.
+unsupported options, and host fallback. SMRF additionally covers scalar/net
+cut values. Named fixtures contain holes, equal-distance fill ties, a compact
+elevated object, a low outlier, return combinations, and preexisting
+classifications. Every difference still reports the ordinary first differing
+output byte and process diagnostics.
 
 The primitive unit fixes the column-major 5x5 classification result and
 `only_ground` preservation. Compiler/rewrite units require a whole-view Grid
@@ -1287,7 +1288,21 @@ a same-machine exact lane wins. B0021 is the negative baseline and its Nsight
 report identifies the one-block morphology launch chain as the limiting
 resource.
 
-This is not the P3 mosaic gate. Before SMRF or another grid stage is called
+PMF uses the same whole-view descriptor and standalone boundary contract, but
+its exactness fixtures pin different upstream behavior: initial raster binning
+uses `floor(coordinate - minimum) / cell_size`, final classification lookup
+uses `floor((coordinate - minimum) / cell_size)`, voids use deterministic
+one-nearest fill, and every height comparison is strict. The fractional-cell
+fixture exists specifically to prevent reassociation of the two binning
+expressions. CUDA admission requires finite logical-double XYZ, unsigned-byte
+Classification, at most 4,096 cells, morphology radius at most 64, and no more
+than 64 schedule passes. Equal numeric cell minima must retain the earliest
+source bits, and every raster address is checked. Its 16-case host/nine-case
+CUDA matrix, actual resident lifecycle, and all four Compute Sanitizer tools
+are required after a PMF kernel or ownership change. B0022 is the negative
+standalone performance baseline.
+
+This is not the P3 mosaic gate. Before SMRF, PMF, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,
 compare each tile alone and the owner-only mosaic against the global oracle,
 vary tile size and VRAM budget, and compare raster metadata plus physical block

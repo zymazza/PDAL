@@ -36,6 +36,7 @@ set(PDG_CORE_SOURCES
     stages/Ordering.cpp
     stages/Ordinal.cpp
     stages/Partition.cpp
+    stages/Pmf.cpp
     stages/Range.cpp
     stages/Robust.cpp
     stages/Smrf.cpp
@@ -63,6 +64,7 @@ if (PDG_ENABLE_CUDA)
         stages/OrderingKernels.cu
         stages/OrdinalKernels.cu
         stages/PartitionKernels.cu
+        stages/PmfKernels.cu
         stages/RobustKernels.cu
         stages/SmrfKernels.cu
         stages/SummaryKernels.cu
@@ -85,6 +87,7 @@ else()
         stages/OrderingCudaStub.cpp
         stages/OrdinalCudaStub.cpp
         stages/PartitionCudaStub.cpp
+        stages/PmfCudaStub.cpp
         stages/RobustCudaStub.cpp
         stages/SmrfCudaStub.cpp
         stages/SummaryCudaStub.cpp
@@ -187,6 +190,7 @@ add_executable(pdg_engine
     pdal/PdgRadiusAssignFilter.cpp
     pdal/PdgResidentBoundaryFilter.cpp
     pdal/PdgResidentContext.cpp
+    pdal/PdgPmfFilter.cpp
     pdal/PdgReturnsFilter.cpp
     pdal/PdgRobustFilter.cpp
     pdal/PdgSmrfFilter.cpp

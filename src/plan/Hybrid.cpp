@@ -1,6 +1,7 @@
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/stages/Histogram.hpp>
+#include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Smrf.hpp>
 
 #include <nlohmann/json.hpp>
@@ -976,6 +977,87 @@ bool eligibleSmrfStage(const Json& stage)
            std::all_of(returns->begin(), returns->end(), validReturn);
 }
 
+bool eligiblePmfStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage,
+                     {"type", "cell_size", "exponential", "initial_distance",
+                      "returns", "max_distance", "max_window_size", "slope",
+                      "ground_class", "other_class", "only_ground"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.pmf")
+        return false;
+
+    const auto finiteOption = [&](const char* name, double fallback)
+    {
+        if (!stage.contains(name))
+            return fallback;
+        if (!stage.at(name).is_number())
+            return std::numeric_limits<double>::quiet_NaN();
+        return stage.at(name).get<double>();
+    };
+    PmfProgram program;
+    program.cellSize = finiteOption("cell_size", 1.0);
+    if (stage.contains("exponential"))
+    {
+        if (!stage.at("exponential").is_boolean())
+            return false;
+        program.exponential = stage.at("exponential").get<bool>();
+    }
+    program.initialDistance = finiteOption("initial_distance", 0.15);
+    program.maxDistance = finiteOption("max_distance", 2.5);
+    program.maxWindowSize = finiteOption("max_window_size", 33.0);
+    program.slope = finiteOption("slope", 1.0);
+    const auto validClass = [&](const char* name)
+    {
+        return !stage.contains(name) ||
+               (isUnsignedInteger(stage.at(name)) &&
+                stage.at(name).get<std::uint64_t>() <= 255U);
+    };
+    if (!validClass("ground_class") || !validClass("other_class") ||
+        (stage.contains("only_ground") &&
+         !stage.at("only_ground").is_boolean()))
+        return false;
+    program.groundClass =
+        stage.contains("ground_class")
+            ? static_cast<std::uint8_t>(
+                  stage.at("ground_class").get<std::uint64_t>())
+            : std::uint8_t{2U};
+    program.otherClass = stage.contains("other_class")
+                             ? static_cast<std::uint8_t>(
+                                   stage.at("other_class").get<std::uint64_t>())
+                             : std::uint8_t{1U};
+    program.onlyGround =
+        stage.contains("only_ground") && stage.at("only_ground").get<bool>();
+    if (!pmfProgramWithinExactDeviceEnvelope(program))
+        return false;
+
+    const auto returns = stage.find("returns");
+    if (returns == stage.end())
+        return true;
+    const auto validReturn = [](const Json& value)
+    {
+        if (!value.is_string())
+            return false;
+        std::string text = value.get<std::string>();
+        text.erase(text.begin(),
+                   std::find_if(text.begin(), text.end(), [](unsigned char c)
+                                { return !std::isspace(c); }));
+        text.erase(std::find_if(text.rbegin(), text.rend(), [](unsigned char c)
+                                { return !std::isspace(c); })
+                       .base(),
+                   text.end());
+        return text == "first" || text == "intermediate" || text == "last" ||
+               text == "only";
+    };
+    if (returns->is_string())
+        return validReturn(*returns);
+    return returns->is_array() &&
+           std::all_of(returns->begin(), returns->end(), validReturn);
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -1319,6 +1401,19 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         {
             Json replacement = pipeline->at(index);
             replacement["type"] = HybridSmrfStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            automaticInputCardinalityKnown = false;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligiblePmfStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridPmfStage;
             rewritten.push_back(std::move(replacement));
             ++result.replacementRegions;
             ++result.fusedStages;

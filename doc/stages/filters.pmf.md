@@ -70,6 +70,23 @@ prefer this over `filters.pmf` in most cases.
 in more detail and is the canonical resource on the topic.
 ```
 
+## PDG execution status
+
+PDG has a byte-exact bounded CUDA implementation for finite logical-double XYZ,
+unsigned-byte Classification, a global raster of at most 4,096 cells,
+morphology radius at most 64, and at most 64 progressive schedule passes. It
+preserves the pinned implementation's distinct initial and final cell-binning
+expressions, deterministic nearest-cell fill, return filtering, strict height
+comparison, class writes, point order, and tested diagnostics. Unsupported
+options such as `ignore` and `where`, nonfinite or larger canvases, and adjacent
+grid composition retain the original PDAL stage or the exact host wrapper.
+
+This CUDA lane is available only through forced/experimental or standalone
+planner-selected execution. It is not selected automatically: the B0022
+same-machine exact benchmark measured 0.583x pinned PDAL at 1,000,000 points.
+The current canvas is neither tiled nor reusable across stages, so this status
+does not claim complete PMF or P3 grid coverage.
+
 ## Options
 
 cell_size
