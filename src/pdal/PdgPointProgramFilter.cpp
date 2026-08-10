@@ -1385,6 +1385,29 @@ private:
         const bool requireSelectedCuda = requireCuda || m_planCuda;
         if (view->empty())
         {
+#if PDG_HAS_CUDA
+            if (m_residentContext && m_neighborhoodRegion)
+            {
+                if (m_hasPredicate || m_hasTransformation ||
+                    m_writesCoordinates)
+                    throwError("planner-owned resident neighborhood bridge is "
+                               "outside the exact envelope");
+                pdg_detail::CudaNeighborhoodRegion neighborhoodRegion;
+                neighborhoodRegion.id = m_neighborhoodRegion;
+                neighborhoodRegion.last = m_neighborhoodRegionLast;
+                if (!pdg_detail::tryCudaResidentAssignments(
+                        *view, neighborhoodRegion, m_program,
+                        /*requireCuda=*/true))
+                    throwError("planner-selected empty resident shared-index "
+                               "bridge path was not used");
+                if (m_neighborhoodRegionLast)
+                    pdg_detail::requireResidentExecutionContext()
+                        .endDelegatedRegion(
+                            *view, static_cast<std::size_t>(m_executionRegion));
+                result.insert(view);
+                return result;
+            }
+#endif
             if (requireSelectedCuda)
                 throwError("required exact CUDA hybrid point-program path "
                            "received an empty view");

@@ -243,6 +243,15 @@ report one predicted and observed index build, preserve one resident region,
 declare executor/calibration agreement, and match the pinned oracle bytes.
 Planner metadata alone does not satisfy those process gates.
 
+V9 adds a non-index whole-view producer. An exact
+`filters.label_duplicates(dimensions=Classification)` pass must preserve the
+first `Duplicate` byte, publish the remaining adjacent-predecessor labels, and
+retain the unsigned-byte output for a downstream assign bridge. Preflight and
+the emitted region must declare no spatial index and no additional per-point
+scratch. A separate composition proves that label_duplicates may precede a
+neighborhood consumer while that later consumer still uses exactly one
+planner-owned index. Neither path may create a stage-private index.
+
 The current reader matrix runs the same ordered
 assign/expression/range/crop/ferry region through LAS/LAZ, BPF, PLY, PCD, and
 text streaming readers. Standard mode adds sorted COPC. Generated pipeline
@@ -270,6 +279,15 @@ written. The type-widening `ScanAngleRank=>Intensity` ferry regression, for
 example, requires the hybrid candidate to preserve PDAL's runtime conversion
 failure and empty output artifact. Test both sides of every eligibility edge so
 conservative fallback cannot become accidental semantic expansion.
+
+The `filters.label_duplicates` matrix must treat input order as observable:
+the filter compares only immediate predecessors and performs no implicit sort.
+Cover absent, empty, comma-separated, array, and repeated `dimensions` forms;
+first-row preservation; binary64 rounding of wide integers; NaN and signed-zero
+comparisons; explicit stable-sort composition; empty and multi-batch inputs;
+missing/invalid dimensions; and `where`/`where_merge` fallback. Selecting
+`Duplicate` as an input stays on the sequential host path because preceding
+writes affect later comparisons.
 
 For multi-view stages, a point-set comparison is insufficient. Capture the
 ordered artifact-name set, every file byte, empty outputs, warnings, and

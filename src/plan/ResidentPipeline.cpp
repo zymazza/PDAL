@@ -47,7 +47,8 @@ ResidentPipelineRewrite unavailable(std::string reason)
 
 bool isNeighborhoodProducer(const StagePayload& payload)
 {
-    return std::holds_alternative<ApproximateCoplanarProgram>(payload) ||
+    return std::holds_alternative<LabelDuplicatesProgram>(payload) ||
+           std::holds_alternative<ApproximateCoplanarProgram>(payload) ||
            std::holds_alternative<LofProgram>(payload) ||
            std::holds_alternative<NnDistanceProgram>(payload) ||
            std::holds_alternative<NormalProgram>(payload) ||
@@ -61,6 +62,8 @@ bool isNeighborhoodProducer(const StagePayload& payload)
 
 std::string_view neighborhoodWrapperType(const StagePayload& payload)
 {
+    if (std::holds_alternative<LabelDuplicatesProgram>(payload))
+        return HybridLabelDuplicatesStage;
     if (std::holds_alternative<LofProgram>(payload))
         return HybridLofStage;
     if (std::holds_alternative<NnDistanceProgram>(payload))
@@ -120,6 +123,19 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
                 "declared exact envelope");
         if (isNeighborhoodProducer(stage.payload))
         {
+            if (std::holds_alternative<LabelDuplicatesProgram>(stage.payload))
+            {
+                if (stage.descriptor.index.kind != IndexKind::None)
+                    return unavailableRegion(
+                        "selected resident label_duplicates stage declares "
+                        "an unexpected index request");
+                if (!pipeline.at(regionEnd).is_object())
+                    return unavailableRegion(
+                        "selected resident neighborhood stage is not an "
+                        "object");
+                ++regionEnd;
+                continue;
+            }
             const bool radiusAssign =
                 std::holds_alternative<RadiusAssignProgram>(stage.payload);
             const IndexKind expected =
@@ -179,6 +195,10 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
             replacement["type"] =
                 neighborhoodWrapperType(plan.stages()[index].payload);
             replacement["pdg_region_id"] = neighborhoodId;
+            if (std::holds_alternative<LabelDuplicatesProgram>(
+                    plan.stages()[index].payload))
+                replacement["pdg_region_index_required"] =
+                    regionIndexKind != IndexKind::None;
             if (regionIndexKind == IndexKind::Radius)
             {
                 replacement["pdg_region_radius"] = maximumRadius;

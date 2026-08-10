@@ -34,6 +34,8 @@ inline constexpr std::string_view HybridRadialDensityStage =
     "filters.pdg_radialdensity";
 inline constexpr std::string_view HybridRadiusAssignStage =
     "filters.pdg_radiusassign";
+inline constexpr std::string_view HybridLabelDuplicatesStage =
+    "filters.pdg_label_duplicates";
 inline constexpr std::string_view HybridNnDistanceStage =
     "filters.pdg_nndistance";
 inline constexpr std::string_view HybridNormalStage = "filters.pdg_normal";

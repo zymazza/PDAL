@@ -873,6 +873,75 @@ TEST(PipelinePlan, CompilesExactOrderingAndDelegatesOptionRichForms)
     }
 }
 
+TEST(PipelinePlan, CompilesExactAdjacentDuplicateLabeling)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.label_duplicates",
+             "dimensions":"Classification, ReturnNumber,Classification"},
+             "out.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    EXPECT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Global);
+    EXPECT_TRUE(stage.descriptor.preservesOrder);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::None);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_TRUE(stage.descriptor.placementModel.empty());
+    EXPECT_TRUE(stage.descriptor.fusion.pure);
+    EXPECT_TRUE(stage.descriptor.fusion.cardinalityPreserving);
+    EXPECT_FALSE(stage.descriptor.fusion.fusableAsPrologue);
+    EXPECT_FALSE(stage.descriptor.fusion.fusableAsEpilogue);
+
+    const pdg::DimensionId classification(
+        pdg::StandardDimension::Classification);
+    const pdg::DimensionId returnNumber(pdg::StandardDimension::ReturnNumber);
+    const pdg::DimensionId duplicate(pdg::StandardDimension::Duplicate);
+    EXPECT_EQ(stage.descriptor.reads,
+              (std::vector<pdg::DimensionId>{classification, returnNumber,
+                                             duplicate}));
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{duplicate}));
+    const auto& program = std::get<pdg::LabelDuplicatesProgram>(stage.payload);
+    EXPECT_EQ(program.dimensions,
+              (std::vector<pdg::DimensionId>{classification, returnNumber,
+                                             classification}));
+
+    pdg::DimensionRegistry emptyDimensions;
+    const pdg::Plan empty = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.label_duplicates",
+             "dimensions":[]}, "out.las"])",
+        emptyDimensions);
+    ASSERT_TRUE(empty.stages()[1].native);
+    const auto& emptyProgram =
+        std::get<pdg::LabelDuplicatesProgram>(empty.stages()[1].payload);
+    EXPECT_TRUE(emptyProgram.dimensions.empty());
+    EXPECT_EQ(empty.stages()[1].descriptor.reads,
+              (std::vector<pdg::DimensionId>{duplicate}));
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.label_duplicates","dimensions":7}, "out.las"])",
+            R"(["in.las", {"type":"filters.label_duplicates","dimensions":"Missing"}, "out.las"])",
+            R"(["in.las", {"type":"filters.label_duplicates","dimensions":"Duplicate"}, "out.las"])",
+            R"(["in.las", {"type":"filters.label_duplicates","dimensions":"X","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+        EXPECT_TRUE(std::holds_alternative<pdg::FallbackStagePlan>(
+            fallback.stages()[1].payload))
+            << unsupported;
+    }
+}
+
 TEST(PipelinePlan, CompilesMortonOrderingAndDelegatesOptionRichForms)
 {
     pdg::DimensionRegistry dimensions;

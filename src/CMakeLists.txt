@@ -30,6 +30,7 @@ set(PDG_CORE_SOURCES
     stages/Ferry.cpp
     stages/Histogram.cpp
     stages/Information.cpp
+    stages/LabelDuplicates.cpp
     stages/Locate.cpp
     stages/Morton.cpp
     stages/Ordering.cpp
@@ -54,6 +55,7 @@ if (PDG_ENABLE_CUDA)
         stages/FerryKernels.cu
         stages/HistogramKernels.cu
         stages/InformationKernels.cu
+        stages/LabelDuplicatesKernels.cu
         stages/LocateKernels.cu
         stages/MortonKernels.cu
         stages/NeighborhoodKernels.cu
@@ -74,6 +76,7 @@ else()
         stages/FerryCudaStub.cpp
         stages/HistogramCudaStub.cpp
         stages/InformationCudaStub.cpp
+        stages/LabelDuplicatesCudaStub.cpp
         stages/LocateCudaStub.cpp
         stages/MortonCudaStub.cpp
         stages/NeighborhoodCudaStub.cpp
@@ -164,6 +167,7 @@ add_executable(pdg_engine
     pdal/PdgEstimateRankFilter.cpp
     pdal/PdgGroupByFilter.cpp
     pdal/PdgInfoFilter.cpp
+    pdal/PdgLabelDuplicatesFilter.cpp
     pdal/PdgLocateFilter.cpp
     pdal/PdgLofFilter.cpp
     pdal/PdgMergeFilter.cpp

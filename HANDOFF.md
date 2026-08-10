@@ -9,22 +9,24 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p2-radiusassign-resident`, D0081 checkpoint. Nothing from this
+- Branch: `p2-label-duplicates-resident`, D0082 checkpoint. Nothing from this
   branch has been merged.
 - No build, test, sanitizer, profiler, or benchmark process was left
   running; the working tree is clean.
-- Suites at the checkpoint: physical SM-89 CUDA Release 497/497, host Debug
-  and leak-disabled ASan/UBSan trees 339/339 each (corpus and fixture-gated
-  skips as always). The explicit V8 21,970,934-point process gate is exact;
-  focused memcheck and racecheck are clean. Frozen placement audit 112/112 at
-  winner accuracy 1.000 over 29 stage models.
+- Suites at the checkpoint: physical SM-89 CUDA Release 513/513, host Debug
+  and leak-disabled ASan/UBSan trees 348/348 each (corpus and fixture-gated
+  skips as always). The label_duplicates host/CUDA process matrices and its
+  no-index resident-column gate are exact; focused memcheck, initcheck,
+  racecheck, and synccheck are clean. Frozen placement audit remains 112/112
+  at winner accuracy 1.000 over 29 stage models because the negative standalone
+  gate correctly adds no model.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
-  at D0077. Catalog breadth is the current work (D0078-D0080 so far).
+  at D0077. Catalog breadth is the current work (D0078-D0082 so far).
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0081)
+## What changed after P1.5 (D0072-D0082)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -82,6 +84,13 @@ entry.
   non-XYZ columns are re-uploaded before a resident consumer. This is a
   measured hybrid stage, not a claim that assignment evaluation is wholly on
   device.
+- **D0082 — index-free adjacent labeling.** label_duplicates compares only the
+  immediate predecessor in current order; it never sorts. Its exact typed CUDA
+  pass preserves binary64 comparison, the first `Duplicate` byte, empty-list
+  behavior, and order. A resident region can retain the output without XYZ or
+  an index and feed a later point program. Complete standalone CUDA loses at
+  250K, 1M, and 22M (B0020), so the descriptor intentionally has no placement
+  model and default execution stays on pinned PDAL.
 
 ## Rules that bite
 
@@ -154,13 +163,18 @@ measured, resident-provenance models, all byte-exact on the 22M fixture:
 | `filters.covariancefeatures` | 3.955x | B0018 |
 | `filters.neighborclassifier` | 3.743x | D0080 |
 
+`filters.label_duplicates` is additionally an exact non-index resident
+producer. It is not in this speedup table because B0020 is a negative
+standalone gate (0.959x at 22M), and no resident end-to-end performance model
+has been accepted.
+
 ## Next work
 
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
-post-P1.5 roadmap items and radiusassign are closed. The next catalog slice is
-`filters.label_duplicates`, reusing the stable-sort machinery; then the Ph 3 grid/morphology
-ground-classification family (smrf, pmf, csf), the hag family, and the
-raster/overlay stages. Feature-kernel prologue/epilogue fusion into
+post-P1.5 roadmap items, radiusassign, and label_duplicates are closed. The
+next catalog slice is the Phase 3 grid/morphology ground-classification family,
+starting with `filters.smrf`, then PMF and CSF; the HAG family and
+raster/overlay stages follow. Feature-kernel prologue/epilogue fusion into
 neighborhood producers (D2's open half) and a `boundary_batch`
 calibration remain the two known engine-side gaps.
 

@@ -285,6 +285,64 @@ TEST(ResidentPipeline, MaterializesASharedIndexNeighborhoodRegion)
     EXPECT_EQ(document.at("pipeline").at(4U).at("pdg_boundary_kind"), "spill");
 }
 
+TEST(ResidentPipeline, MaterializesAdjacentLabelingWithoutAPrivateIndex)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.label_duplicates","dimensions":"Classification"},
+      {"type":"filters.assign","value":"UserData = Duplicate"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 0U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 6U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& labeling = stages.at(2U);
+    EXPECT_EQ(labeling.at("type"), pdg::HybridLabelDuplicatesStage);
+    EXPECT_TRUE(labeling.at("pdg_resident_context").get<bool>());
+    EXPECT_FALSE(labeling.at("pdg_region_index_required").get<bool>());
+    EXPECT_FALSE(labeling.at("pdg_region_last").get<bool>());
+    const Json& consumer = stages.at(3U);
+    EXPECT_EQ(consumer.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_EQ(consumer.at("pdg_neighborhood_region_id"),
+              labeling.at("pdg_region_id"));
+    EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
+    EXPECT_EQ(stages.at(4U).at("pdg_boundary_kind"), "spill");
+}
+
+TEST(ResidentPipeline, LabelingCanPrecedeAPlannerOwnedSharedIndex)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.label_duplicates","dimensions":"Classification"},
+      {"type":"filters.nndistance","k":3},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 6U);
+    const Json& labeling = stages.at(2U);
+    const Json& neighborhood = stages.at(3U);
+    EXPECT_EQ(labeling.at("type"), pdg::HybridLabelDuplicatesStage);
+    EXPECT_TRUE(labeling.at("pdg_region_index_required").get<bool>());
+    EXPECT_EQ(labeling.at("pdg_region_neighbors"), 4U);
+    EXPECT_FALSE(labeling.at("pdg_region_last").get<bool>());
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridNnDistanceStage);
+    EXPECT_EQ(neighborhood.at("pdg_region_id"), labeling.at("pdg_region_id"));
+    EXPECT_TRUE(neighborhood.at("pdg_region_last").get<bool>());
+}
+
 TEST(ResidentPipeline, MaterializesASharedKnnLofRegion)
 {
     // V3: filters.lof declares the same shared-kNN region shape as the V2

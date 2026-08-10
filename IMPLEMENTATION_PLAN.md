@@ -27,7 +27,7 @@ reduced final product. As recorded in D0019:
 The coverage matrix reports functional, implemented-device, GPU-qualified,
 and remaining-native counts separately until the remaining count is zero.
 
-## Execution status — 2026-08-07
+## Execution status — 2026-08-09
 
 - Fork topology: complete. `gpu-main` is based on and tracks
   `upstream/master` at `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2` (PDAL
@@ -57,7 +57,7 @@ and remaining-native counts separately until the remaining count is zero.
   Functional availability therefore no longer depends on native CUDA stage
   count. `docs/stage-coverage.md` reports functional and accelerator coverage
   separately, as required by D0011. Seven filters now have accepted automatic
-  CUDA selection and 22 additional implemented CUDA filter envelopes await a
+  CUDA selection and 23 additional implemented CUDA filter envelopes await a
   positive automatic or resident-plan gate; neither count is catalog
   completion. The public `pdg` launcher is now a dependency-light dispatcher:
   commands and pipelines with no current PDG candidate go directly to sibling
@@ -724,11 +724,13 @@ eigenvalues, covariancefeatures, and nndistance; D0078 added
 completing the spec §7.5 flagship family; D0080 added
 `filters.neighborclassifier`; D0081 added exact 2D/3D
 `filters.radiusassign` selection on the shared radius index, with the original
-ordered assignment-expression finale retained on the host. Ten neighborhood
-stages now execute resident with measured, resident-provenance models (audit
-112/112 over 29 models). Next by machinery rather than family:
-`filters.label_duplicates` reuses the stable-sort primitive; then the Ph 3
-grid/morphology ground-classification family,
+ordered assignment-expression finale retained on the host; D0082 added exact
+adjacent-predecessor `filters.label_duplicates` as a non-index resident
+producer whose standalone CUDA gate is negative. Ten neighborhood stages still
+execute resident with measured, resident-provenance models (audit 112/112 over
+29 models), and label_duplicates can retain its output for downstream bridges
+without claiming a measured selector. Next by catalog order is the Ph 3
+grid/morphology ground-classification family, starting with `filters.smrf`,
 the hag family, and the raster/overlay stages. Feature-kernel
 prologue/epilogue fusion into neighborhood producers (D2's open half)
 and a `planner_resident_boundary_batch` calibration remain the two known
@@ -749,6 +751,12 @@ both `filters.nndistance` modes, and bounded kNN `filters.normal`,
 provides exact source/reference-masked radius-any selection for
 `filters.radiusassign`, including 2D vertical caps; its assignment expressions
 retain the pinned host evaluator and synchronize written resident columns.
+An exact adjacent-predecessor `filters.label_duplicates` pass also executes as
+an index-free whole-view resident producer, retains its unsigned-byte output
+for later point programs, and can precede the planner-owned index of a later
+neighborhood stage. Its standalone placement remains host-selected because the
+250K, 1M, and 22M complete-process CUDA rows are all slower than pinned PDAL
+(B0020/D0082).
 Approximate-coplanar
 uses the upstream direct, self-inclusive neighbor count for
 `3 <= knn <= 64`, strict threshold comparisons, and a typed unsigned-byte
@@ -786,8 +794,8 @@ ordering, builds an implicit binary hierarchy of outward-rounded local
 3. Implement stable covariance, eigensolver, SVD, prefix covariance, Philox,
    and fixed-order exact-mode reductions with independent math tests.
 4. Deliver normal/eigen/feature filters, outlier/LOF, sampling,
-   neighborclassifier/radiusassign, duplicate labeling, scan lines, voxel
-   filters, and reprojection/projpipeline.
+   neighborclassifier/radiusassign, duplicate labeling (done through D0082),
+   scan lines, voxel filters, and reprojection/projpipeline.
 5. Benchmark uniform ALS, clustered TLS, and mixed density for G1. Run
    continental-scale exact/error fixtures for G6.
 

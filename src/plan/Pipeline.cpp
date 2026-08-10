@@ -349,6 +349,38 @@ std::vector<std::string> stringSpecifications(const Json& node,
     return specifications;
 }
 
+std::vector<std::string> labelDuplicateDimensions(const Json& node)
+{
+    const auto position = node.find("dimensions");
+    if (position == node.end() || position->is_null())
+        return {};
+
+    std::vector<std::string> names;
+    const auto append = [&](const Json& value)
+    {
+        const std::string text = requireString(value, "dimensions");
+        std::size_t begin = 0U;
+        while (begin < text.size())
+        {
+            const std::size_t comma = text.find(',', begin);
+            const std::size_t end =
+                comma == std::string::npos ? text.size() : comma;
+            if (begin != end)
+                names.push_back(
+                    trim(std::string_view(text).substr(begin, end - begin)));
+            if (comma == std::string::npos)
+                break;
+            begin = comma + 1U;
+        }
+    };
+    if (position->is_array())
+        for (const Json& value : *position)
+            append(value);
+    else
+        append(*position);
+    return names;
+}
+
 bool appendRadiusDomainReads(const Json& node, std::string_view key,
                              const DimensionRegistry& dimensions,
                              StageDescriptor& descriptor)
@@ -1098,6 +1130,28 @@ OrderingProgram compileOrderingStage(const Json& node,
     else
         throw PlanError("filters.sort algorithm must be NORMAL or STABLE");
     descriptor.preservesOrder = false;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
+LabelDuplicatesProgram
+compileLabelDuplicatesStage(const Json& node, DimensionRegistry& dimensions,
+                            StageDescriptor& descriptor)
+{
+    LabelDuplicatesProgram program;
+    for (const std::string& name : labelDuplicateDimensions(node))
+    {
+        const DimensionDefinition* definition = dimensions.find(name);
+        if (!definition)
+            throw PlanError(
+                "filters.label_duplicates dimension does not exist: " + name);
+        program.dimensions.push_back(definition->id);
+        appendUnique(descriptor.reads, definition->id);
+    }
+    const DimensionId duplicate(StandardDimension::Duplicate);
+    appendUnique(descriptor.reads, duplicate);
+    descriptor.writes = {duplicate};
+    descriptor.preservesOrder = true;
     declarePureStage(descriptor, true);
     return program;
 }
@@ -2572,6 +2626,54 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             }
             else
             {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.label_duplicates")
+        {
+            stage.descriptor.kind = StageKind::Global;
+            const auto validDimensionValue = [](const Json& value)
+            {
+                return value.is_string() ||
+                       (value.is_array() &&
+                        std::all_of(value.begin(), value.end(),
+                                    [](const Json& item)
+                                    { return item.is_string(); }));
+            };
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "dimensions"}) &&
+                (!node.contains("dimensions") ||
+                 validDimensionValue(node.at("dimensions")));
+            bool compiled = false;
+            if (supportedOptions)
+            {
+                try
+                {
+                    stage.payload = compileLabelDuplicatesStage(
+                        node, dimensions, stage.descriptor);
+                    const auto& program =
+                        std::get<LabelDuplicatesProgram>(stage.payload);
+                    compiled =
+                        std::find(program.dimensions.begin(),
+                                  program.dimensions.end(),
+                                  DimensionId(StandardDimension::Duplicate)) ==
+                        program.dimensions.end();
+                }
+                catch (const PlanError&)
+                {
+                }
+            }
+            if (compiled)
+            {
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.descriptor = StageDescriptor{};
+                stage.descriptor.type = type;
+                stage.descriptor.kind = StageKind::Global;
                 stage.preferredResidency = MemoryKind::Host;
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
             }

@@ -881,6 +881,18 @@ bool eligibleRadiusAssignStage(const Json& stage)
             stage.at("max2d_below").is_number());
 }
 
+bool eligibleLabelDuplicatesStage(const Json& stage)
+{
+    if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "dimensions"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.label_duplicates")
+        return false;
+    const auto dimensions = stage.find("dimensions");
+    return dimensions == stage.end() || stringOrStringArray(*dimensions);
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -1204,6 +1216,18 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.fusedStages;
             ++index;
             automaticInputCardinalityKnown = false;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleLabelDuplicatesStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridLabelDuplicatesStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
             continue;
         }
 

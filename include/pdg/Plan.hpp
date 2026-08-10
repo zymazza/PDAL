@@ -7,6 +7,7 @@
 #include <pdg/stages/Expression.hpp>
 #include <pdg/stages/Ferry.hpp>
 #include <pdg/stages/Grouping.hpp>
+#include <pdg/stages/LabelDuplicates.hpp>
 #include <pdg/stages/Locate.hpp>
 #include <pdg/stages/Metadata.hpp>
 #include <pdg/stages/Morton.hpp>
@@ -197,9 +198,9 @@ using StagePayload = std::variant<
     MergeProgram, DividerProgram, SplitterProgram, ColorinterpProgram,
     StatsProgram, InfoProgram, ExpressionStatsProgram, OutlierProgram,
     RadialDensityProgram, RadiusAssignProgram, NnDistanceProgram, LofProgram,
-    NormalProgram, ApproximateCoplanarProgram, EigenvaluesProgram,
-    CovarianceFeaturesProgram, EstimateRankProgram, OptimalNeighborhoodProgram,
-    NeighborClassifierProgram, FallbackStagePlan>;
+    LabelDuplicatesProgram, NormalProgram, ApproximateCoplanarProgram,
+    EigenvaluesProgram, CovarianceFeaturesProgram, EstimateRankProgram,
+    OptimalNeighborhoodProgram, NeighborClassifierProgram, FallbackStagePlan>;
 
 struct PlannedStage
 {

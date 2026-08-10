@@ -247,6 +247,21 @@ public:
                             "resident execution preflight rejected the exact "
                             "predicate envelope");
                 }
+                else if (const auto* labelDuplicates =
+                             std::get_if<pdg::LabelDuplicatesProgram>(
+                                 &stage->payload))
+                {
+                    if (stage->descriptor.index.kind != pdg::IndexKind::None ||
+                        !pdg::labelDuplicatesMaySupportExactDevice(
+                            probe, *labelDuplicates))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "label_duplicates envelope");
+                    // The Duplicate output is a planner-declared resident
+                    // column, so this whole-view adjacent pass requires no
+                    // additional per-point scratch and no private index.
+                    regionDelegated = true;
+                }
                 else if (std::holds_alternative<
                              pdg::ApproximateCoplanarProgram>(stage->payload))
                 {
@@ -440,12 +455,20 @@ public:
             m_schedule = {};
             m_schedule.itemCount = m_pointCount;
             m_schedule.tileItemCapacity = m_pointCount;
-            m_schedule.tileCount = 1U;
+            m_schedule.tileCount = m_pointCount ? 1U : 0U;
             m_schedule.configuredLaneCount = 1U;
-            m_schedule.activeLaneCount = 1U;
+            m_schedule.activeLaneCount = m_pointCount ? 1U : 0U;
             m_schedule.peakLaneBytes = wholeViewBytes;
             return;
         }
+
+        // Tiled execution requires at least one input row. Whole-view
+        // delegated regions above are different: on an empty input their
+        // wrappers still have to execute the planned upload/region/spill
+        // lifecycle as an exact no-op, but no lane or allocation is needed.
+        if (!m_pointCount)
+            throw std::invalid_argument(
+                "resident execution requires a nonempty point set");
 
         initializeLanes();
         for (const std::unique_ptr<Lane>& lane : m_lanes)
@@ -1354,10 +1377,6 @@ private:
                     "resident execution cardinality or layout changed");
             return;
         }
-        if (!pointCount)
-            throw std::invalid_argument(
-                "resident execution requires a nonempty point set");
-
         m_pointCount = pointCount;
         m_pointStride = layout.pointSize();
         m_dimTypes = layout.dimTypes();

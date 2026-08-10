@@ -2,6 +2,7 @@
 
 #include <pdg/index/SpatialIndex.hpp>
 #include <pdg/stages/Assign.hpp>
+#include <pdg/stages/LabelDuplicates.hpp>
 #include <pdg/stages/Neighborhood.hpp>
 
 #include <pdal/PointView.hpp>
@@ -48,6 +49,10 @@ struct CudaNeighborhoodRegion
     double maximumRadius = 0.0;
     std::uint32_t dimensions = 3;
     bool radiusIndex = false;
+    // A whole-view resident producer may retain columns without requesting a
+    // spatial index. This remains true by default for every established
+    // neighborhood wrapper.
+    bool indexRequired = true;
     bool reuseExpected = false;
     bool last = true;
 };
@@ -175,6 +180,11 @@ tryCudaNeighborClassifierColumn(PointView& view, std::uint32_t neighbors,
                                               CudaNeighborhoodRegion region,
                                               const pdg::AssignProgram& program,
                                               bool requireCuda);
+[[nodiscard]] bool
+tryCudaLabelDuplicatesColumn(PointView& view,
+                             const pdg::LabelDuplicatesProgram& program,
+                             const pdg::DimensionRegistry& dimensions,
+                             CudaNeighborhoodRegion region, bool requireCuda);
 void clearCudaNeighborhood(PointView& view);
 
 } // namespace pdal::pdg_detail

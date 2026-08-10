@@ -3693,3 +3693,54 @@ their historical text.
   family (nine kNN plus radiusassign). `filters.label_duplicates`, whose exact
   semantics need the stable-sort machinery rather than a neighborhood query,
   is the next Phase 2 catalog slice.
+
+## D0082 — filters.label_duplicates is an exact adjacent CUDA pass and index-free resident producer
+
+- Date: 2026-08-09
+- Status: accepted; forced and resident CUDA are qualified, while automatic
+  standalone placement remains disabled by the negative B0020 gate
+- Context: contrary to the prior roadmap shorthand, upstream
+  `filters.label_duplicates` does not sort. It writes `Duplicate` for every row
+  after the first by comparing each selected field, converted to binary64, with
+  the immediate predecessor in the current order. The first byte is untouched;
+  an empty dimension list is vacuously equal; NaNs, signed zero, and wide
+  integers follow ordinary binary64 comparison. Selecting `Duplicate` itself
+  is sequential because earlier writes feed later comparisons.
+- Decision: add an exact typed host/CUDA `LabelDuplicatesProgram` and the
+  internal `filters.pdg_label_duplicates` wrapper. The descriptor is global,
+  order- and cardinality-preserving, reads selected fields plus the initial
+  `Duplicate` byte, writes unsigned-byte `Duplicate`, and requests
+  `IndexKind::None`. Unsupported options, missing dimensions, conditional
+  execution, self-referential output, unavailable CUDA, and unproven graph
+  forms retain the exact host or untouched upstream path. The CUDA operation
+  initializes rows one through the end and clears mismatches once per selected
+  physical column; coordinate values use the checked logical decode.
+- Decision: a selected resident region may create and retain a whole-view
+  device product without gathering XYZ or building an index. `Duplicate` may
+  feed a later point-program bridge directly. If a following neighborhood
+  stage needs an index, the region builds exactly one planner-owned index at
+  that later envelope; the label stage never constructs a private index. No
+  placement model is added: exact complete-process measurements are only
+  0.260x pinned PDAL at 250K, 0.537x at 1M, and 0.959x at 21,970,934 points.
+- Evidence: host units cover adjacency, binary64 wide-integer collisions,
+  NaNs, signed zero, empty dimensions, first-row preservation, errors, and
+  self-output rejection. The physical CUDA property covers all ten PDAL
+  physical types and encoded coordinates. Upstream-wrapper tests cover host,
+  CUDA, and self-output fallback; resident tests prove the no-index product can
+  feed an assignment bridge, can precede a planner-owned kNN index, and keeps
+  both empty compositions as exact no-ops with normal terminal closure. The
+  process matrix is exact for 15 host and 10 CUDA-admitted cases. Host Debug
+  and leak-disabled ASan/UBSan each pass 348/348; physical SM-89 CUDA Release
+  passes 513/513 with nine documented opt-in fixture skips. Focused memcheck,
+  initcheck, racecheck, and synccheck report zero findings across the primitive,
+  wrapper, and resident composition. The 1M Nsight profile records a 7.36 us
+  comparison kernel at 65.93% SM throughput, 14.00% DRAM throughput, and
+  75.75% achieved occupancy. B0020 contains raw-report hashes and full
+  provenance.
+- Consequences: the resident catalog gains one exact non-index whole-view
+  producer without changing the ten-stage measured shared-spatial family or
+  the seven automatically selected filters. Implemented-device filter coverage
+  awaiting an automatic or resident-plan performance gate increases by one.
+  The next catalog slice is the Phase 3 ground-classification family, starting
+  with `filters.smrf`; unresolved P2 engine exits and other catalog stages
+  remain open and are not implied complete by this decision.

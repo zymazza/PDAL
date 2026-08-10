@@ -11,6 +11,7 @@ add_executable(pdg_unit_tests
     hybrid_test.cpp
     histogram_test.cpp
     information_test.cpp
+    label_duplicates_test.cpp
     las_ferry_test.cpp
     las_test.cpp
     locate_test.cpp
@@ -46,6 +47,7 @@ if(PDG_ENABLE_CUDA)
         approximatecoplanar_pdal_test.cpp
         estimaterank_pdal_test.cpp
         lof_pdal_test.cpp
+        label_duplicates_pdal_test.cpp
         neighborclassifier_pdal_test.cpp
         radiusassign_pdal_test.cpp
         optimalneighborhood_pdal_test.cpp
@@ -66,6 +68,7 @@ if(PDG_ENABLE_CUDA)
         ${PROJECT_SOURCE_DIR}/filters/private/expr/MathExpression.cpp
         ${PROJECT_SOURCE_DIR}/filters/private/expr/MathParser.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgLofFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgLabelDuplicatesFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborhood.cpp
         color_map_cuda_test.cu
         compaction_cuda_test.cu
@@ -73,6 +76,7 @@ if(PDG_ENABLE_CUDA)
         ferry_cuda_test.cu
         histogram_cuda_test.cu
         information_cuda_test.cu
+        label_duplicates_cuda_test.cu
         las_cuda_test.cu
         locate_cuda_test.cu
         morton_cuda_test.cu

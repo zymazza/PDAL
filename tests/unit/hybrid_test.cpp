@@ -295,6 +295,41 @@ TEST(HybridPipeline, KeepsNativeRegionsOpenAcrossAuditedRandomizeBridge)
     EXPECT_TRUE(multiView.hasUnstableInputOrderRegion);
 }
 
+TEST(HybridPipeline, GatesExactAdjacentDuplicateLabeling)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.label_duplicates","dimensions":["X","GpsTime"]},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridLabelDuplicatesStage),
+              0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridLabelDuplicatesStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite empty = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.label_duplicates"}, "out.las"])", false,
+        true);
+    EXPECT_EQ(occurrences(empty.json, pdg::HybridLabelDuplicatesStage), 1U);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.label_duplicates","dimensions":7}, "out.las"])",
+            R"(["in.las", {"type":"filters.label_duplicates","dimensions":"X","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridLabelDuplicatesStage),
+                  0U);
+    }
+}
+
 TEST(HybridPipeline, RewritesExactStatsWithoutChangingViewTopology)
 {
     const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(

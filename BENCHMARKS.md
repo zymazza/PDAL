@@ -1359,3 +1359,54 @@ Raw reports and SHA-256 values:
   `74d781a1e552d28f13f42415e44bfe2016e0ff0834e78a432ab35eaad3d7ff35`;
 - `build/benchmarks/resident-radiusassign-22m.json`:
   `55e6c109652f5910e2c2775082852a38fa8b800a1887f5564537fb125df2814b`.
+
+## B0020 — Exact adjacent duplicate labeling has a negative standalone CUDA gate
+
+- Date: 2026-08-09
+- Source state: `p2-label-duplicates-resident`, parent
+  `2d7ac5ad65ce33513b69ccda3baa4bfbb59f0b7e`; measured dirty implementation
+  digests are `327d41ba9432a670c889374b7a2a664544c4cbb2b8606b9ad35084838da5e4a7`
+  for the 250K/1M reports and
+  `5ce530c27bfca72b047d320c45c0a23d5c6aec79f6e00fee289d4a1da8ac2954`
+  for the 22M report.
+- Machine: AMD Ryzen 9 7900, 64 GiB RAM, NVIDIA GeForce RTX 4090
+  (24,564 MiB), driver 610.43.03, Linux 7.1.3; CPU governor `powersave`.
+- Build: Release, GCC `/usr/bin/c++`, CUDA 13.3.73, SM 89 runtime. Pinned
+  upstream PDAL is `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2` (2.10.0).
+- Pipeline: `readers.las -> filters.label_duplicates(dimensions=Classification)
+  -> writers.las(extra_dims=all)`, from
+  `bench/pipelines/label-duplicates.json`.
+- Protocol: one warmup plus three measured samples per executable, alternating
+  pinned-PDAL/candidate order, frozen time, warm filesystem cache, required
+  `hybrid-cuda` execution, and exact artifact comparison for every sample.
+- Classification: negative standalone placement gate. These rows qualify the
+  forced exact implementation and inform resident composition; they do not
+  support an automatic selector or a performance claim.
+
+| Points | Input SHA-256 | Pinned PDAL median | Forced CUDA median | PDG/PDAL | Output SHA-256 |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 250,000 | `aacc2129fb855d9d23a70db4efa902b24e5e3cb3351bd4f4622689717f2b8f74` | 0.087006 s | 0.334563 s | 0.260x | `97432e348dda3ccdd3844bcd96d95169ef4ceda20f5a3421a97c9e07a60bcae9` |
+| 1,000,000 | `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e` | 0.283594 s | 0.527775 s | 0.537x | `268cdcb5f3757e1c240c979a1c00278df1239ce00740cd437d5b3c1452a02639` |
+| 21,970,934 | `2ea7a921a6f45e0058ee2e491136e80e6450d7920d080ce94f4924d0a1ecd8f9` | 5.665827 s | 5.908036 s | 0.959x | `1948556d8639ddb67d7d6ebdfd4e1803bcf1ac3a7d72bacfd73a29b8d16fa90c` |
+
+All samples are byte-identical. The 22M artifact contains 21,970,934 points
+and 812,925,179 bytes. No measured size wins, so the stage descriptor keeps an
+empty placement model and default execution stays with pinned PDAL.
+
+Nsight Compute report `build/profiles/label-duplicates-1m.ncu-rep` profiles
+the representative unsigned-byte comparison kernel over 1,000,000 points:
+7.36 microseconds duration, 65.93% SM throughput, 14.00% DRAM throughput,
+75.75% achieved occupancy, and 100% theoretical occupancy. The kernel has
+34.07 percentage points of SM headroom and 86.00 points of DRAM headroom, but
+its microsecond-scale duration cannot repay the complete stage/runtime and
+host-device publication boundary. Resident reuse, not isolated kernel tuning,
+is therefore the next performance lane.
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/label-duplicates-hybrid-250k.json`:
+  `0e6f50cd5cc2779b6b4f8b55563d754685b73327ea85114e8bf40806f0238a8e`;
+- `build/benchmarks/label-duplicates-hybrid-1m.json`:
+  `0a589c6cb0cffe7bb2c4c3117053ec04d15c46099388b64c53d74f56d74f96d2`;
+- `build/benchmarks/label-duplicates-hybrid-22m.json`:
+  `c4ae9dc94351163a8db19b76247be5607e8a4ce59d661239b4db620f94241495`.
