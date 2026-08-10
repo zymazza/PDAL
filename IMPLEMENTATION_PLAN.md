@@ -295,15 +295,26 @@ lane passes. Functional support and GPU-native coverage are unchanged; the
 existing endpoint's performance qualification improves and its already-bounded
 automatic selection does not widen.
 
-The single next smallest task is B0061: test whether the immediate resident
-`nndistance -> assign` bridge can consume device NNDistance without publishing
-the otherwise unencodable intermediate column to the host PointView. The clean
-B0060 stats measure 0.024526099 seconds in NND output publication and
-0.050211615 seconds in the adjacent bridge. First prove the exact consumer and
-lifetime envelope, then prototype only that existing direct endpoint with a
-positive no-host-publication/bridge-reuse hook. Preserve publication for every
-other consumer or writer and stop at the cheap complete-process gate unless
-wall improves materially. Do not resume stage ports.
+B0061 is rejected and cleanly reverted at `0b61e8ef2`. Commit `cf5ff3344`
+proved the exact sole-consumer envelope, skipped the host PointView write, and
+positively observed the adjacent assignment consuming device NNDistance. The
+clean five-sample automatic median was 0.750254638 seconds versus B0060's
+0.755523193 seconds, only 0.005268555 seconds (0.697339%) lower with overlapping
+samples. That is not a material complete-process win and removes no transfer,
+so no production change, qualification, selection, or coverage change remains.
+
+The single next smallest task is B0062: cheaply test a conditional device-only
+NNDistance handoff through that same accepted direct endpoint. The explicit
+hypothesis is that avoiding the initial 32 MB (32,000,000-byte) NNDistance
+upload, the complete 32 MB result download, and eager direct-table NNDistance
+storage is material;
+B0060 attributes 0.034443982 seconds to output preparation and 0.142867497
+seconds to the following transfer call that absorbs the queued result copy.
+Copy only the status stream first. Rows eligible for bounded exact device
+repair must stay device-only through assignment; any true host-repair or other
+consumer/writer shape must lazily restore the complete ordinary host path.
+Prototype before certification and stop unless an exact complete-process gate
+shows a material win. Do not resume stage ports.
 
 ## Execution status — 2026-08-09
 

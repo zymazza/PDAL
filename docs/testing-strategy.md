@@ -1387,12 +1387,28 @@ The explicit device-repair-disabled process case positively observes mapped
 PointView/KD3 host repair. Memcheck, initcheck, synccheck, and racecheck remain
 clean, and the hash-pinned 16M v2 process lane must stay green.
 
-B0061 may suppress host NNDistance publication only when the planner proves an
-immediate resident assignment bridge is the sole consumer and the selected
-direct LAS writer cannot encode that intermediate dimension. A positive hook
-must observe both skipped host publication and device-column bridge reuse.
-Every other consumer, writer, fallback, and unsupported shape retains ordinary
-publication. Run the cheap exact process gate before alternating certification.
+B0061's now-reverted prototype could suppress host NNDistance publication only
+when the planner proved an immediate resident assignment bridge was the sole
+consumer and the selected direct LAS writer could not encode that intermediate
+dimension. Its positive hook had to observe both skipped host publication and
+device-column bridge reuse; every other consumer, writer, fallback, and
+unsupported shape retained ordinary publication.
+
+B0061 passes the exact/proof gate at clean prototype commit `cf5ff3344`, but
+fails the material-wall gate: five automatic candidate samples have a
+0.750254638-second median versus B0060's 0.755523193 seconds, a 0.697339%
+reduction with overlapping samples. Commit `0b61e8ef2` therefore reverts the
+product, proof, and runner changes before any sanitizer, large-corpus, or
+qualification lane. This is a negative result, not a performance claim.
+
+B0062 may test device-only NNDistance lifetime only in the same exact direct
+LAS envelope. Transfer status before deciding repair ownership. Zero or
+bounded device-repair rows may avoid host NNDistance materialization and the
+complete result copy; any host-repair requirement must allocate/copy the full
+column, run pinned KD3 repair, restore the canonical device values, and publish
+normally unless the exact sole-consumer proof still holds. Positively prove
+transfer absence, device-column assignment reuse, and the forced host-repair
+restoration path before the cheap complete-process gate.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

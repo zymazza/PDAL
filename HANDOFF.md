@@ -533,12 +533,18 @@ B0055. Adaptive/forced backends, exact mapped KD3 repair, four CUDA sanitizers,
 and the hash-pinned 16M process lane pass. The existing automatic envelope is
 unchanged.
 
-The single next task is B0061: cheaply test eliding host NNDistance publication
-when the immediate planner-owned assignment bridge is its only consumer. The
-measured surfaces are 0.024526099 seconds publication and 0.050211615 seconds
-bridge time. Require positive device-column reuse and no-host-publication
-proofs, preserve all other publication cases, and do not certify unless exact
-complete-process wall improves materially. Stage ports remain paused.
+B0061 is rejected and cleanly reverted at `0b61e8ef2`. Its exact, proof-gated
+implementation reduced the clean automatic median from 0.755523193 to only
+0.750254638 seconds (0.697339%) and removed no transfer. No production,
+qualification, selection, or coverage change remains.
+
+The single next task is B0062: prototype a conditional device-only NNDistance
+handoff through the same direct endpoint. Test whether removing the initial
+32 MB (32,000,000-byte) output upload, full 32 MB result download, and eager
+table storage is material. Copy status first, keep bounded device-repair rows
+on device through assignment, and lazily restore the complete host column for
+every host-repair, other-consumer, or other-writer case. Stage ports remain
+paused.
 
 ## Rules that bite
 
@@ -702,9 +708,9 @@ finds 58.53 milliseconds in direct-source hydration. B0058 shows allocation
 dominates while final wait is only 3.95 milliseconds. B0059's exact disposable
 record-summary probe clears its directional gate at 4.27 milliseconds for 4M
 and 14.87 milliseconds for 16M. B0060 productionizes it inside the existing
-endpoint and reduces clean exact wall another 8.03%. B0061 now tests whether
-the immediately consumed NNDistance column can remain device-only across its
-assignment bridge.
+endpoint and reduces clean exact wall another 8.03%. B0061 rejects
+PointView-only publication elision after a non-material 0.70% gate; B0062 now
+tests the larger conditional 32 MB upload/download elimination.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

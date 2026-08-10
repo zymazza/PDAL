@@ -4000,3 +4000,46 @@ GPU-native stage coverage and does not widen automatic selection. B0061 next
 tests whether the measured 0.024526099-second NNDistance host publication can
 be skipped when its immediate 0.050211615-second resident assignment bridge is
 the sole consumer.
+
+## B0061 — Reject PointView-only NNDistance publication elision
+
+- Recorded: 2026-08-10.
+- Source state: clean prototype commit
+  `cf5ff334420fb00652766c584942822da1c39181`; clean rollback
+  `0b61e8ef2`. Pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090/SM 89 with driver 610.43.03,
+  CUDA 13.3 Release with host/device `-O3 -DNDEBUG`, warm NVMe/ext4, and exact
+  frozen epoch 1700000000. Input is the 4M format-7 LAS prefix,
+  144,000,375 bytes at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Materialized pipeline SHA-256:
+  `33745cba83e3461ad72359f94628e21ee14270f52e7508951e891a3fa2a9b1d6`.
+- Gate: each option-free candidate requires automatic resident LAS output,
+  the direct mapped source/summary, no host XYZ mirror, bounded device repair,
+  skipped NNDistance PointView publication, and adjacent assignment reuse of
+  the device column. The report also retains one untimed explicit-resident
+  observation of both new proof booleans. Every output, stdout, stderr, and
+  status equals pinned PDAL.
+
+| Executable | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL | 17.772279082, 18.074079512, 17.827389329, 17.768858250, 18.418006031 | 17.827389329 | 17.7695424164 | 18.3492207272 |
+| PDG B0061 prototype | 0.750254638, 0.687457987, 0.759552573, 0.684656764, 0.754369576 | 0.750254638 | 0.6852170086 | 0.7585159736 |
+
+The exact prototype speedup versus pinned PDAL is 23.761785x, but its candidate
+median is only 0.005268555 seconds (0.697339%) below B0060's 0.755523193
+seconds, with materially overlapping samples. Every artifact remains
+144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The retained clean report is
+`build/benchmarks/b0061-nndistance-publication-elision.json`, 17,019 bytes at
+SHA-256
+`f6a288cd0711d1cbcf16f622f1d7de76ffd859d9de3c8fe5c7e77a655cc158fe`.
+
+This fails the material complete-process gate and removes no transfer, so the
+prototype is reverted before sanitizer, large-corpus, qualification, or
+automatic-selection work. Functional support, GPU-native coverage, performance
+qualification, and automatic selection remain unchanged. B0062 next tests
+conditional elision of the full 32 MB (32,000,000-byte) NNDistance
+upload/download path with exact host-repair restoration.

@@ -5870,3 +5870,30 @@ their historical text.
   publication before its immediate 0.050211615-second resident assignment
   bridge. It may advance only with exact sole-consumer/lifetime proof and a
   material cheap complete-process win.
+
+## D0124 — Reject PointView-only NNDistance publication elision
+
+- Date: 2026-08-10
+- Status: rejected after the clean complete-process gate; prototype commit
+  `cf5ff3344` is cleanly reverted by `0b61e8ef2`. Functional support,
+  GPU-native coverage, performance qualification, and automatic selection are
+  unchanged.
+- Exact proof: the accepted direct-LAS four-stage envelope was the only caller
+  allowed to skip publication. Every timed option-free process required
+  automatic resident output, direct mapped source/summary, no host XYZ mirror,
+  bounded device repair, skipped NNDistance PointView publication, and
+  adjacent assignment reuse of the device column. An untimed resident proof
+  captured both observed booleans. All outputs remained 144,000,375 bytes at
+  SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- Performance: five clean candidate samples were 0.750254638, 0.687457987,
+  0.759552573, 0.684656764, and 0.754369576 seconds, with a 0.750254638-second
+  median. This is only 0.005268555 seconds (0.697339%) below B0060's
+  0.755523193-second median and the samples overlap materially. The change
+  removes no transfer, so the result does not justify production retention or
+  downstream certification.
+- Next gate: B0062 tests the larger measured hypothesis—conditionally remove
+  the initial 32 MB (32,000,000-byte) NNDistance upload, complete 32 MB result
+  download, and eager table storage while keeping the forced exact host-repair
+  path intact. It remains a prototype until an exact complete-process gate
+  wins materially.

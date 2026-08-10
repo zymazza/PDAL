@@ -522,7 +522,11 @@ evidence in this order:
    configuration scan. Its clean exact automatic median is 0.755523193 seconds
    versus 17.891433883 seconds pinned PDAL (23.680853x), improving the existing
    endpoint's performance qualification by 8.02744% from B0055 without
-   changing functional support, GPU-native coverage, or automatic selection;
+   changing functional support, GPU-native coverage, or automatic selection.
+   B0061's PointView-only NNDistance publication elision is exact but reduces
+   median wall by only 0.697339%, so it is reverted without changing any of the
+   independent categories: functional support, GPU-native coverage,
+   performance qualification, or automatic selection;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;
