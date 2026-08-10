@@ -201,9 +201,6 @@ thread_local std::span<const std::byte> ActiveLasSource;
 thread_local bool* ActiveLasSourceUsed = nullptr;
 thread_local bool* ActiveLasRecordSummaryUsed = nullptr;
 thread_local bool* ActiveLasHostXyzMirrored = nullptr;
-thread_local bool ActiveElideNnDistanceHostPublication = false;
-thread_local bool* ActiveNnDistanceHostPublicationElided = nullptr;
-thread_local bool* ActiveNnDistanceAssignmentDeviceColumnReused = nullptr;
 
 class NeighborhoodProofFailure final : public std::runtime_error
 {
@@ -496,17 +493,10 @@ double automaticTileEdge(const pdg::PointBatch& batch, double radius,
 } // unnamed namespace
 
 CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
-    std::span<const std::byte> mappedLasBytes,
-    bool elideNnDistanceHostPublication)
+    std::span<const std::byte> mappedLasBytes)
     : m_previous(ActiveLasSource), m_previousUsed(ActiveLasSourceUsed),
       m_previousRecordSummaryUsed(ActiveLasRecordSummaryUsed),
-      m_previousHostXyzMirrored(ActiveLasHostXyzMirrored),
-      m_previousElideNnDistanceHostPublication(
-          ActiveElideNnDistanceHostPublication),
-      m_previousNnDistanceHostPublicationElided(
-          ActiveNnDistanceHostPublicationElided),
-      m_previousNnDistanceAssignmentDeviceColumnReused(
-          ActiveNnDistanceAssignmentDeviceColumnReused)
+      m_previousHostXyzMirrored(ActiveLasHostXyzMirrored)
 {
     if (mappedLasBytes.empty())
         throw std::invalid_argument(
@@ -515,12 +505,6 @@ CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
     ActiveLasSourceUsed = &m_used;
     ActiveLasRecordSummaryUsed = &m_recordSummaryUsed;
     ActiveLasHostXyzMirrored = &m_hostXyzMirrored;
-    ActiveElideNnDistanceHostPublication =
-        elideNnDistanceHostPublication;
-    ActiveNnDistanceHostPublicationElided =
-        &m_nnDistanceHostPublicationElided;
-    ActiveNnDistanceAssignmentDeviceColumnReused =
-        &m_nnDistanceAssignmentDeviceColumnReused;
 }
 
 CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
@@ -529,12 +513,6 @@ CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
     ActiveLasSourceUsed = m_previousUsed;
     ActiveLasRecordSummaryUsed = m_previousRecordSummaryUsed;
     ActiveLasHostXyzMirrored = m_previousHostXyzMirrored;
-    ActiveElideNnDistanceHostPublication =
-        m_previousElideNnDistanceHostPublication;
-    ActiveNnDistanceHostPublicationElided =
-        m_previousNnDistanceHostPublicationElided;
-    ActiveNnDistanceAssignmentDeviceColumnReused =
-        m_previousNnDistanceAssignmentDeviceColumnReused;
 }
 
 bool CudaNeighborhoodLasSourceScope::used() const noexcept
@@ -550,18 +528,6 @@ bool CudaNeighborhoodLasSourceScope::recordSummaryUsed() const noexcept
 bool CudaNeighborhoodLasSourceScope::hostXyzMirrored() const noexcept
 {
     return m_hostXyzMirrored;
-}
-
-bool CudaNeighborhoodLasSourceScope::nnDistanceHostPublicationElided()
-    const noexcept
-{
-    return m_nnDistanceHostPublicationElided;
-}
-
-bool CudaNeighborhoodLasSourceScope::
-    nnDistanceAssignmentDeviceColumnReused() const noexcept
-{
-    return m_nnDistanceAssignmentDeviceColumnReused;
 }
 
 std::shared_ptr<void> ResidentPointViewAccess::get(const PointView& view)
@@ -2355,15 +2321,6 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                                            *repairStarted);
             }
         }
-        const bool elideHostPublication =
-            ActiveElideNnDistanceHostPublication && region.id != 0U &&
-            !region.last;
-        if (elideHostPublication)
-        {
-            if (ActiveNnDistanceHostPublicationElided)
-                *ActiveNnDistanceHostPublicationElided = true;
-        }
-        else
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::outputPublication);
@@ -4125,9 +4082,6 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
 
     try
     {
-        const pdg::DimensionId nnDistance(
-            pdg::StandardDimension::NNDistance);
-        bool nnDistanceDeviceColumnReused = false;
         std::vector<pdg::DimensionId> dimensions = program.reads;
         for (pdg::DimensionId write : program.writes)
             if (std::find(dimensions.begin(), dimensions.end(), write) ==
@@ -4157,10 +4111,6 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                 if (resident->device->columnInfo(dimension).physicalType !=
                     physical)
                     throw UnsupportedResidentAssignments();
-                if (dimension == nnDistance &&
-                    std::find(program.reads.begin(), program.reads.end(),
-                              dimension) != program.reads.end())
-                    nnDistanceDeviceColumnReused = true;
             }
             else
             {
@@ -4189,11 +4139,6 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
         if (!pdg::assignSupportsExactDevice(*resident->device, program))
             throw UnsupportedResidentAssignments();
         pdg::executeAssign(*resident->device, program);
-        if (nnDistanceDeviceColumnReused &&
-            ActiveNnDistanceHostPublicationElided &&
-            *ActiveNnDistanceHostPublicationElided &&
-            ActiveNnDistanceAssignmentDeviceColumnReused)
-            *ActiveNnDistanceAssignmentDeviceColumnReused = true;
         for (pdg::DimensionId write : program.writes)
         {
             const auto column =

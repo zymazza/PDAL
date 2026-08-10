@@ -503,18 +503,6 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
             "uniform_grid",
             "required direct LAS record summary path was not used",
         ),
-        (
-            "nndistance-host-publication-elision",
-            "PDG_REQUIRE_NND_HOST_PUBLICATION_ELISION",
-            "1",
-            "required direct LAS resident source path was not used",
-        ),
-        (
-            "nndistance-assignment-column-reuse",
-            "PDG_REQUIRE_NND_ASSIGNMENT_COLUMN_REUSE",
-            "1",
-            "required direct LAS resident source path was not used",
-        ),
     ):
         proof_output = experimental_dir / f"required-{proof_name}.las"
         proof_env = os.environ.copy()

@@ -108,8 +108,7 @@ class CudaNeighborhoodLasSourceScope
 {
 public:
     explicit CudaNeighborhoodLasSourceScope(
-        std::span<const std::byte> mappedLasBytes,
-        bool elideNnDistanceHostPublication = false);
+        std::span<const std::byte> mappedLasBytes);
     ~CudaNeighborhoodLasSourceScope();
 
     CudaNeighborhoodLasSourceScope(
@@ -120,22 +119,15 @@ public:
     [[nodiscard]] bool used() const noexcept;
     [[nodiscard]] bool recordSummaryUsed() const noexcept;
     [[nodiscard]] bool hostXyzMirrored() const noexcept;
-    [[nodiscard]] bool nnDistanceHostPublicationElided() const noexcept;
-    [[nodiscard]] bool nnDistanceAssignmentDeviceColumnReused() const noexcept;
 
 private:
     std::span<const std::byte> m_previous;
     bool* m_previousUsed = nullptr;
     bool* m_previousRecordSummaryUsed = nullptr;
     bool* m_previousHostXyzMirrored = nullptr;
-    bool m_previousElideNnDistanceHostPublication = false;
-    bool* m_previousNnDistanceHostPublicationElided = nullptr;
-    bool* m_previousNnDistanceAssignmentDeviceColumnReused = nullptr;
     bool m_used = false;
     bool m_recordSummaryUsed = false;
     bool m_hostXyzMirrored = false;
-    bool m_nnDistanceHostPublicationElided = false;
-    bool m_nnDistanceAssignmentDeviceColumnReused = false;
 };
 
 // Reproduces pdal::math::computeCovariance and the fixed-size
