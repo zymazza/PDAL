@@ -1252,6 +1252,36 @@ that direction against the 3.278321613-second grid/repair capture. B0050 may
 advance only from a cheap selective device-repair prototype that improves the
 complete frozen pipeline without private index state or a selection change.
 
+B0050 separates repair telemetry by execution backend. `exact_host_repair`
+retains only host elapsed time and ambiguous/incomplete/repaired counts;
+`exact_device_repair` reports its own elapsed time and incomplete/repaired
+counts. Resident schedules emit a zero-valued object when no device repair
+applies; non-resident executors report the field as null. Stats-disabled
+execution must not mutate either accumulator. The benchmark runner's
+`--require-nnd-device-repair` switch clears inherited NND repair overrides,
+sets the proof variable only for candidate runs, fails when no bounded repair
+occurs, and records the requirement in the report.
+
+The production device envelope is kth mode with internal neighbor count 2..16
+(public `k=1..15`) and at most 16 incomplete rows. One 64-thread block scans
+the planner-owned resident XYZ columns for each row, retains each thread's
+local top-k in exact `(distance, point-id)` order, and exactly merges their
+union; no index state is allocated. The kth distance is invariant to tied
+candidate identity. Average mode, public `k>=16`, more than 16 incomplete rows,
+an explicit disable, and every unsupported request retain upstream KD3 repair.
+The require switch must fail closed for zero incomplete rows or any ineligible
+case.
+
+Focused physical tests compare exact upstream outputs for k=1 and k=15,
+awkward large-offset binary64 coordinates, an equal kth-distance boundary, and
+the established one-shell fixture. Negative cases positively cover k=16,
+average mode, more than 16 incomplete rows, require-plus-disable precedence,
+and zero incomplete rows under Morton BVH. The final automatic 4M LAS process
+must require both the automatic resident output and device-repair proofs and
+compare the full artifact byte-for-byte. Memcheck, initcheck, racecheck, and
+synccheck cover the bounded positive and fallback matrices; the 21.97M v2 gate
+repeats the full lifecycle and exact artifact comparison.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,
@@ -1542,12 +1572,14 @@ spill_publish); these are diagnostic observability, never compared against
 oracle output, and they are how the B0012 mixed-class deficit was attributed
 to host packing before B0013 re-measured the same byte-identical lanes.
 Resident stats also report `exact_host_repair` with elapsed seconds and
-ambiguous, incomplete, and repaired row counts. This measures compatibility
-repair after a bounded device proof declines rows; it is diagnostic only and
-does not weaken the full-output oracle comparison. Host execution reports the
-field as null. The resident LOF process gate bounds every count by the input
-point count and requires the repair closure to contain its ambiguous and
-incomplete seeds.
+ambiguous, incomplete, and repaired row counts. B0050 adds
+`exact_device_repair` with separate elapsed seconds and incomplete/repaired
+counts; a row belongs to only one backend object. These measure exact repair
+after a bounded device proof declines or cannot finish a row; they are
+diagnostic only and do not weaken the full-output oracle comparison. Host
+execution reports both fields as null. The resident LOF process gate bounds
+every host count by the input point count and requires the repair closure to
+contain its ambiguous and incomplete seeds.
 
 ## Bounded grid-stage qualification
 

@@ -3465,3 +3465,71 @@ endpoint. B0050 may cheaply prototype selective exact device repair for only
 incomplete NND rows using already-resident coordinates and planner-owned data.
 Proceed only if complete frozen 4M wall materially improves with identical
 bytes. Coverage and automatic selection remain unchanged; ports remain paused.
+
+## B0050 — Bounded exact selective NND device repair
+
+- Recorded: 2026-08-10.
+- Source state: clean production commit
+  `abb460846448012f82fffdd852bde11690c0182e`; opt-in prototype commit
+  `c97a618d4b7c38bfccbe55efeb17a64957b358aa`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: AMD Ryzen 9 7900, RTX 4090/SM 89 with driver 610.43.03,
+  CUDA 13.3 Release exact build, and the 4,000,000-point ALS prefix at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question and prototype rule: can the one incomplete NND row be repaired from
+  planner-owned resident coordinates without building a host or private device
+  index? The first one-thread full scan was exact but took 4.291492454 seconds
+  complete and 3.083769298 seconds in repair, so it was rejected. A bounded
+  64-thread-block-per-row version produced the same bytes in about 1.31 seconds
+  complete and advanced to qualification.
+- Protocol: one warmup and five alternating pinned-PDAL/candidate samples of
+  the existing option-free `LAS -> nndistance(k=10) -> UserData assign ->
+  default LAS` public shape. The runner requires both automatic resident LAS
+  output and selective NND device repair, freezes the writer epoch, rejects any
+  stdout/stderr/status/artifact difference, and records clean source state.
+
+| Exact automatic 4M pipeline | Median seconds | Relative to pinned PDAL |
+| --- | ---: | ---: |
+| Pinned PDAL | 17.809985276 | 1.000000x |
+| PDG B0050 | 1.413364609 | 12.601126x |
+
+Candidate samples are 1.484330567, 1.332343793, 1.413364609, 1.325980835,
+and 1.427800420 seconds. Pinned samples are 17.990487838, 17.956321833,
+17.809985276, 17.752812597, and 17.799812513 seconds. Compared with B0045's
+3.390338813-second automatic candidate median, B0050 is 2.398772x faster and
+removes 58.311995% of candidate wall. Every artifact is 144,000,375 bytes at
+SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+
+The final stats-enabled capture keeps one planner-owned index build and reports
+one incomplete/repaired row under `exact_device_repair` in 0.077210784 seconds,
+with zero `exact_host_repair` rows/seconds. Its 1.047846107-second manager wall
+splits into 0.000455155 seconds graph/prepare, 0.492926525 seconds
+reader/row-table materialization, 0.554462427 seconds resident wrapper, and
+0.000002000 seconds post-spill control. The resident wrapper contains
+0.126630460 seconds index configuration, 0.008901063 seconds index-build call,
+0.270416565 seconds broad query/projection, 0.037118585 seconds adjacent
+assignment bridge, and 0.111395754 seconds residual. The nested status-transfer
+call is 0.139755794 seconds; device repair removes B0049's 2.061-second host
+cliff and makes reader/table work the largest reusable single phase.
+
+Retained reports:
+
+- `build/benchmarks/b0050-automatic-selective-repair.json`, SHA-256
+  `cf54d72caa61996555889896bc910ed14f2c66407f2ed230d5d63b3c0ef4c794`;
+- `build/benchmarks/b0050-nndistance-selective-repair-stats.json`, SHA-256
+  `5d854daa04b67e56794dfbe2031c80d5d6bc0a7ad0b80c661251cb183554570a`.
+
+Validation: Host Debug and CUDA Release compile; focused host/CUDA process and
+physical exact/fallback unit matrices pass. Compute Sanitizer memcheck,
+initcheck, racecheck, and synccheck report zero errors/hazards. The hash-pinned
+21.97M physical resident-v2 differential/lifecycle gate passes in 230.17
+seconds. Exact boundaries cover public k=1/k=15, awkward large-offset and tied
+coordinates; fallbacks cover k=16, average mode, more than 16 incomplete rows,
+disable precedence, and zero incomplete rows.
+
+Decision: the bounded exact device repair is selected by default only for kth
+mode, public `k=1..15`, and at most 16 incomplete rows inside the already
+qualified NND endpoint; every other repair stays on upstream KD3. B0051 next
+cheaply prototypes a reusable direct-LAS resident source against the measured
+0.493-second reader/table plus upload surface. No stage port resumes.

@@ -9,12 +9,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, D0099 documentation checkpoint. D0098 is the
-  last code/stage slice. Nothing from this branch has been merged; after this
-  checkpoint is committed, the repository must be clean at the stopping point.
+- Branch: `p3-skewness-resident`, B0050/D0113 performance checkpoint. D0098 is
+  still the last code/stage port; B0050 is a measured optimization of the
+  already-qualified NND resident endpoint. Nothing from this branch has been
+  merged, and the repository is clean at this stopping point.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
-- Suites at the checkpoint: physical SM-89 CUDA Release passes 669 tests plus
+- Suites at the D0099 checkpoint (not rerun as an aggregate for B0050):
+  physical SM-89 CUDA Release passes 669 tests plus
   nine documented skips in 678 registrations; Host ASan/UBSan passes 438 tests
   plus one opt-in corpus skip in 439 registrations. The SMRF, PMF, CSF, ELM,
   skewness-balancing, and HAG host/CUDA process matrices are exact. Device-source,
@@ -29,11 +31,17 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   end-to-end performance audit and priority rewrite. Do not begin another
   stage port until the active performance-first queue selects it from a
   complete-pipeline profile.
+- B0050 adds two commits after the D0099 checkpoint: opt-in prototype
+  `c97a618d4` and qualified default selection `abb460846`. Host Debug and CUDA
+  Release focused process tests pass; the exact NND unit/fallback matrix and
+  Compute Sanitizer memcheck/initcheck/racecheck/synccheck are clean; and the
+  21.97M physical v2 gate passes in 230.17 seconds. No new aggregate suite
+  count is claimed.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0099)
+## What changed after P1.5 (D0072-D0113)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -363,6 +371,15 @@ entry.
   slows complete candidate wall from 3.278321613 to 4.179201213 seconds. B0050
   may cheaply prototype selective exact device repair for incomplete NND rows
   using resident planner-owned data; no private index or selection widening.
+- **D0113 — B0050 repairs exceptional NND rows from resident data.** The cheap
+  serial full-scan prototype was exact but slower; the accepted bounded path
+  gives each incomplete row one 64-thread block and exactly merges thread-local
+  top-k sets. It applies only to kth mode, public `k=1..15`, and at most 16
+  incomplete rows; all other cases retain KD3 repair. Five clean automatic
+  samples at `abb460846` measure 1.413364609 seconds versus 17.809985276 seconds
+  pinned PDAL (12.601126x), with the established LAS hash. The post-change
+  profile makes 0.492926525-second reader/table materialization the largest
+  reusable single phase; B0051 tests a direct-LAS resident-source hypothesis.
 
 ## Active next task
 
@@ -442,12 +459,20 @@ Morton-BVH prototype removes repair but makes the complete candidate 27.48%
 slower. The established output hash is unchanged, and the 21.97M physical v2
 gate passes in 258.44 seconds.
 
-The single next task is B0050: prototype a bounded exact device full scan for
-only incomplete NND rows using already-resident coordinates. First measure the
-complete frozen 4M pipeline; proceed only if the cheap prototype materially
-beats B0049 while retaining pinned bytes and planner ownership. Do not build a
-private index, widen automatic selection, start a calibration ladder, or
-resume the stage-port queue first.
+B0050 is complete at `abb460846`. Its final five-sample automatic median is
+1.413364609 seconds versus 17.809985276 seconds pinned PDAL (12.601126x), and
+the output remains byte-identical. The final stats capture reports one
+resident-coordinate repair in 0.077210784 seconds, zero host repair, a
+0.492926525-second reader/table phase, and a 0.554462427-second complete
+resident wrapper.
+
+The single next task is B0051: cheaply prototype a reusable direct-LAS source
+for this qualified resident endpoint. The explicit hypothesis is that mapping
+the canonical LAS image directly into planner-owned coordinate columns while
+retaining its bytes for the output overlay can avoid reader/table
+materialization and part of upload packing. Time a bounded 4M prefix before a
+production design; do not build another LAS parser, widen the envelope, start
+a calibration ladder, or resume stage ports first.
 
 ## Rules that bite
 

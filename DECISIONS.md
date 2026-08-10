@@ -5504,3 +5504,61 @@ their historical text.
   prototype only if complete frozen 4M wall materially improves with identical
   bytes. Do not build a private index, widen selection, start calibration, or
   resume stage ports first.
+
+## D0113 — Select bounded exact NND repair from resident coordinates
+
+- Date: 2026-08-10
+- Status: accepted for the existing automatic NND endpoint; compatibility,
+  functional support, and the public pipeline envelope are unchanged.
+- Cheap prototype gate: a one-thread device full scan reproduced the frozen
+  4M output but took 4.291492454 seconds complete and 3.083769298 seconds in
+  repair, so it was rejected. Giving each incomplete row one 64-thread block
+  and exactly merging the union of thread-local top-k sets reduced the same
+  one-shot complete wall to about 1.31 seconds with identical bytes, so the
+  direction advanced.
+- Exact envelope: kth mode only, internal neighbor count 2..16 (public
+  `k=1..15`), and at most 16 incomplete rows. Each block scans the existing
+  planner-owned resident coordinate columns with the exact binary64 operation
+  sequence and retains `(distance, point-id)` pairs. The kth distance is
+  independent of tied candidate identity. The path creates no spatial index;
+  average mode, larger k, larger repair sets, and an explicit disable retain
+  upstream KD3 repair. `PDG_REQUIRE_NND_DEVICE_REPAIR` is a positive proof and
+  fails for zero or ineligible repairs.
+- Telemetry: `exact_host_repair` now contains only host repair seconds and
+  rows. `exact_device_repair` separately reports device seconds and
+  incomplete/repaired rows; stats-disabled execution mutates neither. This
+  avoids representing a device repair as zero-second host work.
+- Same-machine qualification: clean commit
+  `abb460846448012f82fffdd852bde11690c0182e`, Ryzen 9 7900, RTX 4090/SM 89,
+  CUDA 13.3 Release, pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`, and the established 4M ALS
+  prefix. One warmup plus five alternating measured samples of the proof-gated
+  option-free automatic pipeline give 17.809985276 seconds pinned PDAL and
+  1.413364609 seconds PDG, or 12.601125826x. This is a 2.398771549x candidate
+  improvement and 58.311995% wall reduction from B0045's
+  3.390338813-second automatic median. Every output is 144,000,375 bytes at
+  SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- Post-change profile: the stats-enabled exact capture reports one device
+  repair in 0.077210784 seconds and zero host repair. Its 1.047846107-second
+  manager interval is 0.492926525 seconds reader/row-table materialization and
+  0.554462427 seconds resident wrapper. The resident wrapper contains
+  0.270416565 seconds broad query, 0.126630460 seconds index configuration,
+  0.008901063 seconds index-build call wall, 0.037118585 seconds adjacent
+  bridge, and 0.111395754 seconds residual. Reader/table work is now the
+  largest reusable single phase; D0110's earlier ordering is superseded only
+  for this improved endpoint.
+- Validation: Host Debug and CUDA Release builds and focused process tests
+  pass. Exact positive tests cover k=1/k=15, awkward large offsets, an equal
+  kth-distance boundary, the one-shell fixture, and stats-disabled execution.
+  Fail-closed tests cover k=16, average mode, more than 16 incomplete rows,
+  require-plus-disable, and zero incomplete rows. Compute Sanitizer memcheck,
+  initcheck, racecheck, and synccheck are clean. The hash-pinned 21.97M
+  physical v2 lifecycle gate passes in 230.17 seconds.
+- Decision: select bounded device repair inside the already-qualified
+  B0045 NND/default-LAS public shape; retain exact KD3 fallback outside the
+  bound. The four coverage categories remain independent: this improves the
+  existing performance qualification and automatic execution but adds no
+  stage or option envelope. B0051 next cheaply tests a reusable direct-LAS
+  resident-source hypothesis against the now-dominant reader/table plus upload
+  cost before any production design or stage port.

@@ -184,14 +184,27 @@ is also rejected. Output remains byte-identical to pinned PDAL. Functional,
 GPU-native, performance-qualified, and automatic-selection categories are
 unchanged.
 
-The single next smallest task is B0050: cheaply prototype selective exact
-device repair for only incomplete NND rows using the already-resident
-coordinates and planner-owned data, without a private index or selection
-change. The kth-distance output is tie-invariant, so the prototype may use a
-bounded exact full scan for the exceptional rows. Measure the complete frozen
-4M pipeline first; proceed to a production slice only if it materially lowers
-end-to-end wall while preserving pinned bytes. Do not resume stage ports,
-widen automatic selection, or start a calibration ladder first.
+B0050 is complete at `abb460846`. A rejected serial full-scan prototype was
+exact but slower than B0049; the accepted bounded repair assigns one 64-thread
+block to each incomplete row, scans the already-resident coordinates, and
+exactly merges the per-thread top-k sets without constructing an index. It is
+selected only for kth mode with public `k=1..15` and at most 16 incomplete
+rows; every other case retains upstream KD3 repair. Five clean, proof-gated
+automatic-path samples measure 1.413364609 seconds versus 17.809985276 seconds
+pinned PDAL, or 12.601126x, with the established output bytes. This is a
+2.398772x candidate-wall improvement over B0045's 3.390338813-second automatic
+median. The 21.97M physical v2 gate and all four focused CUDA sanitizers pass.
+
+The single next smallest task is B0051: cheaply prototype a reusable direct-LAS
+source for the already-qualified resident endpoint. **Hypothesis:** hydrating
+planner-owned coordinate columns from the mapped LAS image while retaining the
+original bytes for the exact output overlay can remove the now-dominant
+0.492926525-second reader/row-table materialization and part of the
+0.089441017-second upload packing. Start with a bounded 4M prefix timing and
+reuse the existing native LAS mapping/transpose machinery. Proceed only if the
+complete pipeline materially beats B0050; do not build a second LAS parser,
+widen the endpoint envelope, resume stage ports, or spend a calibration ladder
+on the hypothesis first.
 
 ## Execution status — 2026-08-09
 
