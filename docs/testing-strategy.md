@@ -1084,6 +1084,23 @@ empty/small, unsupported serialized-write and writer-option cases plus
 existing-output/temporary cleanup failure coverage before this path is eligible
 for performance qualification or automatic placement.
 
+B0041 supplies those first qualification gates for the named 4M LOF envelope.
+The host process test requires exact small and zero-point GeoTIFF-VLR fallback
+when the experimental endpoint is requested below placement; the latter also
+locks default `pdal pipeline` stream preference for unselected resident graphs.
+The physical v3 lane requires normal and direct outputs to match one pinned
+oracle artifact, then proves an existing target is untouched and that an
+additional serialized Classification write or `extra_dims=all` writer refuses
+before creating output. The canonical overlay accepts an empty canonical image.
+
+Performance qualification uses separate clean five-sample resident-control
+and required-direct reports, each with one warmup, alternating oracle/candidate
+order, frozen time, full artifact hashes, and stats-guarded executor identity.
+The surviving-boundary capture records exact-repair rows/time, upload pack,
+spill wait/publication, transfer bytes, and index-build count. These tests
+qualify only the named explicit-resident envelope; option-free selection remains
+B0042 and must add public CLI flag/metadata/fallback coverage.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

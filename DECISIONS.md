@@ -5090,3 +5090,45 @@ their historical text.
 - Consequences: the result validates reusable endpoint fusion as the current
   measured priority and starts no new stage port. Exact LOF host repair remains
   authoritative, and no private spatial index is introduced.
+
+## D0104 — Qualify writer bypass and defer a deeper resident LAS sink
+
+- Date: 2026-08-10
+- Status: accepted for the named explicit-resident LOF/default-LAS envelope;
+  option-free integration and automatic selection remain open.
+- Context: B0040's one-shot 12.7% gain justified hardening the endpoint. B0041
+  must show that it repeats on a clean checkpoint, preserve exact fallback and
+  atomic failures, and measure the ordinary spill before any resident/device
+  output interface is widened.
+- Exactness evidence: the host process matrix covers small and zero-point
+  experimental fallback, including a GeoTIFF-VLR input whose default streaming
+  writer differs from forced standard mode. Unselected resident graphs now use
+  PDAL's default `PreferStream` execution. The physical 21.97M-point v3 lane
+  passes in 257.20 seconds and compares ordinary and required-direct outputs to
+  the same upstream artifact. It also proves no-overwrite preservation and
+  refuses a second serialized dimension or `extra_dims=all` before output.
+- Performance evidence: on clean `dd221c647`, five exact 4M samples plus one
+  warmup give a 4.197157212-second ordinary-resident median and a
+  3.700118176-second required-direct median. The writer bypass is therefore
+  1.134331x incremental, saves 0.497039036 seconds, and reduces candidate wall
+  by 11.842%. Its separately interleaved pinned-PDAL median is 35.550673574
+  seconds, so the complete direct pipeline is 9.607983x upstream. Every output
+  is the same 144,000,375-byte SHA-256
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`.
+- Profile: the final required-direct capture retains one planner-owned index
+  and the same 12,716 ambiguous, one incomplete, 40,982-row exact repair. Host
+  repair takes 2.329585210 seconds. The 100,000,000-byte final spill takes only
+  0.009948101 seconds waiting and 0.082519635 seconds publishing, 2.5% of the
+  direct median; upload packing is 0.131433039 seconds. A deeper device-column
+  sink cannot remove the dominant repair and has too little measured ceiling
+  to be next.
+- Decision: performance-qualify the opt-in endpoint only for the named 4M
+  explicit-resident LOF/default-LAS envelope. Retain the host-overlay design,
+  defer a device-column sink, and keep calibration/automatic selection false.
+- Next task: B0042 prototypes option-free `pdg pipeline` integration for this
+  exact envelope, reusing the existing placement, preflight, shared index, and
+  publisher behind a positive proof switch. Public CLI flags, diagnostics,
+  metadata, fallback, and atomic failure behavior must remain pinned-exact.
+- Consequences: endpoint fusion advances because it moves complete-pipeline
+  wall, not because it removes a conceptual boundary. New stage ports remain
+  paused and exact LOF host repair remains authoritative.

@@ -322,20 +322,21 @@ the current device values for tie-affected rows first differs at point 40,449's
 differs. The current `(distance, point-id)` grid cannot replace pinned KD3 tie
 order, and a private LOF index is forbidden. Exact host repair remains.
 
-B0040 is complete as a positive but still diagnostic endpoint prototype. The
-opt-in exact `LOF -> assign` path bypasses the terminal PDAL LAS writer while
-retaining authoritative host repair. On the 4M fixture it produces the same
-144,000,375-byte `e68b4dde...ea42` artifact and lowers a same-build resident
-control from 4.315 to 3.768 seconds, a 12.7% end-to-end reduction. It still
-executes the ordinary 100 MB spill and PointView publication, is not calibrated,
-and is neither performance-qualified nor automatically selected.
+B0041 qualifies the opt-in exact `LOF -> assign` resident LAS endpoint on its
+named 4M envelope. Five exact samples reduce the ordinary resident median from
+4.197 to 3.700 seconds (1.134x, 11.8%) and reach 9.608x pinned PDAL. The full
+physical v3 process gate passes ordinary/direct/upstream output, no-overwrite,
+extra serialized-write, and writer-option cases. Empty/small experimental
+fallback is exact, including the zero-point GeoTIFF-VLR stream case.
 
-The single next task is B0041: bound the endpoint with exact empty/small,
-unsupported-option/dimension, and atomic failure differentials; execute the
-physical v3 process lane; then collect a clean repeated control/candidate
-benchmark and profile the remaining spill. Only a material surviving boundary
-may justify a planner-owned device-column sink. Do not begin another stage port
-or add an automatic selector before that evidence.
+Do not build a device-column sink next: the surviving 100 MB spill measures
+only 0.0825 seconds publication plus 0.00995 seconds wait, about 2.5% of direct
+wall, while authoritative host repair is still 2.330 seconds. The single next
+task is B0042: prototype option-free `pdg pipeline` integration for this exact
+qualified LOF/default-LAS envelope, initially under a positive proof switch.
+It must preserve public CLI flags, diagnostics, metadata, fallback, and atomic
+failure behavior and retain the complete-process gain before default selection.
+Do not begin another stage port.
 
 ## Rules that bite
 

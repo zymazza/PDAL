@@ -2902,3 +2902,68 @@ canonical LAS image, retains ordinary spill/PointView publication, and has no
 placement model. B0041 must add failure/options/empty differentials, the
 physical v3 gate, clean repeated timing, and a surviving-boundary profile
 before automatic selection is considered (D0103).
+
+## B0041 — Qualified explicit-resident LAS writer bypass
+
+- Recorded: 2026-08-10 17:55:28 UTC.
+- Source state: clean branch `p3-skewness-resident` at
+  `dd221c64728b3727267713336f0c579668ea49a2`; endpoint hardening is
+  `f5f83449d`. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input/pipeline: the B0038/B0040 Ryzen 9 7900, RTX 4090,
+  Release exact-mode build, 4,000,000-point ALS prefix, and
+  `LOF(minpts=10) -> assign -> default LAS` pipeline. Input SHA-256 is
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`;
+  template SHA-256 is
+  `8d5872491fe93c1a9522f1cd350bd9421c78bda54b111d2a6339272885a51704`;
+  materialized pipeline SHA-256 is
+  `34d6d794430e519d62c26aa82482e957a4bee2e41cf04f1a3c4222ac7f3ee044`.
+- Protocol: one warmup and five measured samples per executable, alternating
+  oracle/candidate order, warm page cache, frozen epoch 1700000000. Separate
+  clean reports require `planner_resident_shared_index` and
+  `planner_resident_shared_index_direct_las`; every run validates stdout,
+  stderr, status, complete artifacts, device placement, accepted preflight,
+  and whole-view schedule identity before publication.
+
+| Execution | Median wall | Range | Versus pinned PDAL |
+| --- | ---: | ---: | ---: |
+| Pinned PDAL, control report | 35.773959579 s | 35.290742052–37.319321946 s | 1.000x |
+| Ordinary resident control | 4.197157212 s | 4.193228191–4.253714894 s | 8.523379x |
+| Pinned PDAL, direct report | 35.550673574 s | 34.874626459–35.690229197 s | 1.000x |
+| Required direct resident LAS | 3.700118176 s | 3.657566135–3.925230997 s | 9.607983x |
+
+Against its same-build ordinary resident control, direct publication is
+**1.134331x**, saves 0.497039036 seconds, and reduces complete wall by 11.842%.
+All samples produce one 144,000,375-byte artifact with SHA-256
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`
+and manifest SHA-256
+`4d7a4d357a1d94f6e5e61038fc1eb1e5b763f1696983e6da45aecb5dd5890701`.
+The control and direct report SHA-256 values are
+`171d49dd6b7a6d34ff2c5ff82605ecf3ba11cde394e6b01ea0d50b2cbee9b8cb`
+and `ac84823306e8a55be1f110d6ea1dd0870455d3ac0199d6f14e711966926c853a`.
+
+The final required-direct phase capture is exact with stats SHA-256
+`91686b0e5f004b5f6777de9966704f89e143525bc3b70c4ae5d640b346ad504e`.
+It retains one predicted/observed planner-owned index. Exact repair takes
+2.329585210 seconds for 12,716 ambiguous rows, one incomplete row, and 40,982
+repaired rows. Upload packing takes 0.131433039 seconds. The surviving
+100,000,000-byte spill takes 0.009948101 seconds waiting and 0.082519635
+seconds publishing, only 2.5% of the direct median. Its profile pipeline and
+output hashes are
+`72a62089bf7de59cbea386b2b839a7c3b57d2befcd623cf7a3cb674b49e2053a`
+and the same `e68b4dde...ea42` artifact above.
+
+Qualification also requires the 257.20-second physical v3 process gate over
+the 21.97M-point local fixture. It proves normal/direct/upstream equality,
+one-index executor identity, atomic preservation of an existing output, and
+pre-execution refusal for an additional serialized Classification write or
+`extra_dims=all`. Host coverage adds small and zero-point GeoTIFF-VLR
+experimental fallback and an empty canonical overlay.
+
+Classification: performance-qualified only for the named explicit-resident
+4M LOF/default-LAS envelope. The surrounding LOF/assign region is GPU-native
+with its documented exact host repair; canonical LAS translation and overlay
+are host work. The endpoint is not automatically selected and its calibration
+flag remains false. The 2.5% spill ceiling rejects a deeper device-column sink
+as the next task; B0042 moves the qualified writer bypass toward the option-free
+pipeline command (D0104).

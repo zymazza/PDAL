@@ -73,13 +73,13 @@ The measured priority order is:
    repair only as a reusable planner-owned upstream-order index, not a private
    LOF structure.
 3. **Fuse resident endpoints and remove redundant writer work after the
-   dominant repair cost.** B0040's first bounded `UserData`-only endpoint
-   prototype preserves the authoritative repair and exact 144,000,375-byte
-   artifact while reducing the same-build 4M resident wall from 4.315 to 3.768
-   seconds, or 12.7%. It bypasses the terminal PDAL writer but still publishes
-   the ordinary resident spill/PointView, so B0041 first qualifies this reusable
-   envelope and then profiles whether a device-column sink can remove enough
-   of the remaining 100 MB spill to justify a deeper interface.
+   dominant repair cost.** B0041 qualifies the bounded `UserData`-only
+   endpoint: five exact samples reduce the 4M resident median from 4.197 to
+   3.700 seconds, or 11.8%, and reach 9.608x pinned PDAL. The remaining 100 MB
+   spill costs only 0.0925 seconds of wait plus publication, about 2.5% of the
+   direct median, while exact host repair still takes 2.330 seconds. Defer a
+   deeper device-column sink and carry the proven writer bypass into
+   option-free pipeline integration.
 4. **Extend reusable point-operation fusion around resident producers and
    consumers.** B0014 lifts the same expression class from 1.448x to 18.038x
    by reaching the fused endpoint. Prefer one exact pass for adjacent
@@ -106,16 +106,15 @@ The measured priority order is:
    implementations may remain force-only and must not be presented as a
    speedup or automatically selected.
 
-The single next smallest task is B0041: harden and qualify the positive B0040
-direct resident LAS endpoint before any placement model. Add bounded process
-differentials for empty and small inputs, existing-output/atomic-failure
-behavior, unsupported writer options and serialized-dimension writes, then run
-the physical v3 exact lane and a clean repeated same-machine control/candidate
-measurement. Profile the surviving spill/PointView path. Only if the measured
-remaining boundary is material should a planner-owned device-column LAS sink
-be prototyped; otherwise calibrate the proven host-overlay endpoint. B0041 adds
-no stage port and cannot enable automatic selection without its own accepted
-break-even and failure matrix.
+The single next smallest task is B0042: prototype option-free `pdg pipeline`
+integration for the already-qualified exact `LOF -> assign -> default LAS`
+resident envelope. Reuse the existing placement decision, resident preflight,
+shared index, and direct publisher; preserve pipeline CLI diagnostics, stream
+flags, metadata behavior, fallback, and atomic output semantics. Begin behind
+one positive proof switch, compare complete option-free bytes and wall against
+both pinned PDAL and explicit `pdg resident`, and enable by default only if the
+public command retains B0041's material gain. This is integration of measured
+work, not a new stage port or a broader resident-output claim.
 
 ## Execution status — 2026-08-09
 
