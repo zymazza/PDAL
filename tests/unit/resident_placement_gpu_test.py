@@ -226,6 +226,44 @@ def assert_manager_execution_breakdown(execution):
         phases["rewritten_manager_execution"]) < 1e-9, (
             manager_breakdown, phases)
 
+    resident_work = execution["resident_work_breakdown_seconds"]
+    assert resident_work[
+        "fits_within_resident_wrapper_interval"] is True, resident_work
+    for name in (
+            "index_configuration",
+            "index_build",
+            "neighborhood_query_projection",
+            "adjacent_point_program_bridge",
+            "profiled_subphases_total",
+            "resident_wrapper_unattributed",
+            "resident_wrapper_index_filter_total"):
+        assert resident_work[name] >= 0.0, resident_work
+    for name in (
+            "index_configuration",
+            "index_build",
+            "neighborhood_query_projection",
+            "adjacent_point_program_bridge"):
+        assert resident_work[name] > 0.0, resident_work
+    profiled = sum(
+        resident_work[name] for name in (
+            "index_configuration",
+            "index_build",
+            "neighborhood_query_projection",
+            "adjacent_point_program_bridge",
+        )
+    )
+    assert abs(
+        resident_work["profiled_subphases_total"] - profiled) < 1e-9, (
+            resident_work)
+    assert abs(
+        resident_work["resident_wrapper_index_filter_total"] -
+        manager_breakdown["resident_wrapper_index_filter"]) < 1e-9, (
+            resident_work, manager_breakdown)
+    assert abs(
+        resident_work["resident_wrapper_index_filter_total"] -
+        resident_work["profiled_subphases_total"] -
+        resident_work["resident_wrapper_unattributed"]) < 1e-9, resident_work
+
 
 def sha256(path):
     with path.open("rb") as stream:

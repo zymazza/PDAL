@@ -139,6 +139,7 @@ class ResidentExecutionContext::Impl
         std::chrono::steady_clock::time_point spillEnded{};
         double readerRowTableMaterialization = 0.0;
         double residentWrapperIndexFilter = 0.0;
+        ResidentManagerDetailSeconds detail;
         bool uploadSeen = false;
         bool spillSeen = false;
         bool invalid = false;
@@ -1177,6 +1178,14 @@ public:
         return m_phaseSeconds;
     }
 
+    [[nodiscard]] ResidentManagerDetailSeconds*
+    managerDetailAccumulator() noexcept
+    {
+        return m_managerTiming && !m_managerTiming->invalid
+                   ? &m_managerTiming->detail
+                   : nullptr;
+    }
+
     void beginManagerPhaseTiming(
         std::chrono::steady_clock::time_point managerStarted,
         std::chrono::steady_clock::time_point executeStarted) noexcept
@@ -1204,6 +1213,7 @@ public:
                 timing.spillEnded, executeEnded);
             result.total =
                 phaseSecondsBetween(timing.managerStarted, executeEnded);
+            result.detail = timing.detail;
             result.complete = true;
         }
         m_managerTiming.reset();
@@ -2119,6 +2129,12 @@ ResidentPhaseSeconds& ResidentExecutionContext::phaseAccumulator() noexcept
     return m_impl->phaseAccumulator();
 }
 
+ResidentManagerDetailSeconds*
+ResidentExecutionContext::managerDetailAccumulator() noexcept
+{
+    return m_impl->managerDetailAccumulator();
+}
+
 void ResidentExecutionContext::beginManagerPhaseTiming(
     std::chrono::steady_clock::time_point managerStarted,
     std::chrono::steady_clock::time_point executeStarted) noexcept
@@ -2179,6 +2195,13 @@ ResidentPhaseSeconds* activeResidentPhaseSeconds() noexcept
 {
     return ActiveResidentContext ? &ActiveResidentContext->phaseAccumulator()
                                  : nullptr;
+}
+
+ResidentManagerDetailSeconds* activeResidentManagerDetailSeconds() noexcept
+{
+    return ActiveResidentContext
+               ? ActiveResidentContext->managerDetailAccumulator()
+               : nullptr;
 }
 
 } // namespace pdal::pdg_detail

@@ -1024,6 +1024,33 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                                  commandPhases->rewrittenManagerExecution) <=
                             1.0e-9}}
             : Json(nullptr);
+    if (managerPhases)
+    {
+        const pdal::pdg_detail::ResidentManagerDetailSeconds& detail =
+            managerPhases->detail;
+        const double profiled = detail.indexConfiguration +
+                                detail.indexBuild +
+                                detail.neighborhoodQueryProjection +
+                                detail.adjacentPointProgramBridge;
+        const double unattributed = std::max(
+            0.0, managerPhases->residentWrapperIndexFilter - profiled);
+        execution["resident_work_breakdown_seconds"] = {
+            {"index_configuration", detail.indexConfiguration},
+            {"index_build", detail.indexBuild},
+            {"neighborhood_query_projection",
+             detail.neighborhoodQueryProjection},
+            {"adjacent_point_program_bridge",
+             detail.adjacentPointProgramBridge},
+            {"profiled_subphases_total", profiled},
+            {"resident_wrapper_unattributed", unattributed},
+            {"resident_wrapper_index_filter_total",
+             managerPhases->residentWrapperIndexFilter},
+            {"fits_within_resident_wrapper_interval",
+             profiled <=
+                 managerPhases->residentWrapperIndexFilter + 1.0e-9}};
+    }
+    else
+        execution["resident_work_breakdown_seconds"] = Json(nullptr);
 
     return {{"schema", "pdg-resident-stats-v1"},
             {"placement", std::move(placement)},

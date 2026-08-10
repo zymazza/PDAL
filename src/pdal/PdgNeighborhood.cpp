@@ -213,6 +213,39 @@ void accumulatePhaseSeconds(double* accumulator,
                             .count();
 }
 
+// One stats-only host-wall span inside the direct resident manager interval.
+// The active accumulator is null on ordinary execution, so those paths do not
+// read the clock. CUDA work remains asynchronously ordered on its existing
+// stream; these spans describe call-wall ownership, not exclusive kernel time.
+class ResidentManagerDetailTimer
+{
+public:
+    using Field = double ResidentManagerDetailSeconds::*;
+
+    explicit ResidentManagerDetailTimer(Field field) noexcept
+    {
+        if (ResidentManagerDetailSeconds* phases =
+                activeResidentManagerDetailSeconds())
+        {
+            m_accumulator = &(phases->*field);
+            m_started = std::chrono::steady_clock::now();
+        }
+    }
+
+    ~ResidentManagerDetailTimer()
+    {
+        accumulatePhaseSeconds(m_accumulator, m_started);
+    }
+
+    ResidentManagerDetailTimer(const ResidentManagerDetailTimer&) = delete;
+    ResidentManagerDetailTimer&
+    operator=(const ResidentManagerDetailTimer&) = delete;
+
+private:
+    double* m_accumulator = nullptr;
+    std::chrono::steady_clock::time_point m_started{};
+};
+
 // Observed physical transfers of the whole-view attach machinery. The
 // planner-selected region identifier follows the IndexBuild convention
 // (region.id is one-based; an unplanned one-stage invocation reports
@@ -853,41 +886,53 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     if (!resident->indexRequired)
         return resident;
 
-    const pdg::UniformGridConfig config =
-        resident->radiusIndex
-            ? pdg::makeUniformGridConfig(*resident->host,
-                                         resident->spatialDimensions,
-                                         resident->maximumRadius)
-            : selectCudaKnnConfig(*resident->host,
-                                  resident->spatialDimensions,
-                                  resident->maximumNeighbors);
-    if (!pdg::uniformGridMaySupportExactDevice(*resident->host, config))
-        return {};
-
-    for (pdg::DimensionId dimension : {X, Y, Z})
-        resident->device->materialize(dimension, pdg::DimensionType::Double);
-    const cudaStream_t stream =
-        static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
-    for (pdg::DimensionId dimension : {X, Y, Z})
+    pdg::UniformGridConfig config;
     {
-        PDG_CUDA_CHECK(cudaMemcpyAsync(resident->device->rawData(dimension),
-                                       resident->host->rawData(dimension),
-                                       resident->host->size() * sizeof(double),
-                                       cudaMemcpyHostToDevice, stream));
-        observeTransfer(pdg::ExecutionEventKind::HostToDevice, region.id,
-                        resident->host->size() * sizeof(double));
+        ResidentManagerDetailTimer timer(
+            &ResidentManagerDetailSeconds::indexConfiguration);
+        config =
+            resident->radiusIndex
+                ? pdg::makeUniformGridConfig(*resident->host,
+                                             resident->spatialDimensions,
+                                             resident->maximumRadius)
+                : selectCudaKnnConfig(*resident->host,
+                                      resident->spatialDimensions,
+                                      resident->maximumNeighbors);
+        if (!pdg::uniformGridMaySupportExactDevice(*resident->host, config))
+            return {};
     }
 
-    resident->index =
-        std::make_unique<pdg::SpatialIndex>(*resident->device, config);
-    resident->index->build();
-    // Observed physical build of the shared spatial index. Planner-selected
-    // regions carry their resident-region identifier; an unplanned one-stage
-    // invocation reports region zero. record() is a no-op without a scope.
-    pdg::ExecutionObservationScope::record(
-        pdg::ExecutionEventKind::IndexBuild,
-        region.id ? static_cast<std::size_t>(region.id) - 1U : 0U,
-        resident->index->allocatedBytes());
+    {
+        ResidentManagerDetailTimer buildTimer(
+            &ResidentManagerDetailSeconds::indexBuild);
+        for (pdg::DimensionId dimension : {X, Y, Z})
+            resident->device->materialize(dimension,
+                                          pdg::DimensionType::Double);
+        const cudaStream_t stream = static_cast<cudaStream_t>(
+            resident->device->nativeStreamHandle());
+        for (pdg::DimensionId dimension : {X, Y, Z})
+        {
+            PDG_CUDA_CHECK(
+                cudaMemcpyAsync(resident->device->rawData(dimension),
+                                resident->host->rawData(dimension),
+                                resident->host->size() * sizeof(double),
+                                cudaMemcpyHostToDevice, stream));
+            observeTransfer(pdg::ExecutionEventKind::HostToDevice, region.id,
+                            resident->host->size() * sizeof(double));
+        }
+
+        resident->index =
+            std::make_unique<pdg::SpatialIndex>(*resident->device, config);
+        resident->index->build();
+        // Observed physical build of the shared spatial index.
+        // Planner-selected regions carry their resident-region identifier;
+        // an unplanned one-stage invocation reports region zero. record() is
+        // a no-op without a scope.
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::IndexBuild,
+            region.id ? static_cast<std::size_t>(region.id) - 1U : 0U,
+            resident->index->allocatedBytes());
+    }
     return resident;
 }
 
@@ -1790,6 +1835,8 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                 RequiredBridgeRebuildRegion.reset();
         }
 
+        ResidentManagerDetailTimer queryTimer(
+            &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
         prepareOutputColumns(*resident, view, NnDistanceColumns);
         std::unique_ptr<pdg::Allocation> deviceStatus =
             resident->deviceMemory->allocate(resident->pointCount,
@@ -3068,6 +3115,8 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
                 RequiredBridgeRebuildRegion.reset();
         }
 
+        ResidentManagerDetailTimer queryTimer(
+            &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
         prepareOutputColumns(*resident, view, LofColumns);
         const pdg::DimensionId nnDistance(pdg::StandardDimension::NNDistance);
         const pdg::DimensionId reachability(
@@ -3575,6 +3624,9 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                 "required resident neighborhood column reuse did not occur");
         return false;
     }
+
+    ResidentManagerDetailTimer bridgeTimer(
+        &ResidentManagerDetailSeconds::adjacentPointProgramBridge);
 
     const pdg::DimensionId coplanar(pdg::StandardDimension::Coplanar);
     if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_COPLANAR_COLUMN_REUSE") &&

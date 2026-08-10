@@ -50,6 +50,18 @@ struct ResidentPhaseSeconds
     std::size_t repairedRows = 0U;
 };
 
+// Stats-only host-wall call spans nested inside one resident wrapper interval.
+// The four fields are mutually exclusive. Boundary and repair counters above
+// are nested drill-downs inside the outer wrapper interval and therefore are
+// not added to these spans; LOF repair is also inside query/projection.
+struct ResidentManagerDetailSeconds
+{
+    double indexConfiguration = 0.0;
+    double indexBuild = 0.0;
+    double neighborhoodQueryProjection = 0.0;
+    double adjacentPointProgramBridge = 0.0;
+};
+
 // Non-overlapping wall-clock partition of one stats-enabled, single-region
 // rewritten manager execution. Boundary/repair phase counters are nested
 // drill-downs inside residentWrapperIndexFilter.
@@ -60,6 +72,7 @@ struct ResidentManagerPhaseSeconds
     double residentWrapperIndexFilter = 0.0;
     double postSpillStageControl = 0.0;
     double total = 0.0;
+    ResidentManagerDetailSeconds detail;
     bool complete = false;
 };
 
@@ -131,6 +144,10 @@ public:
     // Mutable accumulator for attach-machinery boundary loops that execute
     // outside the context's tile lanes (the shared-index whole-view path).
     [[nodiscard]] ResidentPhaseSeconds& phaseAccumulator() noexcept;
+    // Null unless the stats-enabled direct manager timer is armed. Callers
+    // therefore avoid even reading the clock on ordinary execution.
+    [[nodiscard]] ResidentManagerDetailSeconds*
+    managerDetailAccumulator() noexcept;
     void beginManagerPhaseTiming(
         std::chrono::steady_clock::time_point managerStarted,
         std::chrono::steady_clock::time_point executeStarted) noexcept;
@@ -174,6 +191,11 @@ private:
 // loops record their host wall time here so `--stats` reports one aggregate
 // `host_boundary_phase_seconds` surface for every resident executor.
 [[nodiscard]] ResidentPhaseSeconds* activeResidentPhaseSeconds() noexcept;
+
+// The active context's stats-only manager detail accumulator, or null when
+// this invocation is outside the bounded direct manager timing envelope.
+[[nodiscard]] ResidentManagerDetailSeconds*
+activeResidentManagerDetailSeconds() noexcept;
 
 } // namespace pdg_detail
 } // namespace pdal
