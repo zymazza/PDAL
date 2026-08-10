@@ -14,6 +14,7 @@
 #include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Range.hpp>
 #include <pdg/stages/Smrf.hpp>
+#include <pdg/stages/Skewness.hpp>
 #include <pdg/stages/Summary.hpp>
 
 #include <nlohmann/json.hpp>
@@ -3125,6 +3126,25 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.preferredResidency = MemoryKind::Host;
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
             }
+        }
+        else if (type == "filters.skewnessbalancing")
+        {
+            // The first exact lane accelerates only the unique finite Z sort;
+            // the arithmetic-sensitive recurrence and full-record permutation
+            // remain host work. Keep resident/native placement disabled while
+            // still declaring the stage's true global-ordering contract.
+            stage.descriptor.kind = StageKind::Global;
+            stage.descriptor.reads = {
+                DimensionId(StandardDimension::Z),
+                DimensionId(StandardDimension::Classification)};
+            stage.descriptor.writes = {
+                DimensionId(StandardDimension::Classification)};
+            stage.descriptor.preservesOrder = false;
+            stage.descriptor.deviceToHostBytesPerInputPoint =
+                sizeof(std::uint64_t);
+            declarePureStage(stage.descriptor, true);
+            stage.preferredResidency = MemoryKind::Host;
+            stage.payload = FallbackStagePlan{sourceNode.dump()};
         }
         else if (type == "filters.groupby")
         {

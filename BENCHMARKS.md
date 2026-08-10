@@ -1595,3 +1595,54 @@ Raw report and SHA-256:
 
 - `build/benchmarks/elm-hybrid-1m.json`:
   `8e22ac8e98cb305fc0b52b49bbf9255032be1ac6e5ed44278bf0d35e6aa3b0aa`.
+
+## B0025 — Exact unique-Z skewness ordering has a positive forced CUDA gate
+
+- Date: 2026-08-10 (report timestamp 2026-08-10 UTC)
+- Source state: `p3-skewness-resident` at
+  `f9b0293e728ba92439a23cc9345b8f22ad7cbb68`; the report records dirty
+  working-tree digest
+  `5d28ada3ff3ef86bc5dc77a5930b19bb45e944f7d22db9748d2e209058af4acd`
+  and six untracked files. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  NVMe/ext4, CPU governor `powersave`.
+- Pipeline: `readers.las -> filters.skewnessbalancing ->
+  writers.las(extra_dims=all)` from
+  `bench/pipelines/skewnessbalancing.json` (template SHA-256
+  `62d2e3479d3692569eb88373d7369a95524ef376265a642caf144d693b34161d`;
+  materialized SHA-256
+  `35f5a02cd65bf006c9063ef588a1e10d2c9369a92692e8d52734c6d2423f6a80`).
+  The deterministic 1,000,000-point format-7 unique-ramp input has SHA-256
+  `4851c11fdd15505c3c4381dc5b67e9acb9b1fe7778c8c23be130cf8225e793c9`
+  and satisfies D0087's finite physical-binary64, comparator-unique envelope.
+- Protocol: one warmup plus three measured samples per executable, alternating
+  pinned-PDAL/candidate order, frozen time, warm filesystem cache, required
+  `hybrid-cuda` execution, and exact artifact/status/stdout/stderr comparison
+  for every sample.
+- Classification: positive controlled forced-CUDA gate. It qualifies the
+  ordering substep on comparator-unique Z but does not support automatic
+  selection, resident composition, or a claim that the complete filter is
+  GPU-native.
+
+| Points | Pinned PDAL median (p5-p95) | Forced CUDA median (p5-p95) | PDG/PDAL | Output SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 1,000,000 | 0.990846 s (0.990716-1.002472) | 0.861619 s (0.839769-0.911322) | **1.150x** | `bdfaabcd16921cf95c66a8000611926a3bf587a810185112526eb25c1f61df80` |
+
+Nsight Compute report `build/profiles/skewnessbalancing-1m.ncu-rep` has
+SHA-256
+`7190e26c03c2f5de073d05ba0c0aae23386525c72adb4b3265b4cb29783ec27e`.
+It records 13 launches and about 255.07 microseconds total kernel time. The
+eight radix one-sweep launches total 202.11 microseconds; key gathering takes
+18.62 microseconds at 87.60% DRAM throughput and 87.68% achieved occupancy;
+the adjacent-equivalence proof takes 10.21 microseconds at 79.95% DRAM
+throughput and 81.78% occupancy. The remaining end-to-end time is dominated by
+reader/writer, transfer, host recurrence, and full PointView publication
+boundaries. Tied-Z input remains upstream work, so no automatic model follows
+from this deliberately controlled result.
+
+Raw report and SHA-256:
+
+- `build/benchmarks/skewnessbalancing-hybrid-1m.json`:
+  `cd4cb32d3fa5cb734da64d1610349551cb3a51fc220c1dc1e2d20eff707977d1`.

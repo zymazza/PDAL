@@ -470,6 +470,65 @@ TEST(HybridPipeline, GatesBoundedExactElmGridExecution)
     }
 }
 
+TEST(HybridPipeline, GatesStandaloneSkewnessBalancingExecution)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.skewnessbalancing","ground_class":3,
+       "other_class":9,"only_ground":false},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridSkewnessStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridSkewnessStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    const pdg::HybridPipelineRewrite equalOnlyGround =
+        pdg::rewriteHybridPipeline(
+            R"(["in.las", {"type":"filters.skewnessbalancing",
+                  "ground_class":4,"other_class":4,"only_ground":true},
+                  "out.las"])",
+            false, true);
+    EXPECT_EQ(occurrences(equalOnlyGround.json, pdg::HybridSkewnessStage), 1U);
+
+    const pdg::HybridPipelineRewrite multipleViews = pdg::rewriteHybridPipeline(
+        R"(["in.las", {"type":"filters.divider","count":2},
+                  {"type":"filters.skewnessbalancing"}, "out#.las"])",
+        false, true);
+    EXPECT_EQ(occurrences(multipleViews.json, pdg::HybridSkewnessStage), 0U);
+    EXPECT_EQ(occurrences(multipleViews.json, "filters.skewnessbalancing"), 1U);
+
+    const pdg::HybridPipelineRewrite unprovenReader =
+        pdg::rewriteHybridPipeline(
+            R"([{"type":"readers.faux","count":5},
+                  {"type":"filters.skewnessbalancing"}, "out.las"])",
+            false, true);
+    EXPECT_EQ(occurrences(unprovenReader.json, pdg::HybridSkewnessStage), 0U);
+    EXPECT_EQ(occurrences(unprovenReader.json, "filters.skewnessbalancing"),
+              1U);
+
+    for (std::string_view unsupported : {
+             R"(["in.las", {"type":"filters.skewnessbalancing",
+                  "ground_class":256}, "out.las"])",
+             R"(["in.las", {"type":"filters.skewnessbalancing",
+                  "ground_class":4,"other_class":4}, "out.las"])",
+             R"(["in.las", {"type":"filters.skewnessbalancing",
+                  "where":"Z > 0"}, "out.las"])",
+             R"(["in.las", {"type":"filters.skewnessbalancing",
+                  "extra":1}, "out.las"])",
+         })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridSkewnessStage), 0U)
+            << unsupported;
+    }
+}
+
 TEST(HybridPipeline, RewritesExactStatsWithoutChangingViewTopology)
 {
     const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(

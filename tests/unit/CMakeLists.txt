@@ -4,6 +4,7 @@ add_executable(pdg_unit_tests
     coordinate_test.cpp
     csf_test.cpp
     elm_test.cpp
+    skewness_test.cpp
     pmf_test.cpp
     crop_test.cpp
     dispatcher_test.cpp
@@ -59,6 +60,7 @@ if(PDG_ENABLE_CUDA)
         radiusassign_pdal_test.cpp
         smrf_pdal_test.cpp
         optimalneighborhood_pdal_test.cpp
+        skewness_pdal_test.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgEstimateRankFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgOptimalNeighborhoodFilter.cpp
@@ -66,6 +68,7 @@ if(PDG_ENABLE_CUDA)
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgPmfFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgCsfFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgElmFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgSkewnessBalancingFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgRadiusAssignFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgSmrfFilter.cpp
         ${PROJECT_SOURCE_DIR}/filters/private/DimRange.cpp

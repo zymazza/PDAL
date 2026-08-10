@@ -207,6 +207,22 @@ Run the CUDA matrix five times and all four Compute Sanitizer tools after any
 ELM kernel, sort, allocation, or ownership change. B0024 is bounded-envelope
 evidence, not a P3 exit.
 
+The bounded skewness-balancing lane records a 20-case host matrix and a
+seven-case forced-CUDA matrix. Named fixtures pin the upstream unstable-sort
+boundary: unique unsorted Z executes on CUDA, while equal values, signed-zero
+equivalents, constant surfaces, nonfinite values, `where`, malformed classes,
+and unsupported graphs retain the host oracle. Multi-view and unproven-reader
+fixtures prove the rewriter preserves the upstream stage. One/two-point,
+true-crossing, near-crossing, custom-class, `only_ground`, verbose-diagnostic,
+and complete-record permutation cases preserve the sequential recurrence and
+observable outputs. Focused tests require rejected CUDA to leave every point
+field untouched, and a process guard requires empty forced-CUDA input to
+reject before stage execution. Run the CUDA matrix five times and all four
+Compute Sanitizer tools after any ordering, equivalence, permutation, or
+wrapper ownership change.
+B0025 is controlled unique-Z evidence, not an automatic placement or P3-exit
+claim.
+
 Only genuinely linear, single-reader graphs are currently eligible for an
 in-process rewrite. Tagged stages, explicit `inputs`, multiple readers, and
 multiple writers retain the original graph wholesale. This is an exactness
@@ -1358,6 +1374,23 @@ forced CUDA 0.555778589 s (ratio 0.866424x), with exact output `69f253...`.
 The same-pipeline Nsight report records 470.78 microseconds total kernel time,
 including 254.51 microseconds in radix sorting. The complete-process deficit
 is therefore outside kernel throughput and no automatic model is accepted.
+
+Skewness balancing is a narrower global-ordering hybrid rather than a Grid
+resident stage. Device admission requires physical binary64, finite, pairwise
+comparator-unique logical Z and no more than `INT_MAX` points. The adjacent-
+equivalence flag is a proof gate: any equality, including `-0.0`/`+0.0`,
+rejects CUDA before the PointView changes. After CUDA returns the permutation,
+all fields are reordered together and the original sequential online moments,
+sign-crossing walk, and Classification publication execute on the host.
+
+Benchmark B0025 uses a deterministic 1M unique-ramp fixture (SHA-256
+`4851c11f...`) and reports pinned PDAL 0.990846171 s versus forced CUDA
+0.861619405 s (ratio 1.149981x), with exact output `bdfaabcd...`. The
+same-pipeline Nsight report records about 255.07 microseconds total kernel
+time, including 202.11 microseconds in eight radix-sort passes. This is a
+positive forced gate for the controlled exact envelope; ordinary tied-Z data,
+the host recurrence, full-record publication, and the missing resident product
+preclude an automatic model.
 
 This is not the P3 mosaic gate. Before SMRF, PMF, ELM, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,

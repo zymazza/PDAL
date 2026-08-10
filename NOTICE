@@ -155,6 +155,16 @@ is Z. Chen, B. Devereux, B. Gao, and G. Amable, "Upward-fusion urban DTM
 generating method using airborne Lidar data," ISPRS Journal of Photogrammetry
 and Remote Sensing 72, 121-130, 2012.
 
+The exact Z ordering, sequential skewness-moment recurrence, sign-crossing
+classification, full-record permutation, options, diagnostics, and errors in
+`src/pdal/PdgSkewnessBalancingFilter.cpp` and `src/stages/Skewness.cpp` are
+behaviorally derived from upstream `filters/SkewnessBalancingFilter.*` pinned
+in `cmake/pdg-oracle.cmake`. That implementation is Copyright (c) 2019 Bradley
+J Chambers and is distributed under PDAL's BSD 3-Clause license. The algorithm
+citation retained by upstream is M. Bartels and H. Wei, "Threshold-free object
+and ground point separation in LIDAR data," Pattern Recognition Letters 31(10),
+1089-1099, 2010.
+
 The vendored Eigen 3-by-3 tridiagonalization specialization in
 `vendor/eigen/Eigen/src/Eigenvalues/Tridiagonalization.h` is modified by PDG
 only to add Eigen's existing `EIGEN_DEVICE_FUNC` annotation. This permits the

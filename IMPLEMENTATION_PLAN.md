@@ -812,20 +812,25 @@ are recorded with raw benchmark and accuracy artifacts.
 - Test tiles alone and mosaicked, with boundary-heavy halo/seam cases and exact
   raster metadata/block-layout checks.
 
-Progress: D0083/B0021, D0084/B0022, D0085/B0023, and D0086/B0024 deliver
-bounded exact SMRF, PMF, serial-oracle CSF, and ELM vertical slices: host/CUDA primitives,
+Progress: D0083/B0021, D0084/B0022, D0085/B0023, D0086/B0024, and D0087/B0025
+deliver bounded exact SMRF, PMF, serial-oracle CSF, ELM, and skewness-balancing
+vertical slices. The four canvas stages include host/CUDA primitives,
 descriptor/compiler contracts, conservative hybrid fallback, standalone
 planner-selected regions, deterministic process matrices, physical sanitizer
-evidence, benchmark pipelines, and negative standalone placement gates. All
-four current device canvases are limited to 4,096 cells. SMRF/PMF morphology
-is limited to radius 64, PMF to 64 schedule passes, and CSF to `smooth=false`,
-a serial non-OpenMP oracle, and 64 iterations. ELM preserves the pinned
-fractional-cell expression, stable equal-Z source order, and strict threshold
-comparison. None has an automatic model,
-composable Grid product, or tiling. These slices do not close any of the four
-catalog items or any P3 exit; scalable planner-owned Grid/cloth storage,
-halo/seam and mosaic proof, skewness balancing, and the rest of this phase
-remain.
+evidence, benchmark pipelines, and negative standalone placement gates. Their
+device canvases are limited to 4,096 cells. SMRF/PMF morphology is limited to
+radius 64, PMF to 64 schedule passes, and CSF to `smooth=false`, a serial
+non-OpenMP oracle, and 64 iterations. ELM preserves the pinned fractional-cell
+expression, stable equal-Z source order, and strict threshold comparison.
+Skewness balancing adds a narrower exact hybrid: CUDA may produce the unstable
+Z-sort permutation only when binary64 logical Z values are finite and
+comparator-unique; the pinned sequential moment recurrence, sign-crossing
+classification, full-record permutation, and class publication remain on the
+host. B0025 is positive on its controlled unique-Z fixture, but this
+data-dependent envelope has no automatic model or resident region. None of
+these slices has a composable Grid product or tiling, closes its catalog item,
+or closes any P3 exit. Scalable planner-owned Grid/cloth storage, halo/seam and
+mosaic proof, the HAG family, and the rest of this phase remain.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.

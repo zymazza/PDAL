@@ -5,6 +5,7 @@
 #include <pdg/stages/Histogram.hpp>
 #include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Smrf.hpp>
+#include <pdg/stages/Skewness.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -1193,6 +1194,39 @@ bool eligibleElmStage(const Json& stage)
     return elmProgramWithinExactDeviceEnvelope(program);
 }
 
+bool eligibleSkewnessStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage,
+                     {"type", "ground_class", "other_class", "only_ground"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.skewnessbalancing")
+        return false;
+    const auto validClass = [&](const char* name)
+    {
+        return !stage.contains(name) ||
+               (isUnsignedInteger(stage.at(name)) &&
+                stage.at(name).get<std::uint64_t>() <= 255U);
+    };
+    if (!validClass("ground_class") || !validClass("other_class") ||
+        (stage.contains("only_ground") &&
+         !stage.at("only_ground").is_boolean()))
+        return false;
+
+    SkewnessProgram program;
+    if (stage.contains("ground_class"))
+        program.groundClass = static_cast<std::uint8_t>(
+            stage.at("ground_class").get<std::uint64_t>());
+    if (stage.contains("other_class"))
+        program.otherClass = static_cast<std::uint8_t>(
+            stage.at("other_class").get<std::uint64_t>());
+    if (stage.contains("only_ground"))
+        program.onlyGround = stage.at("only_ground").get<bool>();
+    return skewnessProgramValid(program);
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -1857,6 +1891,38 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.replacementRegions;
             ++result.fusedStages;
             ++index;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleSkewnessStage(pipeline->at(index)))
+        {
+            if (multipleViewsPossible)
+            {
+                result.hasUnstableInputOrderRegion = true;
+                rewritten.push_back(pipeline->at(index));
+                inputOrderProven = false;
+                ++index;
+                continue;
+            }
+            if (!inputOrderProven)
+            {
+                // Preserve the upstream stage as an ordering barrier when a
+                // prior native region has made source order unprovable. The
+                // data-dependent CUDA tie gate cannot repair that boundary.
+                rewritten.push_back(pipeline->at(index));
+                inputOrderProven = true;
+                ++index;
+                continue;
+            }
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridSkewnessStage;
+            rewritten.push_back(std::move(replacement));
+            inputOrderProven = true;
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 

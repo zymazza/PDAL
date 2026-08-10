@@ -3963,3 +3963,65 @@ their historical text.
   off. A scalable/tiled planner-owned Grid product with halo, seam, and mosaic
   proof remains the terrain foundation; skewness balancing, DEM/HAG, and the
   rest of the phase remain open.
+
+## D0087 — filters.skewnessbalancing gains a bounded exact CUDA ordering lane
+
+- Date: 2026-08-10
+- Status: accepted for forced experimental hybrid execution only; automatic
+  placement and resident/composable execution remain disabled by the
+  data-dependent exactness envelope and the host recurrence/permutation
+  boundary
+- Context: upstream first applies `PointView::sort(Z)`, an unstable
+  `std::sort`, to the complete point record and then evaluates the Bartels/Wei
+  online moments and sign crossings in strictly sequential order. Comparator-
+  equivalent Z values, including `-0.0` and `+0.0`, do not define a portable
+  source permutation, while changing any recurrence order can change a
+  crossing. A broadly admitted parallel sort or reduction therefore cannot
+  satisfy the pinned-oracle contract.
+- Decision: add an exact typed host recurrence and the internal
+  `filters.pdg_skewnessbalancing` wrapper. Forced CUDA is admitted only for a
+  nonempty whole view with physical binary64 Z, finite logical values, no more
+  than `INT_MAX` points, and no comparator-equivalent keys. The existing exact
+  device ordering primitive returns a full-record permutation and its adjacent
+  equivalence flag. The wrapper mutates no point until that proof succeeds,
+  applies the permutation to every field, and performs the original sequential
+  moment/sign-crossing recurrence and Classification writes on the host.
+  Ties, signed-zero equivalents, nonfinite values, other physical Z types,
+  `where`, multi-view or order-unsafe graphs, and unsupported options retain
+  unchanged PDAL or the exact host wrapper; required CUDA fails before
+  publication.
+- Decision: describe skewness balancing as a Global ordering boundary that
+  reads Z and Classification, writes Classification, changes point order, and
+  requests no spatial index. The conservative fallback compiler treats the
+  complete record as touched because upstream reorders every dimension. The
+  experimental hybrid rewriter may select the standalone wrapper, but the
+  planner emits no device placement model or resident region. This is a CUDA
+  ordering substep, not a wholly device-native filter.
+- Evidence: the deterministic process matrix passes 20 host cases and seven
+  forced-CUDA cases, covering defaults and verbose diagnostics, empty/one/two
+  points, unique and tied orderings, signed zeros, true and near crossings,
+  constant/nonfinite Z, custom classes, `only_ground`, malformed options, and
+  `where` fallback, plus multi-view and unproven-reader rewrite fallback. A
+  process guard proves empty required-CUDA execution fails rather than
+  bypassing the nonempty admission envelope. Five core, one compiler, one
+  planner, and two physical wrapper tests cover the recurrence, fallback
+  gates, full-record
+  permutation, classification, and rejection-before-mutation contract. Five
+  consecutive physical CUDA matrices are byte-exact. Host Debug and
+  leak-disabled ASan/UBSan each record 390 passes plus one expected skip in
+  391 registrations; physical SM-89 CUDA Release records 564 passes plus nine
+  documented skips in 573 registrations.
+  Memcheck reports zero bytes leaked and zero errors; initcheck and synccheck
+  report zero errors; racecheck reports zero hazards. The frozen placement
+  audit remains 112/112 because this slice adds no model.
+- Evidence: B0025 is byte-identical at 1,000,000 comparator-unique points and
+  measures 1.150x pinned PDAL. Its Nsight report records about 255.07
+  microseconds over 13 kernel launches, including 202.11 microseconds in the
+  eight radix-sort passes. The positive controlled result does not establish
+  an automatic production gate for ordinary point clouds with tied Z values
+  or eliminate the host recurrence and PointView publication boundary.
+- Consequences: skewness balancing gains a bounded exact device ordering
+  implementation without closing the stage catalog item or any P3 exit.
+  Automatic selection and resident composition remain off. A scalable/tiled
+  planner-owned Grid product with halo, seam, and mosaic proof remains the
+  terrain foundation; the HAG family and the rest of the phase remain open.

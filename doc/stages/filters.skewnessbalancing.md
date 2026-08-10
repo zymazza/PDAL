@@ -49,3 +49,19 @@ still in the future add convenience parameters that are common to other
 ground segmentation filters, such as `returns` or `ignore` to limit the
 points under consideration for filtering.
 ```
+
+## PDG exact CUDA coverage
+
+PDG preserves the upstream implementation by default. An internal forced test
+mode can accelerate only the whole-view Z-ordering step when Z is stored as
+binary64, every logical value is finite, and no two values compare equal
+(including `-0.0` and `+0.0`). CUDA produces the exact permutation; PDG then
+applies that permutation to every point field and runs the upstream sequential
+moment and sign-crossing recurrence on the host in its original arithmetic
+order.
+
+Equal or nonfinite Z values, other physical Z types, `where`, multi-view or
+order-unsafe graphs, and unsupported options retain the unchanged upstream
+path. The current lane is not selected automatically, does not retain a
+resident device product, and is not a claim that the complete filter is
+GPU-native.

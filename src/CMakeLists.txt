@@ -42,6 +42,7 @@ set(PDG_CORE_SOURCES
     stages/Range.cpp
     stages/Robust.cpp
     stages/Smrf.cpp
+    stages/Skewness.cpp
     stages/Summary.cpp
     stages/Transformation.cpp)
 
@@ -202,6 +203,7 @@ add_executable(pdg_engine
     pdal/PdgReturnsFilter.cpp
     pdal/PdgRobustFilter.cpp
     pdal/PdgSmrfFilter.cpp
+    pdal/PdgSkewnessBalancingFilter.cpp
     pdal/PdgStatsFilter.cpp
     pdal/PdgExpressionStatsFilter.cpp
     ${PROJECT_SOURCE_DIR}/filters/private/DimRange.cpp
