@@ -78,6 +78,7 @@ struct PmfSnapshot
     std::vector<std::uint8_t> classification;
     std::vector<std::uint8_t> returnNumber;
     std::vector<std::uint8_t> numberOfReturns;
+    std::vector<double> heightAboveGround;
     std::string error;
 };
 
@@ -164,6 +165,10 @@ PmfSnapshot snapshotPmf(const pdal::PointView& view)
     snapshot.classification.reserve(static_cast<std::size_t>(pointCount));
     snapshot.returnNumber.reserve(static_cast<std::size_t>(pointCount));
     snapshot.numberOfReturns.reserve(static_cast<std::size_t>(pointCount));
+    const bool hasHag = view.layout()->hasDim(Id::HeightAboveGround);
+    if (hasHag)
+        snapshot.heightAboveGround.reserve(
+            static_cast<std::size_t>(pointCount));
     for (pdal::PointId point = 0U; point < pointCount; ++point)
     {
         snapshot.x.push_back(view.getFieldAs<double>(Id::X, point));
@@ -175,6 +180,9 @@ PmfSnapshot snapshotPmf(const pdal::PointView& view)
             view.getFieldAs<std::uint8_t>(Id::ReturnNumber, point));
         snapshot.numberOfReturns.push_back(
             view.getFieldAs<std::uint8_t>(Id::NumberOfReturns, point));
+        if (hasHag)
+            snapshot.heightAboveGround.push_back(
+                view.getFieldAs<double>(Id::HeightAboveGround, point));
     }
     return snapshot;
 }
@@ -185,6 +193,27 @@ pdal::PointViewPtr buildPmfInputView(const std::vector<PmfPoint>& points,
     using pdal::Dimension::Id;
     table.layout()->registerDims({Id::X, Id::Y, Id::Z, Id::Classification,
                                   Id::ReturnNumber, Id::NumberOfReturns});
+    pdal::PointViewPtr view(new pdal::PointView(table));
+    for (pdal::PointId point = 0U; point < points.size(); ++point)
+    {
+        const PmfPoint& fixture = points[static_cast<std::size_t>(point)];
+        view->setField(Id::X, point, fixture.x);
+        view->setField(Id::Y, point, fixture.y);
+        view->setField(Id::Z, point, fixture.z);
+        view->setField(Id::Classification, point, fixture.classification);
+        view->setField(Id::ReturnNumber, point, fixture.returnNumber);
+        view->setField(Id::NumberOfReturns, point, fixture.numberOfReturns);
+    }
+    return view;
+}
+
+pdal::PointViewPtr buildPmfHagInputView(const std::vector<PmfPoint>& points,
+                                        pdal::PointTable& table)
+{
+    using pdal::Dimension::Id;
+    table.layout()->registerDims({Id::X, Id::Y, Id::Z, Id::Classification,
+                                  Id::ReturnNumber, Id::NumberOfReturns,
+                                  Id::HeightAboveGround});
     pdal::PointViewPtr view(new pdal::PointView(table));
     for (pdal::PointId point = 0U; point < points.size(); ++point)
     {
@@ -270,6 +299,48 @@ PmfSnapshot runPmfFilterSequence(const std::vector<PmfPoint>& points,
     return snapshot;
 }
 
+PmfSnapshot runPmfHagPmfSequence(const std::vector<PmfPoint>& points,
+                                 const pdal::Options& pmfOptions)
+{
+    pdal::PointTable table;
+    pdal::PointViewPtr view = buildPmfHagInputView(points, table);
+    pdal::BufferReader reader;
+    reader.addView(view);
+    pdal::StageFactory factory;
+    pdal::Stage* first = factory.createStage("filters.pmf");
+    pdal::Stage* hag = factory.createStage("filters.hag_nn");
+    pdal::Stage* second = factory.createStage("filters.pmf");
+    if (!first || !hag || !second)
+        throw std::runtime_error(
+            "PMF/HAG differential sequence is unavailable");
+    first->setOptions(pmfOptions);
+    pdal::Options hagOptions;
+    hagOptions.add("count", 2U);
+    hag->setOptions(hagOptions);
+    second->setOptions(pmfOptions);
+    first->setInput(reader);
+    hag->setInput(*first);
+    second->setInput(*hag);
+
+    PmfSnapshot snapshot;
+    try
+    {
+        second->prepare(table);
+        const pdal::PointViewSet output = second->execute(table);
+        if (output.size() != 1U)
+            throw std::runtime_error(
+                "PMF/HAG differential sequence changed view count");
+        view = *output.begin();
+    }
+    catch (const std::exception& error)
+    {
+        snapshot.error = error.what();
+    }
+    if (snapshot.error.empty())
+        snapshot = snapshotPmf(*view);
+    return snapshot;
+}
+
 PmfSnapshot runPmfHybridResident(const pdg::Plan& plan,
                                  const pdg::DimensionRegistry& dimensions,
                                  const std::vector<PmfPoint>& points,
@@ -344,6 +415,7 @@ void expectPmfSnapshotsEqual(const PmfSnapshot& lhs, const PmfSnapshot& rhs,
         }
     EXPECT_EQ(lhs.returnNumber, rhs.returnNumber) << label;
     EXPECT_EQ(lhs.numberOfReturns, rhs.numberOfReturns) << label;
+    EXPECT_EQ(lhs.heightAboveGround, rhs.heightAboveGround) << label;
 }
 
 } // unnamed namespace
@@ -1196,6 +1268,155 @@ TEST(PdgPmfFilter, RasterProductLifetimeEndsAtItsRegionSpill)
             .at(static_cast<std::size_t>(pdg::ExecutionEventKind::GridBuild))
             .count,
         2U);
+}
+
+TEST(PdgPmfFilter, PmfCountTwoHagNnPmfExecutesEveryResidentBoundaryExactly)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    constexpr std::string_view Pipeline = R"([{
+      "type":"readers.las","filename":"in.las"},
+      {"type":"filters.pmf","max_window_size":3.0},
+      {"type":"filters.hag_nn","count":2},
+      {"type":"filters.pmf","max_window_size":3.0},
+      {"type":"writers.las","filename":"out.las"}])";
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(Pipeline, dimensions);
+    const std::array regions{plan.stages().at(1U).residentRegion,
+                             plan.stages().at(2U).residentRegion,
+                             plan.stages().at(3U).residentRegion};
+    ASSERT_NE(regions[0], pdg::NoResidentRegion);
+    ASSERT_NE(regions[1], pdg::NoResidentRegion);
+    ASSERT_NE(regions[2], pdg::NoResidentRegion);
+    ASSERT_NE(regions[0], regions[1]);
+    ASSERT_NE(regions[1], regions[2]);
+
+    std::vector<PmfPoint> points;
+    points.reserve(25U);
+    for (std::size_t column = 0U; column < 5U; ++column)
+        for (std::size_t row = 0U; row < 5U; ++row)
+        {
+            const double x = static_cast<double>(column) +
+                             static_cast<double>(row) * 0.013 +
+                             static_cast<double>(column * row) * 0.0007;
+            const double y = static_cast<double>(row) +
+                             static_cast<double>(column) * 0.021 +
+                             static_cast<double>(column * row) * 0.0003;
+            const double z =
+                (column == 2U && row == 2U) ? 5.0 : x * 0.01 + y * 0.005;
+            points.push_back({x, y, z, 7U, 1U, 1U});
+        }
+    pdal::Options pmfOptions;
+    pmfOptions.add("max_window_size", 3.0);
+    const PmfSnapshot expected = runPmfHagPmfSequence(points, pmfOptions);
+    ASSERT_TRUE(expected.error.empty()) << expected.error;
+    ASSERT_EQ(expected.heightAboveGround.size(), points.size());
+
+    pdal::PointTable table;
+    pdal::PointViewPtr view = buildPmfHagInputView(points, table);
+    constexpr std::size_t Budget = 64U * 1024U * 1024U;
+    pdal::pdg_detail::ResidentExecutionScope scope(plan, dimensions, Budget,
+                                                   64U);
+    scope.preflight(*table.layout(), view->size(), regions);
+    pdg::ExecutionObservationScope observation;
+
+    const auto boundary = [&](pdg::ResidencyBoundaryKind kind,
+                              std::size_t producer, std::size_t consumer)
+    {
+        const auto position =
+            std::find_if(plan.summary().residencyBoundaries.begin(),
+                         plan.summary().residencyBoundaries.end(),
+                         [&](const pdg::ResidencyBoundary& item)
+                         {
+                             return item.kind == kind &&
+                                    item.producer == producer &&
+                                    item.consumer == consumer;
+                         });
+        EXPECT_NE(position, plan.summary().residencyBoundaries.end());
+        return static_cast<std::size_t>(std::distance(
+            plan.summary().residencyBoundaries.begin(), position));
+    };
+    const std::array boundaryIds{
+        boundary(pdg::ResidencyBoundaryKind::Upload, 0U, 1U),
+        boundary(pdg::ResidencyBoundaryKind::Spill, 1U, 2U),
+        boundary(pdg::ResidencyBoundaryKind::Upload, 1U, 2U),
+        boundary(pdg::ResidencyBoundaryKind::Spill, 2U, 3U),
+        boundary(pdg::ResidencyBoundaryKind::Upload, 2U, 3U),
+        boundary(pdg::ResidencyBoundaryKind::Spill, 3U, 4U)};
+    pdal::BufferReader reader;
+    reader.addView(view);
+    pdal::StageFactory factory;
+    pdal::Stage* input = &reader;
+    const auto appendStage = [&](std::string_view name, pdal::Options options)
+    {
+        pdal::Stage* stage = factory.createStage(std::string(name));
+        EXPECT_NE(stage, nullptr);
+        if (!stage)
+            throw std::runtime_error("resident sequence stage is unavailable");
+        stage->setOptions(options);
+        stage->setInput(*input);
+        input = stage;
+    };
+    const auto appendBoundary =
+        [&](std::size_t id, std::string_view kind, std::size_t region)
+    {
+        pdal::Options options;
+        options.add("pdg_boundary_kind", std::string(kind));
+        options.add("pdg_boundary_id", static_cast<std::uint64_t>(id));
+        options.add("pdg_execution_region", static_cast<std::uint64_t>(region));
+        options.add(
+            "pdg_requires_full_point_record",
+            plan.summary().residencyBoundaries.at(id).requiresFullPointRecord);
+        appendStage(pdg::HybridResidentBoundaryStage, options);
+    };
+
+    appendBoundary(boundaryIds[0], "upload", regions[0]);
+    pdal::Options firstOptions = pmfOptions;
+    firstOptions.add("pdg_resident_context", true);
+    firstOptions.add("pdg_execution_region",
+                     static_cast<std::uint64_t>(regions[0]));
+    appendStage(pdg::HybridPmfStage, firstOptions);
+    appendBoundary(boundaryIds[1], "spill", regions[0]);
+
+    appendBoundary(boundaryIds[2], "upload", regions[1]);
+    pdal::Options hagOptions;
+    hagOptions.add("count", 2U);
+    hagOptions.add("pdg_region_id",
+                   static_cast<std::uint64_t>(regions[1] + 1U));
+    hagOptions.add("pdg_region_neighbors", 2U);
+    hagOptions.add("pdg_region_dimensions", 2U);
+    hagOptions.add("pdg_region_last", true);
+    hagOptions.add("pdg_resident_context", true);
+    hagOptions.add("pdg_execution_region",
+                   static_cast<std::uint64_t>(regions[1]));
+    appendStage(pdg::HybridHagNnStage, hagOptions);
+    appendBoundary(boundaryIds[3], "spill", regions[1]);
+
+    appendBoundary(boundaryIds[4], "upload", regions[2]);
+    pdal::Options secondOptions = pmfOptions;
+    secondOptions.add("pdg_resident_context", true);
+    secondOptions.add("pdg_execution_region",
+                      static_cast<std::uint64_t>(regions[2]));
+    appendStage(pdg::HybridPmfStage, secondOptions);
+    appendBoundary(boundaryIds[5], "spill", regions[2]);
+
+    input->prepare(table);
+    const pdal::PointViewSet output = input->execute(table);
+    ASSERT_EQ(output.size(), 1U);
+    view = *output.begin();
+
+    expectPmfSnapshotsEqual(expected, snapshotPmf(*view),
+                            "PMF-HAG2-PMF resident boundary sequence");
+    const pdg::ExecutionStatsSnapshot stats = observation.snapshot();
+    const auto count = [&](pdg::ExecutionEventKind kind)
+    { return stats.totals.at(static_cast<std::size_t>(kind)).count; };
+    EXPECT_EQ(count(pdg::ExecutionEventKind::BoundaryUpload), 3U);
+    EXPECT_EQ(count(pdg::ExecutionEventKind::BoundarySpill), 3U);
+    EXPECT_EQ(count(pdg::ExecutionEventKind::DeviceRegionBegin), 3U);
+    EXPECT_EQ(count(pdg::ExecutionEventKind::DeviceRegionEnd), 3U);
+    EXPECT_EQ(count(pdg::ExecutionEventKind::GridBuild), 2U);
+    EXPECT_EQ(count(pdg::ExecutionEventKind::IndexBuild), 1U);
 }
 
 TEST(PdgPmfFilter, AdjacentPmfStagesReuseOneExactRasterAllocation)

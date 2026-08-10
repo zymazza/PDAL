@@ -1961,12 +1961,13 @@ TEST(PipelinePlan, CompilesCountOneHagNnOnTheSharedTwoDimensionalIndex)
     EXPECT_DOUBLE_EQ(program.maximumDistance, 17.5);
     EXPECT_FALSE(program.allowExtrapolation);
 
-    for (std::string_view unsupported : {
-             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-             R"(["in.las", {"type":"filters.hag_nn","count":2}, "out.las"])",
-             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
-             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
-         })
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":3}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
+        })
     {
         pdg::DimensionRegistry fallbackDimensions;
         const pdg::Plan fallback =
@@ -1976,6 +1977,124 @@ TEST(PipelinePlan, CompilesCountOneHagNnOnTheSharedTwoDimensionalIndex)
                   pdg::MemoryKind::Host)
             << unsupported;
     }
+}
+
+TEST(PipelinePlan, CompilesCountTwoHagNnOnTheSharedTwoDimensionalIndex)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.hag_nn","count":2,
+             "class":9,"max_distance":17.5,"allow_extrapolation":false},
+             "out.las"])",
+        dimensions);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.neighbors, 2U);
+    EXPECT_EQ(stage.descriptor.index.dimensions, 2U);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_EQ(stage.descriptor.reads,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::X),
+                  pdg::DimensionId(pdg::StandardDimension::Y),
+                  pdg::DimensionId(pdg::StandardDimension::Z),
+                  pdg::DimensionId(pdg::StandardDimension::Classification)}));
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{pdg::DimensionId(
+                  pdg::StandardDimension::HeightAboveGround)}));
+    const auto& program = std::get<pdg::HagNnProgram>(stage.payload);
+    EXPECT_EQ(program.count, 2U);
+    EXPECT_EQ(program.groundClass, 9U);
+    EXPECT_DOUBLE_EQ(program.maximumDistance, 17.5);
+    EXPECT_FALSE(program.allowExtrapolation);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":3}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+    }
+}
+
+TEST(PipelinePlan, SplitsGridAndCountTwoHagNnResidentProducts)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"([{"type":"readers.las","filename":"in.las"},
+             {"type":"filters.pmf","max_window_size":3.0,"returns":[]},
+             {"type":"filters.hag_nn","count":2},
+             {"type":"filters.pmf","max_window_size":3.0,"returns":[]},
+             {"type":"writers.las","filename":"out.las"}])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 5U);
+    const std::size_t firstGrid = plan.stages()[1U].residentRegion;
+    const std::size_t neighborhood = plan.stages()[2U].residentRegion;
+    const std::size_t secondGrid = plan.stages()[3U].residentRegion;
+    ASSERT_NE(firstGrid, pdg::NoResidentRegion);
+    ASSERT_NE(neighborhood, pdg::NoResidentRegion);
+    ASSERT_NE(secondGrid, pdg::NoResidentRegion);
+    EXPECT_NE(firstGrid, neighborhood);
+    EXPECT_NE(neighborhood, secondGrid);
+    EXPECT_NE(firstGrid, secondGrid);
+
+    const auto findBoundary = [&](pdg::ResidencyBoundaryKind kind,
+                                  std::size_t producer, std::size_t consumer)
+    {
+        return std::find_if(plan.summary().residencyBoundaries.begin(),
+                            plan.summary().residencyBoundaries.end(),
+                            [&](const pdg::ResidencyBoundary& boundary)
+                            {
+                                return boundary.kind == kind &&
+                                       boundary.producer == producer &&
+                                       boundary.consumer == consumer;
+                            });
+    };
+    ASSERT_EQ(plan.summary().residencyBoundaries.size(), 6U);
+    EXPECT_EQ(plan.summary().hostDeviceTransfers, 6U);
+    EXPECT_EQ(plan.summary().spillBoundaries, 3U);
+    EXPECT_EQ(plan.summary().fallbackBoundaries, 0U);
+    const auto initialUpload =
+        findBoundary(pdg::ResidencyBoundaryKind::Upload, 0U, 1U);
+    const auto firstSpill =
+        findBoundary(pdg::ResidencyBoundaryKind::Spill, 1U, 2U);
+    const auto hagUpload =
+        findBoundary(pdg::ResidencyBoundaryKind::Upload, 1U, 2U);
+    const auto hagSpill =
+        findBoundary(pdg::ResidencyBoundaryKind::Spill, 2U, 3U);
+    const auto secondGridUpload =
+        findBoundary(pdg::ResidencyBoundaryKind::Upload, 2U, 3U);
+    const auto finalSpill =
+        findBoundary(pdg::ResidencyBoundaryKind::Spill, 3U, 4U);
+    for (const auto boundary : {initialUpload, firstSpill, hagUpload, hagSpill,
+                                secondGridUpload, finalSpill})
+    {
+        ASSERT_NE(boundary, plan.summary().residencyBoundaries.end());
+        EXPECT_FALSE(boundary->dimensions.empty());
+        EXPECT_GT(boundary->bytesPerPoint, 0U);
+        EXPECT_FALSE(boundary->fallback);
+        EXPECT_FALSE(boundary->requiresFullPointRecord);
+    }
+    const pdg::DimensionId classification(
+        pdg::StandardDimension::Classification);
+    const pdg::DimensionId hag(pdg::StandardDimension::HeightAboveGround);
+    EXPECT_TRUE(contains(firstSpill->releaseDimensions, classification));
+    EXPECT_TRUE(contains(firstSpill->repackDimensions, classification));
+    EXPECT_TRUE(contains(hagUpload->dimensions, classification));
+    EXPECT_TRUE(contains(hagSpill->releaseDimensions, hag));
+    EXPECT_TRUE(contains(hagSpill->repackDimensions, hag));
+    EXPECT_TRUE(contains(secondGridUpload->dimensions, hag));
 }
 
 TEST(PipelinePlan, RebuildsSharedKnnIndexWhenSpatialDimensionsChange)

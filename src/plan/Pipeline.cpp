@@ -970,7 +970,7 @@ HagNnProgram compileHagNnStage(const Json& node, StageDescriptor& descriptor)
     descriptor.writes = {
         DimensionId(StandardDimension::HeightAboveGround)};
     descriptor.index.kind = IndexKind::Knn;
-    descriptor.index.neighbors = 1U;
+    descriptor.index.neighbors = program.count;
     descriptor.index.dimensions = 2U;
     descriptor.preservesOrder = true;
     declarePureStage(descriptor, true);
@@ -1816,6 +1816,18 @@ void finishPlan(std::vector<PlannedStage>& stages,
         }
         return root;
     };
+    const auto residentProductsCompose =
+        [](const PlannedStage& left, const PlannedStage& right)
+    {
+        // Grid regions own a RasterGridProduct and are emitted only as one
+        // standalone grid stage or a proved compatible PMF chain. They cannot
+        // absorb a neighborhood/point region merely because both stages prefer
+        // device residency: that would keep the raster product alive across an
+        // unsupported cross-kind bridge and erase its required spill boundary.
+        const bool leftGrid = left.descriptor.kind == StageKind::Grid;
+        const bool rightGrid = right.descriptor.kind == StageKind::Grid;
+        return leftGrid == rightGrid;
+    };
     const auto unite = [&](std::size_t left, std::size_t right)
     {
         const std::size_t leftRoot = findRoot(left);
@@ -1826,7 +1838,8 @@ void finishPlan(std::vector<PlannedStage>& stages,
     for (const PlannedStage& stage : stages)
         if (stage.preferredResidency == MemoryKind::Device)
             for (std::size_t input : stage.inputs)
-                if (stages[input].preferredResidency == MemoryKind::Device)
+                if (stages[input].preferredResidency == MemoryKind::Device &&
+                    residentProductsCompose(stage, stages[input]))
                     unite(stage.id, input);
     for (const PlannedStage& producer : stages)
     {
@@ -1839,7 +1852,8 @@ void finishPlan(std::vector<PlannedStage>& stages,
                 continue;
             if (firstDeviceConsumer == NoResidentRegion)
                 firstDeviceConsumer = consumer;
-            else
+            else if (residentProductsCompose(stages[firstDeviceConsumer],
+                                             stages[consumer]))
                 unite(firstDeviceConsumer, consumer);
         }
     }
@@ -2109,68 +2123,90 @@ void finishPlan(std::vector<PlannedStage>& stages,
     std::map<std::pair<std::size_t, std::size_t>, std::size_t>
         uploadByProductAndRegion;
     std::unordered_map<std::size_t, std::size_t> spillByProduct;
+    const auto addResidencyBoundary = [&](const PlannedStage& stage,
+                                          std::size_t input,
+                                          ResidencyBoundaryKind kind)
+    {
+        const PlannedStage& producer = stages[input];
+        std::size_t boundaryIndex = NoResidentRegion;
+        if (kind == ResidencyBoundaryKind::Upload)
+        {
+            const auto key = std::pair(input, stage.residentRegion);
+            const auto position = uploadByProductAndRegion.find(key);
+            if (position != uploadByProductAndRegion.end())
+                boundaryIndex = position->second;
+            else
+            {
+                boundaryIndex = summary.residencyBoundaries.size();
+                uploadByProductAndRegion.emplace(key, boundaryIndex);
+            }
+        }
+        else
+        {
+            const auto position = spillByProduct.find(input);
+            if (position != spillByProduct.end())
+                boundaryIndex = position->second;
+            else
+            {
+                boundaryIndex = summary.residencyBoundaries.size();
+                spillByProduct.emplace(input, boundaryIndex);
+            }
+        }
+
+        if (boundaryIndex == summary.residencyBoundaries.size())
+        {
+            ResidencyBoundary boundary;
+            boundary.producer = input;
+            boundary.consumer = stage.id;
+            boundary.consumers.push_back(stage.id);
+            boundary.kind = kind;
+            boundary.dimensions = kind == ResidencyBoundaryKind::Spill
+                                      ? producer.liveAfter
+                                      : stage.liveBefore;
+            boundary.fallback = !producer.native || !stage.native;
+            boundary.requiresFullPointRecord = boundary.fallback;
+            summary.residencyBoundaries.push_back(std::move(boundary));
+        }
+        else
+        {
+            ResidencyBoundary& boundary =
+                summary.residencyBoundaries.at(boundaryIndex);
+            appendUnique(boundary.dimensions,
+                         kind == ResidencyBoundaryKind::Spill
+                             ? producer.liveAfter
+                             : stage.liveBefore);
+            boundary.consumers.push_back(stage.id);
+            boundary.fallback =
+                boundary.fallback || !producer.native || !stage.native;
+            boundary.requiresFullPointRecord = boundary.fallback;
+        }
+    };
     for (const PlannedStage& stage : stages)
         for (std::size_t input : stage.inputs)
         {
             const PlannedStage& producer = stages[input];
-            if (producer.preferredResidency == stage.preferredResidency)
-                continue;
-            const ResidencyBoundaryKind kind =
-                producer.preferredResidency == MemoryKind::Device
-                    ? ResidencyBoundaryKind::Spill
-                    : ResidencyBoundaryKind::Upload;
-            std::size_t boundaryIndex = NoResidentRegion;
-            if (kind == ResidencyBoundaryKind::Upload)
+            const bool changesDeviceRegion =
+                producer.preferredResidency == MemoryKind::Device &&
+                stage.preferredResidency == MemoryKind::Device &&
+                producer.residentRegion != stage.residentRegion;
+            if (changesDeviceRegion)
             {
-                const auto key = std::pair(input, stage.residentRegion);
-                const auto position = uploadByProductAndRegion.find(key);
-                if (position != uploadByProductAndRegion.end())
-                    boundaryIndex = position->second;
-                else
-                {
-                    boundaryIndex = summary.residencyBoundaries.size();
-                    uploadByProductAndRegion.emplace(key, boundaryIndex);
-                }
+                // Planner-separated Grid/non-Grid products cross a real host
+                // boundary: publish the live columns from the old region, then
+                // upload the next region's declared inputs. Point-batch
+                // residency alone is not permission to retain the old Grid or
+                // index product.
+                addResidencyBoundary(stage, input,
+                                     ResidencyBoundaryKind::Spill);
+                addResidencyBoundary(stage, input,
+                                     ResidencyBoundaryKind::Upload);
             }
-            else
-            {
-                const auto position = spillByProduct.find(input);
-                if (position != spillByProduct.end())
-                    boundaryIndex = position->second;
-                else
-                {
-                    boundaryIndex = summary.residencyBoundaries.size();
-                    spillByProduct.emplace(input, boundaryIndex);
-                }
-            }
-
-            if (boundaryIndex == summary.residencyBoundaries.size())
-            {
-                ResidencyBoundary boundary;
-                boundary.producer = input;
-                boundary.consumer = stage.id;
-                boundary.consumers.push_back(stage.id);
-                boundary.kind = kind;
-                boundary.dimensions = kind == ResidencyBoundaryKind::Spill
-                                          ? producer.liveAfter
-                                          : stage.liveBefore;
-                boundary.fallback = !producer.native || !stage.native;
-                boundary.requiresFullPointRecord = boundary.fallback;
-                summary.residencyBoundaries.push_back(std::move(boundary));
-            }
-            else
-            {
-                ResidencyBoundary& boundary =
-                    summary.residencyBoundaries.at(boundaryIndex);
-                appendUnique(boundary.dimensions,
-                             kind == ResidencyBoundaryKind::Spill
-                                 ? producer.liveAfter
-                                 : stage.liveBefore);
-                boundary.consumers.push_back(stage.id);
-                boundary.fallback =
-                    boundary.fallback || !producer.native || !stage.native;
-                boundary.requiresFullPointRecord = boundary.fallback;
-            }
+            else if (producer.preferredResidency != stage.preferredResidency)
+                addResidencyBoundary(stage, input,
+                                     producer.preferredResidency ==
+                                             MemoryKind::Device
+                                         ? ResidencyBoundaryKind::Spill
+                                         : ResidencyBoundaryKind::Upload);
         }
 
     for (ResidencyBoundary& boundary : summary.residencyBoundaries)
@@ -3440,12 +3476,11 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 (node.at("max_distance").is_number() &&
                  std::isfinite(node.at("max_distance").get<double>()));
             const bool supportedOptions =
-                hasOnlyOptions(node,
-                               {"type", "tag", "inputs", "count",
-                                "max_distance", "allow_extrapolation",
-                                "class"}) &&
-                optionTypes && count == 1U && groundClass <= 255U &&
-                maximumDistanceValid;
+                hasOnlyOptions(node, {"type", "tag", "inputs", "count",
+                                      "max_distance", "allow_extrapolation",
+                                      "class"}) &&
+                optionTypes && count >= 1U && count <= 2U &&
+                groundClass <= 255U && maximumDistanceValid;
             if (supportedOptions)
             {
                 stage.payload = compileHagNnStage(node, stage.descriptor);

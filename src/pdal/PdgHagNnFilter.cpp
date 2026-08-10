@@ -70,9 +70,10 @@ double interpolateGround(PointViewPtr ground, const PointIdList& ids,
 } // unnamed namespace
 
 // Exact compatibility wrapper for the pinned filters.hag_nn implementation.
-// The native count=1 lane consumes one planner-owned 2D index and a masked
-// ground reference domain. Every other option shape, and any data-dependent
-// nearest-distance ambiguity, executes the original ordered host algorithm.
+// The native count-one/two lane consumes one planner-owned 2D index and a
+// masked ground reference domain. Every other option shape, and any
+// data-dependent nearest-distance ambiguity, executes the original ordered
+// host algorithm.
 class PdgHagNnFilter final : public Filter
 {
 public:
@@ -214,7 +215,10 @@ private:
 #if PDG_HAS_CUDA
         NvtxRange range("pdg::filters.hag_nn");
 #endif
-        const bool eligible = m_count == 1U;
+        const bool eligible = m_count >= 1U && m_count <= 2U;
+        const pdg::HagNnProgram program{static_cast<std::uint32_t>(m_count),
+                                        m_maximumDistance, m_allowExtrapolation,
+                                        m_groundClass};
         if (m_residentContext)
         {
             pdg_detail::ResidentExecutionContext& context =
@@ -226,14 +230,15 @@ private:
             {
                 const bool usedCuda =
                     eligible && !view.empty() &&
-                    pdg_detail::tryCudaHagNnColumn(
-                        view, m_groundClass, m_region, /*requireCuda=*/true);
+                    pdg_detail::tryCudaHagNnColumn(view, program, m_region,
+                                                   /*requireCuda=*/true);
                 if (!usedCuda)
                 {
                     computeExact(view);
                     if (!m_region.last && !view.empty() &&
                         !pdg_detail::retainCudaHagNnHostColumn(
-                            view, m_region, /*requireCuda=*/true))
+                            view, program.count, m_region,
+                            /*requireCuda=*/true))
                         throwError("planner-selected HAG host repair could not "
                                    "retain its resident output column");
                 }
@@ -252,10 +257,9 @@ private:
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
             (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
-        const bool usedCuda =
-            requestCuda && eligible &&
-            pdg_detail::tryCudaHagNnColumn(view, m_groundClass, m_region,
-                                           requireCuda);
+        const bool usedCuda = requestCuda && eligible &&
+                              pdg_detail::tryCudaHagNnColumn(
+                                  view, program, m_region, requireCuda);
         if (requireCuda && !usedCuda)
             throwError("required exact CUDA hybrid hag_nn path was not used");
         if (!usedCuda)

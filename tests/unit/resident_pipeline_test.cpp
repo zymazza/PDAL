@@ -341,7 +341,7 @@ TEST(ResidentPipeline, MaterializesAStandaloneGlobalSmrfGridRegion)
     EXPECT_EQ(stages.at(3U).at("pdg_boundary_kind"), "spill");
 }
 
-TEST(ResidentPipeline, RejectsAnUnimplementedSmrfGridBridge)
+TEST(ResidentPipeline, MaterializesASmrfGridBridge)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
@@ -350,11 +350,35 @@ TEST(ResidentPipeline, RejectsAnUnimplementedSmrfGridBridge)
       {"type":"writers.las","filename":"out.las"}
     ]})";
     const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
-    EXPECT_FALSE(rewritten.executable);
-    EXPECT_EQ(rewritten.reason,
-              "selected resident smrf region has no composable grid bridge");
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 8U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& smrf = stages.at(2U);
+    EXPECT_EQ(smrf.at("type"), pdg::HybridSmrfStage);
+    EXPECT_TRUE(smrf.at("pdg_resident_context").get<bool>());
+    const Json& smrfUpload = stages.at(1U);
+    const Json& smrfSpill = stages.at(3U);
+    EXPECT_EQ(smrfUpload.at("pdg_execution_region"),
+              smrf.at("pdg_execution_region"));
+    EXPECT_EQ(smrfSpill.at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(smrfSpill.at("pdg_execution_region"),
+              smrf.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_boundary_kind"), "upload");
+    const Json& assign = stages.at(5U);
+    EXPECT_EQ(assign.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_TRUE(assign.at("pdg_resident_context").get<bool>());
+    EXPECT_NE(smrf.at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(6U).at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(stages.at(6U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
 }
 
 TEST(ResidentPipeline, MaterializesAStandaloneGlobalPmfGridRegion)
@@ -470,7 +494,7 @@ TEST(ResidentPipeline, RejectsAdjacentPmfWithDifferentCellFrames)
               "adjacent resident pmf stages have different raster sources");
 }
 
-TEST(ResidentPipeline, RejectsAnUnimplementedPmfGridBridge)
+TEST(ResidentPipeline, MaterializesAPmfGridBridge)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
@@ -479,11 +503,35 @@ TEST(ResidentPipeline, RejectsAnUnimplementedPmfGridBridge)
       {"type":"writers.las","filename":"out.las"}
     ]})";
     const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
-    EXPECT_FALSE(rewritten.executable);
-    EXPECT_EQ(rewritten.reason,
-              "selected resident pmf region has no composable grid bridge");
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 8U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& pmf = stages.at(2U);
+    EXPECT_EQ(pmf.at("type"), pdg::HybridPmfStage);
+    EXPECT_TRUE(pmf.at("pdg_resident_context").get<bool>());
+    const Json& pmfUpload = stages.at(1U);
+    const Json& pmfSpill = stages.at(3U);
+    EXPECT_EQ(pmfUpload.at("pdg_execution_region"),
+              pmf.at("pdg_execution_region"));
+    EXPECT_EQ(pmfSpill.at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(pmfSpill.at("pdg_execution_region"),
+              pmf.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_boundary_kind"), "upload");
+    const Json& assign = stages.at(5U);
+    EXPECT_EQ(assign.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_TRUE(assign.at("pdg_resident_context").get<bool>());
+    EXPECT_NE(pmf.at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(6U).at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(stages.at(6U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
 }
 
 TEST(ResidentPipeline, RejectsPmfToDifferentGridKind)
@@ -526,7 +574,7 @@ TEST(ResidentPipeline, MaterializesAStandaloneGlobalCsfGridRegion)
     EXPECT_EQ(stages.at(3U).at("pdg_boundary_kind"), "spill");
 }
 
-TEST(ResidentPipeline, RejectsAnUnimplementedCsfGridBridge)
+TEST(ResidentPipeline, MaterializesACsfGridBridge)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
@@ -535,11 +583,35 @@ TEST(ResidentPipeline, RejectsAnUnimplementedCsfGridBridge)
       {"type":"writers.las","filename":"out.las"}
     ]})";
     const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
-    EXPECT_FALSE(rewritten.executable);
-    EXPECT_EQ(rewritten.reason,
-              "selected resident csf region has no composable grid bridge");
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 8U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& csf = stages.at(2U);
+    EXPECT_EQ(csf.at("type"), pdg::HybridCsfStage);
+    EXPECT_TRUE(csf.at("pdg_resident_context").get<bool>());
+    const Json& csfUpload = stages.at(1U);
+    const Json& csfSpill = stages.at(3U);
+    EXPECT_EQ(csfUpload.at("pdg_execution_region"),
+              csf.at("pdg_execution_region"));
+    EXPECT_EQ(csfSpill.at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(csfSpill.at("pdg_execution_region"),
+              csf.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_boundary_kind"), "upload");
+    const Json& assign = stages.at(5U);
+    EXPECT_EQ(assign.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_TRUE(assign.at("pdg_resident_context").get<bool>());
+    EXPECT_NE(csf.at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(6U).at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(stages.at(6U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
 }
 
 TEST(ResidentPipeline, MaterializesAStandaloneGlobalElmGridRegion)
@@ -566,7 +638,7 @@ TEST(ResidentPipeline, MaterializesAStandaloneGlobalElmGridRegion)
     EXPECT_EQ(stages.at(3U).at("pdg_boundary_kind"), "spill");
 }
 
-TEST(ResidentPipeline, RejectsAnUnimplementedElmGridBridge)
+TEST(ResidentPipeline, MaterializesAnElmGridBridge)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
@@ -575,11 +647,35 @@ TEST(ResidentPipeline, RejectsAnUnimplementedElmGridBridge)
       {"type":"writers.las","filename":"out.las"}
     ]})";
     const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 2U);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
-    EXPECT_FALSE(rewritten.executable);
-    EXPECT_EQ(rewritten.reason,
-              "selected resident elm region has no composable grid bridge");
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 8U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& elm = stages.at(2U);
+    EXPECT_EQ(elm.at("type"), pdg::HybridElmStage);
+    EXPECT_TRUE(elm.at("pdg_resident_context").get<bool>());
+    const Json& elmUpload = stages.at(1U);
+    const Json& elmSpill = stages.at(3U);
+    EXPECT_EQ(elmUpload.at("pdg_execution_region"),
+              elm.at("pdg_execution_region"));
+    EXPECT_EQ(elmSpill.at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(elmSpill.at("pdg_execution_region"),
+              elm.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_boundary_kind"), "upload");
+    const Json& assign = stages.at(5U);
+    EXPECT_EQ(assign.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_TRUE(assign.at("pdg_resident_context").get<bool>());
+    EXPECT_NE(elm.at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(4U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
+    EXPECT_EQ(stages.at(6U).at("pdg_boundary_kind"), "spill");
+    EXPECT_EQ(stages.at(6U).at("pdg_execution_region"),
+              assign.at("pdg_execution_region"));
 }
 
 TEST(ResidentPipeline, LabelingCanPrecedeAPlannerOwnedSharedIndex)
@@ -631,6 +727,129 @@ TEST(ResidentPipeline, MaterializesCountOneHagNnWithATwoDimensionalIndex)
     EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 2U);
     EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
     EXPECT_EQ(stages.at(3U).at("type"), pdg::HybridPointProgramStage);
+}
+
+TEST(ResidentPipeline, MaterializesCountTwoHagNnWithATwoDimensionalIndex)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.hag_nn","count":2,"class":9},
+      {"type":"filters.ferry","dimensions":"HeightAboveGround=>UserData"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 6U);
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridHagNnStage);
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 2U);
+    EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 2U);
+    EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
+    EXPECT_EQ(stages.at(3U).at("type"), pdg::HybridPointProgramStage);
+}
+
+TEST(ResidentPipeline, MaterializesPmfCountTwoHagNnPmfBoundarySequence)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.pmf","max_window_size":3.0,"returns":[]},
+      {"type":"filters.hag_nn","count":2},
+      {"type":"filters.pmf","max_window_size":3.0,"returns":[]},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 3U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds,
+              (std::vector<std::size_t>{1U, 2U, 3U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 11U);
+    const auto expectBoundary =
+        [&](std::size_t index, std::string_view kind, std::uint64_t region)
+    {
+        EXPECT_EQ(stages.at(index).at("type"),
+                  pdg::HybridResidentBoundaryStage);
+        EXPECT_EQ(stages.at(index).at("pdg_boundary_kind"), kind);
+        EXPECT_EQ(stages.at(index).at("pdg_execution_region"), region);
+        EXPECT_FALSE(
+            stages.at(index).at("pdg_requires_full_point_record").get<bool>());
+    };
+    expectBoundary(1U, "upload", 0U);
+    EXPECT_EQ(stages.at(2U).at("type"), pdg::HybridPmfStage);
+    EXPECT_EQ(stages.at(2U).at("pdg_execution_region"), 0U);
+    expectBoundary(3U, "spill", 0U);
+    expectBoundary(4U, "upload", 1U);
+    EXPECT_EQ(stages.at(5U).at("type"), pdg::HybridHagNnStage);
+    EXPECT_EQ(stages.at(5U).at("pdg_execution_region"), 1U);
+    EXPECT_EQ(stages.at(5U).at("pdg_region_neighbors"), 2U);
+    expectBoundary(6U, "spill", 1U);
+    expectBoundary(7U, "upload", 2U);
+    EXPECT_EQ(stages.at(8U).at("type"), pdg::HybridPmfStage);
+    EXPECT_EQ(stages.at(8U).at("pdg_execution_region"), 2U);
+    expectBoundary(9U, "spill", 2U);
+}
+
+TEST(ResidentPipeline, RejectsBranchedGridAndNeighborhoodSelection)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las","tag":"source"},
+      {"type":"filters.pmf","max_window_size":3.0,"returns":[],
+       "inputs":"source","tag":"grid_left"},
+      {"type":"filters.pmf","max_window_size":3.0,"returns":[],
+       "inputs":"source","tag":"grid_right"},
+      {"type":"filters.hag_nn","count":2,"inputs":"source",
+       "tag":"neighborhood"},
+      {"type":"writers.las","filename":"out.las",
+       "inputs":"neighborhood"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.stages().size(), 5U);
+    ASSERT_NE(plan.stages()[1U].residentRegion, pdg::NoResidentRegion);
+    EXPECT_EQ(plan.stages()[1U].residentRegion,
+              plan.stages()[2U].residentRegion);
+    ASSERT_NE(plan.stages()[3U].residentRegion, pdg::NoResidentRegion);
+    EXPECT_NE(plan.stages()[1U].residentRegion,
+              plan.stages()[3U].residentRegion);
+    const auto branchingUpload = std::find_if(
+        plan.summary().residencyBoundaries.begin(),
+        plan.summary().residencyBoundaries.end(),
+        [](const pdg::ResidencyBoundary& boundary)
+        {
+            return boundary.kind == pdg::ResidencyBoundaryKind::Upload &&
+                   boundary.consumers == std::vector<std::size_t>({1U, 2U});
+        });
+    ASSERT_NE(branchingUpload, plan.summary().residencyBoundaries.end());
+
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_NE(rewritten.reason.find("unsupported branching topology"),
+              std::string::npos)
+        << rewritten.reason;
+}
+
+TEST(ResidentPipeline, LeavesUnsupportedCountThreeHagNnOnHost)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.hag_nn","count":3,"class":9},
+      {"type":"filters.ferry","dimensions":"HeightAboveGround=>UserData"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_FALSE(plan.stages()[1].native);
+    EXPECT_EQ(plan.stages()[1].preferredResidency, pdg::MemoryKind::Host);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.json.find(pdg::HybridHagNnStage), std::string::npos);
 }
 
 TEST(ResidentPipeline, MaterializesASharedKnnLofRegion)

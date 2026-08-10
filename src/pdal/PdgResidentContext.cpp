@@ -504,10 +504,13 @@ public:
                 else if (std::holds_alternative<pdg::HagNnProgram>(
                              stage->payload))
                 {
-                    // Ground/non-ground masks, one id/distance row, and its
-                    // exactness status are the stage-local query scratch.
+                    // Ground/non-ground masks, up to two id/distance entries,
+                    // and one exactness status are stage-local query scratch.
+                    const auto& program =
+                        std::get<pdg::HagNnProgram>(stage->payload);
                     if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
-                        stage->descriptor.index.neighbors != 1U ||
+                        program.count < 1U || program.count > 2U ||
+                        stage->descriptor.index.neighbors != program.count ||
                         stage->descriptor.index.dimensions != 2U)
                         throw std::invalid_argument(
                             "resident execution preflight rejected the "
@@ -516,7 +519,8 @@ public:
                     delegatedScratchBytesPerPoint =
                         (std::max)(delegatedScratchBytesPerPoint,
                                    3U * sizeof(std::uint8_t) +
-                                       sizeof(std::uint32_t) + sizeof(double));
+                                       program.count * (sizeof(std::uint32_t) +
+                                                        sizeof(double)));
                 }
                 else
                     throw std::invalid_argument(

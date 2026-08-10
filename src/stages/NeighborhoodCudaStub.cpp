@@ -31,10 +31,12 @@ void projectCovarianceFeatureColumns(PointBatch&, const EigenSystem3d*,
     throw std::logic_error("CUDA neighborhood projection is not compiled");
 }
 
-void projectHagNnNearestColumn(PointBatch&, const std::uint8_t*,
-                               const std::uint32_t*, const std::uint8_t*)
+void projectHagNnColumn(PointBatch&, const std::uint8_t*, const std::uint32_t*,
+                        const double*, const std::uint8_t*, std::uint32_t,
+                        std::uint32_t, double, bool, double, double, double,
+                        double)
 {
-    throw std::logic_error("CUDA HAG nearest projection is not compiled");
+    throw std::logic_error("CUDA HAG projection is not compiled");
 }
 
 } // namespace pdg

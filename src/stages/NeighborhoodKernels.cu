@@ -33,6 +33,8 @@ constexpr DimensionId EigenvalueSum(StandardDimension::EigenvalueSum);
 constexpr DimensionId SurfaceVariation(StandardDimension::SurfaceVariation);
 constexpr DimensionId
     DemantkeVerticality(StandardDimension::DemantkeVerticality);
+constexpr DimensionId X(StandardDimension::X);
+constexpr DimensionId Y(StandardDimension::Y);
 constexpr DimensionId Z(StandardDimension::Z);
 constexpr DimensionId HeightAboveGround(StandardDimension::HeightAboveGround);
 
@@ -135,10 +137,13 @@ __global__ void approximateCoplanarKernel(std::size_t size,
     }
 }
 
-__global__ void hagNnNearestKernel(std::size_t size, const double* z,
-                                   const std::uint8_t* groundMask,
-                                   const std::uint32_t* nearestPointIds,
-                                   const std::uint8_t* status, double* hag)
+__global__ void hagNnKernel(
+    std::size_t size, const double* x, const double* y, const double* z,
+    const std::uint8_t* groundMask, const std::uint32_t* nearestPointIds,
+    const double* squaredDistances, const std::uint8_t* status,
+    std::uint32_t neighbors, std::uint32_t groundCount,
+    double maximumDistanceSquared, bool allowExtrapolation, double minimumX,
+    double minimumY, double maximumX, double maximumY, double* hag)
 {
     for (std::size_t point = blockIdx.x * blockDim.x + threadIdx.x;
          point < size; point += gridDim.x * blockDim.x)
@@ -148,9 +153,45 @@ __global__ void hagNnNearestKernel(std::size_t size, const double* z,
             hag[point] = 0.0;
             continue;
         }
-        if (status[point] != KnnExact || nearestPointIds[point] == 0xffffffffU)
+        if (status[point] != KnnExact)
             continue;
-        hag[point] = __dsub_rn(z[point], z[nearestPointIds[point]]);
+        const std::size_t row = point * static_cast<std::size_t>(neighbors);
+        const std::uint32_t nearest = nearestPointIds[row];
+        if (nearest == 0xffffffffU)
+            continue;
+
+        const double x0 = x[point];
+        const double y0 = y[point];
+        const double z0 = z[point];
+        double groundZ = z0;
+        if (neighbors == 1U || groundCount == 1U ||
+            (x0 == x[nearest] && y0 == y[nearest]))
+            groundZ = z[nearest];
+        else if (!allowExtrapolation && (x0 < minimumX || x0 > maximumX ||
+                                         y0 < minimumY || y0 > maximumY))
+            groundZ = z0;
+        else
+        {
+            double weights = 0.0;
+            double accumulatedZ = 0.0;
+            const std::uint32_t available =
+                groundCount < neighbors ? groundCount : neighbors;
+            for (std::uint32_t item = 0U; item < available; ++item)
+            {
+                const double squaredDistance = squaredDistances[row + item];
+                if (maximumDistanceSquared > 0.0 &&
+                    squaredDistance > maximumDistanceSquared)
+                    break;
+                const double weight = __ddiv_rn(1.0, squaredDistance);
+                weights = __dadd_rn(weights, weight);
+                accumulatedZ = __dadd_rn(
+                    accumulatedZ,
+                    __dmul_rn(weight, z[nearestPointIds[row + item]]));
+            }
+            if (weights != 0.0)
+                groundZ = __ddiv_rn(accumulatedZ, weights);
+        }
+        hag[point] = __dsub_rn(z0, groundZ);
     }
 }
 
@@ -343,29 +384,41 @@ void projectCovarianceFeatureColumns(PointBatch& batch,
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
-void projectHagNnNearestColumn(PointBatch& batch,
-                               const std::uint8_t* groundMask,
-                               const std::uint32_t* nearestPointIds,
-                               const std::uint8_t* status)
+void projectHagNnColumn(PointBatch& batch, const std::uint8_t* groundMask,
+                        const std::uint32_t* nearestPointIds,
+                        const double* squaredDistances,
+                        const std::uint8_t* status, std::uint32_t neighbors,
+                        std::uint32_t groundCount,
+                        double maximumDistanceSquared, bool allowExtrapolation,
+                        double minimumX, double minimumY, double maximumX,
+                        double maximumY)
 {
     if (batch.memoryKind() != MemoryKind::Device)
         throw std::invalid_argument(
             "HAG nearest projection requires a device point batch");
-    if (!batch.has(Z) ||
+    if (!batch.has(X) || !batch.has(Y) || !batch.has(Z) ||
+        batch.columnInfo(X).physicalType != DimensionType::Double ||
+        batch.columnInfo(Y).physicalType != DimensionType::Double ||
         batch.columnInfo(Z).physicalType != DimensionType::Double)
+        throw std::invalid_argument("HAG projection requires binary64 XYZ");
+    if (neighbors < 1U || neighbors > 2U || groundCount == 0U ||
+        groundCount > batch.size())
         throw std::invalid_argument(
-            "HAG nearest projection requires binary64 Z");
-    if (batch.size() && (!groundMask || !nearestPointIds || !status))
+            "HAG projection requires a bounded ground-neighbor request");
+    if (batch.size() &&
+        (!groundMask || !nearestPointIds || !squaredDistances || !status))
         throw std::invalid_argument(
-            "HAG nearest projection requires device masks, ids, and status");
+            "HAG projection requires device masks, ids, distances, and status");
     double* hag = materializeDouble(batch, HeightAboveGround);
     if (!batch.size())
         return;
     const cudaStream_t stream =
         static_cast<cudaStream_t>(batch.nativeStreamHandle());
-    hagNnNearestKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
-        batch.size(), batch.data<double>(Z), groundMask, nearestPointIds,
-        status, hag);
+    hagNnKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        batch.size(), batch.data<double>(X), batch.data<double>(Y),
+        batch.data<double>(Z), groundMask, nearestPointIds, squaredDistances,
+        status, neighbors, groundCount, maximumDistanceSquared,
+        allowExtrapolation, minimumX, minimumY, maximumX, maximumY, hag);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

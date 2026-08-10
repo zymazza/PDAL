@@ -9,13 +9,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, D0094 checkpoint. Nothing from this branch
+- Branch: `p3-skewness-resident`, D0095 checkpoint. Nothing from this branch
   has been merged; the repository should be clean at this stopping point.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0094 RasterGrid/PMF/HAG slices and their records are committed.
-- Suites at the checkpoint: physical SM-89 CUDA Release passes 618 tests plus
-  nine documented skips in 627 registrations; Host ASan/UBSan passes 421 tests
-  plus one opt-in corpus skip in 422 registrations. The SMRF, PMF, CSF, ELM,
+- Suites at the checkpoint: physical SM-89 CUDA Release passes 634 tests plus
+  nine documented skips in 643 registrations; Host ASan/UBSan passes 428 tests
+  plus one opt-in corpus skip in 429 registrations. The SMRF, PMF, CSF, ELM,
   skewness-balancing, and HAG host/CUDA process matrices are exact. Device-source,
   full-device, host-tiled, bounded, primitive ambiguity-rejection, and adjacent
   PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
@@ -210,9 +210,10 @@ entry.
   symmetric-scope B0031 v4 measures 3.296628 ms pinned PDAL versus 3.170328 ms
   resident PDG (1.039838x) for the exact 65x65 pair; the earlier 4.590078x,
   1.056201x, and candidate-comparison-inclusive 1.016953x measurements are
-  superseded. Different
-  returns/cell frames, non-PMF consumers, semantic raster reuse, cross-kind
-  Grid/cloth composition, and automatic placement remain rejected.
+  superseded. Different returns/cell frames, non-PMF Grid consumers, semantic
+  raster reuse, cross-kind Grid/cloth composition, and automatic placement
+  remain rejected. Grid-to-non-Grid consumers may compose only through the
+  explicit D0095 spill/upload boundary; they never share the PMF product.
 - **D0094 — exact count-one HAG.** `filters.hag_nn,count=1` now consumes a
   planner-owned masked 2D kNN index on finite binary64 XY. Both UniformGrid and
   MortonBvh retain an extra candidate to prove unique nearest-ground results;
@@ -226,6 +227,20 @@ entry.
   fixture, but ordinary data can trip the fallback, so no automatic model is
   admitted. `hag_dem`, `hag_delaunay`, and count-greater-than-one native
   interpolation remain open.
+- **D0095 — exact count-two HAG.** `filters.hag_nn,count=2` retains the same
+  planner-owned masked 2D index while preserving pinned ordered
+  inverse-squared-distance arithmetic, strict maximum-distance comparison,
+  inclusive no-extrapolation bounds, and same-XY behavior. A third candidate
+  proves the selected pair; ties/incomplete searches, nonfinite Z, and the
+  historical one-ground NaN path repair through pinned upstream before
+  publication. PMF -> HAG2 -> PMF now uses three product regions and six
+  explicit spill/upload boundaries, with a physical exact differential, two
+  grid builds, and one 2D index build. Same-kind DAG siblings still group;
+  branched selected boundaries fail closed. The 32-case host/24-case CUDA
+  matrices, five repeated CUDA runs, full aggregates, and all four Compute
+  Sanitizer tools are clean. B0033 is exact at 1.493330x on its controlled
+  1,000,002-point fixture. Counts three and greater and the other HAG stages
+  remain upstream-owned.
 
 ## Rules that bite
 
@@ -342,7 +357,7 @@ PMF pair while rebuilding two exact raster generations. Its final
 symmetric-scope pair is exact at 1.039838x pinned PDAL. The exact device proof
 still scans every compact source per target and has no worst-case subquadratic
 bound. The accepted bridge is allocation reuse only; no general scalability,
-semantic surface reuse, or cross-kind composition claim follows.
+semantic surface reuse, or cross-kind product-reuse claim follows.
 
 The skewness lane is separate from those Grid regions: it uses CUDA only for
 the exact permutation of comparator-unique binary64 Z, then returns to the
@@ -354,15 +369,18 @@ there is no resident product or automatic model.
 
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
 post-P1.5 roadmap items, radiusassign, label_duplicates, and the bounded first
-SMRF, PMF, serial-oracle CSF, ELM, skewness-balancing, and count-one HAG lanes
-are closed. The
+SMRF, PMF, serial-oracle CSF, ELM, skewness-balancing, and count-one/two HAG
+lanes are closed. The
 first PMF core/halo/seam/mosaic product and a controlled exact occupancy fill
 are now proved. Fitting PMF frames now also build and prove their complete
 raster on device with zero raster transfers, and compatible adjacent PMF stages
 reuse one planner product/device allocation while rebuilding exact stage-local
-rasters. The next P3 vertical slice is the remaining HAG family
-(`filters.hag_dem`/`filters.hag_delaunay`), followed by raster and overlay
-stages; semantic Grid/cloth reuse remains separate future work.
+rasters. Cross-kind Grid/neighborhood chains use explicit spill/upload
+boundaries and never carry either semantic product across the boundary. The
+next P3 vertical slice is the remaining HAG family (`filters.hag_dem` or
+`filters.hag_delaunay`; take the smaller exact envelope first), followed by
+raster and overlay stages; semantic Grid/cloth reuse remains separate future
+work.
 D0092's exact proof remains proportional to target cells times populated cells;
 do not generalize the controlled B0030/B0031 results to pathological frames,
 semantic surface reuse, or cross-kind stages.

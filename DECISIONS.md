@@ -4556,3 +4556,76 @@ their historical text.
   `filters.hag_dem`, `filters.hag_delaunay`, count-greater-than-one native
   interpolation, automatic placement, the remaining P3 catalog, and the phase
   exit remain open.
+
+## D0095 — Extend exact shared-index HAG interpolation to count two
+
+- Date: 2026-08-10
+- Status: accepted as an exact, data-dependent `filters.hag_nn,count=2`
+  CUDA/resident slice; rejected as an automatic placement model,
+  `count >= 3` admission, complete HAG family, or P3 exit.
+- Context: D0094 proved a masked, planner-owned 2D query for a unique nearest
+  ground point. The pinned count-two branch additionally observes ordered
+  inverse-squared-distance interpolation, a strict squared-distance cutoff,
+  inclusive ground bounds when extrapolation is disabled, and historical
+  behavior when fewer ground references exist than requested. Proving only the
+  first two candidates is insufficient because an equal-distance third
+  candidate can change nanoflann's selected pair.
+- Decision: admit exactly counts one and two. The planner requests the public
+  count from the shared 2D index and resident preflight budgets two ids and two
+  binary64 squared distances for count two, for 27 bytes of per-point scratch
+  including the source, ground, and status bytes. The masked gather retains the
+  existing extra candidate and rejects both internal and selected/unselected
+  boundary ties, as well as incomplete bounded-grid searches, before HAG
+  publication. It uses the common `(distance, source id)` device ordering on
+  both UniformGrid and MortonBvh.
+- Decision: the count-two projection preserves the pinned operation sequence:
+  ordered `1 / distance_squared` weights, separate multiply/add accumulation,
+  division, and final subtraction, all under the exact CUDA translation-unit
+  flags. `max_distance` is squared on the host as upstream does and comparison
+  remains strictly greater than; no-extrapolation bounds remain inclusive.
+  Same-XY queries take the nearest ground Z. Ground rows receive positive zero.
+- Decision: finite XY remains mandatory for both counts and finite Z is
+  mandatory for count two. Count two with only one ground reference executes
+  the pinned host filter because its requested two-wide KD2Index result
+  produces the historical NaN outcome; the compact masked query must not
+  replace it with nearest subtraction. Nonfinite Z, insufficient ground, ties,
+  and incomplete searches have positive fallback-proof switches. A
+  nonterminal host repair retains the count-sized 2D resident product and
+  republishes the exact HAG column for an adjacent point-program bridge.
+  `count >= 3` remains upstream-owned.
+- Evidence: the expanded 32-case host and 24-case physical CUDA process
+  matrices cover both counts, forced index backends, interpolation and option
+  boundaries, same XY, strict maximum-distance equality, inclusive ground
+  bounds, one-ground and nonfinite-Z repair, internal and second/third boundary
+  ties, grid incompleteness, `count=3` host selection, malformed inputs, and
+  diagnostics. Units cover planner/hybrid/resident metadata, both terminal
+  lifecycles, exact upstream values, and native plus repaired count-two HAG to
+  assignment bridges. Grid and non-Grid resident products now receive distinct
+  regions with explicit spill/upload boundaries: the planner accounts all six
+  boundaries in PMF -> HAG2 -> PMF, the rewrite preserves their order, and a
+  physical differential executes all three regions with two grid builds and
+  one 2D index build. Same-kind DAG siblings continue to share their product,
+  while a selected multi-consumer boundary fails closed. SMRF, PMF, CSF, and
+  ELM to point-program rewrite tests lock the general cross-product boundary
+  rule without claiming semantic product reuse. The 429-registration Host
+  ASan/UBSan aggregate passes with one optional-corpus skip; the 643-test
+  physical CUDA aggregate records 634 passes and the nine documented
+  corpus/placement skips.
+  Focused memcheck, initcheck, racecheck, and synccheck are clean across the 12
+  count-two, masked-index, bridge, and mixed-PMF tests.
+- Evidence: B0033 measures an equivalent complete process on a deterministic
+  1,000,002-point two-neighbor fixture. Pinned PDAL measures 0.925865468 s
+  median and forced exact PDG 0.620000696 s, or 1.493330x, with byte-identical
+  output. The 18-launch Nsight report identifies the masked two-neighbor
+  `knnGatherKernel` as the limiter at 2.15 ms, 74.55% compute throughput,
+  51.44% memory throughput, and 48.30% achieved occupancy. The exact HAG
+  projection takes 49.15 microseconds and is memory-bound.
+- Consequences: the bounded HAG-NN interpolation branch now composes through
+  count two without weakening the oracle contract. Grid-to-non-Grid resident
+  products compose only through explicit materialization boundaries; the
+  RasterGrid or neighborhood product itself never crosses that boundary.
+  Incompatible Grid-to-Grid chains remain rewrite-time fail-closed unless they
+  satisfy the separately proved adjacent-PMF contract from D0093.
+  Data-dependent repair still prevents an automatic model. Counts three and
+  greater, `filters.hag_dem`, `filters.hag_delaunay`, the remaining P3 catalog,
+  and the phase exit remain open.

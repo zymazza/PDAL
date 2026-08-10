@@ -1590,6 +1590,43 @@ projection is 15.94 microseconds and memory-bound. Data-dependent ties and a
 failed required-CUDA trial on ordinary corpus data preclude an automatic model;
 the broader `hag_dem`/`hag_delaunay` family remains open.
 
+D0095 extends the same exact HAG contract to `count=2`. The process matrix has
+32 host cases and a 24-case physical CUDA subset. In addition to D0094's
+count-one coverage, it exercises ordered two-ground interpolation,
+`allow_extrapolation=false`, strict `max_distance` equality, inclusive BOX2D
+edges, same-XY selection, negative and excluding distance values, internal and
+second/third-candidate boundary ties on both index backends, a one-shell
+incomplete grid search, nonfinite Z, one ground reference, and `count=3` host
+selection. Explicit proof switches make the insufficient-ground, nonfinite-Z,
+tie, and incomplete repair cases fail if they silently take another path.
+
+Resident tests execute both count-one and count-two terminal regions. Count
+two must also publish through an adjacent assignment bridge after both a native
+result and the pinned one-ground host repair; the bridge compares the retained
+HAG column exactly and must not treat the stage as an XYZ mutation. Preflight
+accounts for two ids and two squared distances per point, or 27 bytes per row
+including the source, ground, and status bytes.
+
+Cross-product residency is tested separately from same-product reuse. The
+planner test for PMF -> HAG2 -> PMF requires three distinct regions and all six
+upload/spill boundaries, including their dimensions, byte costs, and release
+liveness. Rewrite coverage fixes the exact 11-entry marker/stage sequence. A
+physical upstream-versus-resident differential executes every boundary and
+requires three region begins/ends, two RasterGrid builds, one masked 2D index
+build, and exact Classification/HAG output. Grid and non-Grid sibling DAGs
+retain same-kind grouping but must fail closed when the selected boundary has
+multiple consumers. SMRF, PMF, CSF, and ELM -> point-program rewrite tests
+also require two regions and an explicit spill/upload pair; this is a point
+batch transfer contract, not permission to reuse a semantic Grid product.
+
+B0033 is again a positive forced, data-dependent gate. Its deterministic
+1,000,002-point count-two fixture measures the exact complete pipeline at
+1.493330x pinned PDAL. The matching 18-launch profile identifies the masked
+two-neighbor gather as the limiter at 2.15 ms, 74.55% compute throughput and
+48.30% achieved occupancy; the 49.15-microsecond HAG projection is
+memory-bound. No automatic model, `count >= 3`, or broader HAG-family claim
+follows.
+
 This is not the P3 mosaic gate. Before SMRF, PMF, ELM, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,
 compare each tile alone and the owner-only mosaic against the global oracle,

@@ -1239,7 +1239,8 @@ bool eligibleHagNnStage(const Json& stage)
         return false;
     if (stage.contains("count") &&
         (!isUnsignedInteger(stage.at("count")) ||
-         stage.at("count").get<std::uint64_t>() != 1U))
+         stage.at("count").get<std::uint64_t>() < 1U ||
+         stage.at("count").get<std::uint64_t>() > 2U))
         return false;
     if (stage.contains("max_distance") &&
         (!stage.at("max_distance").is_number() ||
@@ -1271,7 +1272,9 @@ std::uint32_t neighborhoodRequest(const Json& stage)
 {
     const std::string type = stage.at("type").get<std::string>();
     if (type == "filters.hag_nn")
-        return 1U;
+        return static_cast<std::uint32_t>(
+            stage.contains("count") ? stage.at("count").get<std::uint64_t>()
+                                    : 1U);
     if (type == "filters.nndistance")
     {
         const std::uint64_t neighbors =

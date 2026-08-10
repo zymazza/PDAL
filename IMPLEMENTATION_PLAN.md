@@ -883,9 +883,16 @@ placement remain rejected. D0094/B0032 add the first HAG slice: exact
 proofs, tie/incomplete host repair, nonfinite fallback, adjacent point-column
 composition, and explicit 2D↔3D index rebuilds. Its controlled 1,000,002-point
 unique-nearest pipeline is exact at 1.512959x pinned PDAL, but the envelope is
-data-dependent and retains host-default placement. Count-greater-than-one
-native interpolation, `hag_dem`, `hag_delaunay`, the remaining raster/overlay
-catalog, and the rest of this phase are next.
+data-dependent and retains host-default placement. D0095/B0033 extend that
+exact shared-index lane to `count=2`, including ordered inverse-squared-distance
+interpolation, strict distance/bounds semantics, positive proofs for historical
+one-ground and nonfinite-Z host repair, candidate-boundary tie/incomplete
+repair, and adjacent resident bridges. Its controlled 1,000,002-point pipeline
+is exact at 1.493330x pinned PDAL. Cross-kind PMF -> HAG2 -> PMF composition
+uses three product regions and six explicit materialization boundaries; it
+does not retain a RasterGrid across the HAG region. `count >= 3`, `hag_dem`,
+`hag_delaunay`, the remaining raster/overlay catalog, and the rest of this
+phase are next.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.

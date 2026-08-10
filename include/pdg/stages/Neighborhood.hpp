@@ -49,10 +49,10 @@ struct NnDistanceProgram
     KnnDistanceMode mode = KnnDistanceMode::Kth;
 };
 
-// The first exact filters.hag_nn lane is deliberately the count=1 contract.
-// max_distance and allow_extrapolation remain represented because they are
-// observable public options, although upstream's one-neighbor branch ignores
-// both after the nearest ground point has been selected.
+// The bounded exact filters.hag_nn lane supports one or two ground neighbors.
+// The one-neighbor branch ignores max_distance and allow_extrapolation, as the
+// pinned implementation does. The two-neighbor branch preserves the original
+// ordered inverse-squared-distance interpolation and ground-bounds check.
 struct HagNnProgram
 {
     std::uint32_t count = 1U;
@@ -163,12 +163,17 @@ void projectCovarianceFeatureColumns(PointBatch& batch,
                                      std::uint8_t* status,
                                      const CovarianceFeaturesProgram& program);
 
-// Projects the count=1 filters.hag_nn result from one masked, planner-owned
-// 2D nearest-ground query. Ground rows become +0.0; exact non-ground rows use
-// one explicitly rounded binary64 subtraction from their selected ground Z.
-void projectHagNnNearestColumn(PointBatch& batch,
-                               const std::uint8_t* groundMask,
-                               const std::uint32_t* nearestPointIds,
-                               const std::uint8_t* status);
+// Projects the bounded filters.hag_nn result from one masked, planner-owned 2D
+// nearest-ground query. Ground rows become +0.0. Count one uses one explicitly
+// rounded binary64 subtraction; count two preserves the pinned interpolation
+// order. Non-exact rows retain their prior output for whole-stage host repair.
+void projectHagNnColumn(PointBatch& batch, const std::uint8_t* groundMask,
+                        const std::uint32_t* nearestPointIds,
+                        const double* squaredDistances,
+                        const std::uint8_t* status, std::uint32_t neighbors,
+                        std::uint32_t groundCount,
+                        double maximumDistanceSquared, bool allowExtrapolation,
+                        double minimumX, double minimumY, double maximumX,
+                        double maximumY);
 
 } // namespace pdg

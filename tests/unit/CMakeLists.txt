@@ -66,6 +66,7 @@ if(PDG_ENABLE_CUDA)
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgEstimateRankFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgHagNnFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgResidentBoundaryFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNNDistanceFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgOptimalNeighborhoodFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborClassifierFilter.cpp

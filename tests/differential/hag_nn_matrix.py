@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact process matrix for the bounded filters.hag_nn count-one lane."""
+"""Exact process matrix for the bounded filters.hag_nn count-one/two lanes."""
 
 from __future__ import annotations
 
@@ -55,13 +55,50 @@ CASES = (
          {"type": "filters.hag_nn"}, cuda=False, verbose=True),
     Case("nonfinite-xy-host-fallback", "nonfinite-xy",
          {"type": "filters.hag_nn"}, cuda=False),
-    Case("count-two-host-fallback", "interpolation", {
+    Case("count-two-interpolation", "interpolation", {
         "type": "filters.hag_nn", "count": 2, "max_distance": 100.0,
         "allow_extrapolation": True,
-    }, hybrid=False, cuda=False),
+    }),
     Case("count-two-no-extrapolation", "outside", {
         "type": "filters.hag_nn", "count": 2,
         "allow_extrapolation": False,
+    }),
+    Case("count-two-one-ground", "one-ground", {
+        "type": "filters.hag_nn", "count": 2,
+    }, cuda_required=False, proof="insufficient"),
+    Case("count-two-same-xy", "same-xy", {
+        "type": "filters.hag_nn", "count": 2,
+    }),
+    Case("count-two-max-distance-none", "interpolation", {
+        "type": "filters.hag_nn", "count": 2, "max_distance": 0.5,
+    }),
+    Case("count-two-negative-max-distance", "interpolation", {
+        "type": "filters.hag_nn", "count": 2, "max_distance": -2.0,
+    }),
+    Case("count-two-max-distance-equality", "max-boundary", {
+        "type": "filters.hag_nn", "count": 2, "max_distance": 2.0,
+    }),
+    Case("count-two-inclusive-ground-bounds", "bounds-edge", {
+        "type": "filters.hag_nn", "count": 2,
+        "allow_extrapolation": False,
+    }),
+    Case("count-two-nonfinite-z-host-repair", "nonfinite-z", {
+        "type": "filters.hag_nn", "count": 2,
+    }, cuda_required=False, proof="nonfinite-z"),
+    Case("count-two-tie-host-repair", "tie", {
+        "type": "filters.hag_nn", "count": 2,
+    }, cuda_required=False, proof="tie"),
+    Case("count-two-boundary-tie-uniform-grid", "boundary-tie", {
+        "type": "filters.hag_nn", "count": 2,
+    }, backend="grid", cuda_required=False, proof="tie"),
+    Case("count-two-boundary-tie-morton-bvh", "boundary-tie", {
+        "type": "filters.hag_nn", "count": 2,
+    }, backend="bvh", cuda_required=False, proof="tie"),
+    Case("count-two-incomplete-grid", "incomplete-two", {
+        "type": "filters.hag_nn", "count": 2,
+    }, backend="grid", cuda_required=False, proof="incomplete"),
+    Case("count-three-host-fallback", "interpolation", {
+        "type": "filters.hag_nn", "count": 3,
     }, hybrid=False, cuda=False),
     Case("where-fallback", "unique", {
         "type": "filters.hag_nn", "where": "Classification != 2",
@@ -109,6 +146,21 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
     if kind == "tie":
         return [(0.0, 0.0, 10.0, 2), (2.0, 0.0, 20.0, 2),
                 (1.0, 0.0, 100.0, 1)]
+    if kind == "boundary-tie":
+        return [(0.0, 0.0, 10.0, 2), (-1.0, 0.0, 20.0, 2),
+                (3.0, 0.0, 30.0, 2), (1.0, 0.0, 100.0, 1)]
+    if kind == "incomplete-two":
+        return [(0.0, 0.0, 20.0, 1), (5001.0, 0.0, 10.0, 2),
+                (5002.0, 0.0, 11.0, 2)]
+    if kind == "max-boundary":
+        return [(0.0, 0.0, 10.0, 2), (5.0, 0.0, 30.0, 2),
+                (2.0, 0.0, 100.0, 1)]
+    if kind == "bounds-edge":
+        return [(0.0, 0.0, 10.0, 2), (5.0, 4.0, 30.0, 2),
+                (0.0, 2.0, 100.0, 1)]
+    if kind == "nonfinite-z":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
+                (1.0, 0.0, float("nan"), 1)]
     if kind == "no-ground":
         return [(0.0, 0.0, 10.0, 1), (1.0, 0.0, 17.0, 1)]
     if kind == "nonfinite-xy":
@@ -197,6 +249,23 @@ def main() -> int:
                 environment["PDG_REQUIRE_HAG_NN_TIE_FALLBACK"] = "1"
             else:
                 environment.pop("PDG_REQUIRE_HAG_NN_TIE_FALLBACK", None)
+            if case.proof == "incomplete":
+                environment["PDG_KNN_DEVICE_SHELL_BUDGET"] = "1"
+                environment["PDG_REQUIRE_HAG_NN_HOST_FALLBACK"] = "1"
+            else:
+                environment.pop("PDG_KNN_DEVICE_SHELL_BUDGET", None)
+                environment.pop("PDG_REQUIRE_HAG_NN_HOST_FALLBACK", None)
+            if case.proof == "insufficient":
+                environment[
+                    "PDG_REQUIRE_HAG_NN_INSUFFICIENT_GROUND_FALLBACK"
+                ] = "1"
+            else:
+                environment.pop(
+                    "PDG_REQUIRE_HAG_NN_INSUFFICIENT_GROUND_FALLBACK", None)
+            if case.proof == "nonfinite-z":
+                environment["PDG_REQUIRE_HAG_NN_NONFINITE_Z_FALLBACK"] = "1"
+            else:
+                environment.pop("PDG_REQUIRE_HAG_NN_NONFINITE_Z_FALLBACK", None)
 
             command = [
                 sys.executable, str(args.differential.resolve()),
