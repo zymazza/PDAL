@@ -468,10 +468,11 @@ evidence in this order:
    terrain-to-feature sharing hypothesis, while B0038 finds exact host closure
    repair—not the resident endpoint—as the largest measured LOF cost;
 2. prototype planner-owned selective device repair for measured
-   ambiguous/incomplete neighborhood closures, retaining exact host repair
-   unless complete-process evidence is positive;
-3. fuse resident reader/writer endpoints and remove measured host attach,
-   packing, and publication boundaries after larger repair cliffs;
+   ambiguous/incomplete neighborhood closures; B0039 rejects the current
+   grid's tie order, so retain exact host repair and defer a new index until it
+   is planner-owned and reusable;
+3. prototype a direct resident LAS endpoint and remove measured host attach,
+   packing, publication, and I/O work without changing repair semantics;
 4. fold lightweight point operations into surrounding resident producers and
    consumers;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only

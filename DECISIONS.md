@@ -5010,3 +5010,43 @@ their historical text.
   execution; host execution reports null. B0038 adds no new speed claim,
   calibration, performance qualification, or automatic selector. New stage
   ports remain paused.
+
+## D0102 — Reject the current spatial-index order for exact LOF tie repair
+
+- Date: 2026-08-10
+- Status: accepted; closes the B0039 selective-repair prototype and advances
+  the measured endpoint surface. It changes no product code or selector.
+- Context: B0038 attributes 2.340 seconds of its 4.410-second instrumented
+  resident LOF wall to compatibility repair. Before designing another index,
+  B0039 asks the cheaper question: can the planner-owned grid's retained
+  `(distance, point-id)` order already substitute for pinned PDAL's KD3 order
+  on the 12,716 tie rows and one incomplete row?
+- Evidence: a temporary, fully reverted diagnostic branch serialized all three
+  LOF columns with `extra_dims=all`. Pinned host execution took 36.929 seconds;
+  the ordinary exact hybrid took 3.871 seconds and produced the identical
+  240,001,005-byte SHA-256
+  `4da3a755583ab3bb9565c7fa307ca9c2998b608da97bc2021435edc61ea390f8`.
+  Leaving tie rows on their device values while retaining host repair for the
+  one incomplete row took 3.764 seconds but produced SHA-256
+  `86047ab8de6a69661b878bd5ed4d5e42547c5391cf3f6a415be0fe44f3fa0904`.
+  The first differing byte is LAS offset 2,427,997 (zero-based): record 40,449,
+  byte 52, the first byte of `LocalOutlierFactor`. Pinned KD3 writes
+  0.9805045741137234 (`ff b2 ec 20 4b 60 ef 3f`); device tie order writes
+  0.9805045741137232 (`fd b2 ec 20 4b 60 ef 3f`).
+- Ceiling: suppressing all repair took 2.061 seconds but produced a third,
+  non-exact SHA-256
+  `ec60c1f09b5415bf2c4381cb82e649b50448b434706706ab5847e86b203b31f7`.
+  A standard-dimension writer happened to hide both differences because the
+  downstream assign threshold did not flip; that artifact is explicitly not
+  an exactness proof for the LOF stage.
+- Decision: the current grid/BVH order is not an exact selective repair
+  backend. Retain the upstream KD3 host repair and do not add a private LOF
+  index. A device repair may be reconsidered only as a planner-owned,
+  cross-family product that reproduces upstream KD3 construction and tie order
+  and first passes this all-column fixture.
+- Next task: B0040 prototypes a direct resident LAS endpoint around the
+  existing exact `LOF -> assign` region. It targets the measured secondary
+  PointView/boundary/I/O surface without weakening repair semantics.
+- Consequences: the 2.061-second number is a non-exact ceiling, not a speed
+  claim. B0039 is a dirty-snapshot, no-warmup semantic rejection and creates no
+  performance qualification, calibration, or automatic selection.

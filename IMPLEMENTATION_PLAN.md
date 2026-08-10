@@ -67,8 +67,11 @@ The measured priority order is:
    incomplete row expand to a 40,982-row exact closure. The resulting full
    host KD3 build, ordered recomputation, and full-column device refresh consume
    2.340 seconds, versus about 0.145 seconds for all profiled device kernels.
-   Prototype selective device repair cheaply and retain host repair unless the
-   device proof remains exact and materially lowers complete-process wall.
+   B0039 rejects the current grid's `(distance, point-id)` order as a repair
+   backend: its all-column LOF artifact differs from pinned KD3 order beginning
+   at point 40,449's `LocalOutlierFactor`. Retain host repair. Revisit a device
+   repair only as a reusable planner-owned upstream-order index, not a private
+   LOF structure.
 3. **Fuse resident endpoints and remove host attach/I/O boundaries after the
    dominant repair cost.** B0038 measures upload packing, spill wait, and spill
    publication at 0.232 seconds total; an I/O-only pinned-PDAL control takes
@@ -102,15 +105,15 @@ The measured priority order is:
    implementations may remain force-only and must not be presented as a
    speedup or automatically selected.
 
-The single next smallest task is B0039, a cheap selective-repair viability
-prototype for exact resident LOF. Reuse planner-owned spatial-index data and
-submit only the B0038 ambiguous/incomplete closure to a bounded device repair;
-do not build a private index or replace the pinned host repair until ordered
-kth-neighbor and tie semantics are proven. Compare its build, repair, refresh,
-and complete-process wall against B0038's 2.340-second repair and 4.410-second
-instrumented candidate. Stop and record a deferral if the prototype is not
-materially better. B0039 changes no automatic selector and starts no new stage
-port.
+The single next smallest task is B0040, a bounded direct resident LAS endpoint
+prototype around the exact shared-index `LOF -> assign` region. B0038 measures
+0.232 seconds in upload packing, spill wait, and publication plus about 1.10
+seconds in the pinned LAS I/O-only control; B0039 has deferred the larger repair
+surface because the current index cannot reproduce pinned tie order. Reuse the
+existing direct endpoint machinery, retain the authoritative host repair, and
+measure the complete 4M pipeline before adding a placement model. Stop if the
+prototype cannot remove material PointView/transfer/I/O work. B0040 changes no
+automatic selector and starts no new stage port.
 
 ## Execution status — 2026-08-09
 

@@ -314,14 +314,21 @@ one incomplete row, and refreshing the retained device columns. Upload pack,
 spill wait, and publication total 0.232 seconds; all profiled device kernels
 total about 0.145 seconds. The endpoint hypothesis is therefore secondary.
 
-The single next task is B0039: cheaply prototype selective exact LOF repair on
-device using planner-owned spatial-index data. Submit only the repair closure,
-preserve ordered kth-neighbor and tie semantics, and compare the combined
-index/repair/refresh and complete-process walls against B0038. Do not build a
-private index, change automatic selection, run a calibration ladder, or begin
-another stage port. If exact selective repair cannot materially beat the
-2.340-second host path, record the deferral and move to the next measured
-surface.
+B0039 is also complete as a negative semantic gate. With all LOF columns
+serialized, the ordinary exact hybrid output matches pinned PDAL, but retaining
+the current device values for tie-affected rows first differs at point 40,449's
+`LocalOutlierFactor` (0.9805045741137234 upstream versus
+0.9805045741137232). Skipping repair gives a 2.061-second ceiling but also
+differs. The current `(distance, point-id)` grid cannot replace pinned KD3 tie
+order, and a private LOF index is forbidden. Exact host repair remains.
+
+The single next task is B0040: build a bounded direct resident LAS endpoint
+prototype around the existing exact `LOF -> assign` shared-index region. Reuse
+the direct endpoint machinery, preserve host repair and full oracle bytes, and
+measure the complete 4M pipeline. Do not add a placement model or automatic
+selection unless the prototype materially removes the measured 0.232-second
+resident boundary plus useful reader/writer work. Do not begin another stage
+port.
 
 ## Rules that bite
 
@@ -469,8 +476,10 @@ implemented stage as functionally supported, GPU-native,
 performance-qualified, and automatically selected, treating “unmeasured” as a
 required explicit result. D0100/B0037 rejected the first cross-kind terrain
 sharing hypothesis because its sparse masked HAG traversal, not its boundary,
-dominates. Run the bounded B0038 resident LOF endpoint/attach gate next and
-only prototype endpoint fusion if its measured non-kernel budget is material.
+dominates. D0101/B0038 then names exact LOF host repair as the resident
+limiter, and D0102/B0039 proves that the current device tie order cannot replace
+pinned KD3 repair. Run the bounded B0040 direct resident LAS endpoint prototype
+next; preserve host repair and proceed only if complete-process wall improves.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

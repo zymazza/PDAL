@@ -2785,3 +2785,58 @@ finale; the clean one-shot confirms the positive lane but is not a new
 performance qualification or speed claim. The measured first target is
 selective planner-owned device repair, not endpoint fusion. B0038 changes no
 calibration or automatic selector (D0101).
+
+## B0039 — LOF selective device-repair semantic gate
+
+- Recorded: 2026-08-10 17:21:49 UTC.
+- Source state: temporary diagnostic edits based on clean
+  `f80c6f09b`; every experimental branch was reverted with `apply_patch` and
+  the stable `pdg-engine` rebuilt afterward. Pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. These one-shot dirty-snapshot
+  timings are prototype evidence only.
+- Machine/build/input: the same RTX 4090, Release exact-mode build, and
+  hash-pinned 4,000,000-point ALS prefix as B0038. Immediate preflight reported
+  34.2 GB `MemAvailable`, zero swap use, and 24,109 MiB free VRAM.
+- Question: can LOF keep the current planner-owned device values for
+  tie-affected rows, repairing only incomplete rows, without changing pinned
+  output? A second branch suppresses all repair to bound the maximum possible
+  wall reduction. Neither branch adds an index or changes the production path.
+- Protocol: zero warmups, one wall sample per branch, warm page cache, frozen
+  epoch 1700000000. The all-column pipeline is LAS reader ->
+  `filters.lof,minpts=10` -> conditional assign -> LAS writer with
+  `extra_dims=all`. Pinned host execution is obtained by the fail-closed
+  `resident` command; exact and experimental device executions force the
+  existing hybrid CUDA wrapper. The three materialized pipeline SHA-256 values
+  are `0bbbfa7241d4408590d674ccc90ca112b7b6e5e7f2abd29f4968944fb50a0e79`,
+  `26d75378bd16218a0ab0c02330f38669fd638ecd9add34415bd8129ad0f6c669`,
+  and `6782686ba12e6d56d5d1a8a5d1754ea493cb6abb4c4e2b4586f2f75808192c42`.
+
+| Execution | Wall | Output SHA-256 | Exact |
+| --- | ---: | --- | --- |
+| Pinned host | 36.929 s | `4da3a755...390f8` | Reference |
+| Ordinary exact hybrid | 3.871 s | `4da3a755...390f8` | Yes |
+| Device tie order, one incomplete host repair | 3.764 s | `86047ab8...0904` | No |
+| No host repair | 2.061 s | `ec60c1f0...31f7` | No |
+
+Every output is 240,001,005 bytes. The ordinary exact hybrid is byte-identical
+to pinned host execution. The device-tie branch first differs at zero-based LAS
+offset 2,427,997: `(2,427,997 - 1,005) / 60` selects record 40,449 and remainder
+52, the first byte of the `LocalOutlierFactor` extra dimension. Pinned KD3
+writes 0.9805045741137234 with little-endian bytes
+`ff b2 ec 20 4b 60 ef 3f`; current device tie order writes
+0.9805045741137232 with bytes `fd b2 ec 20 4b 60 ef 3f`.
+
+The ordinary writer that omits extra dimensions produces the same
+`e68b4dde...ea42` artifact for both experiments because the conditional assign
+does not cross its threshold. That is pipeline-output equivalence for this
+consumer only, not LOF-stage exactness. In that standard-output probe, device
+ties leave one repair row and still spend 2.129805071 seconds building the
+full KD3 tree; suppressing repair eliminates 96,000,000 H2D refresh bytes and
+cuts wall from 4.098 to 2.033 seconds. The raw stats SHA-256 values are
+`80d849341fdfc9fab9e8508d1ad46cf13284e5a9ce40a086de9dc9db74893ba9`
+and `bc45a139e991ee695cff63260314aa3c218ce060c7dca4d384d8c1eb3612330c`.
+
+Classification: negative exactness gate. The 2.061-second no-repair result is
+a ceiling, not a valid candidate or speed claim. The existing host repair
+remains authoritative; current grid/BVH ordering cannot become selective
+device repair, and no private LOF index is admitted (D0102).
