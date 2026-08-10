@@ -263,6 +263,8 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
     assert resident_work[
         "fits_within_resident_wrapper_interval"] is True, resident_work
     for name in (
+            "resident_product_setup",
+            "direct_las_coordinate_hydration",
             "index_configuration",
             "index_build",
             "neighborhood_query_projection",
@@ -272,6 +274,7 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
             "resident_wrapper_index_filter_total"):
         assert resident_work[name] >= 0.0, resident_work
     for name in (
+            "resident_product_setup",
             "index_configuration",
             "index_build",
             "neighborhood_query_projection",
@@ -279,6 +282,8 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
         assert resident_work[name] > 0.0, resident_work
     profiled = sum(
         resident_work[name] for name in (
+            "resident_product_setup",
+            "direct_las_coordinate_hydration",
             "index_configuration",
             "index_build",
             "neighborhood_query_projection",
@@ -296,6 +301,12 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
         resident_work["resident_wrapper_index_filter_total"] -
         resident_work["profiled_subphases_total"] -
         resident_work["resident_wrapper_unattributed"]) < 1e-9, resident_work
+    if expect_nndistance:
+        assert resident_work["direct_las_coordinate_hydration"] > 0.0, (
+            resident_work)
+    else:
+        assert resident_work["direct_las_coordinate_hydration"] == 0.0, (
+            resident_work)
 
     index_config = execution["index_configuration_breakdown_seconds"]
     assert index_config[

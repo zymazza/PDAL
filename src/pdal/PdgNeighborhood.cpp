@@ -242,7 +242,13 @@ public:
 
     ~ResidentManagerDetailTimer()
     {
+        finish();
+    }
+
+    void finish() noexcept
+    {
         accumulatePhaseSeconds(m_accumulator, m_started);
+        m_accumulator = nullptr;
     }
 
     ResidentManagerDetailTimer(const ResidentManagerDetailTimer&) = delete;
@@ -970,6 +976,8 @@ std::shared_ptr<ResidentNeighborhood>
 makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
                          std::uint32_t neighbors, double radius = 0.0)
 {
+    ResidentManagerDetailTimer setupTimer(
+        &ResidentManagerDetailSeconds::residentProductSetup);
     auto resident = std::make_shared<ResidentNeighborhood>();
     resident->region = region.id;
     resident->radiusIndex = region.radiusIndex;
@@ -1027,10 +1035,17 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
         resident->host->size(), resident->host->coordinateEncoding(),
         resident->dimensions, *resident->deviceMemory);
     resident->device->setSize(resident->host->size());
+    setupTimer.finish();
     if (!resident->indexRequired)
         return resident;
-    const bool deviceCoordinatesReady =
-        directLasSource && hydrateResidentCoordinatesFromLas(*resident, view);
+    bool deviceCoordinatesReady = false;
+    if (directLasSource)
+    {
+        ResidentManagerDetailTimer hydrationTimer(
+            &ResidentManagerDetailSeconds::directLasCoordinateHydration);
+        deviceCoordinatesReady =
+            hydrateResidentCoordinatesFromLas(*resident, view);
+    }
 
     pdg::UniformGridConfig config;
     {

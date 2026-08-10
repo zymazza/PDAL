@@ -1232,13 +1232,18 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     {
         const pdal::pdg_detail::ResidentManagerDetailSeconds& detail =
             managerPhases->detail;
-        const double profiled = detail.indexConfiguration +
+        const double profiled = detail.residentProductSetup +
+                                detail.directLasCoordinateHydration +
+                                detail.indexConfiguration +
                                 detail.indexBuild +
                                 detail.neighborhoodQueryProjection +
                                 detail.adjacentPointProgramBridge;
         const double unattributed = std::max(
             0.0, managerPhases->residentWrapperIndexFilter - profiled);
         execution["resident_work_breakdown_seconds"] = {
+            {"resident_product_setup", detail.residentProductSetup},
+            {"direct_las_coordinate_hydration",
+             detail.directLasCoordinateHydration},
             {"index_configuration", detail.indexConfiguration},
             {"index_build", detail.indexBuild},
             {"neighborhood_query_projection",
