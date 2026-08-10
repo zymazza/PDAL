@@ -1456,6 +1456,18 @@ int main(int argc, char** argv)
         std::cerr << "pdg: required direct LAS no-host-XYZ path was not used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_NND_HOST_PUBLICATION_ELISION"))
+    {
+        std::cerr << "pdg: required direct LAS resident source path was not "
+                     "used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_NND_ASSIGNMENT_COLUMN_REUSE"))
+    {
+        std::cerr << "pdg: required direct LAS resident source path was not "
+                     "used\n";
+        return 124;
+    }
 
     if (tryNativeTranslate(argc, argv))
         return 0;

@@ -389,7 +389,12 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
         "output_publication",
     )
     for name in detail_names:
-        assert nndistance[name] > 0.0, nndistance
+        if name != "output_publication":
+            assert nndistance[name] > 0.0, nndistance
+    if execution.get("nndistance_host_publication_elided") is True:
+        assert nndistance["output_publication"] == 0.0, nndistance
+    else:
+        assert nndistance["output_publication"] > 0.0, nndistance
     assert nndistance["profiled_subphases_total"] >= 0.0, nndistance
     assert nndistance["broad_query_unattributed"] >= 0.0, nndistance
     assert nndistance["broad_query_total"] >= 0.0, nndistance
@@ -1289,6 +1294,10 @@ def main():
                 "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
             direct_environment[
                 "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
+            direct_environment[
+                "PDG_REQUIRE_NND_HOST_PUBLICATION_ELISION"] = "1"
+            direct_environment[
+                "PDG_REQUIRE_NND_ASSIGNMENT_COLUMN_REUSE"] = "1"
             direct_environment["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
             nndistance_direct = run([
                 str(args.pdg), "resident", str(nndistance_direct_pipeline),
@@ -1313,6 +1322,12 @@ def main():
                     nndistance_direct_execution)
             assert nndistance_direct_execution[
                 "direct_las_host_xyz_mirror"] is False, (
+                    nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "nndistance_host_publication_elided"] is True, (
+                    nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "nndistance_assignment_device_column_reuse"] is True, (
                     nndistance_direct_execution)
             assert nndistance_direct_execution["selected_regions"] == [0], (
                 nndistance_direct_execution)
@@ -1366,6 +1381,12 @@ def main():
                 "direct_las_record_summary"] is True, host_repair_execution
             assert host_repair_execution[
                 "direct_las_host_xyz_mirror"] is False, host_repair_execution
+            assert host_repair_execution[
+                "nndistance_host_publication_elided"] is True, (
+                    host_repair_execution)
+            assert host_repair_execution[
+                "nndistance_assignment_device_column_reuse"] is True, (
+                    host_repair_execution)
             host_repair = host_repair_execution["exact_host_repair"]
             assert host_repair["incomplete_rows"] > 0, host_repair
             assert host_repair["repaired_rows"] == host_repair[

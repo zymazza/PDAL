@@ -129,6 +129,22 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-nnd-host-publication-elision",
+        action="store_true",
+        help=(
+            "fail unless the direct NND-to-assignment envelope skips the "
+            "unobservable host NNDistance publication"
+        ),
+    )
+    parser.add_argument(
+        "--require-nnd-assignment-column-reuse",
+        action="store_true",
+        help=(
+            "fail unless the adjacent resident assignment consumes the "
+            "device NNDistance column"
+        ),
+    )
+    parser.add_argument(
         "--scheduler-lanes",
         type=int,
         choices=range(2, 7),
@@ -424,6 +440,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY",
         "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
         "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND",
+        "PDG_REQUIRE_NND_HOST_PUBLICATION_ELISION",
+        "PDG_REQUIRE_NND_ASSIGNMENT_COLUMN_REUSE",
     ):
         result.pop(name, None)
     return result
@@ -500,6 +518,8 @@ def validate_resident_stats(stats_path: Path,
                             require_direct_las_resident_source: bool,
                             require_direct_las_record_summary: bool,
                             require_no_direct_las_host_xyz: bool,
+                            require_nnd_host_publication_elision: bool,
+                            require_nnd_assignment_column_reuse: bool,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -567,6 +587,19 @@ def validate_resident_stats(stats_path: Path,
         raise BenchmarkError(
             "direct LAS resident host XYZ mirror was observed"
         )
+    if (require_nnd_host_publication_elision
+            and execution.get(
+                "nndistance_host_publication_elided") is not True):
+        raise BenchmarkError(
+            "required NNDistance host publication elision was not observed"
+        )
+    if (require_nnd_assignment_column_reuse
+            and execution.get(
+                "nndistance_assignment_device_column_reuse") is not True):
+        raise BenchmarkError(
+            "required NNDistance assignment device-column reuse was not "
+            "observed"
+        )
     return {
         "executor": execution.get("executor"),
         "direct_las_output": execution.get("direct_las_output"),
@@ -576,6 +609,10 @@ def validate_resident_stats(stats_path: Path,
             "direct_las_record_summary"),
         "direct_las_host_xyz_mirror": execution.get(
             "direct_las_host_xyz_mirror"),
+        "nndistance_host_publication_elided": execution.get(
+            "nndistance_host_publication_elided"),
+        "nndistance_assignment_device_column_reuse": execution.get(
+            "nndistance_assignment_device_column_reuse"),
         "selected_device_calibration_matches_executor": execution.get(
             "selected_device_calibration_matches_executor"),
         "placement_choice": placement.get("choice"),
@@ -597,6 +634,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_direct_las_resident_source: bool = False,
              require_direct_las_record_summary: bool = False,
              require_no_direct_las_host_xyz: bool = False,
+             require_nnd_host_publication_elision: bool = False,
+             require_nnd_assignment_column_reuse: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -637,6 +676,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
         if require_no_direct_las_host_xyz:
             env["PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
+        if require_nnd_host_publication_elision:
+            env["PDG_REQUIRE_NND_HOST_PUBLICATION_ELISION"] = "1"
+        if require_nnd_assignment_column_reuse:
+            env["PDG_REQUIRE_NND_ASSIGNMENT_COLUMN_REUSE"] = "1"
     invocation = None
     stats_path = None
     target = output_path
@@ -687,6 +730,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_direct_las_resident_source,
             require_direct_las_record_summary,
             require_no_direct_las_host_xyz,
+            require_nnd_host_publication_elision,
+            require_nnd_assignment_column_reuse,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -778,18 +823,22 @@ def validate_paths(args: argparse.Namespace) -> None:
             "default or resident candidate mode"
         )
     if ((args.require_direct_las_record_summary
-         or args.require_no_direct_las_host_xyz)
+         or args.require_no_direct_las_host_xyz
+         or args.require_nnd_host_publication_elision
+         or args.require_nnd_assignment_column_reuse)
             and (args.candidate_mode not in ("default", "resident")
                  or args.pipeline is None)):
         raise BenchmarkError(
-            "direct LAS summary proofs require a pipeline and default or "
+            "direct LAS resident proofs require a pipeline and default or "
             "resident candidate mode"
         )
     if ((args.require_direct_las_record_summary
-         or args.require_no_direct_las_host_xyz)
+         or args.require_no_direct_las_host_xyz
+         or args.require_nnd_host_publication_elision
+         or args.require_nnd_assignment_column_reuse)
             and not args.require_direct_las_resident_source):
         raise BenchmarkError(
-            "direct LAS summary proofs require "
+            "direct LAS resident proofs require "
             "--require-direct-las-resident-source"
         )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
@@ -835,6 +884,7 @@ def main() -> int:
 
         all_runs: list[dict[str, Any]] = []
         expected: tuple[Any, ...] | None = None
+        automatic_resident_proof: dict[str, Any] | None = None
         with tempfile.TemporaryDirectory(
             prefix="pdg-benchmark-", dir=args.work_dir
         ) as temporary:
@@ -865,6 +915,8 @@ def main() -> int:
                             args.require_direct_las_resident_source,
                             args.require_direct_las_record_summary,
                             args.require_no_direct_las_host_xyz,
+                            args.require_nnd_host_publication_elision,
+                            args.require_nnd_assignment_column_reuse,
                         )
                         result.update(
                             {
@@ -883,6 +935,41 @@ def main() -> int:
                             )
                         all_runs.append(result)
                         sequence += 1
+
+            # Default-mode proof flags are fail-closed inside each timed
+            # option-free candidate process. Preserve the observed internal
+            # booleans too, without charging a diagnostic `pdg resident` run
+            # to the timed sample set.
+            if (args.candidate_mode == "default"
+                    and (args.require_nnd_host_publication_elision
+                         or args.require_nnd_assignment_column_reuse)):
+                proof_output = temporary_path / "automatic-proof.las"
+                proof = run_once(
+                    "candidate", args.candidate, args.input, proof_output,
+                    environment, pipeline_template, "resident",
+                    args.scheduler_lanes, args.require_fused_cuda,
+                    args.require_cuda_translate,
+                    args.require_cuda_point_program,
+                    args.require_spatial_tiling, args.spatial_tile_edge,
+                    "planner_resident_shared_index_direct_las",
+                    args.require_automatic_resident_las_output,
+                    args.require_nnd_device_repair,
+                    args.require_direct_las_resident_source,
+                    args.require_direct_las_record_summary,
+                    args.require_no_direct_las_host_xyz,
+                    args.require_nnd_host_publication_elision,
+                    args.require_nnd_assignment_column_reuse,
+                )
+                if expected is None or exact_signature(proof) != expected:
+                    raise BenchmarkError(
+                        "exactness mismatch during untimed automatic resident "
+                        "proof run"
+                    )
+                automatic_resident_proof = proof.get("resident")
+                if automatic_resident_proof is None:
+                    raise BenchmarkError(
+                        "untimed automatic resident proof produced no stats"
+                    )
 
         measured = [run for run in all_runs if run["phase"] == "measured"]
         oracle_seconds = [
@@ -991,13 +1078,17 @@ def main() -> int:
                     args.require_direct_las_record_summary,
                 "no_direct_las_host_xyz_required":
                     args.require_no_direct_las_host_xyz,
+                "nnd_host_publication_elision_required":
+                    args.require_nnd_host_publication_elision,
+                "nnd_assignment_column_reuse_required":
+                    args.require_nnd_assignment_column_reuse,
                 "resident": next(
                     (
                         run["resident"]
                         for run in reversed(measured)
                         if run["label"] == "candidate" and "resident" in run
                     ),
-                    None,
+                    automatic_resident_proof,
                 ),
                 "summary": candidate_summary,
             },

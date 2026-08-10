@@ -721,6 +721,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                    managerPhases,
                bool directResidentLasOutput, bool directResidentLasSource,
                bool directLasRecordSummary, bool directLasHostXyzMirror,
+               bool nnDistanceHostPublicationElided,
+               bool nnDistanceAssignmentDeviceColumnReuse,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -1176,6 +1178,10 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     execution["direct_las_resident_source"] = directResidentLasSource;
     execution["direct_las_record_summary"] = directLasRecordSummary;
     execution["direct_las_host_xyz_mirror"] = directLasHostXyzMirror;
+    execution["nndistance_host_publication_elided"] =
+        nnDistanceHostPublicationElided;
+    execution["nndistance_assignment_device_column_reuse"] =
+        nnDistanceAssignmentDeviceColumnReuse;
     execution["pipeline_phase_seconds"] =
         commandPhases
             ? Json{{"command_before_stats", commandPhases->commandBeforeStats},
@@ -1613,6 +1619,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         bool directResidentLasSource = false;
         bool directLasRecordSummary = false;
         bool directLasHostXyzMirror = false;
+        bool nnDistanceHostPublicationElided = false;
+        bool nnDistanceAssignmentDeviceColumnReuse = false;
         std::unique_ptr<MappedInput> directSourceMapping;
         std::unique_ptr<pdg::las::FileView> directSourceFile;
         if (direct)
@@ -1674,7 +1682,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 std::getenv(
                     "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND") !=
                     nullptr ||
-                std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr;
+                std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr ||
+                std::getenv("PDG_REQUIRE_NND_HOST_PUBLICATION_ELISION") !=
+                    nullptr ||
+                std::getenv("PDG_REQUIRE_NND_ASSIGNMENT_COLUMN_REUSE") !=
+                    nullptr;
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
                 (automaticAdmission || requireDirectResidentLasSource ||
@@ -1863,7 +1875,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     pdal::pdg_detail::CudaNeighborhoodLasSourceScope>
                     directSourceScope;
                 if (directResidentLasSource)
-                    directSourceScope.emplace(directSourceFile->bytes());
+                    directSourceScope.emplace(
+                        directSourceFile->bytes(),
+                        automaticResidentNnDistanceEnvelope(*pipelineText));
                 const pdal::PointViewSet outputViews =
                     terminal->execute(*executionTable);
                 if (directSourceScope)
@@ -1872,6 +1886,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                         directSourceScope->recordSummaryUsed();
                     directLasHostXyzMirror =
                         directSourceScope->hostXyzMirrored();
+                    nnDistanceHostPublicationElided =
+                        directSourceScope->nnDistanceHostPublicationElided();
+                    nnDistanceAssignmentDeviceColumnReuse =
+                        directSourceScope->
+                            nnDistanceAssignmentDeviceColumnReused();
                 }
                 if (directResidentLasSource &&
                     (!directSourceScope || !directSourceScope->used()))
@@ -1887,6 +1906,18 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                      directLasHostXyzMirror))
                     throw pdal::pdal_error(
                         "required direct LAS no-host-XYZ path was not used");
+                if (std::getenv(
+                        "PDG_REQUIRE_NND_HOST_PUBLICATION_ELISION") &&
+                    !nnDistanceHostPublicationElided)
+                    throw pdal::pdal_error(
+                        "required NNDistance host publication elision was not "
+                        "used");
+                if (std::getenv(
+                        "PDG_REQUIRE_NND_ASSIGNMENT_COLUMN_REUSE") &&
+                    !nnDistanceAssignmentDeviceColumnReuse)
+                    throw pdal::pdal_error(
+                        "required NNDistance assignment device-column reuse "
+                        "was not used");
                 if (managerStarted)
                 {
                     const auto managerEnded = ResidentCommandClock::now();
@@ -1959,6 +1990,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           managerPhases ? &*managerPhases : nullptr,
                           directResidentLasOutput, directResidentLasSource,
                           directLasRecordSummary, directLasHostXyzMirror,
+                          nnDistanceHostPublicationElided,
+                          nnDistanceAssignmentDeviceColumnReuse,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;
