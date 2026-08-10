@@ -39,4 +39,12 @@ void projectHagNnColumn(PointBatch&, const std::uint8_t*, const std::uint32_t*,
     throw std::logic_error("CUDA HAG projection is not compiled");
 }
 
+void projectHagDelaunayColumn(PointBatch&, const std::uint8_t*,
+                              const std::uint32_t*, const std::uint8_t*,
+                              std::uint32_t, bool, double, double, double,
+                              double)
+{
+    throw std::logic_error("CUDA HAG Delaunay projection is not compiled");
+}
+
 } // namespace pdg

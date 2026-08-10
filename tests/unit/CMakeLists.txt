@@ -52,6 +52,7 @@ if(PDG_ENABLE_CUDA)
     target_sources(pdg_unit_tests PRIVATE
         approximatecoplanar_pdal_test.cpp
         estimaterank_pdal_test.cpp
+        hag_delaunay_pdal_test.cpp
         hag_nn_pdal_test.cpp
         lof_pdal_test.cpp
         label_duplicates_pdal_test.cpp
@@ -65,6 +66,7 @@ if(PDG_ENABLE_CUDA)
         skewness_pdal_test.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgEstimateRankFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgHagDelaunayFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgHagNnFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgResidentBoundaryFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNNDistanceFilter.cpp

@@ -616,6 +616,19 @@ set_tests_properties(pdg_hag_nn_process_matrix_host_exact
         "differential;hybrid;host;exact;hag_nn;terrain;neighborhood;spatial-index;matrix;fallback"
     RESOURCE_LOCKS "hag_nn_matrix")
 
+add_test(NAME pdg_hag_delaunay_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/hag_delaunay_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_hag_delaunay_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;hag_delaunay;terrain;neighborhood;spatial-index;matrix;fallback"
+    RESOURCE_LOCKS "hag_delaunay_matrix")
+
 add_test(NAME pdg_nndistance_process_matrix_host_exact
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/nndistance_matrix.py
@@ -991,6 +1004,20 @@ if(PDG_ENABLE_CUDA)
         PROPERTIES LABELS
             "differential;hybrid;cuda;exact;hag_nn;terrain;neighborhood;spatial-index;matrix"
         RESOURCE_LOCKS "hag_nn_matrix")
+
+    add_test(NAME pdg_hag_delaunay_process_matrix_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/hag_delaunay_matrix.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --require-cuda)
+    set_tests_properties(pdg_hag_delaunay_process_matrix_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;hag_delaunay;terrain;neighborhood;spatial-index;matrix"
+        RESOURCE_LOCKS "hag_delaunay_matrix")
 
     add_test(NAME pdg_expressionstats_process_matrix_cuda_exact
         COMMAND ${Python3_EXECUTABLE}

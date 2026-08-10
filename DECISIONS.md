@@ -4629,3 +4629,74 @@ their historical text.
   Data-dependent repair still prevents an automatic model. Counts three and
   greater, `filters.hag_dem`, `filters.hag_delaunay`, the remaining P3 catalog,
   and the phase exit remain open.
+
+## D0096 — Add an exact count-three HAG Delaunay lane
+
+- Date: 2026-08-10
+- Status: accepted as an exact, data-dependent
+  `filters.hag_delaunay,count=3` CUDA/resident slice; rejected as an automatic
+  placement model, wider Delaunay admission, complete HAG family, or P3 exit.
+- Context: the pinned Delaunay filter queries a ground-only two-dimensional
+  index and, for each non-ground row, triangulates the requested local ground
+  neighborhood before applying PDAL's barycentric interpolation. Exactly three
+  selected references produce at most one triangle, making the upstream
+  Delaunator seed order and arithmetic bounded enough to reproduce directly.
+  Wider counts require a complete advancing-hull triangulation and remain
+  outside this decision. As with HAG NN, retrieving only the requested three
+  candidates cannot prove the result when an equal-distance fourth reference
+  exists or a bounded grid search is incomplete.
+- Decision: admit only an explicit integer `count=3`, boolean
+  `allow_extrapolation`, and an unsigned-byte ground class. The default
+  `count=10`, counts below three or above three, `where`, malformed options,
+  and unavailable CUDA retain the original stage. The planner requests three
+  neighbors from its masked two-dimensional index and budgets 39 bytes per
+  point for source/ground/status bytes, three source ids, and three binary64
+  squared distances. No private spatial index or triangulation product is
+  built.
+- Decision: for a proved candidate order, the exact kernel reproduces the
+  three-point Delaunator seed selection, circumradius validity and winding
+  swap, followed by the pinned `math::barycentricInterpolation` operation
+  sequence and `1e-14` edge tolerance. Ground rows receive positive zero;
+  same-XY queries use the nearest ground Z; disabling extrapolation uses the
+  inclusive ground BOX2D; a point outside the local triangle uses the nearest
+  ground Z; and degenerate/collinear triples preserve the upstream zero-HAG
+  exception path. The exact CUDA translation-unit flags disable contraction
+  and FTZ and use precise binary64 division.
+- Decision: finite binary64 XYZ, at least three ground references, an exact
+  masked search, and an unambiguous third/fourth boundary are runtime
+  requirements. Nonfinite input, too few grounds, ties, or incomplete searches
+  run the pinned host filter before publication. Positive proof switches cover
+  every repair category. A nonterminal repair republishes the exact HAG column
+  into the retained two-dimensional resident product so an adjacent point
+  program can consume it; empty terminal and empty bridge lifecycles remain
+  exact no-ops.
+- Evidence: the 22-case host and 15-case physical CUDA matrices cover explicit
+  count-three admission, the default and wider host paths, empty/all-ground,
+  custom class, same XY, inside/outside local triangles, disabled
+  extrapolation, collinearity, duplicate and selected-boundary ties,
+  insufficient/no ground including the exact error diagnostic, nonfinite Z,
+  incomplete grid search, both forced index backends, unsupported options, and
+  preparation errors. Five consecutive
+  CUDA matrix runs are byte-exact. Focused units add Delaunator seed ordering,
+  the barycentric edge threshold, signed-zero/subnormal and large-coordinate
+  geometry, positive/negative interpolation overflow, terminal resident
+  execution, and native plus insufficient/tie/incomplete repaired
+  HAG-to-assignment bridges. Host ASan/UBSan passes 432 tests plus one expected
+  corpus skip in 433 registrations. Physical SM-89 CUDA Release passes 644
+  tests plus nine documented corpus/placement skips in 653 registrations.
+  Focused memcheck, initcheck, racecheck, and synccheck are clean across nine
+  Delaunay and masked-index tests.
+- Evidence: B0034 measures the exact complete process on a deterministic
+  1,000,002-point fixture whose first three ground candidates and
+  third/fourth boundary are unique. Pinned PDAL measures 0.785051840 s median
+  and forced exact PDG 0.597404936 s, or 1.314103x, with byte-identical output.
+  The 18-launch Nsight report identifies masked `knnGatherKernel` as the
+  limiter at 1.96 ms, 67.82% compute throughput, 52.33% memory throughput, and
+  45.62% achieved occupancy. The exact Delaunay projection takes 111.46
+  microseconds and is register-limited.
+- Consequences: the bounded HAG family now includes HAG NN counts one and two
+  plus Delaunay count three on the shared 2D index, all with exact host repair
+  and adjacent-column composition. Data-dependent proof and the modest
+  controlled speedup do not justify automatic placement. HAG NN counts three
+  and greater, Delaunay counts four and greater/default ten,
+  `filters.hag_dem`, the remaining P3 catalog, and the phase exit remain open.

@@ -195,6 +195,217 @@ __global__ void hagNnKernel(
     }
 }
 
+__device__ double hagDelaunayMagnitude2(double x1, double y1, double x2,
+                                        double y2)
+{
+    const double dx = __dsub_rn(x2, x1);
+    const double dy = __dsub_rn(y2, y1);
+    return __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+}
+
+__device__ bool hagDelaunaySignbit(double value)
+{
+    return (__double_as_longlong(value) & (1ULL << 63U)) != 0ULL;
+}
+
+__device__ double hagDelaunayArea(double ax, double ay, double bx, double by,
+                                  double x, double y)
+{
+    return __dsub_rn(__dmul_rn(__dsub_rn(bx, ax), __dsub_rn(y, ay)),
+                     __dmul_rn(__dsub_rn(by, ay), __dsub_rn(x, ax)));
+}
+
+__device__ bool hagDelaunayOutsideEdge(double& area, bool totalSign,
+                                       double ax, double ay, double bx,
+                                       double by, double x, double y)
+{
+    if (area != 0.0 && hagDelaunaySignbit(area) != totalSign)
+    {
+        const double magnitude1 = hagDelaunayMagnitude2(ax, ay, bx, by);
+        const double magnitude2 = hagDelaunayMagnitude2(ax, ay, x, y);
+        const double magnitudeSum = __dadd_rn(magnitude1, magnitude2);
+        if (fabs(__ddiv_rn(area, magnitudeSum)) > 1e-14)
+            return true;
+        area = 0.0;
+    }
+    return false;
+}
+
+__device__ double hagDelaunayBarycentric(
+    double x1, double y1, double z1, double x2, double y2, double z2,
+    double x3, double y3, double z3, double x, double y)
+{
+    const double areaTotal = __dsub_rn(
+        __dmul_rn(__dsub_rn(x2, x1), __dsub_rn(y3, y2)),
+        __dmul_rn(__dsub_rn(y2, y1), __dsub_rn(x3, x2)));
+    if (areaTotal == 0.0)
+        return (std::numeric_limits<double>::infinity)();
+    const bool totalSign = hagDelaunaySignbit(areaTotal);
+
+    double area12 = hagDelaunayArea(x1, y1, x2, y2, x, y);
+    if (hagDelaunayOutsideEdge(area12, totalSign, x1, y1, x2, y2, x, y))
+        return (std::numeric_limits<double>::infinity)();
+    double area23 = hagDelaunayArea(x2, y2, x3, y3, x, y);
+    if (hagDelaunayOutsideEdge(area23, totalSign, x3, y3, x2, y2, x, y))
+        return (std::numeric_limits<double>::infinity)();
+    double area31 = hagDelaunayArea(x3, y3, x1, y1, x, y);
+    if (hagDelaunayOutsideEdge(area31, totalSign, x3, y3, x1, y1, x, y))
+        return (std::numeric_limits<double>::infinity)();
+
+    const double first = __dmul_rn(area12, z3);
+    const double second = __dmul_rn(area23, z1);
+    const double third = __dmul_rn(area31, z2);
+    return __ddiv_rn(__dadd_rn(__dadd_rn(first, second), third), areaTotal);
+}
+
+__device__ bool hagDelaunayTriangleOrder(const double* px, const double* py,
+                                         std::uint32_t& i0,
+                                         std::uint32_t& i1,
+                                         std::uint32_t& i2)
+{
+    double minimumX = (std::numeric_limits<double>::max)();
+    double minimumY = (std::numeric_limits<double>::max)();
+    double maximumX = (std::numeric_limits<double>::lowest)();
+    double maximumY = (std::numeric_limits<double>::lowest)();
+    for (std::uint32_t item = 0U; item < 3U; ++item)
+    {
+        minimumX = minimumX < px[item] ? minimumX : px[item];
+        minimumY = minimumY < py[item] ? minimumY : py[item];
+        maximumX = px[item] < maximumX ? maximumX : px[item];
+        maximumY = py[item] < maximumY ? maximumY : py[item];
+    }
+    const double centerX = __ddiv_rn(__dadd_rn(minimumX, maximumX), 2.0);
+    const double centerY = __ddiv_rn(__dadd_rn(minimumY, maximumY), 2.0);
+
+    constexpr std::uint32_t Invalid = 0xffffffffU;
+    i0 = Invalid;
+    double minimumDistance = (std::numeric_limits<double>::max)();
+    for (std::uint32_t item = 0U; item < 3U; ++item)
+    {
+        const double distance =
+            hagDelaunayMagnitude2(centerX, centerY, px[item], py[item]);
+        if (distance < minimumDistance)
+        {
+            i0 = item;
+            minimumDistance = distance;
+        }
+    }
+
+    i1 = Invalid;
+    minimumDistance = (std::numeric_limits<double>::max)();
+    for (std::uint32_t item = 0U; item < 3U; ++item)
+    {
+        if (item == i0)
+            continue;
+        const double distance =
+            hagDelaunayMagnitude2(px[i0], py[i0], px[item], py[item]);
+        if (distance < minimumDistance && distance > 0.0)
+        {
+            i1 = item;
+            minimumDistance = distance;
+        }
+    }
+    if (i0 == Invalid || i1 == Invalid)
+        return false;
+
+    i2 = 3U - i0 - i1;
+    const double dx = __dsub_rn(px[i1], px[i0]);
+    const double dy = __dsub_rn(py[i1], py[i0]);
+    const double ex = __dsub_rn(px[i2], px[i0]);
+    const double ey = __dsub_rn(py[i2], py[i0]);
+    const double bl = __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+    const double cl = __dadd_rn(__dmul_rn(ex, ex), __dmul_rn(ey, ey));
+    const double determinant =
+        __dsub_rn(__dmul_rn(dx, ey), __dmul_rn(dy, ex));
+    if (bl == 0.0 || cl == 0.0 || determinant == 0.0)
+        return false;
+    const double radiusX = __ddiv_rn(
+        __dmul_rn(__dsub_rn(__dmul_rn(ey, bl), __dmul_rn(dy, cl)), 0.5),
+        determinant);
+    const double radiusY = __ddiv_rn(
+        __dmul_rn(__dsub_rn(__dmul_rn(dx, cl), __dmul_rn(ex, bl)), 0.5),
+        determinant);
+    const double radius = __dadd_rn(__dmul_rn(radiusX, radiusX),
+                                    __dmul_rn(radiusY, radiusY));
+    if (!(radius < (std::numeric_limits<double>::max)()))
+        return false;
+
+    const double windingDistance = __dadd_rn(bl, cl);
+    const double relativeDeterminant =
+        fabs(__ddiv_rn(windingDistance, determinant));
+    const bool counterclockwise =
+        relativeDeterminant <= 1e14 && determinant > 0.0;
+    if (counterclockwise)
+    {
+        const std::uint32_t swap = i1;
+        i1 = i2;
+        i2 = swap;
+    }
+    return true;
+}
+
+__global__ void hagDelaunayKernel(
+    std::size_t size, const double* x, const double* y, const double* z,
+    const std::uint8_t* groundMask, const std::uint32_t* nearestPointIds,
+    const std::uint8_t* status, std::uint32_t groundCount,
+    bool allowExtrapolation, double minimumX, double minimumY, double maximumX,
+    double maximumY, double* hag)
+{
+    for (std::size_t point = blockIdx.x * blockDim.x + threadIdx.x;
+         point < size; point += gridDim.x * blockDim.x)
+    {
+        if (groundMask[point] != 0U)
+        {
+            hag[point] = 0.0;
+            continue;
+        }
+        if (status[point] != KnnExact)
+            continue;
+        const std::size_t row = point * 3U;
+        const std::uint32_t nearest = nearestPointIds[row];
+        if (nearest == 0xffffffffU)
+            continue;
+        const double x0 = x[point];
+        const double y0 = y[point];
+        const double z0 = z[point];
+        double groundZ = z0;
+        if (groundCount == 1U ||
+            (x0 == x[nearest] && y0 == y[nearest]))
+            groundZ = z[nearest];
+        else if (!allowExtrapolation && (x0 < minimumX || x0 > maximumX ||
+                                         y0 < minimumY || y0 > maximumY))
+            groundZ = z0;
+        else
+        {
+            double px[3];
+            double py[3];
+            double pz[3];
+            for (std::uint32_t item = 0U; item < 3U; ++item)
+            {
+                const std::uint32_t id = nearestPointIds[row + item];
+                px[item] = x[id];
+                py[item] = y[id];
+                pz[item] = z[id];
+            }
+            std::uint32_t i0 = 0U;
+            std::uint32_t i1 = 0U;
+            std::uint32_t i2 = 0U;
+            if (hagDelaunayTriangleOrder(px, py, i0, i1, i2))
+            {
+                const double interpolated = hagDelaunayBarycentric(
+                    px[i0], py[i0], pz[i0], px[i1], py[i1], pz[i1], px[i2],
+                    py[i2], pz[i2], x0, y0);
+                groundZ =
+                    interpolated ==
+                            (std::numeric_limits<double>::infinity)()
+                        ? z[nearest]
+                        : interpolated;
+            }
+        }
+        hag[point] = __dsub_rn(z0, groundZ);
+    }
+}
+
 struct CovarianceColumns
 {
     double* linearity = nullptr;
@@ -418,6 +629,39 @@ void projectHagNnColumn(PointBatch& batch, const std::uint8_t* groundMask,
         batch.size(), batch.data<double>(X), batch.data<double>(Y),
         batch.data<double>(Z), groundMask, nearestPointIds, squaredDistances,
         status, neighbors, groundCount, maximumDistanceSquared,
+        allowExtrapolation, minimumX, minimumY, maximumX, maximumY, hag);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void projectHagDelaunayColumn(
+    PointBatch& batch, const std::uint8_t* groundMask,
+    const std::uint32_t* nearestPointIds, const std::uint8_t* status,
+    std::uint32_t groundCount, bool allowExtrapolation, double minimumX,
+    double minimumY, double maximumX, double maximumY)
+{
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "HAG Delaunay projection requires a device point batch");
+    if (!batch.has(X) || !batch.has(Y) || !batch.has(Z) ||
+        batch.columnInfo(X).physicalType != DimensionType::Double ||
+        batch.columnInfo(Y).physicalType != DimensionType::Double ||
+        batch.columnInfo(Z).physicalType != DimensionType::Double)
+        throw std::invalid_argument(
+            "HAG Delaunay projection requires binary64 XYZ");
+    if (groundCount < 3U || groundCount > batch.size())
+        throw std::invalid_argument(
+            "HAG Delaunay projection requires three ground neighbors");
+    if (batch.size() && (!groundMask || !nearestPointIds || !status))
+        throw std::invalid_argument(
+            "HAG Delaunay projection requires device masks, ids, and status");
+    double* hag = materializeDouble(batch, HeightAboveGround);
+    if (!batch.size())
+        return;
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    hagDelaunayKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        batch.size(), batch.data<double>(X), batch.data<double>(Y),
+        batch.data<double>(Z), groundMask, nearestPointIds, status, groundCount,
         allowExtrapolation, minimumX, minimumY, maximumX, maximumY, hag);
     PDG_CUDA_CHECK(cudaGetLastError());
 }

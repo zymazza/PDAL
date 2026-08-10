@@ -196,6 +196,18 @@ behaviorally derived from upstream `filters/EigenvaluesFilter.cpp` and
 Copyright (c) 2016-2020 Bradley J Chambers and other PDAL contributors and are
 distributed under PDAL's BSD 3-Clause license.
 
+The exact `filters.hag_delaunay` option handling, ground/non-ground partition,
+three-point seed and winding order, circumradius validity, barycentric
+interpolation, nearest-ground fallback, host repair, and diagnostics in
+`src/pdal/PdgHagDelaunayFilter.cpp` and `src/stages/Neighborhood*` are
+behaviorally derived from upstream `filters/HagDelaunayFilter.*`,
+`filters/private/delaunator.*`, and `pdal/private/MathUtils.*` pinned in
+`cmake/pdg-oracle.cmake`. `HagDelaunayFilter.hpp` and the relevant PDAL math
+sources are Copyright (c) 2016 Bradley J Chambers; the pinned Delaunator
+sources include work by Peter Limkilde Svendsen, Andrew Bell, Martin Dobias,
+and other PDAL contributors. These pinned PDAL sources are distributed under
+PDAL's BSD 3-Clause license.
+
 The exact feature-set expansion, eigenvalue transforms, covariance feature
 formulas, density prerequisite, skip/error behavior, and eigensystem use in
 `src/pdal/PdgCovarianceFeaturesFilter.cpp` is behaviorally derived from

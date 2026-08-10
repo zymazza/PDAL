@@ -1627,6 +1627,46 @@ two-neighbor gather as the limiter at 2.15 ms, 74.55% compute throughput and
 memory-bound. No automatic model, `count >= 3`, or broader HAG-family claim
 follows.
 
+D0096 adds a separately bounded `filters.hag_delaunay,count=3` contract. The
+host matrix has 22 cases and the physical CUDA subset has 15. It covers
+explicit count-three selection, default/count-four host ownership, empty and
+all-ground views, custom ground class, same XY, inside and outside local
+triangles, disabled extrapolation outside global bounds, collinear and
+duplicate points, selected/unselected boundary ties, insufficient/no ground
+including the exact error diagnostic, nonfinite Z, one-shell grid
+incompleteness, both forced shared-index backends, unsupported options, and
+preparation errors. Tie, insufficient-ground,
+nonfinite, and incomplete rows have positive proof switches; five consecutive
+physical CUDA matrix runs must remain byte-exact.
+
+The direct wrapper comparison additionally fixes the bounded arithmetic
+surface against the pinned Delaunator and barycentric code: seed reordering,
+the `1e-14` outside-edge threshold and rejection beyond it, signed-zero
+coordinates, large finite XY products, positive- and negative-infinity
+interpolation produced from finite Z inputs, and a point on the global bounds
+but outside its selected local triangle. Positive infinity is the upstream
+outside sentinel; negative infinity is a valid interpolation and must not be
+collapsed into nearest-ground fallback. Subnormal distance collapse must take
+the proved tie-repair path.
+
+Resident tests execute a terminal native region and a nonterminal assignment
+bridge after native, insufficient-ground, tied-fourth-candidate, and incomplete
+grid results. Every repaired case must publish the pinned host HAG column back
+into the retained 2D product, make the bridge reuse proof fire, and close the
+delegated lifecycle. Preflight accounts for three ids and three squared
+distances plus the source, ground, and status bytes, or 39 bytes per row.
+
+B0034 is a positive forced, data-dependent gate. Its deterministic
+1,000,002-point fixture measures the exact complete pipeline at 1.314103x
+pinned PDAL. The 18-launch profile identifies masked `knnGatherKernel` as the
+limiter at 1.96 ms, 67.82% compute throughput, 52.33% memory throughput, and
+45.62% achieved occupancy. The 111.46-microsecond Delaunay projection is
+register-limited. The 433-registration Host ASan/UBSan and 653-registration
+physical CUDA aggregates pass with their documented skips, and all four
+Compute Sanitizer tools are clean across the nine-test focused lane. No
+automatic model, wider Delaunay/HAG-NN count, `filters.hag_dem`, or complete
+HAG-family claim follows.
+
 This is not the P3 mosaic gate. Before SMRF, PMF, ELM, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,
 compare each tile alone and the owner-only mosaic against the global oracle,

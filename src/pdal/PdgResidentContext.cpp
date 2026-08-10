@@ -522,6 +522,25 @@ public:
                                        program.count * (sizeof(std::uint32_t) +
                                                         sizeof(double)));
                 }
+                else if (std::holds_alternative<pdg::HagDelaunayProgram>(
+                             stage->payload))
+                {
+                    const auto& program =
+                        std::get<pdg::HagDelaunayProgram>(stage->payload);
+                    if (program.count != 3U ||
+                        stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors != program.count ||
+                        stage->descriptor.index.dimensions != 2U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "HAG Delaunay index contract");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   3U * sizeof(std::uint8_t) +
+                                       program.count * (sizeof(std::uint32_t) +
+                                                        sizeof(double)));
+                }
                 else
                     throw std::invalid_argument(
                         "resident execution preflight found no supported "

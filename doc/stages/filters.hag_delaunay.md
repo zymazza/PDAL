@@ -72,6 +72,32 @@ elevation is
 :height: 400px
 ```
 
+## PDG compatibility and acceleration
+
+PDG preserves the pinned PDAL behavior, diagnostics, point order, and option
+surface for every valid pipeline. An exact CUDA path is available only for an
+explicit whole-view `count=3` with finite runtime-compatible binary64 XYZ, an
+unsigned-byte `Classification` column, at least three ground references, and
+a provably ordered candidate set. It queries the planner-owned masked
+two-dimensional spatial index and does not construct a private index.
+
+The bounded kernel reproduces the three-point Delaunator seed and winding
+order plus PDAL's barycentric arithmetic. This includes the edge tolerance,
+same-XY and nearest-ground behavior, disabled-extrapolation bounds,
+degenerate zero-height handling, positive-infinity outside sentinel, valid
+negative-infinity overflow, and positive zero for ground rows.
+
+An equal-distance fourth candidate, an incomplete bounded-grid query,
+nonfinite or device-incompatible data, too few grounds, the default
+`count=10`, `count >= 4`, unsupported options, or unavailable CUDA retains the
+pinned host implementation before publication. A repaired HAG column may be
+republished for an adjacent resident point-program bridge. The lane remains
+host-selected by default because its exact device admission is data-dependent.
+
+On the controlled 1,000,002-point fixture recorded in B0034, the forced exact
+complete pipeline measured 1.314x pinned PDAL. That result does not establish
+automatic placement, qualify wider triangulations, or complete the HAG family.
+
 ## Options
 
 count
@@ -83,9 +109,9 @@ allow_extrapolation
 
 : If false and a non-ground point lies outside of the bounding box of
   all ground points, its `HeightAboveGround` is set to 0.  If true
-  and `delaunay` is set, the `HeightAboveGround` is set to the
-  difference between the heights of the non-ground point and nearest
-  ground point.  \[Default: false\]
+  and no local triangle contains the point, the `HeightAboveGround` is set to
+  the difference between the heights of the non-ground point and nearest
+  ground point.  \[Default: true\]
 
 class
 

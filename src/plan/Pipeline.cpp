@@ -977,6 +977,30 @@ HagNnProgram compileHagNnStage(const Json& node, StageDescriptor& descriptor)
     return program;
 }
 
+HagDelaunayProgram compileHagDelaunayStage(const Json& node,
+                                           StageDescriptor& descriptor)
+{
+    HagDelaunayProgram program;
+    program.count = 3U;
+    program.allowExtrapolation =
+        node.contains("allow_extrapolation")
+            ? node.at("allow_extrapolation").get<bool>()
+            : true;
+    program.groundClass =
+        static_cast<std::uint8_t>(unsignedOption(node, "class", 2U));
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification)};
+    descriptor.writes = {DimensionId(StandardDimension::HeightAboveGround)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors = program.count;
+    descriptor.index.dimensions = 2U;
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
 EigenvaluesProgram compileEigenvaluesStage(const Json& node,
                                            StageDescriptor& descriptor)
 {
@@ -3484,6 +3508,40 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileHagNnStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.hag_delaunay")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("count") ||
+                 isUnsignedInteger(node.at("count"))) &&
+                (!node.contains("allow_extrapolation") ||
+                 node.at("allow_extrapolation").is_boolean()) &&
+                (!node.contains("class") ||
+                 isUnsignedInteger(node.at("class")));
+            const std::uint64_t count =
+                node.contains("count") && isUnsignedInteger(node.at("count"))
+                    ? node.at("count").get<std::uint64_t>()
+                    : 10U;
+            const std::uint64_t groundClass =
+                node.contains("class") && isUnsignedInteger(node.at("class"))
+                    ? node.at("class").get<std::uint64_t>()
+                    : 2U;
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "count",
+                                      "allow_extrapolation", "class"}) &&
+                optionTypes && count == 3U && groundClass <= 255U;
+            if (supportedOptions)
+            {
+                stage.payload = compileHagDelaunayStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }

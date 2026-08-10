@@ -1006,6 +1006,43 @@ TEST(HybridPipeline, GatesCountTwoHagNnReplacement)
     }
 }
 
+TEST(HybridPipeline, GatesCountThreeHagDelaunayReplacement)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.hag_delaunay","count":3,"class":9,
+       "allow_extrapolation":false},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridHagDelaunayStage),
+              0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridHagDelaunayStage), 1U);
+    EXPECT_NE(enabled.json.find("\"pdg_region_neighbors\":3"),
+              std::string::npos);
+    EXPECT_NE(enabled.json.find("\"pdg_region_dimensions\":2"),
+              std::string::npos);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.hag_delaunay","class":9}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","count":10,"class":9}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","count":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","count":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","class":256}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridHagDelaunayStage), 0U);
+    }
+}
+
 TEST(HybridPipeline, GatesSharedIndexCovarianceFeaturesReplacement)
 {
     constexpr std::string_view Pipeline = R"(["in.las",

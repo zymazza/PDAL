@@ -182,6 +182,7 @@ add_executable(pdg_engine
     pdal/PdgEigenvaluesFilter.cpp
     pdal/PdgEstimateRankFilter.cpp
     pdal/PdgGroupByFilter.cpp
+    pdal/PdgHagDelaunayFilter.cpp
     pdal/PdgHagNnFilter.cpp
     pdal/PdgInfoFilter.cpp
     pdal/PdgLabelDuplicatesFilter.cpp

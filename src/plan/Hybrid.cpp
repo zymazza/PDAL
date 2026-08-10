@@ -1256,10 +1256,32 @@ bool eligibleHagNnStage(const Json& stage)
     return true;
 }
 
+bool eligibleHagDelaunayStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "count", "allow_extrapolation", "class"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.hag_delaunay")
+        return false;
+    if (!stage.contains("count") || !isUnsignedInteger(stage.at("count")) ||
+        stage.at("count").get<std::uint64_t>() != 3U)
+        return false;
+    if (stage.contains("allow_extrapolation") &&
+        !stage.at("allow_extrapolation").is_boolean())
+        return false;
+    if (stage.contains("class") &&
+        (!isUnsignedInteger(stage.at("class")) ||
+         stage.at("class").get<std::uint64_t>() > 255U))
+        return false;
+    return true;
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleHagNnStage(stage) ||
-           eligibleNormalStage(stage) ||
+           eligibleHagDelaunayStage(stage) || eligibleNormalStage(stage) ||
            eligibleApproximateCoplanarStage(stage) || eligibleLofStage(stage) ||
            eligibleEigenvaluesStage(stage) ||
            eligibleCovarianceFeaturesStage(stage) ||
@@ -1275,6 +1297,8 @@ std::uint32_t neighborhoodRequest(const Json& stage)
         return static_cast<std::uint32_t>(
             stage.contains("count") ? stage.at("count").get<std::uint64_t>()
                                     : 1U);
+    if (type == "filters.hag_delaunay")
+        return 3U;
     if (type == "filters.nndistance")
     {
         const std::uint64_t neighbors =
@@ -1313,7 +1337,8 @@ std::uint32_t neighborhoodRequest(const Json& stage)
 
 std::uint32_t neighborhoodDimensions(const Json& stage)
 {
-    return stage.at("type").get<std::string>() == "filters.hag_nn" ? 2U : 3U;
+    const std::string type = stage.at("type").get<std::string>();
+    return type == "filters.hag_nn" || type == "filters.hag_delaunay" ? 2U : 3U;
 }
 
 std::string_view neighborhoodReplacement(const Json& stage)
@@ -1323,6 +1348,8 @@ std::string_view neighborhoodReplacement(const Json& stage)
         return HybridNnDistanceStage;
     if (type == "filters.hag_nn")
         return HybridHagNnStage;
+    if (type == "filters.hag_delaunay")
+        return HybridHagDelaunayStage;
     if (type == "filters.normal")
         return HybridNormalStage;
     if (type == "filters.eigenvalues")

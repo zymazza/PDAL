@@ -61,6 +61,17 @@ struct HagNnProgram
     std::uint8_t groundClass = 2U;
 };
 
+// The first exact filters.hag_delaunay lane is the minimum valid count=3
+// contract. Three selected ground neighbors produce one Delaunator triangle,
+// whose seed ordering and barycentric operation sequence are reproduced by the
+// device projection. Wider local triangulations remain upstream-owned.
+struct HagDelaunayProgram
+{
+    std::uint32_t count = 3U;
+    bool allowExtrapolation = true;
+    std::uint8_t groundClass = 2U;
+};
+
 // filters.lof declares its un-incremented `minpts` option; the executing
 // stage replicates upstream's self-inclusive increment when it queries.
 struct LofProgram
@@ -175,5 +186,16 @@ void projectHagNnColumn(PointBatch& batch, const std::uint8_t* groundMask,
                         double maximumDistanceSquared, bool allowExtrapolation,
                         double minimumX, double minimumY, double maximumX,
                         double maximumY);
+
+// Projects the count=3 filters.hag_delaunay result from one masked,
+// planner-owned 2D nearest-ground query. Non-exact query rows retain their
+// prior output so the wrapper can repair the complete stage on the host.
+void projectHagDelaunayColumn(PointBatch& batch, const std::uint8_t* groundMask,
+                              const std::uint32_t* nearestPointIds,
+                              const std::uint8_t* status,
+                              std::uint32_t groundCount,
+                              bool allowExtrapolation, double minimumX,
+                              double minimumY, double maximumX,
+                              double maximumY);
 
 } // namespace pdg

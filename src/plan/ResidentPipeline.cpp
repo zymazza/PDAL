@@ -52,6 +52,7 @@ bool isNeighborhoodProducer(const StagePayload& payload)
            std::holds_alternative<LofProgram>(payload) ||
            std::holds_alternative<NnDistanceProgram>(payload) ||
            std::holds_alternative<HagNnProgram>(payload) ||
+           std::holds_alternative<HagDelaunayProgram>(payload) ||
            std::holds_alternative<NormalProgram>(payload) ||
            std::holds_alternative<EigenvaluesProgram>(payload) ||
            std::holds_alternative<CovarianceFeaturesProgram>(payload) ||
@@ -123,6 +124,8 @@ std::string_view neighborhoodWrapperType(const StagePayload& payload)
         return HybridNnDistanceStage;
     if (std::holds_alternative<HagNnProgram>(payload))
         return HybridHagNnStage;
+    if (std::holds_alternative<HagDelaunayProgram>(payload))
+        return HybridHagDelaunayStage;
     if (std::holds_alternative<NormalProgram>(payload))
         return HybridNormalStage;
     if (std::holds_alternative<EigenvaluesProgram>(payload))

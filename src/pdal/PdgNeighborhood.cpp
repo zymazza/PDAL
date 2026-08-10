@@ -2155,8 +2155,241 @@ bool tryCudaHagNnColumn(PointView& view, const pdg::HagNnProgram& program,
     }
 }
 
-bool retainCudaHagNnHostColumn(PointView& view, std::uint32_t neighbors,
-                               CudaNeighborhoodRegion region, bool requireCuda)
+bool tryCudaHagDelaunayColumn(PointView& view,
+                              const pdg::HagDelaunayProgram& program,
+                              CudaNeighborhoodRegion region, bool requireCuda)
+{
+    constexpr std::uint32_t Neighbors = 3U;
+    region.dimensions = 2U;
+    if (region.maximumNeighbors == 0U)
+        region.maximumNeighbors = Neighbors;
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0U)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0U && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (program.count != Neighbors || region.maximumNeighbors < Neighbors ||
+        region.maximumNeighbors > 64U || view.empty())
+    {
+        invalidateRegion();
+        return false;
+    }
+
+    bool finiteCoordinates = true;
+    for (PointId point = 0U; point < view.size(); ++point)
+        finiteCoordinates =
+            finiteCoordinates &&
+            std::isfinite(view.getFieldAs<double>(Dimension::Id::X, point)) &&
+            std::isfinite(view.getFieldAs<double>(Dimension::Id::Y, point)) &&
+            std::isfinite(view.getFieldAs<double>(Dimension::Id::Z, point));
+    if (std::getenv("PDG_REQUIRE_HAG_DELAUNAY_NONFINITE_FALLBACK") &&
+        finiteCoordinates)
+    {
+        invalidateRegion();
+        throw NeighborhoodProofFailure(
+            "required HAG Delaunay nonfinite fallback did not occur");
+    }
+    if (!finiteCoordinates)
+    {
+        invalidateRegion();
+        return false;
+    }
+
+    const std::size_t count = static_cast<std::size_t>(view.size());
+    std::vector<std::uint8_t> sourceMask(count, 0U);
+    std::vector<std::uint8_t> groundMask(count, 0U);
+    std::uint32_t groundCount = 0U;
+    double minimumX = (std::numeric_limits<double>::max)();
+    double minimumY = (std::numeric_limits<double>::max)();
+    double maximumX = (std::numeric_limits<double>::lowest)();
+    double maximumY = (std::numeric_limits<double>::lowest)();
+    for (PointId point = 0U; point < view.size(); ++point)
+    {
+        const bool ground =
+            view.getFieldAs<std::uint8_t>(Dimension::Id::Classification,
+                                          point) == program.groundClass;
+        groundMask[static_cast<std::size_t>(point)] = ground ? 1U : 0U;
+        sourceMask[static_cast<std::size_t>(point)] = ground ? 0U : 1U;
+        groundCount += static_cast<std::uint32_t>(ground);
+        if (ground)
+        {
+            const double x = view.getFieldAs<double>(Dimension::Id::X, point);
+            const double y = view.getFieldAs<double>(Dimension::Id::Y, point);
+            minimumX = (std::min)(minimumX, x);
+            minimumY = (std::min)(minimumY, y);
+            maximumX = (std::max)(maximumX, x);
+            maximumY = (std::max)(maximumY, y);
+        }
+    }
+    const bool insufficientGround = groundCount < Neighbors;
+    if (std::getenv("PDG_REQUIRE_HAG_DELAUNAY_INSUFFICIENT_GROUND_FALLBACK") &&
+        !insufficientGround)
+    {
+        invalidateRegion();
+        throw NeighborhoodProofFailure(
+            "required HAG Delaunay insufficient-ground fallback did not "
+            "occur");
+    }
+    if (insufficientGround)
+    {
+        invalidateRegion();
+        return false;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0U)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matches(*resident, view, region, Neighbors))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident HAG Delaunay index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident HAG Delaunay rebuild had no CUDA "
+                        "device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, Neighbors);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident HAG Delaunay rebuild was not "
+                        "created");
+                return false;
+            }
+            if (region.id != 0U)
+                ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        prepareOutputColumns(*resident, view, HagNnColumns);
+        std::unique_ptr<pdg::Allocation> deviceSource =
+            resident->deviceMemory->allocate(count, alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceGround =
+            resident->deviceMemory->allocate(count, alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceIds =
+            resident->deviceMemory->allocate(count * Neighbors *
+                                                 sizeof(std::uint32_t),
+                                             alignof(std::uint32_t));
+        std::unique_ptr<pdg::Allocation> deviceDistances =
+            resident->deviceMemory->allocate(count * Neighbors * sizeof(double),
+                                             alignof(double));
+        std::unique_ptr<pdg::Allocation> deviceStatus =
+            resident->deviceMemory->allocate(count, alignof(std::uint8_t));
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(deviceSource->data(), sourceMask.data(),
+                                       count, cudaMemcpyHostToDevice, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(deviceGround->data(), groundMask.data(),
+                                       count, cudaMemcpyHostToDevice, stream));
+        observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident->region,
+                        2U * count);
+        pdg::knnGatherMasked(
+            *resident->index, Neighbors, groundCount,
+            static_cast<const std::uint8_t*>(deviceSource->data()),
+            static_cast<const std::uint8_t*>(deviceGround->data()),
+            static_cast<std::uint32_t*>(deviceIds->data()),
+            static_cast<double*>(deviceDistances->data()),
+            static_cast<std::uint8_t*>(deviceStatus->data()));
+        pdg::projectHagDelaunayColumn(
+            *resident->device,
+            static_cast<const std::uint8_t*>(deviceGround->data()),
+            static_cast<const std::uint32_t*>(deviceIds->data()),
+            static_cast<const std::uint8_t*>(deviceStatus->data()), groundCount,
+            program.allowExtrapolation, minimumX, minimumY, maximumX, maximumY);
+
+        std::vector<std::uint8_t> status(count);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
+                                       count, cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            resident->host->rawData(
+                pdg::DimensionId(pdg::StandardDimension::HeightAboveGround)),
+            resident->device->rawData(
+                pdg::DimensionId(pdg::StandardDimension::HeightAboveGround)),
+            count * sizeof(double), cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        count * (sizeof(double) + 1U));
+        ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+        const auto waitStarted = std::chrono::steady_clock::now();
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                               waitStarted);
+
+        bool exact = true;
+        bool ambiguous = false;
+        for (std::size_t point = 0U; point < count; ++point)
+            if (sourceMask[point] != 0U && status[point] != pdg::KnnExact)
+            {
+                exact = false;
+                ambiguous =
+                    ambiguous || (status[point] & pdg::KnnDistanceTie) != 0U;
+            }
+        if (std::getenv("PDG_REQUIRE_HAG_DELAUNAY_TIE_FALLBACK") && !ambiguous)
+            throw NeighborhoodProofFailure(
+                "required HAG Delaunay tie fallback did not occur");
+        if (std::getenv("PDG_REQUIRE_HAG_DELAUNAY_HOST_FALLBACK") && exact)
+            throw NeighborhoodProofFailure(
+                "required HAG Delaunay host fallback did not occur");
+        if (!exact)
+        {
+            if (region.id == 0U || region.last)
+                invalidateRegion();
+            return false;
+        }
+
+        publishOutputColumns(*resident, view, HagNnColumns);
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+}
+
+bool retainCudaHagHostColumn(PointView& view, std::uint32_t neighbors,
+                             CudaNeighborhoodRegion region, bool requireCuda)
 {
     region.dimensions = 2U;
     if (region.maximumNeighbors == 0U)
@@ -3564,8 +3797,14 @@ bool tryCudaHagNnColumn(PointView&, const pdg::HagNnProgram&,
     return false;
 }
 
-bool retainCudaHagNnHostColumn(PointView&, std::uint32_t,
-                               CudaNeighborhoodRegion, bool)
+bool tryCudaHagDelaunayColumn(PointView&, const pdg::HagDelaunayProgram&,
+                              CudaNeighborhoodRegion, bool)
+{
+    return false;
+}
+
+bool retainCudaHagHostColumn(PointView&, std::uint32_t, CudaNeighborhoodRegion,
+                             bool)
 {
     return false;
 }

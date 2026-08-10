@@ -2343,3 +2343,89 @@ ambiguous internal and candidate-boundary ties. Ordinary data can trigger exact
 tie/incomplete repair; count-two nonfinite Z and insufficient ground references
 also retain the pinned host path. This result admits no automatic placement
 model, `count >= 3`, complete HAG-family claim, or P3 exit.
+
+## B0034 — Exact count-three HAG Delaunay interpolation on the shared 2D index
+
+- Recorded: 2026-08-10 15:03:59 UTC.
+- Source state: branch `p3-skewness-resident`, parent
+  `61ee84ac45dd1baa6234067ef1b47a4130c11759`; measured from the D0096 dirty
+  working tree with digest
+  `7a3af4223a5168ea5598d61421cb62c1d42b768687223d3fa9ea42eb09ce1dc1`.
+  Pinned upstream is `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM,
+  NVMe/ext4, Linux 7.1.3, `powersave` governor; NVIDIA GeForce RTX 4090
+  (24,564 MiB), driver 610.43.03, CUDA 13.3.73, SM 89; Release GCC/nvcc,
+  `-O3 -DNDEBUG`, exact mode.
+- Input: deterministic LAS 1.4 point format 7, 1,000,002 points, 40,000,701
+  bytes, SHA-256
+  `08ac0d86de8fdaa37e88607aa6f76e9927e013d6739172fa7b6735d4b77b5132`.
+  The fixture recipe `bench/pipelines/hag_delaunay_fixture.json` has SHA-256
+  `1c70e566d4749de03ed7b2195e4b82810513cfa0ce3f8e2656463866ee799c70`.
+  Ground points occupy `Y == 0`, `Y == 2`, and `Y == 3`; the `Y*Y/10` X
+  offset makes the selected first three references and the third/fourth
+  candidate boundary unique while keeping their triangle noncollinear.
+- Pipeline: reader -> `filters.hag_delaunay,count=3` -> LAS writer with
+  `extra_dims=all`. Template SHA-256 is
+  `e76ca31b207f22fa3cfe4f22713893646baa9a82c68cbea716c428540bd266e4`;
+  materialized pipeline SHA-256 is
+  `0a1564c6bbdb97a75d3b3893ff2792465656b486b9e90d5e25c82b03b29b9ac3`.
+- Protocol: one warmup per executable, three measured samples each,
+  alternating oracle/candidate order, warm page cache without explicit
+  eviction. Candidate mode is `hybrid-cuda` with CUDA hybrid execution
+  required; the timer covers the equivalent complete processes.
+
+```sh
+python3 scripts/pdg/benchmark_translate.py \
+  --oracle build/pdg-cuda-release/bin/pdal \
+  --candidate build/pdg-cuda-release/bin/pdg \
+  --input build/bench-data/hag-delaunay-count3-unique-grid-1m.las \
+  --pipeline bench/pipelines/hag_delaunay.json \
+  --input-label hag-delaunay-count3-unique-grid-1000002 \
+  --work-dir build/benchmarks/work-hag-delaunay-final-v2 \
+  --report build/benchmarks/hag-delaunay-hybrid-1m-final-v2.json \
+  --candidate-mode hybrid-cuda --warmups 1 --runs 3 \
+  --frozen-time-library build/pdg-cuda-release/lib/libpdg_frozen_time.so
+```
+
+| Executable | Median | Min-max | p5-p95 | M points/s |
+| --- | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 0.785051840 s | 0.781943175-0.791913974 s | 0.782254042-0.791227761 s | 1.273804 |
+| Forced exact PDG | 0.597404936 s | 0.596745973-0.609717941 s | 0.596811869-0.608486641 s | 1.673910 |
+
+Median speedup is **1.314103x**. Every measured output is 48,000,909 bytes
+with SHA-256
+`4f4847ef2f48a18158a5ea1c5921c640f58071d3880292a7f02e4a8e9c8290e3`;
+the output manifest SHA-256 is
+`1655274bddf5f23aaf56a6d1dd906667b1e4fcf65ffb9bd88d47e7570878d44a`.
+The raw report SHA-256 is
+`7b92f315462e8931f15d148201dfe7cf5a0bf586b3b625417ec723b5b9c54c86`.
+
+Nsight Compute command:
+
+```sh
+PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+PDG_REQUIRE_CUDA_HYBRID=1 \
+ncu --set basic --target-processes all --force-overwrite \
+  -o build/profiles/hag-delaunay-count3-1m-final-v2 \
+  build/pdg-cuda-release/bin/pdg pipeline \
+  build/profiles/hag-delaunay-count3-1m-pipeline.json
+```
+
+The 18-launch report identifies masked `knnGatherKernel` as the limiter:
+1.96 ms, 67.82% compute throughput, 52.33% memory throughput, 2.83% DRAM
+throughput, 64 registers per thread, 45.62% achieved occupancy, 15,626
+blocks, and 7.63 waves per SM. The exact `hagDelaunayKernel` takes 111.46
+microseconds, reaches 71.89% compute and 26.93% memory/DRAM throughput, uses
+62 registers per thread, and is register-limited at 59.40% achieved versus
+66.67% theoretical occupancy. The report SHA-256 is
+`20c7f0da22b721f5689be644197f9015f88a71e915c5dfad5c5ca5ca6ff0be8a`;
+its materialized pipeline SHA-256 is
+`f4d1dc931ca8470f5d44b09df1cb324820ef15c5902998d8ad676c974be5caca`.
+
+Classification: positive forced, data-dependent exact gate. The fixture avoids
+candidate-order ambiguity and makes the three-point triangulation valid.
+Ordinary data can trigger exact tie/incomplete repair; nonfinite values,
+insufficient ground references, and device/index refusal retain pinned host
+behavior. This result admits no automatic placement model, Delaunay
+`count >= 4`/default-ten lane, HAG-NN `count >= 3`, complete HAG-family claim,
+or P3 exit.

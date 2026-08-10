@@ -2027,6 +2027,56 @@ TEST(PipelinePlan, CompilesCountTwoHagNnOnTheSharedTwoDimensionalIndex)
     }
 }
 
+TEST(PipelinePlan,
+     CompilesOnlyCountThreeHagDelaunayOnTheSharedTwoDimensionalIndex)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.hag_delaunay","count":3,
+             "class":9,"allow_extrapolation":false},
+             "out.las"])",
+        dimensions);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.neighbors, 3U);
+    EXPECT_EQ(stage.descriptor.index.dimensions, 2U);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_EQ(stage.descriptor.reads,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::X),
+                  pdg::DimensionId(pdg::StandardDimension::Y),
+                  pdg::DimensionId(pdg::StandardDimension::Z),
+                  pdg::DimensionId(pdg::StandardDimension::Classification)}));
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{pdg::DimensionId(
+                  pdg::StandardDimension::HeightAboveGround)}));
+    const auto& program = std::get<pdg::HagDelaunayProgram>(stage.payload);
+    EXPECT_EQ(program.count, 3U);
+    EXPECT_EQ(program.groundClass, 9U);
+    EXPECT_FALSE(program.allowExtrapolation);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.hag_delaunay"}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","count":10}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","count":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","count":2}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","class":256}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_delaunay","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+    }
+}
+
 TEST(PipelinePlan, SplitsGridAndCountTwoHagNnResidentProducts)
 {
     pdg::DimensionRegistry dimensions;

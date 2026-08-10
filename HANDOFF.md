@@ -9,13 +9,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, D0095 checkpoint. Nothing from this branch
+- Branch: `p3-skewness-resident`, D0096 checkpoint. Nothing from this branch
   has been merged; the repository should be clean at this stopping point.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
-  The D0088-D0094 RasterGrid/PMF/HAG slices and their records are committed.
-- Suites at the checkpoint: physical SM-89 CUDA Release passes 634 tests plus
-  nine documented skips in 643 registrations; Host ASan/UBSan passes 428 tests
-  plus one opt-in corpus skip in 429 registrations. The SMRF, PMF, CSF, ELM,
+  The D0088-D0096 RasterGrid/PMF/HAG slices and their records are committed.
+- Suites at the checkpoint: physical SM-89 CUDA Release passes 644 tests plus
+  nine documented skips in 653 registrations; Host ASan/UBSan passes 432 tests
+  plus one opt-in corpus skip in 433 registrations. The SMRF, PMF, CSF, ELM,
   skewness-balancing, and HAG host/CUDA process matrices are exact. Device-source,
   full-device, host-tiled, bounded, primitive ambiguity-rejection, and adjacent
   PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
@@ -24,12 +24,12 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   accuracy 1.000 over 29 stage models because the negative standalone gate
   correctly adds no model.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
-  at D0077. Catalog breadth is the current work (D0078-D0094 so far).
+  at D0077. Catalog breadth is the current work (D0078-D0096 so far).
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0094)
+## What changed after P1.5 (D0072-D0096)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -241,6 +241,20 @@ entry.
   Sanitizer tools are clean. B0033 is exact at 1.493330x on its controlled
   1,000,002-point fixture. Counts three and greater and the other HAG stages
   remain upstream-owned.
+- **D0096 — exact count-three HAG Delaunay.** Explicit
+  `filters.hag_delaunay,count=3` now uses the planner-owned masked 2D index and
+  reproduces the bounded three-point Delaunator seed/circumradius/winding
+  order plus PDAL barycentric arithmetic. Positive infinity remains the
+  outside-triangle sentinel while negative-infinity overflow remains a valid
+  interpolation. Candidate ties/incompleteness, insufficient grounds,
+  nonfinite/runtime-incompatible data, default/count-four-or-wider
+  triangulations, and unsupported options stay pinned-host owned. Native and
+  repaired HAG columns feed adjacent assignments, including tied-fourth and
+  incomplete-grid repairs. The 22-case host/15-case CUDA matrices, five CUDA
+  repeats, 433-registration Host ASan/UBSan suite, 653-registration physical
+  CUDA suite, and all four focused Compute Sanitizer tools are clean. B0034 is
+  exact at 1.314103x on its controlled 1,000,002-point fixture. No automatic
+  model, wider-count, full-HAG, or P3 claim follows.
 
 ## Rules that bite
 
@@ -370,17 +384,17 @@ there is no resident product or automatic model.
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
 post-P1.5 roadmap items, radiusassign, label_duplicates, and the bounded first
 SMRF, PMF, serial-oracle CSF, ELM, skewness-balancing, and count-one/two HAG
-lanes are closed. The
+NN plus count-three HAG Delaunay lanes are closed. The
 first PMF core/halo/seam/mosaic product and a controlled exact occupancy fill
 are now proved. Fitting PMF frames now also build and prove their complete
 raster on device with zero raster transfers, and compatible adjacent PMF stages
 reuse one planner product/device allocation while rebuilding exact stage-local
 rasters. Cross-kind Grid/neighborhood chains use explicit spill/upload
 boundaries and never carry either semantic product across the boundary. The
-next P3 vertical slice is the remaining HAG family (`filters.hag_dem` or
-`filters.hag_delaunay`; take the smaller exact envelope first), followed by
-raster and overlay stages; semantic Grid/cloth reuse remains separate future
-work.
+next P3 vertical slice is the remaining HAG family (`filters.hag_dem`, wider
+`filters.hag_delaunay`, or wider `filters.hag_nn`; take the smallest provable
+exact envelope first), followed by raster and overlay stages; semantic
+Grid/cloth reuse remains separate future work.
 D0092's exact proof remains proportional to target cells times populated cells;
 do not generalize the controlled B0030/B0031 results to pathological frames,
 semantic surface reuse, or cross-kind stages.

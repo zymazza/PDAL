@@ -890,9 +890,14 @@ one-ground and nonfinite-Z host repair, candidate-boundary tie/incomplete
 repair, and adjacent resident bridges. Its controlled 1,000,002-point pipeline
 is exact at 1.493330x pinned PDAL. Cross-kind PMF -> HAG2 -> PMF composition
 uses three product regions and six explicit materialization boundaries; it
-does not retain a RasterGrid across the HAG region. `count >= 3`, `hag_dem`,
-`hag_delaunay`, the remaining raster/overlay catalog, and the rest of this
-phase are next.
+does not retain a RasterGrid across the HAG region. D0096/B0034 add a separate
+exact `filters.hag_delaunay,count=3` lane: the planner-owned masked 2D query,
+three-point Delaunator seed order, barycentric edge/overflow semantics, and
+native or repaired adjacent-column bridges are exact at 1.314103x pinned PDAL
+on the controlled 1,000,002-point fixture. It remains a forced,
+data-dependent gate. HAG-NN `count >= 3`, HAG Delaunay `count >= 4` and its
+default ten, `hag_dem`, the remaining raster/overlay catalog, and the rest of
+this phase are next.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.

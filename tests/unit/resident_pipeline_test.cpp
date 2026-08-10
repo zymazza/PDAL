@@ -753,6 +753,35 @@ TEST(ResidentPipeline, MaterializesCountTwoHagNnWithATwoDimensionalIndex)
     EXPECT_EQ(stages.at(3U).at("type"), pdg::HybridPointProgramStage);
 }
 
+TEST(ResidentPipeline,
+     MaterializesCountThreeHagDelaunayWithATwoDimensionalIndex)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.hag_delaunay","count":3,"class":9},
+      {"type":"filters.ferry","dimensions":"HeightAboveGround=>UserData"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 6U);
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridHagDelaunayStage);
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 3U);
+    EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 2U);
+    EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
+    const Json& bridge = stages.at(3U);
+    EXPECT_EQ(bridge.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_EQ(bridge.at("pdg_neighborhood_region_id"),
+              neighborhood.at("pdg_region_id"));
+    EXPECT_TRUE(bridge.at("pdg_neighborhood_region_last").get<bool>());
+}
+
 TEST(ResidentPipeline, MaterializesPmfCountTwoHagNnPmfBoundarySequence)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[

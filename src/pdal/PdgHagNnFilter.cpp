@@ -236,7 +236,7 @@ private:
                 {
                     computeExact(view);
                     if (!m_region.last && !view.empty() &&
-                        !pdg_detail::retainCudaHagNnHostColumn(
+                        !pdg_detail::retainCudaHagHostColumn(
                             view, program.count, m_region,
                             /*requireCuda=*/true))
                         throwError("planner-selected HAG host repair could not "
