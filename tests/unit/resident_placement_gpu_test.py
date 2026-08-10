@@ -813,6 +813,12 @@ def main():
                 direct_execution)
             assert direct_execution["index_builds"]["observed"] == 1, (
                 direct_execution)
+            phases = direct_execution["pipeline_phase_seconds"]
+            assert phases["command_before_stats"] > 0.0, phases
+            assert phases["validation_placement_preflight"] > 0.0, phases
+            assert phases["rewritten_manager_execution"] > 0.0, phases
+            assert phases["canonical_las_publication"] > 0.0, phases
+            assert phases["other_control"] >= 0.0, phases
 
             automatic_output = resident / "candidate-automatic.las"
             automatic_pipeline = write_lof_pipeline(

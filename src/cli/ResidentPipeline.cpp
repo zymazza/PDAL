@@ -22,6 +22,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -49,6 +50,23 @@ constexpr std::size_t DefaultLasOutputRecordBytes = 36U;
 constexpr std::uintmax_t MaximumPipelineBytes = 16U * 1024U * 1024U;
 constexpr std::string_view ResidentValidationBudgetEnvironment =
     "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES";
+
+using ResidentCommandClock = std::chrono::steady_clock;
+
+struct ResidentCommandPhaseSeconds
+{
+    double commandBeforeStats = 0.0;
+    double validationPlacementPreflight = 0.0;
+    double rewrittenManagerExecution = 0.0;
+    double canonicalLasPublication = 0.0;
+    double otherControl = 0.0;
+};
+
+double elapsedSeconds(ResidentCommandClock::time_point started)
+{
+    return std::chrono::duration<double>(ResidentCommandClock::now() - started)
+        .count();
+}
 
 std::optional<std::string>
 withoutTerminalLasWriter(std::string_view pipelineJson)
@@ -524,6 +542,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const TiledSchedule* residentSchedule,
                std::optional<std::size_t> residentOutputPointCount,
                const pdal::pdg_detail::ResidentPhaseSeconds* residentPhases,
+               const ResidentCommandPhaseSeconds* commandPhases,
                bool directResidentLasOutput,
                std::optional<std::size_t> validationBudgetOverride)
 {
@@ -968,6 +987,18 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"totals", std::move(totals)}};
     }
 
+    execution["pipeline_phase_seconds"] =
+        commandPhases
+            ? Json{{"command_before_stats", commandPhases->commandBeforeStats},
+                   {"validation_placement_preflight",
+                    commandPhases->validationPlacementPreflight},
+                   {"rewritten_manager_execution",
+                    commandPhases->rewrittenManagerExecution},
+                   {"canonical_las_publication",
+                    commandPhases->canonicalLasPublication},
+                   {"other_control", commandPhases->otherControl}}
+            : Json(nullptr);
+
     return {{"schema", "pdg-resident-stats-v1"},
             {"placement", std::move(placement)},
             {"execution", std::move(execution)}};
@@ -1072,6 +1103,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         }
     }
 
+    const std::optional<ResidentCommandClock::time_point> commandStarted =
+        statsDestination.empty()
+            ? std::nullopt
+            : std::optional<ResidentCommandClock::time_point>(
+                  ResidentCommandClock::now());
+
     const std::optional<std::string> pipelineText = readPipelineFile(argv[2]);
     if (!pipelineText)
     {
@@ -1088,6 +1125,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     bool committed = false;
     try
     {
+        const std::optional<ResidentCommandClock::time_point>
+            validationStarted =
+                commandStarted
+                    ? std::optional<ResidentCommandClock::time_point>(
+                          ResidentCommandClock::now())
+                    : std::nullopt;
         DimensionRegistry dimensions;
         const Plan plan = compilePipeline(*pipelineText, dimensions);
         if (automaticAdmission && !supportsDirectResidentLasOutput(plan))
@@ -1208,6 +1251,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::optional<TiledSchedule> residentSchedule;
         std::optional<std::size_t> residentOutputPointCount;
         std::optional<pdal::pdg_detail::ResidentPhaseSeconds> residentPhases;
+        std::optional<ResidentCommandPhaseSeconds> commandPhases;
         bool directResidentLasOutput = false;
         if (direct)
         {
@@ -1321,6 +1365,19 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     return std::nullopt;
             }
 
+            if (validationStarted)
+            {
+                commandPhases.emplace();
+                commandPhases->validationPlacementPreflight =
+                    elapsedSeconds(*validationStarted);
+            }
+
+            const std::optional<ResidentCommandClock::time_point>
+                managerStarted =
+                    commandPhases
+                        ? std::optional<ResidentCommandClock::time_point>(
+                              ResidentCommandClock::now())
+                        : std::nullopt;
             pdal::PipelineManager manager;
             // Stage diagnostics are part of the byte-exact contract, and
             // upstream's log leader names the pdal pipeline application. A
@@ -1348,6 +1405,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 terminal->prepare(rowTable);
                 const pdal::PointViewSet outputViews =
                     terminal->execute(rowTable);
+                if (managerStarted)
+                    commandPhases->rewrittenManagerExecution =
+                        elapsedSeconds(*managerStarted);
                 residentSchedule = residentScope->context().schedule();
                 residentOutputPointCount =
                     residentScope->context().observedOutputPointCount();
@@ -1357,8 +1417,17 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     if (outputViews.size() != 1U || !*outputViews.begin())
                         throw pdal::pdal_error(
                             "direct resident LAS output requires one view");
-                    publishDirectResidentLasOutput(plan,
-                                                   **outputViews.begin());
+                    const std::optional<ResidentCommandClock::time_point>
+                        publicationStarted =
+                            commandPhases
+                                ? std::optional<
+                                      ResidentCommandClock::time_point>(
+                                      ResidentCommandClock::now())
+                                : std::nullopt;
+                    publishDirectResidentLasOutput(plan, **outputViews.begin());
+                    if (publicationStarted)
+                        commandPhases->canonicalLasPublication =
+                            elapsedSeconds(*publicationStarted);
                 }
             }
             else
@@ -1367,8 +1436,22 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     manager.execute(pdal::ExecMode::PreferStream);
                 if (execution.m_mode == pdal::ExecMode::None)
                     throw pdal::pdal_error("Couldn't run resident pipeline.");
+                if (managerStarted)
+                    commandPhases->rewrittenManagerExecution =
+                        elapsedSeconds(*managerStarted);
             }
             actual = observation.snapshot();
+            if (commandPhases)
+            {
+                commandPhases->commandBeforeStats =
+                    elapsedSeconds(*commandStarted);
+                const double attributed =
+                    commandPhases->validationPlacementPreflight +
+                    commandPhases->rewrittenManagerExecution +
+                    commandPhases->canonicalLasPublication;
+                commandPhases->otherControl = std::max(
+                    0.0, commandPhases->commandBeforeStats - attributed);
+            }
         }
 
         if (!statsDestination.empty() &&
@@ -1379,6 +1462,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           residentSchedule ? &*residentSchedule : nullptr,
                           residentOutputPointCount,
                           residentPhases ? &*residentPhases : nullptr,
+                          commandPhases ? &*commandPhases : nullptr,
                           directResidentLasOutput,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");

@@ -128,6 +128,27 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert report["execution"]["events"] == []
     assert report["execution"]["exact_host_repair"] is None
     assert report["execution"]["direct_las_output"] is False
+    phases = report["execution"]["pipeline_phase_seconds"]
+    assert set(phases) == {
+        "command_before_stats",
+        "validation_placement_preflight",
+        "rewritten_manager_execution",
+        "canonical_las_publication",
+        "other_control",
+    }, phases
+    assert all(value >= 0.0 for value in phases.values()), phases
+    assert phases["validation_placement_preflight"] > 0.0, phases
+    assert phases["rewritten_manager_execution"] > 0.0, phases
+    assert phases["canonical_las_publication"] == 0.0, phases
+    attributed = sum(
+        phases[name] for name in (
+            "validation_placement_preflight",
+            "rewritten_manager_execution",
+            "canonical_las_publication",
+            "other_control",
+        )
+    )
+    assert abs(phases["command_before_stats"] - attributed) < 1e-9, phases
 
     plain = subprocess.run(
         [str(PDG), "resident",
