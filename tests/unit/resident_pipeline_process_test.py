@@ -152,6 +152,8 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert report["execution"][
         "rewritten_manager_execution_breakdown_seconds"] is None
     assert report["execution"]["resident_work_breakdown_seconds"] is None
+    assert report["execution"][
+        "nndistance_query_breakdown_seconds"] is None
 
     plain = subprocess.run(
         [str(PDG), "resident",

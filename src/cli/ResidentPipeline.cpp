@@ -1052,6 +1052,40 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     else
         execution["resident_work_breakdown_seconds"] = Json(nullptr);
 
+    if (managerPhases)
+    {
+        const pdal::pdg_detail::ResidentNnDistanceDetailSeconds& detail =
+            managerPhases->detail.nnDistance;
+        const double profiled =
+            detail.outputPreparation + detail.querySubmission +
+            detail.statusAllocation + detail.resultTransferCall +
+            detail.statusTransferCall + detail.explicitStreamWait +
+            detail.statusScanAndRepair + detail.outputPublication;
+        if (profiled > 0.0)
+        {
+            const double broad =
+                managerPhases->detail.neighborhoodQueryProjection;
+            execution["nndistance_query_breakdown_seconds"] = {
+                {"output_preparation", detail.outputPreparation},
+                {"query_submission", detail.querySubmission},
+                {"status_allocation", detail.statusAllocation},
+                {"result_transfer_call", detail.resultTransferCall},
+                {"status_transfer_call", detail.statusTransferCall},
+                {"explicit_stream_wait", detail.explicitStreamWait},
+                {"status_scan_and_repair", detail.statusScanAndRepair},
+                {"output_publication", detail.outputPublication},
+                {"profiled_subphases_total", profiled},
+                {"broad_query_unattributed",
+                 std::max(0.0, broad - profiled)},
+                {"broad_query_total", broad},
+                {"fits_within_broad_query", profiled <= broad + 1.0e-9}};
+        }
+        else
+            execution["nndistance_query_breakdown_seconds"] = Json(nullptr);
+    }
+    else
+        execution["nndistance_query_breakdown_seconds"] = Json(nullptr);
+
     return {{"schema", "pdg-resident-stats-v1"},
             {"placement", std::move(placement)},
             {"execution", std::move(execution)}};

@@ -189,7 +189,7 @@ def run(command, environment=None):
                           stderr=subprocess.PIPE, env=environment)
 
 
-def assert_manager_execution_breakdown(execution):
+def assert_manager_execution_breakdown(execution, expect_nndistance=False):
     phases = execution["pipeline_phase_seconds"]
     assert phases["command_before_stats"] > 0.0, phases
     assert phases["validation_placement_preflight"] > 0.0, phases
@@ -263,6 +263,38 @@ def assert_manager_execution_breakdown(execution):
         resident_work["resident_wrapper_index_filter_total"] -
         resident_work["profiled_subphases_total"] -
         resident_work["resident_wrapper_unattributed"]) < 1e-9, resident_work
+
+    nndistance = execution["nndistance_query_breakdown_seconds"]
+    if not expect_nndistance:
+        assert nndistance is None, nndistance
+        return
+    assert nndistance["fits_within_broad_query"] is True, nndistance
+    detail_names = (
+        "output_preparation",
+        "query_submission",
+        "status_allocation",
+        "result_transfer_call",
+        "status_transfer_call",
+        "explicit_stream_wait",
+        "status_scan_and_repair",
+        "output_publication",
+    )
+    for name in detail_names:
+        assert nndistance[name] > 0.0, nndistance
+    assert nndistance["profiled_subphases_total"] >= 0.0, nndistance
+    assert nndistance["broad_query_unattributed"] >= 0.0, nndistance
+    assert nndistance["broad_query_total"] >= 0.0, nndistance
+    profiled = sum(nndistance[name] for name in detail_names)
+    assert abs(
+        nndistance["profiled_subphases_total"] - profiled) < 1e-9, nndistance
+    assert abs(
+        nndistance["broad_query_total"] -
+        resident_work["neighborhood_query_projection"]) < 1e-9, (
+            nndistance, resident_work)
+    assert abs(
+        nndistance["broad_query_total"] -
+        nndistance["profiled_subphases_total"] -
+        nndistance["broad_query_unattributed"]) < 1e-9, nndistance
 
 
 def sha256(path):
@@ -1109,7 +1141,17 @@ def main():
             assert nndistance_direct_execution[
                 "index_builds"]["observed"] == 1, (
                     nndistance_direct_execution)
-            assert_manager_execution_breakdown(nndistance_direct_execution)
+            assert_manager_execution_breakdown(
+                nndistance_direct_execution, expect_nndistance=True)
+            nndistance_repair = nndistance_direct_execution[
+                "exact_host_repair"]
+            assert nndistance_repair["ambiguous_rows"] == 0, (
+                nndistance_repair)
+            assert nndistance_repair["repaired_rows"] == (
+                nndistance_repair["incomplete_rows"]), nndistance_repair
+            if nndistance_repair["repaired_rows"]:
+                assert nndistance_repair["seconds"] > 0.0, (
+                    nndistance_repair)
 
             print(json.dumps({
                 "v2": {
@@ -1123,6 +1165,8 @@ def main():
                         nndistance_output),
                     "nndistance_direct_output_sha256": sha256(
                         nndistance_direct_output),
+                    "nndistance_direct_repair_rows": nndistance_repair[
+                        "repaired_rows"],
                 }
             }, sort_keys=True))
 

@@ -246,6 +246,38 @@ private:
     std::chrono::steady_clock::time_point m_started{};
 };
 
+// Nested NND-only host-call spans. They overlap the one broad
+// neighborhoodQueryProjection span above but not one another.
+class ResidentNnDistanceDetailTimer
+{
+public:
+    using Field = double ResidentNnDistanceDetailSeconds::*;
+
+    explicit ResidentNnDistanceDetailTimer(Field field) noexcept
+    {
+        if (ResidentManagerDetailSeconds* phases =
+                activeResidentManagerDetailSeconds())
+        {
+            m_accumulator = &(phases->nnDistance.*field);
+            m_started = std::chrono::steady_clock::now();
+        }
+    }
+
+    ~ResidentNnDistanceDetailTimer()
+    {
+        accumulatePhaseSeconds(m_accumulator, m_started);
+    }
+
+    ResidentNnDistanceDetailTimer(const ResidentNnDistanceDetailTimer&) =
+        delete;
+    ResidentNnDistanceDetailTimer&
+    operator=(const ResidentNnDistanceDetailTimer&) = delete;
+
+private:
+    double* m_accumulator = nullptr;
+    std::chrono::steady_clock::time_point m_started{};
+};
+
 // Observed physical transfers of the whole-view attach machinery. The
 // planner-selected region identifier follows the IndexBuild convention
 // (region.id is one-based; an unplanned one-stage invocation reports
@@ -1837,34 +1869,58 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
 
         ResidentManagerDetailTimer queryTimer(
             &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
-        prepareOutputColumns(*resident, view, NnDistanceColumns);
-        std::unique_ptr<pdg::Allocation> deviceStatus =
-            resident->deviceMemory->allocate(resident->pointCount,
-                                             alignof(std::uint8_t));
-        pdg::knnDistanceValues(
-            *resident->index, neighbors, mode,
-            resident->device->data<double>(
-                pdg::DimensionId(pdg::StandardDimension::NNDistance)),
-            static_cast<std::uint8_t*>(deviceStatus->data()));
+        std::unique_ptr<pdg::Allocation> deviceStatus;
+        {
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::outputPreparation);
+            prepareOutputColumns(*resident, view, NnDistanceColumns);
+            deviceStatus = resident->deviceMemory->allocate(
+                resident->pointCount, alignof(std::uint8_t));
+        }
+        {
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::querySubmission);
+            pdg::knnDistanceValues(
+                *resident->index, neighbors, mode,
+                resident->device->data<double>(
+                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                static_cast<std::uint8_t*>(deviceStatus->data()));
+        }
 
-        std::vector<std::uint8_t> status(resident->pointCount);
+        std::vector<std::uint8_t> status;
+        {
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::statusAllocation);
+            status.resize(resident->pointCount);
+        }
         const cudaStream_t stream =
             static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
-        PDG_CUDA_CHECK(cudaMemcpyAsync(
-            resident->host->rawData(
-                pdg::DimensionId(pdg::StandardDimension::NNDistance)),
-            resident->device->rawData(
-                pdg::DimensionId(pdg::StandardDimension::NNDistance)),
-            resident->pointCount * sizeof(double), cudaMemcpyDeviceToHost,
-            stream));
-        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
-                        resident->pointCount * sizeof(double));
-        PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
-                                       resident->pointCount,
-                                       cudaMemcpyDeviceToHost, stream));
-        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
-                        resident->pointCount);
         {
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::resultTransferCall);
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                resident->host->rawData(
+                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                resident->device->rawData(
+                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                resident->pointCount * sizeof(double), cudaMemcpyDeviceToHost,
+                stream));
+            observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                            resident->region,
+                            resident->pointCount * sizeof(double));
+        }
+        {
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::statusTransferCall);
+            PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
+                                           resident->pointCount,
+                                           cudaMemcpyDeviceToHost, stream));
+            observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                            resident->region, resident->pointCount);
+        }
+        {
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::explicitStreamWait);
             ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
             const auto waitStarted = std::chrono::steady_clock::now();
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -1874,51 +1930,75 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         // The k-distance is tie-invariant, so only incomplete rows need
         // repair; each is recomputed from the compatibility index in
         // upstream's exact operation order for the declared mode.
-        std::size_t incompleteRows = 0;
-        for (std::uint8_t value : status)
-            incompleteRows += static_cast<std::size_t>(
-                (value & pdg::KnnSearchIncomplete) != 0U);
-        if (incompleteRows != 0U)
         {
-            double* hostValues = resident->host->data<double>(
-                pdg::DimensionId(pdg::StandardDimension::NNDistance));
-            KD3Index& index = view.build3dIndex();
-            for (PointId point = 0; point < view.size(); ++point)
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::statusScanAndRepair);
+            std::size_t incompleteRows = 0;
+            for (std::uint8_t value : status)
+                incompleteRows += static_cast<std::size_t>(
+                    (value & pdg::KnnSearchIncomplete) != 0U);
+            if (incompleteRows != 0U)
             {
-                if ((status[static_cast<std::size_t>(point)] &
-                     pdg::KnnSearchIncomplete) == 0U)
-                    continue;
-                PointIdList indices(neighbors);
-                std::vector<double> squaredDistances(neighbors);
-                index.knnSearch(point, neighbors, &indices, &squaredDistances);
-                double value = 0.0;
-                if (mode == pdg::KnnDistanceMode::Kth)
-                    value = std::sqrt(squaredDistances[neighbors - 1U]);
-                else
+                ResidentPhaseSeconds* phases =
+                    activeResidentManagerDetailSeconds()
+                        ? activeResidentPhaseSeconds()
+                        : nullptr;
+                std::optional<std::chrono::steady_clock::time_point>
+                    repairStarted;
+                if (phases)
                 {
-                    for (std::size_t neighbor = 1U;
-                         neighbor < static_cast<std::size_t>(neighbors);
-                         ++neighbor)
-                        value += std::sqrt(squaredDistances[neighbor]);
-                    value /= static_cast<double>(neighbors - 1U);
+                    repairStarted = std::chrono::steady_clock::now();
+                    phases->incompleteRepairRows += incompleteRows;
+                    phases->repairedRows += incompleteRows;
                 }
-                hostValues[static_cast<std::size_t>(point)] = value;
+                double* hostValues = resident->host->data<double>(
+                    pdg::DimensionId(pdg::StandardDimension::NNDistance));
+                KD3Index& index = view.build3dIndex();
+                for (PointId point = 0; point < view.size(); ++point)
+                {
+                    if ((status[static_cast<std::size_t>(point)] &
+                         pdg::KnnSearchIncomplete) == 0U)
+                        continue;
+                    PointIdList indices(neighbors);
+                    std::vector<double> squaredDistances(neighbors);
+                    index.knnSearch(point, neighbors, &indices,
+                                    &squaredDistances);
+                    double value = 0.0;
+                    if (mode == pdg::KnnDistanceMode::Kth)
+                        value = std::sqrt(squaredDistances[neighbors - 1U]);
+                    else
+                    {
+                        for (std::size_t neighbor = 1U;
+                             neighbor < static_cast<std::size_t>(neighbors);
+                             ++neighbor)
+                            value += std::sqrt(squaredDistances[neighbor]);
+                        value /= static_cast<double>(neighbors - 1U);
+                    }
+                    hostValues[static_cast<std::size_t>(point)] = value;
+                }
+                // Keep the device column canonical for a retained region's
+                // bridges.
+                PDG_CUDA_CHECK(cudaMemcpyAsync(
+                    resident->device->rawData(
+                        pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                    resident->host->rawData(
+                        pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                    resident->pointCount * sizeof(double),
+                    cudaMemcpyHostToDevice, stream));
+                observeTransfer(pdg::ExecutionEventKind::HostToDevice,
+                                resident->region,
+                                resident->pointCount * sizeof(double));
+                PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+                if (repairStarted)
+                    accumulatePhaseSeconds(&phases->exactHostRepair,
+                                           *repairStarted);
             }
-            // Keep the device column canonical for a retained region's
-            // bridges.
-            PDG_CUDA_CHECK(cudaMemcpyAsync(
-                resident->device->rawData(
-                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
-                resident->host->rawData(
-                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
-                resident->pointCount * sizeof(double), cudaMemcpyHostToDevice,
-                stream));
-            observeTransfer(pdg::ExecutionEventKind::HostToDevice,
-                            resident->region,
-                            resident->pointCount * sizeof(double));
-            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
         }
-        publishOutputColumns(*resident, view, NnDistanceColumns);
+        {
+            ResidentNnDistanceDetailTimer timer(
+                &ResidentNnDistanceDetailSeconds::outputPublication);
+            publishOutputColumns(*resident, view, NnDistanceColumns);
+        }
         closeRegion();
         return true;
     }

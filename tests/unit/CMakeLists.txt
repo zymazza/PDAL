@@ -54,6 +54,7 @@ if(PDG_ENABLE_CUDA)
         estimaterank_pdal_test.cpp
         hag_delaunay_pdal_test.cpp
         hag_nn_pdal_test.cpp
+        nndistance_pdal_test.cpp
         lof_pdal_test.cpp
         label_duplicates_pdal_test.cpp
         neighborclassifier_pdal_test.cpp

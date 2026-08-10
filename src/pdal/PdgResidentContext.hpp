@@ -54,12 +54,25 @@ struct ResidentPhaseSeconds
 // The four fields are mutually exclusive. Boundary and repair counters above
 // are nested drill-downs inside the outer wrapper interval and therefore are
 // not added to these spans; LOF repair is also inside query/projection.
+struct ResidentNnDistanceDetailSeconds
+{
+    double outputPreparation = 0.0;
+    double querySubmission = 0.0;
+    double statusAllocation = 0.0;
+    double resultTransferCall = 0.0;
+    double statusTransferCall = 0.0;
+    double explicitStreamWait = 0.0;
+    double statusScanAndRepair = 0.0;
+    double outputPublication = 0.0;
+};
+
 struct ResidentManagerDetailSeconds
 {
     double indexConfiguration = 0.0;
     double indexBuild = 0.0;
     double neighborhoodQueryProjection = 0.0;
     double adjacentPointProgramBridge = 0.0;
+    ResidentNnDistanceDetailSeconds nnDistance;
 };
 
 // Non-overlapping wall-clock partition of one stats-enabled, single-region
