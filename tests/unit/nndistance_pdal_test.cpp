@@ -221,6 +221,8 @@ TEST(PdgNnDistanceFilter, ForcedIncompleteRowsRepairExactlyAndOnlyWithStats)
     ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
     ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
     ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+    ScopedEnvironment enableDeviceRepair("PDG_DISABLE_NND_DEVICE_REPAIR",
+                                         nullptr);
 
     const ResidentNnDistanceOutcome ordinary =
         runResidentNnDistance(points, false);
@@ -244,6 +246,17 @@ TEST(PdgNnDistanceFilter, ForcedIncompleteRowsRepairExactlyAndOnlyWithStats)
     EXPECT_GT(observed.manager.detail.nnDistance.statusScanAndRepair, 0.0);
     EXPECT_GE(observed.manager.detail.nnDistance.statusScanAndRepair,
               observed.phases.exactHostRepair);
+
+    const ResidentNnDistanceOutcome automatic =
+        runResidentNnDistance(points, true);
+    EXPECT_EQ(automatic.values, expected);
+    EXPECT_EQ(automatic.phases.incompleteRepairRows, 0U);
+    EXPECT_EQ(automatic.phases.repairedRows, 0U);
+    EXPECT_EQ(automatic.phases.exactHostRepair, 0.0);
+    EXPECT_GT(automatic.phases.deviceIncompleteRepairRows, 0U);
+    EXPECT_EQ(automatic.phases.deviceRepairRows,
+              automatic.phases.deviceIncompleteRepairRows);
+    EXPECT_GT(automatic.phases.exactDeviceRepair, 0.0);
 
     ScopedEnvironment requireDeviceRepair("PDG_REQUIRE_NND_DEVICE_REPAIR",
                                           "1");

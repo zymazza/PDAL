@@ -1928,8 +1928,8 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                                    waitStarted);
         }
         // The k-distance is tie-invariant, so only incomplete rows need
-        // repair. The accepted host path uses the compatibility index; the
-        // opt-in prototype reads the same planner-owned resident coordinates.
+        // repair. The host path uses the compatibility index; the bounded
+        // device path reads the same planner-owned resident coordinates.
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::statusScanAndRepair);
@@ -1946,7 +1946,6 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                 mode == pdg::KnnDistanceMode::Kth && neighbors <= 16U &&
                 incompleteRows <= MaximumSelectiveDeviceRepairRows;
             const bool useDeviceRepair =
-                requireDeviceRepair &&
                 !std::getenv("PDG_DISABLE_NND_DEVICE_REPAIR") &&
                 deviceRepairEligible;
             if (requireDeviceRepair &&

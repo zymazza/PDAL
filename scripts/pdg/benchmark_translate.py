@@ -97,6 +97,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-nnd-device-repair",
+        action="store_true",
+        help=(
+            "fail unless an incomplete nndistance row uses the bounded "
+            "exact device-repair path"
+        ),
+    )
+    parser.add_argument(
         "--scheduler-lanes",
         type=int,
         choices=range(2, 7),
@@ -384,6 +392,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT",
+        "PDG_REQUIRE_NND_DEVICE_REPAIR",
+        "PDG_DISABLE_NND_DEVICE_REPAIR",
     ):
         result.pop(name, None)
     return result
@@ -527,7 +537,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_spatial_tiling: bool,
              spatial_tile_edge: float | None,
              require_resident_executor: str | None = None,
-             require_automatic_resident_las_output: bool = False
+             require_automatic_resident_las_output: bool = False,
+             require_nnd_device_repair: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -560,6 +571,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
         if require_automatic_resident_las_output:
             env["PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
+        if require_nnd_device_repair:
+            env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
     invocation = None
     stats_path = None
     target = output_path
@@ -686,6 +699,10 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-automatic-resident-las-output requires a pipeline "
             "and --candidate-mode default"
         )
+    if args.require_nnd_device_repair and args.pipeline is None:
+        raise BenchmarkError(
+            "--require-nnd-device-repair requires a pipeline"
+        )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
             raise BenchmarkError(f"{label} is not executable: {path}")
@@ -755,6 +772,7 @@ def main() -> int:
                             args.spatial_tile_edge,
                             args.require_resident_executor,
                             args.require_automatic_resident_las_output,
+                            args.require_nnd_device_repair,
                         )
                         result.update(
                             {
@@ -873,6 +891,8 @@ def main() -> int:
                 "resident_executor_required": args.require_resident_executor,
                 "automatic_resident_las_output_required":
                     args.require_automatic_resident_las_output,
+                "nnd_device_repair_required":
+                    args.require_nnd_device_repair,
                 "resident": next(
                     (
                         run["resident"]
