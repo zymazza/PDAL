@@ -1338,10 +1338,20 @@ The clean automatic qualification requires direct source and bounded repair,
 compares complete diagnostics and LAS bytes, and alternates five samples with
 pinned PDAL.
 
-B0056 may reuse a finite extrema summary within kNN configuration only if it
-preserves those builder contracts, the deterministic adaptive probe, and
-forced-backend semantics. LAS header bounds alone remain insufficient because
-the accepted reader envelope does not validate them against point records.
+B0056's disposable finite-extrema reuse must preserve those builder contracts,
+the deterministic adaptive probe, and forced-backend semantics. Exact frame
+comparison and output are necessary but not sufficient: retain the change only
+after material option-free complete-process improvement. Its 0.834/0.825/0.844
+second samples fail that gate, so the prototype is reverted without a
+certification lane.
+
+B0057 may add stats-only spans around direct-source coordinate hydration and
+resident setup without adding a CUDA synchronization. Any later lazy-host
+prototype must positively prove that device-derived configuration matches the
+complete record-derived envelope and that every host-repair branch materializes
+the exact original coordinates before PDAL KD3 use. LAS header bounds remain
+insufficient because the reader envelope does not validate them against point
+records.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

@@ -510,7 +510,9 @@ evidence in this order:
    removes a measured redundant complete-coordinate kNN envelope scan, reducing
    the exact automatic median from 0.91103 to 0.82147 seconds; functional and
    GPU-native coverage and automatic selection remain unchanged while the
-   existing endpoint's performance qualification improves;
+   existing endpoint's performance qualification improves. B0056 rejects a
+   further exact extrema-reuse prototype because its 0.834/0.825/0.844-second
+   process samples do not beat that qualified median;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

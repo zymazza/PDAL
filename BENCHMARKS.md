@@ -3803,3 +3803,37 @@ synccheck, and racecheck report zero issues. The optimization changes no
 public envelope or automatic-selection boundary. B0056 next tests one finite
 extrema pass inside the remaining 0.051820422-second adaptive configuration
 path; stage ports remain paused.
+
+## B0056 — Rejected finite-extrema reuse prototype
+
+- Recorded: 2026-08-10.
+- Classification: disposable exact prototype and negative complete-process
+  gate. It is not a performance claim and the source/test edits are reverted.
+- Question: after B0055, can reusing the kNN builders' first finite-extrema
+  summary remove the remaining duplicate scan and materially improve the
+  complete automatic endpoint?
+- Protocol: construct grid/BVH origins and maximum cells from the first scan,
+  compare every resulting frame with an independent full rescan, run the
+  focused core/CUDA NND tests, capture exact 4M stats, then stop at three cheap
+  option-free samples unless complete wall clearly improves.
+
+| Exact 4M prototype interval | B0055 | B0056 prototype |
+| --- | ---: | ---: |
+| Index configuration | 0.051821472 s | 0.026006785 s |
+| Pre-stats command | 0.737485416 s | 0.711166768 s |
+
+The local interval saves 0.025814687 seconds (49.815%), but the option-free
+process samples are 0.834, 0.825, and 0.844 seconds. All three emit the
+established 144,000,375-byte artifact at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`,
+yet their median does not beat B0055's clean 0.821465859-second result. The
+retained diagnostic is
+`build/benchmarks/b0056-extrema-reuse-prototype.json`, 11,267 bytes at SHA-256
+`b46047e0e3f6bb3175b2e7bbf9a12988f226f0ba00a164a38fec99a62d67dd66`.
+
+Decision: reject and fully revert the prototype, rebuild the qualified B0055
+binaries, and spend no alternating certification lane on it. B0057 next
+partitions the 0.083464418-second resident-wrapper residual around mapped-LAS
+coordinate hydration/setup before any transfer-elision design. Coverage,
+qualification, and automatic selection remain unchanged; stage ports remain
+paused.

@@ -250,14 +250,24 @@ reduction from B0052. Functional support, GPU-native coverage, and automatic
 selection are unchanged; the existing endpoint's performance qualification
 improves.
 
-The single next smallest task is B0056: remove the remaining repeated extrema
-scan inside the measured 0.051820422-second adaptive kNN configuration path.
-Prototype a builder that computes finite extrema once and constructs the
-uniform-grid envelope from that proven summary, while preserving the
-deterministic 8,192-point backend probe and forced grid/BVH semantics. Retain
-it only if the complete automatic pipeline improves materially and every
-builder still rejects malformed/nonfinite inputs exactly; do not use LAS
-header bounds, widen selection, or resume stage ports.
+B0056 is complete as a rejected disposable prototype. Reusing the first
+finite-extrema scan produced bit-identical grid/BVH frames and reduced the
+exact stats capture's configuration interval from 0.051821472 to 0.026006785
+seconds, but option-free exact samples were 0.834/0.825/0.844 seconds. They do
+not improve materially on B0055's 0.821465859-second qualified median, so the
+two-file prototype was fully reverted and the B0055 binaries rebuilt. No
+certification lane, performance claim, coverage change, or selection change
+follows.
+
+The single next smallest task is B0057: partition the remaining
+0.083464418-second resident-wrapper residual around direct-LAS coordinate
+hydration, allocation/setup, and result teardown using additive stats-only
+host spans. This tests the explicit hypothesis that the 96-MiB device-to-host
+XYZ mirror and synchronization—not the decode kernels—are now the next
+transfer ceiling. Prototype lazy host hydration/device-derived configuration
+only if that span is material and exact host repair can still reconstruct its
+coordinates before use. Do not remove fallback state, trust LAS header bounds,
+widen selection, or resume stage ports.
 
 ## Execution status — 2026-08-09
 

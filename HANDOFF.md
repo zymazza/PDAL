@@ -503,11 +503,17 @@ authoritative reduces final index configuration to 0.051821472 seconds. The
 clean exact automatic median is 0.821465859 seconds versus 17.895370391 seconds
 pinned PDAL (21.784679x), 9.831083% below B0052 candidate wall.
 
-The single next task is B0056: prototype one finite-extrema pass inside the
-remaining measured 0.051820422-second adaptive builder. Preserve its
-deterministic backend probe, forced grid/BVH behavior, malformed/nonfinite
-rejection, and exact output. Do not use LAS header bounds, widen the envelope,
-or resume stage ports.
+B0056 is complete as a rejected disposable prototype. It halves configuration
+to 0.026006785 seconds, but exact option-free samples of 0.834/0.825/0.844
+seconds do not improve materially on B0055's 0.821465859-second qualified
+median. The prototype is fully reverted and the qualified binaries rebuilt.
+
+The single next task is B0057: partition the remaining 0.083464418-second
+resident-wrapper residual around direct-LAS coordinate hydration and setup.
+The explicit hypothesis is that the 96-MiB device-to-host XYZ mirror/sync is
+the next transfer ceiling; test it before any lazy-host/device-summary
+prototype. Preserve exact host repair and do not trust LAS header bounds,
+widen the envelope, or resume stage ports.
 
 ## Rules that bite
 
@@ -665,8 +671,9 @@ reduces exact complete-process wall another 35.54%. B0053 resolves the device
 timeline and rejects launch-size tuning. B0054 finds that the remaining
 validation/placement/preflight aggregate is CUDA/process startup rather than
 removable validation. B0055 removes the measured redundant kNN envelope scan
-and improves the exact automatic endpoint another 9.83%. B0056 now tests one
-finite-extrema pass inside the remaining adaptive configuration scan.
+and improves the exact automatic endpoint another 9.83%. B0056 rejects a
+smaller extrema-reuse scan because it does not improve complete wall. B0057
+now partitions direct-source hydration inside the remaining wrapper residual.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -5742,3 +5742,26 @@ their historical text.
   Compute Sanitizer memcheck, initcheck, synccheck, and racecheck all pass.
   B0056 may prototype one shared extrema pass inside the remaining measured
   0.051820422-second configuration path; ports remain paused.
+
+## D0119 — Reject kNN extrema reuse without complete-pipeline gain
+
+- Date: 2026-08-10
+- Status: accepted negative-prototype decision; the disposable source and test
+  edits are fully reverted. Compatibility, performance qualification,
+  automatic selection, and all coverage categories remain at B0055.
+- Prototype: retain the finite extrema found by `makeKnnGridConfig` and
+  `makeMortonBvhConfig` instead of calling the uniform-grid builder for a
+  second extrema pass. Focused tests compare the resulting origin and maximum
+  cells with a fresh full rescan for both dimensions and all three builders;
+  every frame and the complete output remain exact.
+- Result: the exact stats capture reduces index configuration from
+  0.051821472 to 0.026006785 seconds and pre-stats command wall from
+  0.737485416 to 0.711166768 seconds. However, the required cheap option-free
+  process gate measures 0.834/0.825/0.844 seconds, which does not materially
+  improve on B0055's 0.821465859-second qualified median. No alternating
+  certification lane is justified.
+- Decision: restore and rebuild the qualified B0055 implementation. B0057
+  partitions the remaining 0.083464418-second resident-wrapper residual around
+  direct-LAS hydration and setup. Only a material measured transfer surface
+  may justify a lazy-host/device-summary prototype; LAS header bounds remain
+  untrusted and exact host repair remains mandatory.
