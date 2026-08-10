@@ -10,15 +10,22 @@ processor. The `pdg` executable follows a three-level execution policy:
    `PipelineManager`;
 3. otherwise execute the sibling pinned `pdal` binary with the original argv.
 
-This policy separates two questions that must not be conflated:
+This policy separates four questions that must not be conflated:
 
-- **Functional coverage:** can a valid configured PDAL command or pipeline run?
-- **GPU-native coverage:** does a measured region of that command currently run
-  on CUDA?
+- **Functionally supported:** can a valid configured PDAL command or pipeline
+  run through an exact CUDA path or exact upstream/host fallback?
+- **GPU-native:** does the documented work actually execute on the device?
+- **Performance-qualified:** does an accepted same-machine complete-process
+  measurement establish the end-to-end value of that exact envelope? A
+  negative result still qualifies the decision to stay on the host.
+- **Automatically selected:** does the option-free public planner select that
+  envelope without a force, require, experimental, or `pdg resident` request?
 
-The answer to the first question is yes for every driver and application in the
-configured fork. The second answer expands stage by stage and is reported
-below without calling a host fallback GPU-native.
+These categories are independent. The answer to the first is yes for every
+driver and application in the configured fork. A stage may be GPU-native but
+unmeasured, performance-qualified on a forced fixture but host-selected, or
+automatically selected only as part of a measured fused region. Host fallback
+is never called GPU-native.
 
 The fallback column is migration scaffolding, not the final scope. Full-product
 completion requires zero temporary upstream fallbacks: every extant
@@ -32,18 +39,89 @@ The §7 catalog orders the work; it does not cap final PDAL coverage (D0019).
 On the 2026-08-09 reference build, `pdg --drivers` reports the same 122 drivers
 as the sibling PDAL executable:
 
-| Driver family | Configured | Available through `pdg` | GPU-qualified now | Device implementation awaiting qualification |
-| --- | ---: | ---: | ---: | ---: |
-| Filters | 84 | 84 | 7 | 23 |
-| Readers | 24 | 24 | 1 direct format family | 0 |
-| Writers | 14 | 14 | 1 direct format family | 0 |
-| Total | 122 | 122 | See execution paths below | See pending gate below |
+| Driver family | Configured | Functionally supported | GPU-native | Performance-qualified | Automatically selected |
+| --- | ---: | ---: | --- | --- | --- |
+| Filters | 84 | 84 | See the option-envelope audit below | See the audit below | 7 filters |
+| Readers | 24 | 24 | 1 direct LAS format family | Direct LAS only inside the accepted fused pipeline envelope | Only as an endpoint of an automatically selected fused region |
+| Writers | 14 | 14 | 1 direct LAS format family | Direct LAS only inside the accepted fused pipeline envelope | Only as an endpoint of an automatically selected fused region |
+| Total | 122 | 122 | Never inferred from functional support | Never inferred from a kernel timing | Never inferred from device code existing |
 
 Optional plugins disabled at CMake configuration time are not counted in the
 122. They are also absent from the sibling PDAL build. The full optional-plugin
 dependency matrix remains an F0/P5 release task.
 
+## Implemented-stage audit at D0099
+
+The table is intentionally envelope-specific. “Diagnostic only” means a
+complete process may have been timed, but the run is dirty, one-shot, lacks the
+required profile/record, or is otherwise not accepted as a performance
+qualification. “Unmeasured” means no end-to-end measurement is recorded; it
+does not estimate whether the path is fast or slow. The seven automatically
+selected filters are the five point-program filters plus Morton ordering and
+expression statistics. Planner-resident force/experimental execution and the
+production-default-off P1.5 placement model do not add to that count.
+
+| Implemented stage or exact envelope | Functionally supported | GPU-native | Performance-qualified | Automatically selected |
+| --- | --- | --- | --- | --- |
+| Pure `readers.las` / `writers.las` format 0–3 and 6–8 translation | Yes | Device translation exists, but the option-free pure-translation path is mapped host | Yes for the mapped-host endpoints in B0001–B0002; no standalone CUDA qualification | No |
+| Direct LAS endpoints inside an eligible compute-heavy fused point-program region | Yes | Yes | Yes, B0005: 18.835x for the accepted fused envelope | Yes, only when the complete compute/work/format selector envelope matches |
+| `filters.assign`, `filters.ferry`, `filters.expression`, `filters.range`, `filters.crop` | Yes | Yes, in their exact fused point-program envelopes | Yes as measured fused regions (B0005 and B0012–B0014), not as arbitrary standalone GPU launches | Yes, only in the measured fused/direct region classes |
+| `filters.decimation`, `filters.head`, `filters.tail` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
+| `filters.locate` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
+| `filters.transformation` | Yes | Yes for the exact affine binary64 XYZ envelope | Yes, negative standalone gate: 0.357x at 250K, 0.851x at 4M, and a one-shot 1.008x at 21.97M | No |
+| `filters.iqr` | Yes | Yes in its exact bounded selection envelope | Yes, negative standalone gate through 21.97M (0.951x) | No |
+| `filters.mad` | Yes | Yes in its exact bounded selection envelope | Yes, negative standalone gate through 21.97M (0.949x) | No |
+| `filters.sort` | Yes | Yes in its stable/tie-free exact envelope | No; the dirty diagnostic is 1.808x PDAL but only about 1.007x the exact host path at 21.97M | No; retained for resident composition |
+| `filters.mortonorder` | Yes | Yes | Yes, B0006: 1.248x–1.528x ordinary and 1.487x reverse in the accepted envelope | Yes from 2M finite, nondegenerate points |
+| `filters.groupby` | Yes | Yes in its exact terminal partition envelope | No; diagnostic complete-process result is 0.913x and is not an accepted release benchmark/profile | No |
+| `filters.returns` | Yes | Yes in its exact return-partition envelope | No; diagnostic `returns` + `merge` result is 0.982x | No |
+| `filters.merge` | Yes | No; it is an optimized exact host view-composition bridge | No; only the diagnostic 0.982x `returns` + `merge` composition is recorded | No |
+| `filters.divider` | Yes | Yes in its exact count-partition envelope | No; diagnostic complete-process result is 0.952x | No |
+| `filters.splitter` | Yes | Yes for its exact nonpositive-buffer primary-cell envelope; positive-buffer work stays host | No; diagnostic complete-process result is 0.932x | No |
+| `filters.colorinterp` | Yes | Yes for finite binary64 exact map envelopes | Yes, negative standalone gate: 0.345x–0.873x | No |
+| `filters.stats` | Yes | No accepted runtime claim; the device summary implementation remains pending | No; 0.468x is diagnostic only | No |
+| `filters.info` | Yes | No accepted runtime claim; the fused device bounds/count implementation remains pending | No; 0.859x is diagnostic only | No |
+| `filters.expressionstats` | Yes | Yes | Yes, B0008: 1.105x–1.212x at its work-aware thresholds | Yes, at the measured one/two/three-expression thresholds |
+| `filters.outlier` | Yes | Yes for the bounded radius and statistical envelopes | **Unmeasured** as an accepted complete stage pipeline | No |
+| `filters.radialdensity` | Yes | Yes for finite positive-radius whole-view/tiled envelopes | No; retained 2.104x–20.228x process results are diagnostic only | No |
+| `filters.approximatecoplanar` | Yes | Yes in the bounded shared-eigensystem envelope; tied/incomplete rows repair on host | Yes in resident composition, B0017: 3.962x with `ferry` | No; the proposed standalone selector is compiled off |
+| `filters.lof` | Yes | Yes in the bounded shared-kNN envelope; incomplete closures repair on host | Yes in resident composition, B0017: 8.459x with `assign` | No |
+| `filters.normal` | Yes | Yes in the bounded shared-eigensystem envelope | Yes in resident composition, B0018: 4.037x with `assign` | No |
+| `filters.eigenvalues` | Yes | Yes in the bounded shared-eigensystem envelope | No; B0018's 4.084x single run is an exact acceptance check, explicitly not a timing record | No |
+| `filters.covariancefeatures` | Yes | Partial: algebraic features execute on device; `Omnivariance` and `Eigenentropy` retain the exact host transcendental bridge | No; B0018's 3.955x single run is an exact acceptance check, explicitly not a timing record | No |
+| `filters.nndistance` | Yes | Yes in the bounded shared-kNN envelope | No; B0018's 4.356x single run is an exact acceptance check, explicitly not a timing record | No |
+| `filters.estimaterank` | Yes | Partial: neighborhood/covariance work is device-resident; the exact Jacobi SVD finale is host | No; D0078 records 4.155x, but no append-only `BENCHMARKS.md` profile entry qualifies that claim | No |
+| `filters.optimalneighborhood` | Yes | Partial: shared covariance work is device-resident; the exact entropy/log finale is host | No; D0079 records 5.062x, but no append-only `BENCHMARKS.md` profile entry qualifies that claim | No |
+| `filters.neighborclassifier` | Yes | Yes in the bounded shared-neighborhood vote envelope | No; D0080 records 3.743x, but no append-only `BENCHMARKS.md` profile entry qualifies that claim | No |
+| `filters.radiusassign` | Yes | Partial: shared radius selection is CUDA; ordered assignment-expression evaluation is host | No; B0019 records 1.324x–5.503x complete-process diagnostics with dirty implementation provenance | No |
+| `filters.label_duplicates` | Yes | Yes in the exact adjacent-predecessor envelope | No; dirty-snapshot B0020 is a negative diagnostic (0.260x–0.959x) and explicitly supports no performance claim | No |
+| `filters.smrf` | Yes | Yes in the bounded global-canvas envelope | No; dirty-snapshot B0021 is a negative complete-process diagnostic (0.599x) | No |
+| `filters.pmf` | Yes | Yes in the bounded and required planner-resident envelopes | No; dirty-snapshot B0022 (0.583x) and B0031 (1.039838x) are complete-process diagnostics; larger primitive figures are not pipeline claims | No |
+| `filters.csf` | Yes | Yes in the bounded serial-oracle, `smooth=false` envelope | No; dirty-snapshot B0023 is a negative complete-process diagnostic (0.289x) | No |
+| `filters.elm` | Yes | Yes in the bounded stable-cell envelope | No; dirty-snapshot B0024 is a negative complete-process diagnostic (0.866x) | No |
+| `filters.skewnessbalancing` | Yes | Partial: CUDA produces the exact unique-Z order; recurrence, permutation, and classification are host | No; dirty-snapshot B0025 is a controlled forced diagnostic (1.150x) | No |
+| `filters.hag_nn`, explicit `count=1..4` | Yes | Yes inside the proved masked-2D-index envelopes; rejected rows repair on host before publication | No; dirty-snapshot B0032/B0033/B0035/B0036 are controlled forced diagnostics (1.483x–1.587x) | No |
+| `filters.hag_delaunay`, explicit `count=3` | Yes | Yes inside the proved masked-2D-index envelope; rejected rows repair on host before publication | No; dirty-snapshot B0034 is a controlled forced diagnostic (1.314x) | No |
+| `filters.randomize` | Yes | No; this is an audited exact host ordering bridge | Yes only as a bridge inside the B0012–B0014 mixed resident class, not as GPU work | No |
+| Every other configured stage/option | Yes through unchanged PDAL | No current device claim | **Unmeasured** as PDG acceleration | No |
+
+The terrain diagnostics cover complete processes rather than inferred kernel
+speed, but their dirty snapshots are not performance qualifications under
+D0099. SMRF and CSF lose standalone at 0.599x and 0.289x; neither exposes a
+reusable planner product today, and residency alone is only a hypothesis until
+a clean mixed-pipeline profile shows a material spill/re-upload cost. PMF loses
+its bounded standalone lane at 0.583x, while compatible adjacent PMFs reach
+only 1.039838x after allocation reuse; semantic surface reuse remains unproved.
+PMF-to-HAG composition is nevertheless a plausible measurement target because
+the current plan crosses explicit Grid-to-2D-index and 2D-to-3D-index
+materialization boundaries. That is a labelled hypothesis, not a speed claim.
+
 ## Execution paths
+
+In this older path-oriented table, “qualified” in a path name means physically
+validated for exact execution; it does not mean performance-qualified. The
+D0099 audit above is authoritative for performance and automatic-selection
+status.
 
 | Path | Current coverage | Compatibility behavior | Validation |
 | --- | --- | --- | --- |
@@ -56,8 +134,8 @@ dependency matrix remains an F0/P5 release task.
 | Qualified forced robust-statistics CUDA region; host-selected standalone | Exact `filters.iqr` and `filters.mad` global selections in linear, order-proven pipelines | Upstream percentile indices, upper medians, independent `nth_element` copies, strict fences/deviation division, physical conversion, NaNs, degenerate multipliers, and stable survivors are preserved | 16-case host/ASan matrix, physical 131,103-point property, forced IQR/MAD process differentials, all four Compute Sanitizer tools, and two 21,970,934-point exact local differentials pass. Clean CUDA reaches only 0.951x PDAL for IQR and 0.949x for MAD at full scale, so standalone host selection remains correct |
 | Qualified forced ordering CUDA region; host-selected standalone | Exact `filters.sort` typed permutations in linear, order-proven pipelines | PDAL's normal/stable pass sequence, directions, last-dimension priority, duplicate/NaN/signed-zero behavior, custom keys, and the original point view are preserved | 20-case host/ASan matrix, physical 131,103-point properties, forced process differential, and all four direct Compute Sanitizer tools pass. Five-sample 21,970,934-point dirty diagnostics are exact at 1.808x PDAL for CUDA and 1.796x for PDG host; the 0.7% edge is below the automatic-selection margin, so device ordering is reserved for resident compositions |
 | Qualified forced adjacent-label CUDA region; host-selected standalone | Exact unconditioned `filters.label_duplicates` over the current point order, including an index-free resident producer that can feed later point programs or precede a planner-owned neighborhood index | Every selected field is converted to binary64 and compared only with the immediate predecessor; the first `Duplicate` byte is untouched, empty dimensions are vacuously equal, and self-referential `Duplicate` input remains sequential host work | A 15-case host/10-case CUDA process matrix, physical all-type property, upstream-wrapper units, no-index resident composition, and all four Compute Sanitizer tools pass. Exact complete pipelines reach only 0.260x PDAL at 250K, 0.537x at 1M, and 0.959x at 21,970,934, so no standalone placement model or speed claim is accepted (B0020/D0082) |
-| GPU-native count-one-through-four HAG-NN; performance-qualified only on forced fixtures; host-selected | `filters.hag_nn` is functionally supported for every option through exact CUDA or pinned host fallback. Whole-view counts one through four are GPU-native for finite binary64 XY (and finite Z for counts two through four), unsigned-byte Classification, enough ground references, and a proved nearest-ground candidate order. They consume the planner-owned masked 2D kNN index and may retain the HAG column across an adjacent point-program bridge | Ground rows receive positive zero. Count one preserves pinned subtraction and ignored-option behavior; counts two through four preserve ordered inverse-squared-distance interpolation, strict `max_distance`, and inclusive no-extrapolation bounds. Candidate ties or bounded-grid incompleteness repair with the original host filter before publication. Nonfinite XY, no ground, nonfinite Z or too few grounds for wider counts, `count >= 5`, unsupported options, or unavailable CUDA retain pinned behavior. A following 3D neighborhood stage rebuilds the index. Grid/non-Grid products use distinct regions and explicit spill/upload boundaries | The 74-case host/66-case CUDA matrix has forced-grid/BVH unique fifth-candidate and boundary-tie proofs, UniformGrid squared-distance-overflow repair, sparse-incomplete, insufficient-ground, and nonfinite-Z proofs. Five CUDA repeats are exact. Units cover counts one through four, arithmetic/cutoff/bounds, 2D↔3D lifecycle, and native/repaired bridges. Host ASan/UBSan passes 438 plus one skip in 439 registrations; physical CUDA passes 669 plus nine skips in 678. All four Compute Sanitizer tools pass the 12-test count-four/masked-index/residency lane. B0032, B0033, B0035, and B0036 performance-qualify controlled 1,000,002-point forced pipelines at 1.512959x, 1.493330x, 1.482696x, and 1.587001x. No automatic selection, ordinary-data speedup, full HAG-family, or P3 claim follows (D0094-D0095, D0097-D0098) |
-| GPU-native data-dependent count-three HAG Delaunay; performance-qualified only on a forced fixture; host-selected | `filters.hag_delaunay` is functionally supported through exact CUDA or pinned fallback; only explicit `count=3`, boolean `allow_extrapolation`, unsigned-byte ground class, runtime-compatible finite binary64 XYZ, enough grounds, and a proved three-candidate order are GPU-native. The lane consumes the planner-owned masked 2D kNN index and may retain its exact HAG column across an adjacent point-program bridge | The kernel reproduces the three-point Delaunator seed/circumradius/winding order and pinned barycentric arithmetic. Ties, incomplete search, nonfinite/runtime-incompatible coordinates, insufficient grounds, default/count-four-or-wider triangulations, unsupported options, or unavailable CUDA retain pinned behavior before publication | The 22-case host/15-case CUDA matrix, five repeats, extreme-arithmetic comparisons, lifecycle, and native/repaired bridges are exact. B0034 performance-qualifies only its controlled 1,000,002-point forced fixture at 1.314103x. It is not automatically selected; HAG Delaunay `count >= 4`, HAG-NN `count >= 5`, `filters.hag_dem`, full HAG-family, and P3 remain open (D0096-D0098) |
+| GPU-native count-one-through-four HAG-NN; diagnostic forced fixtures; host-selected | `filters.hag_nn` is functionally supported for every option through exact CUDA or pinned host fallback. Whole-view counts one through four are GPU-native for finite binary64 XY (and finite Z for counts two through four), unsigned-byte Classification, enough ground references, and a proved nearest-ground candidate order. They consume the planner-owned masked 2D kNN index and may retain the HAG column across an adjacent point-program bridge | Ground rows receive positive zero. Count one preserves pinned subtraction and ignored-option behavior; counts two through four preserve ordered inverse-squared-distance interpolation, strict `max_distance`, and inclusive no-extrapolation bounds. Candidate ties or bounded-grid incompleteness repair with the original host filter before publication. Nonfinite XY, no ground, nonfinite Z or too few grounds for wider counts, `count >= 5`, unsupported options, or unavailable CUDA retain pinned behavior. A following 3D neighborhood stage rebuilds the index. Grid/non-Grid products use distinct regions and explicit spill/upload boundaries | The 74-case host/66-case CUDA matrix has forced-grid/BVH unique fifth-candidate and boundary-tie proofs, UniformGrid squared-distance-overflow repair, sparse-incomplete, insufficient-ground, and nonfinite-Z proofs. Five CUDA repeats are exact. Units cover counts one through four, arithmetic/cutoff/bounds, 2D↔3D lifecycle, and native/repaired bridges. Host ASan/UBSan passes 438 plus one skip in 439 registrations; physical CUDA passes 669 plus nine skips in 678. All four Compute Sanitizer tools pass the 12-test count-four/masked-index/residency lane. Dirty-snapshot B0032, B0033, B0035, and B0036 diagnose controlled 1,000,002-point forced pipelines at 1.512959x, 1.493330x, 1.482696x, and 1.587001x; they are not D0099 performance qualifications. No automatic selection, ordinary-data speedup, full HAG-family, or P3 claim follows (D0094-D0095, D0097-D0099) |
+| GPU-native data-dependent count-three HAG Delaunay; diagnostic forced fixture; host-selected | `filters.hag_delaunay` is functionally supported through exact CUDA or pinned fallback; only explicit `count=3`, boolean `allow_extrapolation`, unsigned-byte ground class, runtime-compatible finite binary64 XYZ, enough grounds, and a proved three-candidate order are GPU-native. The lane consumes the planner-owned masked 2D kNN index and may retain its exact HAG column across an adjacent point-program bridge | The kernel reproduces the three-point Delaunator seed/circumradius/winding order and pinned barycentric arithmetic. Ties, incomplete search, nonfinite/runtime-incompatible coordinates, insufficient grounds, default/count-four-or-wider triangulations, unsupported options, or unavailable CUDA retain pinned behavior before publication | The 22-case host/15-case CUDA matrix, five repeats, extreme-arithmetic comparisons, lifecycle, and native/repaired bridges are exact. Dirty-snapshot B0034 diagnoses its controlled 1,000,002-point forced fixture at 1.314103x; it is not a D0099 performance qualification or automatically selected. HAG Delaunay `count >= 4`, HAG-NN `count >= 5`, `filters.hag_dem`, full HAG-family, and P3 remain open (D0096-D0099) |
 | Qualified bounded SMRF CUDA region; host-selected standalone | Exact `filters.smrf` global-canvas execution for finite logical-double XYZ, unsigned-byte Classification, at least a 2x2 and at most a 4,096-cell raster, morphology radius at most 64, supported return selection, class values, `only_ground`, and optional net cutting | Upstream column-major minimum raster, first-source equal minima, ordered eight-nearest inpainting, diamond morphology, masks, provisional surface, finite differences, classification order, warnings, and selected-record preservation are reproduced. Runtime canvas checks fail closed; `dir`, `ignore`, `classbits`, `where`, nonfinite/degenerate/large canvases, and an adjacent grid bridge retain PDAL or the exact host wrapper | A 15-case host/seven-case CUDA process matrix, host/device primitives, compiler/rewrite contracts, actual standalone resident lifecycle, and all four Compute Sanitizer tools pass on physical SM 89. B0021 is byte-exact at 1M but only 0.599x PDAL; 191 one-block morphology launches average 2.16 microseconds. There is no automatic model, tiled/scalable canvas, reusable planner grid, composition speed claim, or P3 exit (D0083) |
 | Qualified bounded PMF CUDA plus provisional planner-owned tiled/device-source/phase region and compatible adjacent-PMF allocation reuse; host-selected | The D0084 global lane retains its at-most-4,096-cell envelope. A required planner-resident D0088-D0093 lane also accepts larger finite logical-double XYZ/unsigned-byte Classification frames with finite represented centers and explicit device/pinned-host budgets, morphology radius at most 64, at most 64 schedule passes, supported returns/classes, and `only_ground`. When the complete 16-byte-per-cell proof/phase pair fits, source construction, tie proof, and phase storage are device-resident; larger or under-budget frames retain the exact host-build/tiled path. Contiguous PMF stages with the same Grid/cell contract and exact original JSON `returns` value may share one product/allocation | Upstream's distinct initial/final fractional-cell binning, first-source equal minima, progressive windows, column-major morphology, strict height comparison, return diagnostics, and selected-record preservation are reproduced. The device path chooses the lowest selected source index for equal numeric minima, compacts only original populated cells, and checks every equal-distance source bit pattern before publishing. Distinct-bit ties discard the provisional workspace before device Classification materialization/H2D or mutation; the wrapper then runs pinned upstream on a private copy of the untouched view. Success promotes that same allocation into the two phase backings and records zero raster H2D/D2H. Adjacent PMFs reuse only the allocation and rebuild one exact raster generation per stage. The host fallback retains D0091's literal/occupancy-hierarchy builder. Default and broad experimental execution delegate directly to PDAL; `ignore`, `where`, nonfinite centers/input, budget failures, different return/cell sources, non-PMF Grid consumers, and cross-kind composition retain PDAL or fail closed when CUDA is explicitly required | The 16-case host/nine-case CUDA matrix remains exact. RasterGrid/build units and physical PMF tests cover all seams, exact and one-byte-below budgets, provisional lifetime/promotion/retry, signed-zero/multiway tie bits, heterogeneous large-origin/fractional raw-raster parity, finite-center rejection, bounded/full-device/host-tiled execution, >4,096-cell differentials, determinism, primitive rejection before mutation, exact wrapper fallback, and two-/three-stage lifecycle success, tie-fallback, and exception cleanup. Host Debug and ASan/UBSan each pass 415 plus one skip in 416 registrations; CUDA Release passes 603 plus nine documented skips in 612 registrations. All four focused Compute Sanitizer tools are clean. B0030 records zero raster-transfer bytes and exact 3.156x-38.950x controlled dense/sparse results; final B0031 v4 records one product, a separately proved reused allocation, two raster generations, zero raster transfers, exact output, and 1.039838x for the symmetric-scope controlled PMF pair with comparison outside timing. The earlier 4.590078x, 1.056201x, and comparison-inclusive 1.016953x measurements are superseded. There is no automatic model, worst-case scalability proof, semantic surface reuse, cross-kind Grid/cloth reuse, catalog closure, or P3 exit (D0088-D0093) |
 | Qualified bounded CSF CUDA region; host-selected standalone | Exact `filters.csf` global-canvas execution for finite logical-double XYZ, unsigned-byte Classification, at least a 2x2 and at most 4,096-cell cloth, supported returns/classes/`only_ground`, bounded iterations (`0 <= iterations <= 64`), `rigidness >= 0`, and `resolution > 0` | The pinned serial, non-OpenMP source order is reproduced for the coordinate transform, cloth graph, rasterization/fill, in-place constraints, collision, strict interpolation, and diagnostics; no private spatial index is built. Native admission requires `smooth=false` and the serial-oracle build capability. `dir`, `debug`, `ignore`, `where`, smoothing, OpenMP-enabled builds, invalid options, nonfinite coordinates, oversized cloths, and adjacent Grid composition retain unchanged PDAL or the exact host wrapper | A 22-case host/14-case CUDA process matrix, eight focused host tests, 12 focused physical CUDA tests, five repeated CUDA matrices, and all four Compute Sanitizer tools pass. B0023 is byte-exact at 1M but only 0.289x PDAL, so no automatic model is accepted. There is no tiled/scalable cloth, reusable planner Grid product, composition speed claim, or P3 exit (D0085) |
@@ -376,22 +454,25 @@ is checked before point data or output is emitted.
 Failures are part of compatibility: for example, a value-dependent PDAL ferry
 conversion failure must not become a successful CUDA result.
 
-## Next native waves
+## Active acceleration waves
 
-The implementation queue is organized by reusable primitives, not by isolated
-demos:
+D0099 pauses the former port-first queue. Work now follows complete-process
+evidence in this order:
 
-1. finish remaining point maps/culls and extend point/query metadata forms;
-2. qualify and tune the shared radix, selection, histogram, and reduction
-   primitives already used by pending filters;
-3. qualify and tune the implemented adaptive Morton-BVH behind the shared
-   radius/kNN API, extend the overlapped deterministic radius core/ghost tiles
-   across resident stages, add adaptive exact kNN tiling, and retain selected
-   output columns across broader stage families;
-4. port feature, terrain, clustering, geometry, and raster families on those
-   primitives;
-5. add native LAZ/COPC/EPT and broader writer paths while retaining the PDAL
-   bridge for long-tail formats.
+1. profile representative mixed pipelines, starting with the B0037
+   terrain-to-feature gate;
+2. fuse resident reader/writer endpoints and remove measured host attach,
+   packing, and publication boundaries;
+3. fold lightweight point operations into surrounding resident producers and
+   consumers;
+4. extend planner-owned index, eigensystem, Grid, and output-column reuse only
+   where a mixed profile proves that the avoided boundary is material;
+5. qualify ordinary-data placement for already-positive forced/resident lanes;
+6. retain negative standalone stages on host unless composition changes their
+   complete-pipeline result; and
+7. resume point, feature, terrain, clustering, geometry, raster, and I/O ports
+   for required catalog coverage after the higher-value measured surfaces are
+   exhausted.
 
 Each new native entry requires option/error parity, an exact process
 differential, schedule perturbation, sanitizer coverage, and a same-machine

@@ -9,8 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, D0098 checkpoint. Nothing from this branch
-  has been merged; the repository should be clean at this stopping point.
+- Branch: `p3-skewness-resident`, D0099 documentation checkpoint. D0098 is the
+  last code/stage slice. Nothing from this branch has been merged; after this
+  checkpoint is committed, the repository must be clean at the stopping point.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
 - Suites at the checkpoint: physical SM-89 CUDA Release passes 669 tests plus
@@ -24,14 +25,15 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   accuracy 1.000 over 29 stage models because the negative standalone gate
   correctly adds no model.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
-  at D0077. Catalog work reached D0098, then paused for the requested
+  at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
-  stage port before that audit is recorded.
+  stage port until the active performance-first queue selects it from a
+  complete-pipeline profile.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0098)
+## What changed after P1.5 (D0072-D0099)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -281,12 +283,48 @@ entry.
   physical CUDA suite, and all four 12-test Compute Sanitizer lanes are clean
   with their documented skips. B0036 is byte-exact at 1.587001x on its
   controlled forced 1,000,002-point fixture. The lane is functionally
-  supported, GPU-native inside its proof envelope, and performance-qualified
-  only for that fixture; it is not automatically selected. The next task is
-  the implemented-stage end-to-end audit and priority rewrite, not count five.
+  supported and GPU-native inside its proof envelope. D0099 classifies the
+  dirty-snapshot timing as complete-process diagnostic evidence rather than a
+  performance qualification; it is not automatically selected. The next task
+  was the implemented-stage end-to-end audit and priority rewrite, not count
+  five.
+- **D0099 — pipeline speed becomes the active work order.**
+  `docs/stage-coverage.md` now audits every implemented envelope under four
+  independent labels: functionally supported, GPU-native,
+  performance-qualified, and automatically selected. “Unmeasured” means no
+  accepted end-to-end record; force/require/resident execution is not
+  automatic. The seven automatically selected filters remain the five fused
+  point-program stages, Morton ordering, and expression statistics. The audit
+  retains complete-process terrain diagnostics: SMRF 0.599x, bounded PMF
+  0.583x, adjacent PMF 1.039838x, and CSF 0.289x; their dirty snapshots are not
+  performance qualifications. The plan now measures and profiles first,
+  favors reusable fusion/residency/I/O over new per-stage kernels, and resumes
+  catalog ports only after higher-value measured surfaces are exhausted or
+  when coverage is itself the explicit reason.
+
+## Active next task
+
+The single next task is a profile-only B0037 gate, not a new port or selector:
+
+1. define an exact `PMF -> HAG-NN(count=4) -> normal -> LAS` fixture/pipeline;
+2. measure the equivalent pinned-PDAL and current-PDG complete processes on the
+   reference machine;
+3. record the Grid, masked-2D, and 3D index builds, every spill/upload and
+   packing byte, peak RAM/VRAM, and phase wall times;
+4. profile the dominant phase; then choose endpoint fusion, product reuse,
+   index transition work, an optimized host bridge, or deferral from that
+   evidence.
+
+The boundary-win premise is explicitly a hypothesis. Do not implement product
+sharing or append B0037 as a speed claim until the equivalent processes are
+byte-exact and the dominant complete-pipeline cost is named.
 
 ## Rules that bite
 
+- **Measure before porting or optimizing.** Start with stock pinned PDAL and a
+  complete-process profile, prototype cheaply, and proceed only for a measured
+  standalone win, significant transfer removal, reusable shared work, or an
+  explicit catalog-coverage need. A kernel timing never promotes a stage.
 - **Every new stage follows the same slice shape**: primitive (+ host
   mirror + non-CUDA stub) -> `tryCuda*` client with tie/incomplete repair
   -> wrapper filter with a verbatim upstream host fallback -> hybrid
@@ -405,8 +443,9 @@ semantic surface reuse, or cross-kind product-reuse claim follows.
 The skewness lane is separate from those Grid regions: it uses CUDA only for
 the exact permutation of comparator-unique binary64 Z, then returns to the
 host for full-record publication and the original recurrence. B0025 is a
-positive controlled 1.150x gate at 1M, but ordinary tied-Z data falls back and
-there is no resident product or automatic model.
+dirty-snapshot controlled 1.150x diagnostic at 1M, but ordinary tied-Z data
+falls back and there is no performance qualification, resident product, or
+automatic model.
 
 ## Next work
 
@@ -421,12 +460,13 @@ reuse one planner product/device allocation while rebuilding exact stage-local
 rasters. Cross-kind Grid/neighborhood chains use explicit spill/upload
 boundaries and never carry either semantic product across the boundary.
 
-Do not start the next P3 stage port. First audit every implemented stage as
-functionally supported, GPU-native, performance-qualified, and automatically
-selected, treating “unmeasured” as a required explicit result. Then profile
-stock PDAL and complete PDG pipelines, revise the priority order around the
-dominant end-to-end costs, and select one smallest reusable fusion, residency,
-shared-product, host-bridge, or justified standalone task. The remaining HAG
+Do not start the next P3 stage port. D0099 completed the audit of every
+implemented stage as functionally supported, GPU-native,
+performance-qualified, and automatically selected, treating “unmeasured” as a
+required explicit result. Run the B0037 stock-PDAL/current-PDG mixed-pipeline
+gate next, name its dominant end-to-end cost, and only then select one smallest
+reusable fusion, residency, shared-product, host-bridge, or justified
+standalone task. The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
 stage count no longer determines their order.

@@ -24,8 +24,76 @@ reduced final product. As recorded in D0019:
   representative pipelines and reject material regressions, so accelerating a
   cherry-picked benchmark cannot satisfy a phase or release exit.
 
-The coverage matrix reports functional, implemented-device, GPU-qualified,
-and remaining-native counts separately until the remaining count is zero.
+The coverage matrix reports functionally supported, GPU-native,
+performance-qualified, and automatically selected envelopes separately until
+the remaining native count is zero. None of those categories implies another.
+
+## Active performance-first work order (D0099)
+
+New stage ports are paused after D0098. Catalog-wide native coverage remains
+the final scope, but stage count no longer chooses the next slice. Every
+candidate must follow this loop:
+
+1. Measure the equivalent stock pinned-PDAL stage or complete pipeline on the
+   reference machine.
+2. Profile the complete process and name its dominant cost before proposing a
+   fix.
+3. Choose among a fused point-operation kernel, resident stage using shared
+   data/index products, standalone CUDA stage, optimized host bridge, or an
+   evidence-backed deferral.
+4. Use a cheap prefix/controlled prototype to reject a weak direction before a
+   certified lane or calibration ladder is spent on it.
+5. Proceed only when the path beats CPU standalone, removes a significant
+   transfer, shares expensive GPU work, or supplies required catalog coverage
+   that remains force-only while slower.
+6. Prove pinned-oracle byte, metadata, order, diagnostic, and status exactness.
+7. Measure the complete reader/transfer/stage/writer pipeline.
+8. Publish a performance claim only with its same-machine baseline, profile,
+   and append-only `BENCHMARKS.md` record.
+
+The measured priority order is:
+
+1. **Profile representative mixed pipelines before changing code.** The first
+   gate is a terrain-to-feature pipeline crossing the existing Grid, masked-2D
+   kNN, and 3D kNN products. **Hypothesis:** its explicit spill/upload and index
+   transitions may dominate enough to justify a reusable boundary fix. No
+   current record proves that.
+2. **Fuse resident endpoints and remove host attach/I/O boundaries.** B0017's
+   exact 21.97M shared-index lanes already reach 3.962x and 8.459x after the kNN
+   tail fix; their remaining wall is reader/writer, index-build, and host-attach
+   work. B0005 likewise profiles positioned output and first pinned allocation,
+   not the point VM, as the remaining direct-path limit.
+3. **Extend reusable point-operation fusion around resident producers and
+   consumers.** B0014 lifts the same expression class from 1.448x to 18.038x
+   by reaching the fused endpoint. Prefer one exact pass for adjacent
+   assignment, ferry, predicate, packing, projection, and publication work over
+   one launch or one round trip per stage.
+4. **Reuse planner-owned products only where the mixed profile proves value.**
+   The shared neighborhood index/eigensystem is already the strongest measured
+   family. **Hypothesis:** eliminating unnecessary 2D-to-3D rebuilds or
+   Grid-to-index materialization may help more pipelines; exact dimension,
+   source-generation, and invalidation semantics decide whether it is legal.
+5. **Calibrate and enable existing positive lanes before adding similar
+   kernels.** Ordinary-data ladders and option-free selection proofs take
+   precedence for resident neighborhood/HAG candidates that already beat
+   pinned PDAL under force, while data-dependent or unsupported rows remain
+   host-owned.
+6. **Keep GPU-negative terrain and global stages host-selected unless
+   composition changes the complete pipeline.** SMRF, PMF, CSF, ELM, duplicate
+   labeling, and several global maps/partitions have negative complete-process
+   diagnostics. Their dirty snapshots are not D0099 performance
+   qualifications. PMF's final adjacent-pair diagnostic is only 1.039838x;
+   further semantic reuse is a hypothesis, not the next assumed optimization.
+7. **Resume new catalog ports for required coverage after the higher-value
+   pipeline surfaces above are measured or exhausted.** Exact-but-slower native
+   implementations may remain force-only and must not be presented as a
+   speedup or automatically selected.
+
+The single next smallest task is the profile-only B0037 gate: measure pinned
+PDAL and current PDG for an exact `PMF -> HAG-NN(count=4) -> normal -> LAS`
+pipeline, record stage/transfer/index phase accounting, and choose the first
+implementation only from that evidence. The gate itself changes no stage
+selection and admits no performance claim.
 
 ## Execution status — 2026-08-09
 
@@ -55,10 +123,11 @@ and remaining-native counts separately until the remaining count is zero.
   replaced inside the original PDAL `PipelineManager`; every other command or
   graph uses the sibling pinned PDAL implementation with its original argv.
   Functional availability therefore no longer depends on native CUDA stage
-  count. `docs/stage-coverage.md` reports functional and accelerator coverage
-  separately, as required by D0011. Seven filters now have accepted automatic
-  CUDA selection and 23 additional implemented CUDA filter envelopes await a
-  positive automatic or resident-plan gate; neither count is catalog
+  count. `docs/stage-coverage.md` reports functionally supported, GPU-native,
+  performance-qualified, and automatically selected envelopes separately, as
+  required by D0011/D0099. Seven filters have accepted automatic CUDA
+  selection; every other implemented envelope is reported individually rather
+  than collapsed into a misleading qualification count. Neither is catalog
   completion. The public `pdg` launcher is now a dependency-light dispatcher:
   commands and pipelines with no current PDG candidate go directly to sibling
   `pdal`, while candidates and ambiguous inputs enter `pdg-engine`. This
@@ -728,10 +797,11 @@ ordered assignment-expression finale retained on the host; D0082 added exact
 adjacent-predecessor `filters.label_duplicates` as a non-index resident
 producer whose standalone CUDA gate is negative. Ten neighborhood stages still
 execute resident with measured, resident-provenance models (audit 112/112 over
-29 models), and label_duplicates can retain its output for downstream bridges
-without claiming a measured selector. Next by catalog order is the Ph 3
-grid/morphology ground-classification family, starting with `filters.smrf`,
-the hag family, and the raster/overlay stages. Feature-kernel
+   29 models), and label_duplicates can retain its output for downstream bridges
+   without claiming a measured selector. D0099 supersedes the former
+   catalog-order queue: no additional grid/morphology or HAG stage starts until
+   the active performance-first work order above chooses it from a complete
+   pipeline profile. Feature-kernel
 prologue/epilogue fusion into neighborhood producers (D2's open half)
 and a `planner_resident_boundary_batch` calibration remain the two known
 engine-side gaps.
@@ -905,15 +975,17 @@ planner-owned lane to explicit `count=4`, preserve the pinned four-term
 operation order, prove a distinct fifth candidate on both index backends, and
 repair fourth/fifth boundary ties, grid incompleteness, nonfinite Z, and
 insufficient grounds before publication. Its controlled complete pipeline is
-exact at 1.587001x pinned PDAL. The lane is GPU-native and
-performance-qualified for that forced fixture, but remains host-selected by
-default because admission is data-dependent. HAG-NN `count >= 5`, HAG
+   exact at 1.587001x pinned PDAL. The lane is GPU-native and the dirty-snapshot
+   complete-process result remains useful diagnostic evidence, but D0099 does
+   not treat it as performance-qualified or automatically selected. HAG-NN
+   `count >= 5`, HAG
 Delaunay `count >= 4` and its default ten, `hag_dem`, the remaining
-raster/overlay catalog, and the rest of this phase remain open. Before another
-stage port, the implemented catalog is being re-audited under separate
-functionally-supported, GPU-native, performance-qualified, and
-automatically-selected classifications, with the next order driven by
-end-to-end pipeline profiles rather than stage count.
+   raster/overlay catalog, and the rest of this phase remain open. D0099 and
+   `docs/stage-coverage.md` complete the implemented-stage audit under separate
+   functionally-supported, GPU-native, performance-qualified, and
+   automatically-selected classifications. The active queue is now the
+   performance-first order above, driven by end-to-end profiles rather than
+   stage count.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.
@@ -976,15 +1048,14 @@ reproducible benchmark record.
 Implementation proceeds in phase order. Resequencing across phases requires an
 append-only `DECISIONS.md` entry.
 
-## Appendix A — Post-kernel, whole-pipeline acceleration
+## Appendix A — Active whole-pipeline acceleration program
 
-After the planned native CUDA stage and kernel catalog is complete, run a
-separate optimization program focused on costs outside individual kernels.
-This work remains subject to the exact-output contract: an optimization that
-changes bytes, metadata, diagnostics, ordering, or fallback behavior is not
-accepted in compatibility mode. Enabling work may land earlier when a phase
-needs it, but this appendix records the intended priority after kernel
-coverage is finished.
+D0099 activates this program now rather than after the native CUDA catalog is
+complete. New stage ports remain necessary for final coverage, but they no
+longer outrank a measured reusable fusion, residency, I/O, or bridge win. This
+work remains subject to the exact-output contract: an optimization that changes
+bytes, metadata, diagnostics, ordering, or fallback behavior is not accepted in
+compatibility mode.
 
 Work in the following order, guided by same-machine profiles rather than by
 microbenchmarks alone:

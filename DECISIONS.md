@@ -4832,3 +4832,83 @@ their historical text.
   count-five or other new stage port begins before the implemented catalog is
   audited under those four independent categories and the next work is chosen
   from an end-to-end pipeline profile.
+
+## D0099 — Reorder implementation around measured whole-pipeline value
+
+- Date: 2026-08-10
+- Status: accepted; supersedes the post-D0082 catalog-order queue and activates
+  the whole-pipeline program before catalog completion. It changes no exact
+  execution envelope, placement model, or automatic selector.
+- Context: stage count and isolated kernel speed ceased to predict product
+  value. D0072 measured the presumed attach hot loop at only 0.87 seconds of a
+  50.7-second lane. D0073 improved the dense kNN kernel by 2.2–3.4x without an
+  end-to-end gain because a sparse work-imbalance tail still dominated; D0074's
+  exact incomplete-row repair removed that tail and finally moved the complete
+  pipelines. Conversely, B0014's endpoint fusion lifted an expression class
+  from 1.448x to 18.038x without adding another stage kernel. The implementation
+  order must therefore be chosen by complete reader/transfer/filter/writer
+  evidence, with fusion and residency preferred when they remove shared costs.
+- Decision: report four independent properties for every implemented stage
+  envelope: **functionally supported**, **GPU-native**,
+  **performance-qualified**, and **automatically selected**. Functional support
+  may be exact fallback. GPU-native means the stated work actually executes on
+  device; a host finale is labelled partial. Performance qualification requires
+  accepted same-machine complete-process evidence; a negative result qualifies
+  the decision to remain host-selected, while primitive, dirty, one-shot, or
+  decision-only timing is labelled diagnostic rather than promoted. Automatic
+  means the normal option-free public path, not force/require flags,
+  experimental execution, `pdg resident`, or the production-default-off P1.5
+  placement model. Where no end-to-end record exists, say **unmeasured**.
+- Decision: pause new stage ports after D0098. For every candidate, first
+  measure pinned PDAL, profile and name the dominant complete-process cost,
+  choose fusion/residency/standalone CUDA/optimized host bridge/deferral, and
+  reject weak directions with a cheap prototype. Proceed only for a standalone
+  CPU win, material transfer removal, reusable shared work, or explicit
+  catalog-coverage need. Exactness precedes a full-pipeline remeasurement; no
+  performance claim is published without its baseline, profile, and append-only
+  `BENCHMARKS.md` record.
+- Audit: all 122 configured drivers remain functionally supported. The seven
+  automatically selected filters remain `assign`, `ferry`, `expression`,
+  `range`, `crop`, `mortonorder`, and `expressionstats` in their measured
+  composite/standalone selector envelopes; pure LAS translation and a
+  crop-only CUDA path remain host-selected. The shared-neighborhood resident
+  family has the strongest current
+  forced/resident evidence (B0017 approximate-coplanar + ferry 3.962x and LOF +
+  assign 8.459x). B0018 performance-qualifies normal's three-run 4.037x lane;
+  its eigenvalues, covariance-features, and NN-distance single runs are exact
+  acceptance checks, explicitly not timing records. Normal public execution
+  remains host-selected. `radiusassign` has a 5.503x dirty-snapshot diagnostic
+  and is hybrid because its radius selection is CUDA and assignment finale is
+  host. Estimate-rank,
+  optimal-neighborhood, and neighbor-classifier have positive decision-entry
+  timings but lack the required append-only benchmark/profile entries and are
+  not performance-qualified by this audit. Outlier is unmeasured as an accepted
+  complete stage pipeline; radial-density retains diagnostic-only evidence.
+- Audit: the recent terrain stages have complete-process diagnostics rather
+  than inferred kernel claims, but their dirty snapshots are not D0099
+  performance qualifications. B0021 records SMRF at 0.599x, B0022 bounded PMF
+  at 0.583x, B0023 CSF at 0.289x, and B0024 ELM at 0.866x. B0031's final
+  symmetric adjacent-PMF comparison is only 1.039838x after allocation reuse.
+  CSF's exact serial host work and SMRF's tiny one-block launches provide no
+  current standalone optimization case. PMF's Grid-to-HAG transitions may
+  still expose material boundary cost, but that is explicitly a hypothesis
+  until measured in a clean mixed pipeline.
+- Priority: (1) profile representative mixed pipelines; (2) fuse resident
+  endpoints and remove reader/writer/host-attach boundaries already identified
+  by B0005/B0017; (3) extend reusable point-operation fusion around resident
+  producers/consumers; (4) reuse planner products only where a mixed profile
+  shows value; (5) qualify and, where warranted, automatically select already
+  positive lanes; (6) retain GPU-negative stages on host unless composition
+  changes the complete process; then (7) resume new catalog ports for required
+  coverage.
+- Next task: run a profile-only B0037 gate for an exact
+  `PMF -> HAG-NN(count=4) -> normal -> LAS` pipeline. Record the equivalent
+  pinned-PDAL and PDG walls, complete artifact equality, Grid/masked-2D/3D
+  index builds, spill/upload and packing bytes, peak RAM/VRAM, phase times, and
+  the dominant profile limiter. Only that evidence may choose endpoint fusion,
+  product reuse, an index transition, an optimized host bridge, or deferral.
+  B0037 changes no implementation or selector merely by being measured.
+- Consequences: Appendix A's whole-pipeline program is active now rather than
+  after catalog completion. The catalog-wide exact/native goal remains; only
+  its order changes. Exact-but-slower CUDA code may stay as force-only coverage
+  but cannot be called a speedup or automatically selected.
