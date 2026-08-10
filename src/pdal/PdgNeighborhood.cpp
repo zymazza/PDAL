@@ -201,6 +201,10 @@ thread_local std::span<const std::byte> ActiveLasSource;
 thread_local bool* ActiveLasSourceUsed = nullptr;
 thread_local bool* ActiveLasRecordSummaryUsed = nullptr;
 thread_local bool* ActiveLasHostXyzMirrored = nullptr;
+thread_local bool ActiveDeviceOnlyNnDistanceHandoff = false;
+thread_local bool* ActiveNnDistanceDeviceOnlyHandoffUsed = nullptr;
+thread_local bool* ActiveNnDistanceHostRestoreUsed = nullptr;
+thread_local bool* ActiveNnDistanceAssignmentDeviceColumnReused = nullptr;
 
 class NeighborhoodProofFailure final : public std::runtime_error
 {
@@ -493,10 +497,19 @@ double automaticTileEdge(const pdg::PointBatch& batch, double radius,
 } // unnamed namespace
 
 CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
-    std::span<const std::byte> mappedLasBytes)
+    std::span<const std::byte> mappedLasBytes,
+    bool deviceOnlyNnDistanceHandoff)
     : m_previous(ActiveLasSource), m_previousUsed(ActiveLasSourceUsed),
       m_previousRecordSummaryUsed(ActiveLasRecordSummaryUsed),
-      m_previousHostXyzMirrored(ActiveLasHostXyzMirrored)
+      m_previousHostXyzMirrored(ActiveLasHostXyzMirrored),
+      m_previousDeviceOnlyNnDistanceHandoff(
+          ActiveDeviceOnlyNnDistanceHandoff),
+      m_previousNnDistanceDeviceOnlyHandoffUsed(
+          ActiveNnDistanceDeviceOnlyHandoffUsed),
+      m_previousNnDistanceHostRestoreUsed(
+          ActiveNnDistanceHostRestoreUsed),
+      m_previousNnDistanceAssignmentDeviceColumnReused(
+          ActiveNnDistanceAssignmentDeviceColumnReused)
 {
     if (mappedLasBytes.empty())
         throw std::invalid_argument(
@@ -505,6 +518,12 @@ CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
     ActiveLasSourceUsed = &m_used;
     ActiveLasRecordSummaryUsed = &m_recordSummaryUsed;
     ActiveLasHostXyzMirrored = &m_hostXyzMirrored;
+    ActiveDeviceOnlyNnDistanceHandoff = deviceOnlyNnDistanceHandoff;
+    ActiveNnDistanceDeviceOnlyHandoffUsed =
+        &m_nnDistanceDeviceOnlyHandoffUsed;
+    ActiveNnDistanceHostRestoreUsed = &m_nnDistanceHostRestoreUsed;
+    ActiveNnDistanceAssignmentDeviceColumnReused =
+        &m_nnDistanceAssignmentDeviceColumnReused;
 }
 
 CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
@@ -513,6 +532,13 @@ CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
     ActiveLasSourceUsed = m_previousUsed;
     ActiveLasRecordSummaryUsed = m_previousRecordSummaryUsed;
     ActiveLasHostXyzMirrored = m_previousHostXyzMirrored;
+    ActiveDeviceOnlyNnDistanceHandoff =
+        m_previousDeviceOnlyNnDistanceHandoff;
+    ActiveNnDistanceDeviceOnlyHandoffUsed =
+        m_previousNnDistanceDeviceOnlyHandoffUsed;
+    ActiveNnDistanceHostRestoreUsed = m_previousNnDistanceHostRestoreUsed;
+    ActiveNnDistanceAssignmentDeviceColumnReused =
+        m_previousNnDistanceAssignmentDeviceColumnReused;
 }
 
 bool CudaNeighborhoodLasSourceScope::used() const noexcept
@@ -528,6 +554,23 @@ bool CudaNeighborhoodLasSourceScope::recordSummaryUsed() const noexcept
 bool CudaNeighborhoodLasSourceScope::hostXyzMirrored() const noexcept
 {
     return m_hostXyzMirrored;
+}
+
+bool CudaNeighborhoodLasSourceScope::nnDistanceDeviceOnlyHandoffUsed()
+    const noexcept
+{
+    return m_nnDistanceDeviceOnlyHandoffUsed;
+}
+
+bool CudaNeighborhoodLasSourceScope::nnDistanceHostRestoreUsed() const noexcept
+{
+    return m_nnDistanceHostRestoreUsed;
+}
+
+bool CudaNeighborhoodLasSourceScope::nnDistanceAssignmentDeviceColumnReused()
+    const noexcept
+{
+    return m_nnDistanceAssignmentDeviceColumnReused;
 }
 
 std::shared_ptr<void> ResidentPointViewAccess::get(const PointView& view)
@@ -2131,11 +2174,27 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
 
         ResidentManagerDetailTimer queryTimer(
             &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
+        const pdg::DimensionId nnDistance(
+            pdg::StandardDimension::NNDistance);
+        const bool deviceOnlyHandoff =
+            ActiveDeviceOnlyNnDistanceHandoff && !ActiveLasSource.empty() &&
+            region.id != 0U && !region.last;
         std::unique_ptr<pdg::Allocation> deviceStatus;
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::outputPreparation);
-            prepareOutputColumns(*resident, view, NnDistanceColumns);
+            if (deviceOnlyHandoff)
+            {
+                if (!resident->device->has(nnDistance))
+                    resident->device->materialize(
+                        nnDistance, pdg::DimensionType::Double);
+                else if (resident->device->columnInfo(nnDistance).physicalType !=
+                         pdg::DimensionType::Double)
+                    throw std::invalid_argument(
+                        "resident NNDistance output column type mismatch");
+            }
+            else
+                prepareOutputColumns(*resident, view, NnDistanceColumns);
             deviceStatus = resident->deviceMemory->allocate(
                 resident->pointCount, alignof(std::uint8_t));
         }
@@ -2144,8 +2203,7 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                 &ResidentNnDistanceDetailSeconds::querySubmission);
             pdg::knnDistanceValues(
                 *resident->index, neighbors, mode,
-                resident->device->data<double>(
-                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                resident->device->data<double>(nnDistance),
                 static_cast<std::uint8_t*>(deviceStatus->data()));
         }
 
@@ -2157,14 +2215,13 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         }
         const cudaStream_t stream =
             static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        if (!deviceOnlyHandoff)
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::resultTransferCall);
             PDG_CUDA_CHECK(cudaMemcpyAsync(
-                resident->host->rawData(
-                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
-                resident->device->rawData(
-                    pdg::DimensionId(pdg::StandardDimension::NNDistance)),
+                resident->host->rawData(nnDistance),
+                resident->device->rawData(nnDistance),
                 resident->pointCount * sizeof(double), cudaMemcpyDeviceToHost,
                 stream));
             observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
@@ -2192,6 +2249,7 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         // The k-distance is tie-invariant, so only incomplete rows need
         // repair. The host path uses the compatibility index; the bounded
         // device path reads the same planner-owned resident coordinates.
+        bool publishHostResult = !deviceOnlyHandoff;
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::statusScanAndRepair);
@@ -2224,8 +2282,6 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                     repairStarted;
                 if (phases)
                     repairStarted = std::chrono::steady_clock::now();
-                double* hostValues = resident->host->data<double>(
-                    pdg::DimensionId(pdg::StandardDimension::NNDistance));
                 if (useDeviceRepair)
                 {
                     std::unique_ptr<pdg::Allocation> deviceIncomplete =
@@ -2241,24 +2297,28 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                                     incompleteRows * sizeof(std::uint32_t));
                     pdg::detail::repairIncompleteKthDistanceValuesDevice(
                         *resident->index, neighbors,
-                        resident->device->data<double>(pdg::DimensionId(
-                            pdg::StandardDimension::NNDistance)),
+                        resident->device->data<double>(nnDistance),
                         static_cast<const std::uint32_t*>(
                             deviceIncomplete->data()),
                         incompleteRows);
-                    std::size_t repairedBytes = 0U;
-                    for (std::uint32_t point : incompletePointIds)
+                    if (!deviceOnlyHandoff)
                     {
-                        PDG_CUDA_CHECK(cudaMemcpyAsync(
-                            hostValues + point,
-                            resident->device->data<double>(pdg::DimensionId(
-                                pdg::StandardDimension::NNDistance)) +
-                                point,
-                            sizeof(double), cudaMemcpyDeviceToHost, stream));
-                        repairedBytes += sizeof(double);
+                        double* hostValues =
+                            resident->host->data<double>(nnDistance);
+                        std::size_t repairedBytes = 0U;
+                        for (std::uint32_t point : incompletePointIds)
+                        {
+                            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                                hostValues + point,
+                                resident->device->data<double>(nnDistance) +
+                                    point,
+                                sizeof(double), cudaMemcpyDeviceToHost,
+                                stream));
+                            repairedBytes += sizeof(double);
+                        }
+                        observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                                        resident->region, repairedBytes);
                     }
-                    observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
-                                    resident->region, repairedBytes);
                     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
                     if (phases)
                     {
@@ -2271,11 +2331,30 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                 }
                 else
                 {
+                    if (deviceOnlyHandoff)
+                    {
+                        resident->host->materialize(nnDistance,
+                                                    pdg::DimensionType::Double);
+                        PDG_CUDA_CHECK(cudaMemcpyAsync(
+                            resident->host->rawData(nnDistance),
+                            resident->device->rawData(nnDistance),
+                            resident->pointCount * sizeof(double),
+                            cudaMemcpyDeviceToHost, stream));
+                        observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                                        resident->region,
+                                        resident->pointCount * sizeof(double));
+                        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+                        publishHostResult = true;
+                        if (ActiveNnDistanceHostRestoreUsed)
+                            *ActiveNnDistanceHostRestoreUsed = true;
+                    }
                     if (phases)
                     {
                         phases->incompleteRepairRows += incompleteRows;
                         phases->repairedRows += incompleteRows;
                     }
+                    double* hostValues =
+                        resident->host->data<double>(nnDistance);
                     KD3Index& index = view.build3dIndex();
                     for (PointId point = 0; point < view.size(); ++point)
                     {
@@ -2305,10 +2384,8 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                     // Keep the device column canonical for a retained
                     // region's bridges.
                     PDG_CUDA_CHECK(cudaMemcpyAsync(
-                        resident->device->rawData(pdg::DimensionId(
-                            pdg::StandardDimension::NNDistance)),
-                        resident->host->rawData(pdg::DimensionId(
-                            pdg::StandardDimension::NNDistance)),
+                        resident->device->rawData(nnDistance),
+                        resident->host->rawData(nnDistance),
                         resident->pointCount * sizeof(double),
                         cudaMemcpyHostToDevice, stream));
                     observeTransfer(pdg::ExecutionEventKind::HostToDevice,
@@ -2321,11 +2398,14 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                                            *repairStarted);
             }
         }
+        if (publishHostResult)
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::outputPublication);
             publishOutputColumns(*resident, view, NnDistanceColumns);
         }
+        else if (ActiveNnDistanceDeviceOnlyHandoffUsed)
+            *ActiveNnDistanceDeviceOnlyHandoffUsed = true;
         closeRegion();
         return true;
     }
@@ -3525,7 +3605,8 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
         ResidentManagerDetailTimer queryTimer(
             &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
         prepareOutputColumns(*resident, view, LofColumns);
-        const pdg::DimensionId nnDistance(pdg::StandardDimension::NNDistance);
+        const pdg::DimensionId nnDistance(
+            pdg::StandardDimension::NNDistance);
         const pdg::DimensionId reachability(
             pdg::StandardDimension::LocalReachabilityDistance);
         const pdg::DimensionId outlierFactor(
@@ -4082,6 +4163,8 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
 
     try
     {
+        const pdg::DimensionId nnDistance(pdg::StandardDimension::NNDistance);
+        bool nnDistanceDeviceColumnReused = false;
         std::vector<pdg::DimensionId> dimensions = program.reads;
         for (pdg::DimensionId write : program.writes)
             if (std::find(dimensions.begin(), dimensions.end(), write) ==
@@ -4111,6 +4194,10 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
                 if (resident->device->columnInfo(dimension).physicalType !=
                     physical)
                     throw UnsupportedResidentAssignments();
+                if (dimension == nnDistance &&
+                    std::find(program.reads.begin(), program.reads.end(),
+                              dimension) != program.reads.end())
+                    nnDistanceDeviceColumnReused = true;
             }
             else
             {
@@ -4139,6 +4226,10 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
         if (!pdg::assignSupportsExactDevice(*resident->device, program))
             throw UnsupportedResidentAssignments();
         pdg::executeAssign(*resident->device, program);
+        if (ActiveDeviceOnlyNnDistanceHandoff &&
+            nnDistanceDeviceColumnReused &&
+            ActiveNnDistanceAssignmentDeviceColumnReused)
+            *ActiveNnDistanceAssignmentDeviceColumnReused = true;
         for (pdg::DimensionId write : program.writes)
         {
             const auto column =

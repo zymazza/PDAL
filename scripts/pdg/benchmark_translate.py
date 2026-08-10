@@ -129,6 +129,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-nnd-device-only-handoff",
+        action="store_true",
+        help=(
+            "fail unless the exact direct-LAS NNDistance-to-assignment "
+            "pipeline retains NNDistance on device"
+        ),
+    )
+    parser.add_argument(
         "--scheduler-lanes",
         type=int,
         choices=range(2, 7),
@@ -424,6 +432,9 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY",
         "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
         "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND",
+        "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
+        "PDG_REQUIRE_NND_HOST_RESTORE",
+        "PDG_EXPERIMENTAL_NND_DEVICE_ONLY_HANDOFF",
     ):
         result.pop(name, None)
     return result
@@ -500,6 +511,7 @@ def validate_resident_stats(stats_path: Path,
                             require_direct_las_resident_source: bool,
                             require_direct_las_record_summary: bool,
                             require_no_direct_las_host_xyz: bool,
+                            require_nnd_device_only_handoff: bool,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -567,6 +579,17 @@ def validate_resident_stats(stats_path: Path,
         raise BenchmarkError(
             "direct LAS resident host XYZ mirror was observed"
         )
+    if require_nnd_device_only_handoff:
+        if execution.get("nndistance_device_only_handoff") is not True:
+            raise BenchmarkError(
+                "required NNDistance device-only handoff was not observed"
+            )
+        if execution.get(
+                "nndistance_assignment_device_column_reuse") is not True:
+            raise BenchmarkError(
+                "required NNDistance assignment device-column reuse was not "
+                "observed"
+            )
     return {
         "executor": execution.get("executor"),
         "direct_las_output": execution.get("direct_las_output"),
@@ -576,6 +599,12 @@ def validate_resident_stats(stats_path: Path,
             "direct_las_record_summary"),
         "direct_las_host_xyz_mirror": execution.get(
             "direct_las_host_xyz_mirror"),
+        "nndistance_device_only_handoff": execution.get(
+            "nndistance_device_only_handoff"),
+        "nndistance_host_restore": execution.get(
+            "nndistance_host_restore"),
+        "nndistance_assignment_device_column_reuse": execution.get(
+            "nndistance_assignment_device_column_reuse"),
         "selected_device_calibration_matches_executor": execution.get(
             "selected_device_calibration_matches_executor"),
         "placement_choice": placement.get("choice"),
@@ -597,6 +626,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_direct_las_resident_source: bool = False,
              require_direct_las_record_summary: bool = False,
              require_no_direct_las_host_xyz: bool = False,
+             require_nnd_device_only_handoff: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -637,6 +667,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
         if require_no_direct_las_host_xyz:
             env["PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
+        if require_nnd_device_only_handoff:
+            env["PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF"] = "1"
     invocation = None
     stats_path = None
     target = output_path
@@ -687,6 +719,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_direct_las_resident_source,
             require_direct_las_record_summary,
             require_no_direct_las_host_xyz,
+            require_nnd_device_only_handoff,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -778,18 +811,20 @@ def validate_paths(args: argparse.Namespace) -> None:
             "default or resident candidate mode"
         )
     if ((args.require_direct_las_record_summary
-         or args.require_no_direct_las_host_xyz)
+         or args.require_no_direct_las_host_xyz
+         or args.require_nnd_device_only_handoff)
             and (args.candidate_mode not in ("default", "resident")
                  or args.pipeline is None)):
         raise BenchmarkError(
-            "direct LAS summary proofs require a pipeline and default or "
+            "direct LAS resident proofs require a pipeline and default or "
             "resident candidate mode"
         )
     if ((args.require_direct_las_record_summary
-         or args.require_no_direct_las_host_xyz)
+         or args.require_no_direct_las_host_xyz
+         or args.require_nnd_device_only_handoff)
             and not args.require_direct_las_resident_source):
         raise BenchmarkError(
-            "direct LAS summary proofs require "
+            "direct LAS resident proofs require "
             "--require-direct-las-resident-source"
         )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
@@ -835,6 +870,7 @@ def main() -> int:
 
         all_runs: list[dict[str, Any]] = []
         expected: tuple[Any, ...] | None = None
+        automatic_resident_proof: dict[str, Any] | None = None
         with tempfile.TemporaryDirectory(
             prefix="pdg-benchmark-", dir=args.work_dir
         ) as temporary:
@@ -865,6 +901,7 @@ def main() -> int:
                             args.require_direct_las_resident_source,
                             args.require_direct_las_record_summary,
                             args.require_no_direct_las_host_xyz,
+                            args.require_nnd_device_only_handoff,
                         )
                         result.update(
                             {
@@ -883,6 +920,38 @@ def main() -> int:
                             )
                         all_runs.append(result)
                         sequence += 1
+
+            # Default-mode proof flags fail closed inside every timed
+            # candidate process. Preserve observed internal telemetry too,
+            # without charging this diagnostic resident run to the samples.
+            if (args.candidate_mode == "default"
+                    and args.require_nnd_device_only_handoff):
+                proof_output = temporary_path / "automatic-proof.las"
+                proof = run_once(
+                    "candidate", args.candidate, args.input, proof_output,
+                    environment, pipeline_template, "resident",
+                    args.scheduler_lanes, args.require_fused_cuda,
+                    args.require_cuda_translate,
+                    args.require_cuda_point_program,
+                    args.require_spatial_tiling, args.spatial_tile_edge,
+                    "planner_resident_shared_index_direct_las",
+                    args.require_automatic_resident_las_output,
+                    args.require_nnd_device_repair,
+                    args.require_direct_las_resident_source,
+                    args.require_direct_las_record_summary,
+                    args.require_no_direct_las_host_xyz,
+                    args.require_nnd_device_only_handoff,
+                )
+                if expected is None or exact_signature(proof) != expected:
+                    raise BenchmarkError(
+                        "exactness mismatch during untimed automatic resident "
+                        "proof run"
+                    )
+                automatic_resident_proof = proof.get("resident")
+                if automatic_resident_proof is None:
+                    raise BenchmarkError(
+                        "untimed automatic resident proof produced no stats"
+                    )
 
         measured = [run for run in all_runs if run["phase"] == "measured"]
         oracle_seconds = [
@@ -991,13 +1060,15 @@ def main() -> int:
                     args.require_direct_las_record_summary,
                 "no_direct_las_host_xyz_required":
                     args.require_no_direct_las_host_xyz,
+                "nnd_device_only_handoff_required":
+                    args.require_nnd_device_only_handoff,
                 "resident": next(
                     (
                         run["resident"]
                         for run in reversed(measured)
                         if run["label"] == "candidate" and "resident" in run
                     ),
-                    None,
+                    automatic_resident_proof,
                 ),
                 "summary": candidate_summary,
             },

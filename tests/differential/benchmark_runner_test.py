@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,6 +28,66 @@ SPEC.loader.exec_module(RUNNER)
 
 
 class BenchmarkOutputTest(unittest.TestCase):
+    def test_run_once_wires_and_observes_nndistance_handoff(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            program = directory / "proof-candidate"
+            program.write_text(
+                """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+required = (
+    "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
+    "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY",
+    "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
+    "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
+)
+if any(os.environ.get(name) != "1" for name in required):
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+stats = Path(sys.argv[sys.argv.index("--stats") + 1])
+stats.write_text(json.dumps({
+    "placement": {"choice": "device"},
+    "execution": {
+        "direct_las_resident_source": True,
+        "direct_las_record_summary": True,
+        "direct_las_host_xyz_mirror": False,
+        "nndistance_device_only_handoff": True,
+        "nndistance_host_restore": False,
+        "nndistance_assignment_device_column_reuse": True,
+    },
+}), encoding="utf-8")
+""",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            output = directory / "output.las"
+            pipeline = {
+                "pipeline": [
+                    {"type": "readers.las", "filename": "input.las"},
+                    {"type": "writers.las", "filename": "output.las"},
+                ],
+            }
+            result = RUNNER.run_once(
+                "candidate", program, source, output,
+                {"PATH": os.environ["PATH"]}, pipeline, "resident", None,
+                False, False, False, False, None,
+                require_direct_las_resident_source=True,
+                require_direct_las_record_summary=True,
+                require_no_direct_las_host_xyz=True,
+                require_nnd_device_only_handoff=True,
+            )
+            self.assertTrue(result["resident"][
+                "nndistance_device_only_handoff"])
+            self.assertTrue(result["resident"][
+                "nndistance_assignment_device_column_reuse"])
+
     def test_single_output_preserves_legacy_file_hash(self) -> None:
         with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
             base = Path(root) / "0001-oracle.las"
@@ -90,20 +151,35 @@ class BenchmarkOutputTest(unittest.TestCase):
                     "direct_las_resident_source": True,
                     "direct_las_record_summary": True,
                     "direct_las_host_xyz_mirror": False,
+                    "nndistance_device_only_handoff": True,
+                    "nndistance_host_restore": False,
+                    "nndistance_assignment_device_column_reuse": True,
                 },
             }
             stats.write_text(json.dumps(payload), encoding="utf-8")
             observed = RUNNER.validate_resident_stats(
-                stats, None, True, True, True)
+                stats, None, True, True, True, True)
             self.assertTrue(observed["direct_las_record_summary"])
             self.assertFalse(observed["direct_las_host_xyz_mirror"])
+            self.assertTrue(observed["nndistance_device_only_handoff"])
+            self.assertTrue(observed[
+                "nndistance_assignment_device_column_reuse"])
 
             payload["execution"]["direct_las_host_xyz_mirror"] = True
             stats.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaisesRegex(RUNNER.BenchmarkError,
                                         "host XYZ mirror was observed"):
                 RUNNER.validate_resident_stats(
-                    stats, None, True, True, True)
+                    stats, None, True, True, True, True)
+
+            payload["execution"]["direct_las_host_xyz_mirror"] = False
+            payload["execution"][
+                "nndistance_assignment_device_column_reuse"] = False
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RUNNER.BenchmarkError,
+                                        "device-column reuse was not observed"):
+                RUNNER.validate_resident_stats(
+                    stats, None, True, True, True, True)
 
 
 if __name__ == "__main__":

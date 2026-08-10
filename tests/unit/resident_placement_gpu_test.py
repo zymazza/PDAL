@@ -389,7 +389,16 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
         "output_publication",
     )
     for name in detail_names:
-        assert nndistance[name] > 0.0, nndistance
+        device_only = execution.get(
+            "nndistance_device_only_handoff") is True
+        host_restore = execution.get("nndistance_host_restore") is True
+        if (name == "result_transfer_call" and
+                (device_only or host_restore)):
+            assert nndistance[name] == 0.0, nndistance
+        elif name == "output_publication" and device_only:
+            assert nndistance[name] == 0.0, nndistance
+        else:
+            assert nndistance[name] > 0.0, nndistance
     assert nndistance["profiled_subphases_total"] >= 0.0, nndistance
     assert nndistance["broad_query_unattributed"] >= 0.0, nndistance
     assert nndistance["broad_query_total"] >= 0.0, nndistance
@@ -1290,6 +1299,8 @@ def main():
             direct_environment[
                 "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
             direct_environment["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
+            direct_environment[
+                "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF"] = "1"
             nndistance_direct = run([
                 str(args.pdg), "resident", str(nndistance_direct_pipeline),
                 "--stats", str(nndistance_direct_stats_path),
@@ -1314,6 +1325,20 @@ def main():
             assert nndistance_direct_execution[
                 "direct_las_host_xyz_mirror"] is False, (
                     nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "nndistance_device_only_handoff"] is True, (
+                    nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "nndistance_host_restore"] is False, (
+                    nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "nndistance_assignment_device_column_reuse"] is True, (
+                    nndistance_direct_execution)
+            assert not any(
+                event["kind"] in ("host_to_device", "device_to_host") and
+                event["bytes"] == point_count * 8
+                for event in nndistance_direct_execution["events"]), (
+                    nndistance_direct_execution["events"])
             assert nndistance_direct_execution["selected_regions"] == [0], (
                 nndistance_direct_execution)
             assert nndistance_direct_execution[
@@ -1350,7 +1375,10 @@ def main():
                 large_input, nndistance_host_repair_output)
             host_repair_environment = direct_environment.copy()
             host_repair_environment.pop("PDG_REQUIRE_NND_DEVICE_REPAIR")
+            host_repair_environment.pop(
+                "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF")
             host_repair_environment["PDG_DISABLE_NND_DEVICE_REPAIR"] = "1"
+            host_repair_environment["PDG_REQUIRE_NND_HOST_RESTORE"] = "1"
             nndistance_host_repair = run([
                 str(args.pdg), "resident",
                 str(nndistance_host_repair_pipeline), "--stats",
@@ -1366,6 +1394,23 @@ def main():
                 "direct_las_record_summary"] is True, host_repair_execution
             assert host_repair_execution[
                 "direct_las_host_xyz_mirror"] is False, host_repair_execution
+            assert host_repair_execution[
+                "nndistance_device_only_handoff"] is False, (
+                    host_repair_execution)
+            assert host_repair_execution[
+                "nndistance_host_restore"] is True, host_repair_execution
+            assert host_repair_execution[
+                "nndistance_assignment_device_column_reuse"] is True, (
+                    host_repair_execution)
+            full_nndistance_transfers = [
+                event["kind"] for event in host_repair_execution["events"]
+                if event["bytes"] == point_count * 8
+            ]
+            assert full_nndistance_transfers == [
+                "device_to_host", "host_to_device"
+            ], full_nndistance_transfers
+            assert_manager_execution_breakdown(
+                host_repair_execution, expect_nndistance=True)
             host_repair = host_repair_execution["exact_host_repair"]
             assert host_repair["incomplete_rows"] > 0, host_repair
             assert host_repair["repaired_rows"] == host_repair[

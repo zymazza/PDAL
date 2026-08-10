@@ -1456,6 +1456,18 @@ int main(int argc, char** argv)
         std::cerr << "pdg: required direct LAS no-host-XYZ path was not used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF"))
+    {
+        std::cerr << "pdg: required NNDistance device-only assignment "
+                     "handoff was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_NND_HOST_RESTORE"))
+    {
+        std::cerr << "pdg: required NNDistance host restoration path was not "
+                     "used\n";
+        return 124;
+    }
 
     if (tryNativeTranslate(argc, argv))
         return 0;

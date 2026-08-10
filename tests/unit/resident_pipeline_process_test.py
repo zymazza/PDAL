@@ -503,6 +503,18 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
             "uniform_grid",
             "required direct LAS record summary path was not used",
         ),
+        (
+            "nnd-device-only-handoff",
+            "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
+            "1",
+            "required NNDistance device-only assignment handoff was not used",
+        ),
+        (
+            "nnd-host-restore",
+            "PDG_REQUIRE_NND_HOST_RESTORE",
+            "1",
+            "required NNDistance host restoration path was not used",
+        ),
     ):
         proof_output = experimental_dir / f"required-{proof_name}.las"
         proof_env = os.environ.copy()

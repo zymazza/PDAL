@@ -108,7 +108,8 @@ class CudaNeighborhoodLasSourceScope
 {
 public:
     explicit CudaNeighborhoodLasSourceScope(
-        std::span<const std::byte> mappedLasBytes);
+        std::span<const std::byte> mappedLasBytes,
+        bool deviceOnlyNnDistanceHandoff = false);
     ~CudaNeighborhoodLasSourceScope();
 
     CudaNeighborhoodLasSourceScope(
@@ -119,15 +120,25 @@ public:
     [[nodiscard]] bool used() const noexcept;
     [[nodiscard]] bool recordSummaryUsed() const noexcept;
     [[nodiscard]] bool hostXyzMirrored() const noexcept;
+    [[nodiscard]] bool nnDistanceDeviceOnlyHandoffUsed() const noexcept;
+    [[nodiscard]] bool nnDistanceHostRestoreUsed() const noexcept;
+    [[nodiscard]] bool nnDistanceAssignmentDeviceColumnReused() const noexcept;
 
 private:
     std::span<const std::byte> m_previous;
     bool* m_previousUsed = nullptr;
     bool* m_previousRecordSummaryUsed = nullptr;
     bool* m_previousHostXyzMirrored = nullptr;
+    bool m_previousDeviceOnlyNnDistanceHandoff = false;
+    bool* m_previousNnDistanceDeviceOnlyHandoffUsed = nullptr;
+    bool* m_previousNnDistanceHostRestoreUsed = nullptr;
+    bool* m_previousNnDistanceAssignmentDeviceColumnReused = nullptr;
     bool m_used = false;
     bool m_recordSummaryUsed = false;
     bool m_hostXyzMirrored = false;
+    bool m_nnDistanceDeviceOnlyHandoffUsed = false;
+    bool m_nnDistanceHostRestoreUsed = false;
+    bool m_nnDistanceAssignmentDeviceColumnReused = false;
 };
 
 // Reproduces pdal::math::computeCovariance and the fixed-size

@@ -80,8 +80,7 @@ public:
     explicit DirectResidentPointTable(const pdg::las::FileView& input)
         : pdal::BasePointTable(m_layout), m_input(input),
           m_encoding(input.header().coordinateEncoding()),
-          m_userData(static_cast<std::size_t>(input.header().pointCount)),
-          m_nnDistance(static_cast<std::size_t>(input.header().pointCount))
+          m_userData(static_cast<std::size_t>(input.header().pointCount))
     {
         const pdg::las::Header& header = input.header();
         const std::span<const std::byte> bytes = input.bytes();
@@ -136,6 +135,8 @@ private:
         }
         if (id == pdal::Dimension::Id::NNDistance)
         {
+            if (m_nnDistance.empty())
+                m_nnDistance.resize(m_userData.size());
             std::memcpy(m_nnDistance.data() + point, value, sizeof(double));
             return;
         }
@@ -157,7 +158,9 @@ private:
         }
         if (id == pdal::Dimension::Id::NNDistance)
         {
-            std::memcpy(value, m_nnDistance.data() + point, sizeof(double));
+            const double nnDistance =
+                m_nnDistance.empty() ? 0.0 : m_nnDistance[point];
+            std::memcpy(value, &nnDistance, sizeof(nnDistance));
             return;
         }
         std::size_t axis = 0U;
@@ -721,6 +724,9 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                    managerPhases,
                bool directResidentLasOutput, bool directResidentLasSource,
                bool directLasRecordSummary, bool directLasHostXyzMirror,
+               bool nnDistanceDeviceOnlyHandoff,
+               bool nnDistanceHostRestore,
+               bool nnDistanceAssignmentDeviceColumnReuse,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -1176,6 +1182,11 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     execution["direct_las_resident_source"] = directResidentLasSource;
     execution["direct_las_record_summary"] = directLasRecordSummary;
     execution["direct_las_host_xyz_mirror"] = directLasHostXyzMirror;
+    execution["nndistance_device_only_handoff"] =
+        nnDistanceDeviceOnlyHandoff;
+    execution["nndistance_host_restore"] = nnDistanceHostRestore;
+    execution["nndistance_assignment_device_column_reuse"] =
+        nnDistanceAssignmentDeviceColumnReuse;
     execution["pipeline_phase_seconds"] =
         commandPhases
             ? Json{{"command_before_stats", commandPhases->commandBeforeStats},
@@ -1613,6 +1624,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         bool directResidentLasSource = false;
         bool directLasRecordSummary = false;
         bool directLasHostXyzMirror = false;
+        bool nnDistanceDeviceOnlyHandoff = false;
+        bool nnDistanceHostRestore = false;
+        bool nnDistanceAssignmentDeviceColumnReuse = false;
         std::unique_ptr<MappedInput> directSourceMapping;
         std::unique_ptr<pdg::las::FileView> directSourceFile;
         if (direct)
@@ -1674,7 +1688,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 std::getenv(
                     "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND") !=
                     nullptr ||
-                std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr;
+                std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr ||
+                std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") != nullptr ||
+                std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr;
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
                 (automaticAdmission || requireDirectResidentLasSource ||
@@ -1863,7 +1879,17 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     pdal::pdg_detail::CudaNeighborhoodLasSourceScope>
                     directSourceScope;
                 if (directResidentLasSource)
-                    directSourceScope.emplace(directSourceFile->bytes());
+                {
+                    const bool enableDeviceOnlyNnDistanceHandoff =
+                        std::getenv(
+                            "PDG_EXPERIMENTAL_NND_DEVICE_ONLY_HANDOFF") ||
+                        std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") ||
+                        std::getenv("PDG_REQUIRE_NND_HOST_RESTORE");
+                    directSourceScope.emplace(
+                        directSourceFile->bytes(),
+                        enableDeviceOnlyNnDistanceHandoff &&
+                            automaticResidentNnDistanceEnvelope(*pipelineText));
+                }
                 const pdal::PointViewSet outputViews =
                     terminal->execute(*executionTable);
                 if (directSourceScope)
@@ -1872,6 +1898,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                         directSourceScope->recordSummaryUsed();
                     directLasHostXyzMirror =
                         directSourceScope->hostXyzMirrored();
+                    nnDistanceDeviceOnlyHandoff =
+                        directSourceScope->nnDistanceDeviceOnlyHandoffUsed();
+                    nnDistanceHostRestore =
+                        directSourceScope->nnDistanceHostRestoreUsed();
+                    nnDistanceAssignmentDeviceColumnReuse =
+                        directSourceScope
+                            ->nnDistanceAssignmentDeviceColumnReused();
                 }
                 if (directResidentLasSource &&
                     (!directSourceScope || !directSourceScope->used()))
@@ -1887,6 +1920,18 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                      directLasHostXyzMirror))
                     throw pdal::pdal_error(
                         "required direct LAS no-host-XYZ path was not used");
+                if (std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") &&
+                    (!nnDistanceDeviceOnlyHandoff ||
+                     !nnDistanceAssignmentDeviceColumnReuse))
+                    throw pdal::pdal_error(
+                        "required NNDistance device-only assignment handoff "
+                        "was not used");
+                if (std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") &&
+                    (!nnDistanceHostRestore ||
+                     !nnDistanceAssignmentDeviceColumnReuse))
+                    throw pdal::pdal_error(
+                        "required NNDistance host restoration path was not "
+                        "used");
                 if (managerStarted)
                 {
                     const auto managerEnded = ResidentCommandClock::now();
@@ -1959,6 +2004,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           managerPhases ? &*managerPhases : nullptr,
                           directResidentLasOutput, directResidentLasSource,
                           directLasRecordSummary, directLasHostXyzMirror,
+                          nnDistanceDeviceOnlyHandoff, nnDistanceHostRestore,
+                          nnDistanceAssignmentDeviceColumnReuse,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;
