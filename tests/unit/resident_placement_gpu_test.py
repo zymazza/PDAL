@@ -126,6 +126,18 @@ def write_lof_pipeline(path, source, destination):
     return path
 
 
+def write_nndistance_pipeline(path, source, destination):
+    """B0045: the exact k=10 distance column feeds one resident UserData
+    assignment and the qualified direct default-LAS publisher."""
+    stages = [{"type": "readers.las", "filename": str(source)},
+              {"type": "filters.nndistance", "k": 10},
+              {"type": "filters.assign",
+               "value": "UserData = 1 WHERE NNDistance >= 0.4"},
+              {"type": "writers.las", "filename": str(destination)}]
+    path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
+    return path
+
+
 def write_radiusassign_pipeline(path, source, destination):
     """V8: the radius-selection stage performs the exact ordered assignment
     finale on the host, re-uploads UserData, and a resident assign bridge must
@@ -970,6 +982,27 @@ def main():
             ])
             assert_exact(candidate, reference, candidate_output, oracle_output)
 
+            nndistance_output = resident / "nndistance-automatic.las"
+            nndistance_oracle_output = resident / "nndistance-oracle.las"
+            nndistance_pipeline = write_nndistance_pipeline(
+                resident / "nndistance-automatic.json", large_input,
+                nndistance_output)
+            nndistance_oracle_pipeline = write_nndistance_pipeline(
+                resident / "nndistance-oracle.json", large_input,
+                nndistance_oracle_output)
+            automatic_environment = environment.copy()
+            automatic_environment[
+                "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
+            nndistance = run([
+                str(args.pdg), "pipeline", str(nndistance_pipeline),
+            ], automatic_environment)
+            nndistance_reference = run([
+                str(args.oracle), "pipeline",
+                str(nndistance_oracle_pipeline),
+            ])
+            assert_exact(nndistance, nndistance_reference,
+                         nndistance_output, nndistance_oracle_output)
+
             print(json.dumps({
                 "v2": {
                     "point_count": point_count,
@@ -978,6 +1011,8 @@ def main():
                     "peak_lane_bytes": schedule["peak_lane_bytes"],
                     "memory_budget_bytes": schedule["memory_budget_bytes"],
                     "output_sha256": sha256(candidate_output),
+                    "nndistance_automatic_output_sha256": sha256(
+                        nndistance_output),
                 }
             }, sort_keys=True))
 

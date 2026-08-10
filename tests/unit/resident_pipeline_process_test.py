@@ -54,6 +54,26 @@ def lof_pipeline(path: pathlib.Path, output: pathlib.Path,
     return path
 
 
+def nndistance_pipeline(path: pathlib.Path, output: pathlib.Path,
+                        options=None) -> pathlib.Path:
+    stage = {"type": "filters.nndistance", "k": 10}
+    if options:
+        stage.update(options)
+    document = {
+        "pipeline": [
+            {"type": "readers.las", "filename": str(INPUT)},
+            stage,
+            {
+                "type": "filters.assign",
+                "value": "UserData = 1 WHERE NNDistance >= 0.4",
+            },
+            {"type": "writers.las", "filename": str(output)},
+        ]
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
 with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     root = pathlib.Path(temp)
     candidate_dir = root / "candidate"
@@ -334,6 +354,75 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert missing.stdout == missing_reference.stdout
     assert missing.stderr == missing_reference.stderr
     assert not missing_output.exists()
+
+    # B0045's second automatic shape still delegates below placement, and an
+    # unmeasured stage option never borrows the exact k=10 admission.
+    nndistance_output = experimental_dir / "automatic-nndistance.las"
+    nndistance_oracle = oracle_dir / "automatic-nndistance.las"
+    nndistance = subprocess.run(
+        [str(PDG), "pipeline",
+         str(nndistance_pipeline(
+             experimental_dir / "automatic-nndistance.json",
+             nndistance_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    nndistance_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(nndistance_pipeline(
+             oracle_dir / "automatic-nndistance.json",
+             nndistance_oracle))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert nndistance.returncode == nndistance_reference.returncode == 0
+    assert nndistance.stdout == nndistance_reference.stdout
+    assert nndistance.stderr == nndistance_reference.stderr
+    assert nndistance_output.read_bytes() == nndistance_oracle.read_bytes()
+
+    nndistance_required_output = (
+        experimental_dir / "required-nndistance.las")
+    nndistance_required = subprocess.run(
+        [str(PDG), "pipeline",
+         str(nndistance_pipeline(
+             experimental_dir / "required-nndistance.json",
+             nndistance_required_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=required_automatic_environment,
+    )
+    assert nndistance_required.returncode != 0, nndistance_required
+    assert "required automatic resident LAS output path was not used" in (
+        nndistance_required.stderr), nndistance_required.stderr
+    assert not nndistance_required_output.exists()
+
+    average_output = experimental_dir / "nndistance-average.las"
+    average_oracle = oracle_dir / "nndistance-average.las"
+    average = subprocess.run(
+        [str(PDG), "pipeline",
+         str(nndistance_pipeline(
+             experimental_dir / "nndistance-average.json", average_output,
+             {"mode": "avg"}))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    average_reference = subprocess.run(
+        [str(ORACLE), "pipeline",
+         str(nndistance_pipeline(
+             oracle_dir / "nndistance-average.json", average_oracle,
+             {"mode": "avg"}))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert average.returncode == average_reference.returncode == 0
+    assert average.stdout == average_reference.stdout
+    assert average.stderr == average_reference.stderr
+    assert average_output.read_bytes() == average_oracle.read_bytes()
 
     # Stats are a separate artifact. Reject both lexical and symlink-equivalent
     # aliases before the pipeline can create or replace its point output.

@@ -88,27 +88,38 @@ bool automaticResidentLasOutputEnvelope(std::string_view pipelineJson) noexcept
             position->size() != 4U)
             return false;
         const Json& reader = position->at(0U);
-        const Json& lof = position->at(1U);
+        const Json& producer = position->at(1U);
         const Json& assign = position->at(2U);
         const Json& writer = position->at(3U);
         if (!reader.is_object() || reader.size() != 2U ||
             reader.value("type", "") != "readers.las" ||
             !reader.contains("filename") ||
-            !reader.at("filename").is_string() || !lof.is_object() ||
-            lof.size() != 2U ||
-            lof.value("type", "") != "filters.lof" ||
-            !lof.contains("minpts") || lof.at("minpts") != Json(10) ||
-            !assign.is_object() || assign.size() != 2U ||
+            !reader.at("filename").is_string() || !assign.is_object() ||
+            assign.size() != 2U ||
             assign.value("type", "") != "filters.assign" ||
             !assign.contains("value") || !assign.at("value").is_string() ||
-            assign.at("value").get_ref<const std::string&>() !=
-                "UserData = 1 WHERE LocalOutlierFactor >= 1.2" ||
             !writer.is_object() || writer.size() != 2U ||
             writer.value("type", "") != "writers.las" ||
             !writer.contains("filename") ||
             !writer.at("filename").is_string())
             return false;
-        return true;
+        const std::string& assignment =
+            assign.at("value").get_ref<const std::string&>();
+        const bool lofEnvelope =
+            producer.is_object() && producer.size() == 2U &&
+            producer.value("type", "") == "filters.lof" &&
+            producer.contains("minpts") &&
+            producer.at("minpts").is_number_integer() &&
+            producer.at("minpts").get<std::int64_t>() == 10 &&
+            assignment ==
+                "UserData = 1 WHERE LocalOutlierFactor >= 1.2";
+        const bool nnDistanceEnvelope =
+            producer.is_object() && producer.size() == 2U &&
+            producer.value("type", "") == "filters.nndistance" &&
+            producer.contains("k") && producer.at("k").is_number_integer() &&
+            producer.at("k").get<std::int64_t>() == 10 &&
+            assignment == "UserData = 1 WHERE NNDistance >= 0.4";
+        return lofEnvelope || nnDistanceEnvelope;
     }
     catch (const std::exception&)
     {
