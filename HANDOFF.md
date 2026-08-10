@@ -525,12 +525,20 @@ without allocating or mirroring host XYZ. It clears the production viability
 gate but changes no compatibility, qualification, selection, or coverage
 category.
 
-The single next task is B0060: integrate that exact summary only into the
-already-qualified direct default-LAS NND endpoint. Retain planner-owned device
-XYZ and exact mapped PointView/KD3 repair, prove clustered adaptive and forced
-Grid/BVH behavior plus positive no-host-XYZ use, and stop at the cheap
-complete-process gate unless it materially improves wall. Do not trust LAS
-header bounds, widen the envelope, or resume stage ports.
+B0060 is complete at `07ea2f4a7`. The exact mapped-record summary now
+configures the planner-owned index while device XYZ remains resident and the
+host XYZ mirror is absent. Five clean alternating samples measure 0.755523193
+seconds versus 17.891433883 seconds pinned PDAL (23.680853x), 8.02744% below
+B0055. Adaptive/forced backends, exact mapped KD3 repair, four CUDA sanitizers,
+and the hash-pinned 16M process lane pass. The existing automatic envelope is
+unchanged.
+
+The single next task is B0061: cheaply test eliding host NNDistance publication
+when the immediate planner-owned assignment bridge is its only consumer. The
+measured surfaces are 0.024526099 seconds publication and 0.050211615 seconds
+bridge time. Require positive device-column reuse and no-host-publication
+proofs, preserve all other publication cases, and do not certify unless exact
+complete-process wall improves materially. Stage ports remain paused.
 
 ## Rules that bite
 
@@ -693,8 +701,10 @@ smaller extrema-reuse scan because it does not improve complete wall. B0057
 finds 58.53 milliseconds in direct-source hydration. B0058 shows allocation
 dominates while final wait is only 3.95 milliseconds. B0059's exact disposable
 record-summary probe clears its directional gate at 4.27 milliseconds for 4M
-and 14.87 milliseconds for 16M; B0060 now tests the bounded production form
-without changing the selected endpoint.
+and 14.87 milliseconds for 16M. B0060 productionizes it inside the existing
+endpoint and reduces clean exact wall another 8.03%. B0061 now tests whether
+the immediately consumed NNDistance column can remain device-only across its
+assignment bridge.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

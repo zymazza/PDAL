@@ -3947,3 +3947,53 @@ direct default-LAS NND endpoint, with device XYZ and exact mapped PointView/KD3
 repair retained. Functional support, GPU-native coverage, performance
 qualification, and automatic selection remain unchanged; stage ports remain
 paused.
+
+## B0060 — Direct LAS record-summary configuration and lazy host XYZ
+
+- Recorded: 2026-08-10.
+- Source state: clean commit `07ea2f4a7dd8a986d5f1520d650bf027ea96bd82` on
+  `p3-skewness-resident`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release, warm ext4,
+  exact frozen epoch 1700000000. Input is the 4M format-7 LAS prefix,
+  144,000,375 bytes at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Gate: the candidate runs option-free `pdg pipeline` and requires automatic
+  resident LAS output, the direct mapped source, the mapped-record summary, no
+  resident host XYZ mirror, and bounded exact NND device repair. Every warmup
+  and measured output, stdout, stderr, and status must equal pinned PDAL.
+
+| Executable | Five measured seconds | Median |
+| --- | --- | ---: |
+| Pinned PDAL | 18.335137988, 18.080917687, 17.853830217, 17.891433883, 17.864268828 | 17.891433883 |
+| PDG B0060 | 0.774366770, 0.755523193, 0.787392217, 0.718601502, 0.753429041 | 0.755523193 |
+
+The exact median speedup is 23.680853x. Candidate wall is 0.065942666 seconds
+(8.02744%) below B0055's 0.821465859-second median. Every output is
+144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The retained clean report is
+`build/benchmarks/b0060-direct-las-record-summary.json`, 15,986 bytes at
+SHA-256
+`0898c9baecabdd969ac50374185c47709fe186bacfee148397e1b2e73c50ef45`.
+
+The proof-gated phase capture reports 0.027851630 seconds direct hydration
+(0.019401850 validation/allocation, 0.008117184 submission, 0.000321966 final
+wait) and 0.000476395 seconds index configuration. B0058 measured 0.055183624
+and 0.062050020 seconds respectively, so the combined local surface falls by
+0.088905619 seconds (75.8363%). The retained stats are
+`build/benchmarks/b0060-direct-las-record-summary-stats.json`, 11,429 bytes at
+SHA-256
+`0331435d1d0f2eea5517db8618c4fecfc8126dde2915250553fc24caee552f89`.
+
+Focused Host Debug process/core tests and the CUDA NND suite pass. Adaptive
+uniform, clustered adaptive Morton-BVH, forced Grid/BVH, exact mapped KD3 host
+repair, and fail-closed proof latching are covered. Compute Sanitizer memcheck,
+initcheck, synccheck, and racecheck report zero errors/hazards. The hash-pinned
+16M v2 physical process lane passes in 178.31 seconds.
+
+This improves the already-qualified endpoint; it does not add functional or
+GPU-native stage coverage and does not widen automatic selection. B0061 next
+tests whether the measured 0.024526099-second NNDistance host publication can
+be skipped when its immediate 0.050211615-second resident assignment bridge is
+the sole consumer.

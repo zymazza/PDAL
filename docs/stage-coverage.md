@@ -517,7 +517,12 @@ evidence in this order:
    seconds in its final wait and rejects D2H-only tuning. B0059's disposable
    record-summary scan reproduces the selected frame/backend bit-for-bit in
    0.00426759 seconds at 4M and 0.0148655 seconds at 16M, clearing a bounded
-   production gate without changing coverage, qualification, or selection;
+   production gate without changing coverage, qualification, or selection.
+   B0060 then removes the direct endpoint's resident host XYZ mirror and host
+   configuration scan. Its clean exact automatic median is 0.755523193 seconds
+   versus 17.891433883 seconds pinned PDAL (23.680853x), improving the existing
+   endpoint's performance qualification by 8.02744% from B0055 without
+   changing functional support, GPU-native coverage, or automatic selection;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

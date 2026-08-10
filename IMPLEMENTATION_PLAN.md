@@ -283,15 +283,27 @@ against the measured combined hydration/configuration surface, but is not an
 end-to-end performance claim. Compatibility, qualification, selection, and
 all four coverage categories are unchanged.
 
-The single next smallest task is B0060: productionize that summary only for
-the already-qualified direct default-LAS NND endpoint. Derive the exact
-planner-owned kNN configuration from mapped point records, retain device XYZ,
-and avoid the host XYZ mirror; every host-repair path must still read exact
-mapped PointView coordinates before pinned KD3 use. Differentially prove
-adaptive clustered input and forced Grid/BVH selection, add a positive proof
-that the record summary was used without a host XYZ mirror, then run the cheap
-complete-process gate before any certification lane. Do not trust LAS header
-bounds, widen selection, or resume stage ports.
+B0060 is complete at `07ea2f4a7`. The bounded direct source now derives the
+planner-owned kNN frame/backend from exact mapped-record extrema and the same
+8,192 adaptive samples, retains device XYZ, and allocates no resident host XYZ
+mirror. The clean exact 4M automatic median is 0.755523193 seconds versus
+17.891433883 seconds pinned PDAL (23.680853x), 8.02744% below B0055 candidate
+wall. The established output is byte-identical, adaptive uniform/clustered
+Morton-BVH and both forced backends pass, mapped PointView/KD3 host repair is
+proved, all four CUDA sanitizers are clean, and the hash-pinned 16M process
+lane passes. Functional support and GPU-native coverage are unchanged; the
+existing endpoint's performance qualification improves and its already-bounded
+automatic selection does not widen.
+
+The single next smallest task is B0061: test whether the immediate resident
+`nndistance -> assign` bridge can consume device NNDistance without publishing
+the otherwise unencodable intermediate column to the host PointView. The clean
+B0060 stats measure 0.024526099 seconds in NND output publication and
+0.050211615 seconds in the adjacent bridge. First prove the exact consumer and
+lifetime envelope, then prototype only that existing direct endpoint with a
+positive no-host-publication/bridge-reuse hook. Preserve publication for every
+other consumer or writer and stop at the cheap complete-process gate unless
+wall improves materially. Do not resume stage ports.
 
 ## Execution status — 2026-08-09
 

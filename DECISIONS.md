@@ -5838,3 +5838,35 @@ their historical text.
   before pinned KD3 use. Clustered adaptive and forced Grid/BVH selection plus
   a positive no-host-mirror proof precede the cheap complete-process gate. No
   certification lane runs unless that gate shows material wall improvement.
+
+## D0123 — Qualify direct mapped-record kNN configuration without host XYZ
+
+- Date: 2026-08-10
+- Status: accepted for the existing automatic default-LAS NND endpoint.
+  Functional support and GPU-native coverage are unchanged; the endpoint's
+  performance qualification improves and automatic selection does not widen.
+- Design: commit `07ea2f4a7` scans exact decoded point-record coordinates and
+  the shared deterministic adaptive sample mapping, then feeds a complete
+  summary to the planner-owned Grid/Morton-BVH configuration builders. Device
+  XYZ and the one shared index remain unchanged. No resident host XYZ columns
+  are allocated or mirrored; the sparse compatibility table still decodes
+  original mapped coordinates on demand before pinned PDAL KD3 repair. Header
+  bounds are never trusted.
+- Exact proof: ordinary adaptive, clustered adaptive Morton-BVH, forced Grid
+  and forced Morton-BVH, malformed summaries, failed config/index proof
+  latching, source-disabled automatic/explicit resident paths, and a
+  device-repair-disabled mapped KD3 row all pass. The established 4M artifact
+  remains 144,000,375 bytes at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+  Compute Sanitizer memcheck, initcheck, synccheck, and racecheck report zero;
+  the hash-pinned 16M v2 process lane passes in 178.31 seconds.
+- Performance: one warmup plus five clean alternating proof-gated samples on
+  the Ryzen 9 7900/RTX 4090 measure 0.755523193 seconds candidate versus
+  17.891433883 seconds pinned PDAL, or 23.680853x. This removes 0.065942666
+  seconds (8.02744%) from B0055 candidate wall. The clean phase capture reduces
+  hydration from B0058's 0.055183624 to 0.027851630 seconds and configuration
+  from 0.062050020 to 0.000476395 seconds.
+- Next gate: B0061 tests only the measured 0.024526099-second NNDistance host
+  publication before its immediate 0.050211615-second resident assignment
+  bridge. It may advance only with exact sole-consumer/lifetime proof and a
+  material cheap complete-process win.

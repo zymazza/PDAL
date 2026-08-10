@@ -1377,6 +1377,23 @@ before the alternating benchmark; retain the change only for material wall
 improvement, then repeat the existing hash-pinned large direct-source lane and
 all four focused CUDA sanitizers.
 
+B0060 passes that gate at clean commit `07ea2f4a7`: ordinary adaptive,
+clustered adaptive Morton-BVH, forced Grid/BVH, malformed-summary rejection,
+source-disabled `pipeline`/`resident` proof failures, and a failed-config
+summary-latch regression are covered. The 4M automatic benchmark requires the
+direct source, record summary, absent host XYZ mirror, and bounded device
+repair on every candidate run; all outputs match pinned PDAL byte-for-byte.
+The explicit device-repair-disabled process case positively observes mapped
+PointView/KD3 host repair. Memcheck, initcheck, synccheck, and racecheck remain
+clean, and the hash-pinned 16M v2 process lane must stay green.
+
+B0061 may suppress host NNDistance publication only when the planner proves an
+immediate resident assignment bridge is the sole consumer and the selected
+direct LAS writer cannot encode that intermediate dimension. A positive hook
+must observe both skipped host publication and device-column bridge reuse.
+Every other consumer, writer, fallback, and unsupported shape retains ordinary
+publication. Run the cheap exact process gate before alternating certification.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,
