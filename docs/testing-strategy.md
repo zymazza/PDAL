@@ -1140,6 +1140,18 @@ limited to this explicit shape and runtime placement envelope; other resident
 publishers remain explicit. B0044 must measure each proposed additional
 producer/point-operation shape before admission is widened.
 
+B0044 applies that prototype-first rule without changing selection. The exact
+4M direct-resident coplanar/ferry, normal/assign, and nndistance/assign shapes
+each run once against pinned PDAL under a required
+`planner_resident_shared_index_direct_las` stats proof. All three compare full
+status, diagnostics, and LAS bytes. Only the largest-ratio/lowest-wall shape
+may advance. Nndistance wins at 5.275101x; coplanar and normal remain diagnostic
+hypotheses. A separate nndistance stats capture proves zero repaired rows and
+records upload/spill phases, while an 18-launch basic Nsight Compute report
+identifies the 138.57-millisecond `knnGatherKernel` as dominant device work.
+B0045 must use the maintained template, repeat the complete-process comparison,
+and add public-boundary differentials before any automatic admission change.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

@@ -3086,3 +3086,60 @@ selected only for the exact explicit JSON shape after input/output,
 device/profile, measured runtime placement, and preflight acceptance. Other
 resident publisher shapes remain explicit. D0106 records the boundary and
 B0044 owns the cheap measured sweep before any admission widening.
+
+## B0044 — Reusable resident direct-endpoint viability sweep
+
+- Recorded: 2026-08-10.
+- Source state: clean branch `p3-skewness-resident` at
+  `e53f5ab43b2f5045bee9e9b3ee4f135592a19426`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: the same Ryzen 9 7900, RTX 4090, Release exact build,
+  and 4,000,000-point ALS prefix as B0041–B0043. Input SHA-256 remains
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: do other already-positive resident neighborhood producers retain
+  complete-pipeline value when paired with one exact `UserData` point
+  operation and B0041's direct default-LAS publisher? This is a cheap
+  direction test, not a qualification lane.
+- Protocol: zero warmups and one frozen-time sample per executable and shape,
+  oracle then candidate, warm page cache. Candidate mode is explicit
+  `resident` and requires `planner_resident_shared_index_direct_las`. Status,
+  stdout, stderr, and complete artifact equality are mandatory. The rule was
+  fixed before measurement: advance at most one shape.
+
+| Exact shape | Pinned PDAL | Direct resident PDG | Ratio |
+| --- | ---: | ---: | ---: |
+| `approximatecoplanar(knn=8) -> Coplanar=>UserData` | 17.069061712 s | 3.460689536 s | **4.932272x** |
+| `normal(knn=8) -> Curvature assign` | 18.078695047 s | 3.708932102 s | **4.874367x** |
+| `nndistance(k=10) -> NNDistance assign` | 17.738831773 s | 3.362747326 s | **5.275101x** |
+
+All three are exact. Output SHA-256 values are respectively
+`c12fe9eb396bb892632bbf3332e7af416e014fab08ba4a26b01065d84de293a4`,
+`80081738e5bc73eb6228277325edd33aae58b3d41f650f30921e579d5c8cd748`,
+and `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+Raw report SHA-256 values are
+`b4952dce96c3a728e619c77de82e95cc58af3a557662417de74a6db0a0cfe2b3`,
+`6a9615d984bc4eca97ac59aee2675cb0111b916a05b51c2bb91d2e37b6ba0259`,
+and `044ea68863335b68824a3dbeb8c60c5910327cf1c25f6d701e606ec2f8c15bdb`.
+
+Nndistance advances because it has both the largest ratio and the smallest
+candidate wall. Its focused direct-resident stats output is exact with SHA-256
+`132a0343a4224eca44dff2f9e8bea9e1d083aceea6d4ecaedaeb16250dd9d224`.
+It reports zero ambiguous/incomplete/repair rows; upload pack takes
+0.087469810 seconds, spill wait 0.001022491 seconds, and spill publication
+0.036333192 seconds. The basic Nsight Compute report is
+`build/profiles/b0045-nndistance-direct-4m.ncu-rep`, SHA-256
+`4a607564ca935a6d063ad62f8e3d1abb16ff27b92b4219ab6dcda99d5796fd16`.
+Among 18 launches, `knnGatherKernel` dominates device work at 138.57
+milliseconds, 28.80% SM throughput and 0.52% DRAM; every other kernel is below
+one millisecond. Device plus measured host boundary work is therefore only
+about 0.264 seconds. Roughly 3.10 seconds remains in host-side
+reader/control/index preparation and canonical publication, so the profile
+does not support a kernel optimization as the next task.
+
+Classification: three positive, clean, exact one-shot diagnostics. They are
+not repeated performance qualifications and do not change automatic selection.
+Only nndistance advances to B0045's clean repeated qualification. Coplanar and
+normal are recorded and deferred. The maintained nndistance template added for
+that next lane is `bench/pipelines/resident-nndistance.json`, SHA-256
+`99d46835c21e8426569ed129e9618811a47035f33ec585d1c3be3dc9cf2c956a`
+(D0107).

@@ -312,6 +312,14 @@ entry.
   35.738760555 seconds pinned PDAL, or 9.596939x. This makes LOF the eighth
   automatically selected filter without widening any other resident or writer
   envelope.
+- **D0107 — B0044 chooses nndistance from the reusable endpoint sweep.**
+  Clean one-shot 4M direct-resident probes are exact at 4.932x pinned PDAL for
+  coplanar, 4.874x for normal, and 5.275x for nndistance. Only nndistance
+  advances. Its 3.363-second candidate has no repair rows; Nsight Compute
+  measures `knnGatherKernel` at 138.57 milliseconds, while resident host
+  upload/spill phases total 0.125 seconds. The remaining roughly 3.10 seconds
+  is host-side process work, so B0045 qualifies/integrates the existing path
+  and does not start a kernel optimization.
 
 ## Active next task
 
@@ -353,13 +361,18 @@ and injected-preflight refusals. Five clean option-free samples measure a
 3.723975123-second median versus 35.738760555 seconds pinned PDAL (9.596939x),
 with identical 144,000,375-byte output.
 
-The single next task is B0044: cheaply sweep the already-positive resident
-`approximatecoplanar`, `normal`, and `nndistance` producer + one `UserData`
-point-operation + default-LAS shapes through the direct endpoint on the 4M
-prefix. B0017/B0018 plus B0041 make a positive reusable-fusion result a
-hypothesis, not a conclusion. Use one exact stock-PDAL/candidate sample per
-shape, choose at most one clean qualification target, and record/defer the
-losers. Do not widen automatic admission or begin another stage port first.
+B0044 is complete: coplanar, normal, and nndistance are exact at 4.932x,
+4.874x, and 5.275x pinned PDAL on one clean 4M direct-endpoint sample each.
+Only nndistance advances. Its device profile measures the dominant GPU kernel
+at just 138.57 milliseconds and the host boundary timers total 0.125 seconds;
+the remaining roughly 3.10 seconds is host-side process work.
+
+The single next task is B0045: run a clean repeated qualification for the
+maintained explicit `nndistance(k=10) -> UserData assign -> default LAS`
+direct endpoint, then add B0043-style no-side-effect automatic admission only
+if it remains exact and positive. Cover option/error/output-state fallback and
+positive physical selection. Do not optimize the kernel, generalize options,
+promote coplanar/normal, or begin another stage port first.
 
 ## Rules that bite
 

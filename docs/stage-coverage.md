@@ -66,7 +66,7 @@ and the production-default-off P1.5 placement model do not add to that count.
 | --- | --- | --- | --- | --- |
 | Pure `readers.las` / `writers.las` format 0–3 and 6–8 translation | Yes | Device translation exists, but the option-free pure-translation path is mapped host | Yes for the mapped-host endpoints in B0001–B0002; no standalone CUDA qualification | No |
 | Direct LAS endpoints inside an eligible compute-heavy fused point-program region | Yes | Yes | Yes, B0005: 18.835x for the accepted fused envelope | Yes, only when the complete compute/work/format selector envelope matches |
-| Direct LAS publication after one resident `UserData`-writing region | Yes in the bounded default LAS/order/cardinality-preserving envelope | The resident filters are GPU-native; canonical translation and final `UserData` overlay are host work | Yes for the named 4M `LOF -> assign` envelope: B0041 is 1.134x its ordinary resident control/9.608x PDAL; B0042's public-command proof is 9.510x; clean option-free B0043 is 9.597x PDAL | Yes only for B0043's exact explicit LOF/default-LAS public shape when the measured resident placement, input/output, device/profile, and preflight gates accept; other direct-publication shapes remain explicit |
+| Direct LAS publication after one resident `UserData`-writing region | Yes in the bounded default LAS/order/cardinality-preserving envelope | The resident filters are GPU-native; canonical translation and final `UserData` overlay are host work | Yes for the named 4M `LOF -> assign` envelope: B0041 is 1.134x its ordinary resident control/9.608x PDAL; B0042's public-command proof is 9.510x; clean option-free B0043 is 9.597x PDAL. B0044's coplanar/normal/nndistance results are positive one-shot diagnostics only | Yes only for B0043's exact explicit LOF/default-LAS public shape when the measured resident placement, input/output, device/profile, and preflight gates accept; other direct-publication shapes remain explicit |
 | `filters.assign`, `filters.ferry`, `filters.expression`, `filters.range`, `filters.crop` | Yes | Yes, in their exact fused point-program envelopes | Yes as measured fused regions (B0005 and B0012–B0014), not as arbitrary standalone GPU launches | Yes, only in the measured fused/direct region classes |
 | `filters.decimation`, `filters.head`, `filters.tail` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
 | `filters.locate` | Yes | No accepted runtime claim; device implementation awaits physical and sanitizer qualification | **Unmeasured** | No |
@@ -91,7 +91,7 @@ and the production-default-off P1.5 placement model do not add to that count.
 | `filters.normal` | Yes | Yes in the bounded shared-eigensystem envelope | Yes in resident composition, B0018: 4.037x with `assign` | No |
 | `filters.eigenvalues` | Yes | Yes in the bounded shared-eigensystem envelope | No; B0018's 4.084x single run is an exact acceptance check, explicitly not a timing record | No |
 | `filters.covariancefeatures` | Yes | Partial: algebraic features execute on device; `Omnivariance` and `Eigenentropy` retain the exact host transcendental bridge | No; B0018's 3.955x single run is an exact acceptance check, explicitly not a timing record | No |
-| `filters.nndistance` | Yes | Yes in the bounded shared-kNN envelope | No; B0018's 4.356x single run is an exact acceptance check, explicitly not a timing record | No |
+| `filters.nndistance` | Yes | Yes in the bounded shared-kNN envelope | No; B0018's 4.356x and B0044's 5.275x direct-endpoint single runs are exact acceptance/viability checks, explicitly not repeated qualifications | No; B0045 owns the selected qualification target |
 | `filters.estimaterank` | Yes | Partial: neighborhood/covariance work is device-resident; the exact Jacobi SVD finale is host | No; D0078 records 4.155x, but no append-only `BENCHMARKS.md` profile entry qualifies that claim | No |
 | `filters.optimalneighborhood` | Yes | Partial: shared covariance work is device-resident; the exact entropy/log finale is host | No; D0079 records 5.062x, but no append-only `BENCHMARKS.md` profile entry qualifies that claim | No |
 | `filters.neighborclassifier` | Yes | Yes in the bounded shared-neighborhood vote envelope | No; D0080 records 3.743x, but no append-only `BENCHMARKS.md` profile entry qualifies that claim | No |
@@ -480,10 +480,10 @@ evidence in this order:
 3. retain B0043's no-side-effect automatic resident LAS publication only for
    its exact measured LOF/default-LAS envelope. The surviving spill is only
    2.5% of direct wall, so a device-column sink remains deferred;
-4. B0044 cheaply measures the same reusable endpoint around already-positive
-   resident `approximatecoplanar`, `normal`, and `nndistance` producers before
-   choosing at most one qualification target; then fold lightweight point
-   operations into surrounding resident producers and consumers;
+4. B0044's cheap reusable-endpoint sweep selects only nndistance from positive
+   coplanar/normal/nndistance diagnostics. B0045 now owns its repeated
+   qualification and exact public admission boundary; then fold lightweight
+   point operations into surrounding resident producers and consumers;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

@@ -119,16 +119,24 @@ exact. Clean option-free B0043 measures 3.723975123 seconds versus
 35.738760555 seconds pinned PDAL, or 9.596939x, with no selection environment
 variable.
 
-The single next smallest task is B0044: run a cheap, bounded direct-endpoint
-viability sweep over the already-positive resident neighborhood producers
-(`approximatecoplanar`, `normal`, and `nndistance`) followed by one exact
-`UserData` point operation and default LAS publication. This is an explicit
-hypothesis: B0017/B0018 show that their resident compute wins at 21.97M points,
-and B0041 shows that reusable endpoint fusion can remove roughly 0.5 seconds,
-but no option-free direct-publication measurement exists for those shapes.
-Use one exact 4M prefix sample per candidate and stock PDAL baseline to choose
-at most one qualification target; record and defer losing shapes. Do not
-widen automatic admission or start another stage port before that result.
+B0044 closes that cheap direct-endpoint sweep on clean `e53f5ab43`. All three
+4M shapes are exact and positive: coplanar is 4.932x pinned PDAL, normal is
+4.874x, and nndistance is 5.275x. Per the predeclared rule, only nndistance
+advances; coplanar and normal remain measured positive hypotheses rather than
+automatic envelopes. Nndistance has the lowest candidate wall at 3.363
+seconds. Its profile names the remaining surface: `knnGatherKernel` is only
+138.57 milliseconds and the measured host upload/spill phases total 0.125
+seconds, so roughly 3.10 seconds remains in host-side reader/control/index
+preparation and canonical publication rather than a kernel bottleneck.
+
+The single next smallest task is B0045: qualify the maintained explicit
+`LAS -> nndistance(k=10) -> UserData assign -> default LAS` direct resident
+endpoint with a clean repeated stock-PDAL comparison, retain the B0044 profile,
+and add the same no-side-effect public admission/fallback boundary used by
+B0043 only if that repeated lane stays exact and positive. Add host
+option/error/output-state differentials and a positive physical automatic-path
+proof. Do not optimize `knnGatherKernel`, widen to other nndistance options, or
+begin another stage port: the profile does not support any of those actions.
 
 ## Execution status — 2026-08-09
 

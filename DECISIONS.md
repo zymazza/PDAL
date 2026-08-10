@@ -5223,3 +5223,42 @@ their historical text.
   This is endpoint integration of already-measured resident work, not a new
   kernel, a general automatic resident planner, or catalog completion. The
   deeper device-column sink remains deferred by B0041's 2.5% spill ceiling.
+
+## D0107 — Advance nndistance from the reusable resident-endpoint sweep
+
+- Date: 2026-08-10
+- Status: accepted as a cheap viability decision only; no automatic selector
+  or new performance qualification follows yet.
+- Context: after B0043 promotes the measured LOF endpoint, the plan calls for
+  reusable producer/point-operation fusion rather than another stage port.
+  B0017/B0018 show positive resident coplanar, normal, and nndistance compute at
+  21.97M points, but do not measure their direct default-LAS publisher on the
+  current path. B0044 predeclares one exact 4M sample per shape and at most one
+  qualification target.
+- Evidence: on clean `e53f5ab43`, direct resident coplanar takes 3.460689536
+  seconds versus 17.069061712 pinned PDAL (4.932272x), normal takes
+  3.708932102 versus 18.078695047 seconds (4.874367x), and nndistance takes
+  3.362747326 versus 17.738831773 seconds (5.275101x). Every candidate reports
+  `planner_resident_shared_index_direct_las`, one shared index, exact output,
+  and no force/selection claim beyond the explicit resident proof.
+- Profile: nndistance has the lowest candidate wall and largest ratio. A
+  separate direct-resident stats capture has no ambiguous, incomplete, or
+  repaired rows. Upload pack is 0.087469810 seconds; spill wait/publication is
+  0.001022491/0.036333192 seconds. The 18-launch basic Nsight Compute report
+  measures `knnGatherKernel` at 138.57 milliseconds, 28.80% SM and 0.52% DRAM;
+  all other device kernels are sub-millisecond. Thus about 3.10 seconds of the
+  3.363-second candidate lies in host-side reader/control/index preparation
+  and canonical publication, not a device-kernel bottleneck.
+- Decision: advance only the exact explicit
+  `nndistance(k=10) -> UserData = 1 WHERE NNDistance >= 0.4 -> default LAS`
+  shape to B0045. Retain coplanar and normal as measured positive hypotheses;
+  do not infer automatic selection from their one-shot results. The maintained
+  B0045 template is `bench/pipelines/resident-nndistance.json`, SHA-256
+  `99d46835c21e8426569ed129e9618811a47035f33ec585d1c3be3dc9cf2c956a`.
+- Next task: B0045 runs a clean repeated direct-endpoint qualification and then
+  adds B0043's fail-closed automatic boundary only if the result stays exact
+  and positive. Its tests must cover below-placement, CLI options, errors,
+  output state, positive physical selection, and no retry after commitment.
+- Consequences: the sweep satisfies the prototype-first rule and rejects a
+  kernel optimization as the next action. Automatic count remains eight,
+  catalog ports remain paused, and no coplanar/normal coverage label changes.
