@@ -315,11 +315,12 @@ entry.
 - **D0107 — B0044 chooses nndistance from the reusable endpoint sweep.**
   Clean one-shot 4M direct-resident probes are exact at 4.932x pinned PDAL for
   coplanar, 4.874x for normal, and 5.275x for nndistance. Only nndistance
-  advances. Its 3.363-second candidate has no repair rows; Nsight Compute
-  measures `knnGatherKernel` at 138.57 milliseconds, while resident host
-  upload/spill phases total 0.125 seconds. The remaining roughly 3.10 seconds
-  is host-side process work, so B0045 qualifies/integrates the existing path
-  and does not start a kernel optimization.
+  advances. The then-zero repair report was based on absent NND repair
+  telemetry and is superseded by D0112. Nsight Compute measures
+  `knnGatherKernel` at 138.57 milliseconds, while resident host upload/spill
+  phases total 0.125 seconds. The remaining roughly 3.10 seconds is host-side
+  process work, so B0045 qualifies/integrates the existing path and does not
+  start a kernel optimization.
 - **D0108 — the exact nndistance endpoint is automatically selected.** Clean
   explicit-direct B0045 is 5.302170x pinned PDAL; commit `fba6b16ba` adds only
   the explicit `k=10`/exact `UserData` assign/default-LAS shape to the
@@ -347,10 +348,21 @@ entry.
   Clean exact 4M nndistance spends 0.121900349 seconds in index configuration,
   0.008554448 in index-build call wall, 2.233622069 in query/projection,
   0.035821079 in the adjacent assignment bridge, and 0.106845283 unattributed
-  inside its 2.506743228-second resident interval. There are zero repair rows.
-  LOF has the same small index/bridge scale; exact repair explains
+  inside its 2.506743228-second resident interval. Its zero-repair inference
+  is superseded by D0112 because NND did not yet publish repair telemetry. LOF
+  has the same small index/bridge scale; exact repair explains
   2.279198769 of its 2.597038882-second query span. B0049 must split NND's
   transfer/wait/status/publication call boundaries before any optimization.
+- **D0112 — B0049 identifies one full host-index repair as NND's dominant
+  cost.** Commit `20d9ffabc` adds stats-only nested call spans and complete NND
+  repair accounting. The final exact 4M broad query is 2.253729404 seconds;
+  status scan/repair is 2.061544515 seconds, including 2.061175139 seconds to
+  build the compatibility KD3 index, repair one incomplete row, and refresh
+  the device column. Status-transfer call wall is only 0.138355024 seconds, so
+  pinned status storage is rejected. Forced Morton BVH removes repair but
+  slows complete candidate wall from 3.278321613 to 4.179201213 seconds. B0050
+  may cheaply prototype selective exact device repair for incomplete NND rows
+  using resident planner-owned data; no private index or selection widening.
 
 ## Active next task
 
@@ -423,13 +435,19 @@ index-build call wall, 2.233622069 seconds broad query/projection,
 residual. LOF's matching broad query span is dominated by known exact repair.
 Both established LAS hashes are unchanged.
 
-The single next task is B0049: split nndistance query/projection into output
-materialization/allocation, query submission, result and status transfer
-calls, explicit wait, status scan/repair, and publication. Do not add a device
-synchronization merely to label queued work. The pageable status-copy blocking
-hypothesis is explicitly unproven until this measurement lands. Do not revisit
-the index, bridge, reader, publisher, automatic envelope, or stage-port queue
-first.
+B0049 is complete at `20d9ffabc`. The final exact 4M query span is dominated
+by a 2.061175139-second compatibility KD3 repair for one incomplete row, not
+the 0.138355024-second pageable status-transfer call. A forced planner-owned
+Morton-BVH prototype removes repair but makes the complete candidate 27.48%
+slower. The established output hash is unchanged, and the 21.97M physical v2
+gate passes in 258.44 seconds.
+
+The single next task is B0050: prototype a bounded exact device full scan for
+only incomplete NND rows using already-resident coordinates. First measure the
+complete frozen 4M pipeline; proceed only if the cheap prototype materially
+beats B0049 while retaining pinned bytes and planner ownership. Do not build a
+private index, widen automatic selection, start a calibration ladder, or
+resume the stage-port queue first.
 
 ## Rules that bite
 

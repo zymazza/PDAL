@@ -166,20 +166,32 @@ nndistance measures 0.121900349 seconds index configuration, 0.008554448
 seconds index-build call wall, 2.233622069 seconds neighborhood
 query/projection, 0.035821079 seconds adjacent assignment bridge, and
 0.106845283 seconds residual inside the 2.506743228-second resident interval.
-The broad query span is 89.10% of resident wall and has zero repair rows. LOF
-shows the same small index/bridge costs; 2.279198769 seconds of its
+The broad query span is 89.10% of resident wall. Its original zero-repair
+report was an instrumentation omission: NND did not yet publish its incomplete
+repair counter or timer. B0049/D0112 supersede that inference. LOF shows the
+same small index/bridge costs; 2.279198769 seconds of its
 2.597038882-second broad query span is already-required exact repair. The
 index, bridge, reader, and publisher are rejected as next targets.
 
-The single next smallest task is B0049: split nndistance's broad query call
-before proposing a fix. Add stats-only attribution for output-column
-materialization/allocation, kernel submission, each result/status transfer
-call, explicit stream wait, status scan/repair, and PointView publication.
-Use CUDA events or retained profile evidence to distinguish queued device work
-without adding a synchronization. Hypothesis, not evidence: the pageable
-`std::vector<uint8_t>` status destination may make its nominally async D2H
-call absorb queued work. Measure that exact boundary before prototyping pinned
-status storage. Do not optimize, widen selection, or resume ports first.
+B0049 is complete at `20d9ffabc`. Its nested stats-only call spans show that
+the final exact 4M NND broad query spends 2.061544515 of 2.253729404 seconds in
+status scan plus repair. One incomplete row triggers a 2.061175139-second
+exact host KD3 build/recompute/device refresh. The pageable status-transfer
+call is only 0.138355024 seconds, so the proposed pinned-status optimization is
+rejected. A cheap forced planner-owned Morton-BVH prototype eliminates repair
+but slows complete candidate wall from 3.278321613 to 4.179201213 seconds and
+is also rejected. Output remains byte-identical to pinned PDAL. Functional,
+GPU-native, performance-qualified, and automatic-selection categories are
+unchanged.
+
+The single next smallest task is B0050: cheaply prototype selective exact
+device repair for only incomplete NND rows using the already-resident
+coordinates and planner-owned data, without a private index or selection
+change. The kth-distance output is tie-invariant, so the prototype may use a
+bounded exact full scan for the exceptional rows. Measure the complete frozen
+4M pipeline first; proceed to a production slice only if it materially lowers
+end-to-end wall while preserving pinned bytes. Do not resume stage ports,
+widen automatic selection, or start a calibration ladder first.
 
 ## Execution status — 2026-08-09
 

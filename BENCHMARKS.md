@@ -3394,3 +3394,74 @@ submission, result/status transfer calls, explicit wait, status scan/repair,
 and publication without adding a synchronization. A pageable status-copy
 block is a hypothesis only until that measurement is recorded. Coverage and
 automatic selection are unchanged.
+
+## B0049 — Exact NND incomplete-repair attribution and backend prototype
+
+- Recorded: 2026-08-10.
+- Source state: clean instrumentation commit
+  `20d9ffabc07a01f60c5c53b2178637fe5377ba18`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release exact
+  build, and the hash-pinned 4,000,000-point ALS prefix used by B0041–B0048.
+  Input SHA-256 is
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: does B0048's broad NND query wall belong to pageable status copy,
+  queued device work, publication, or exact repair? This is additive
+  attribution plus one cheap existing-backend prototype, not a new speed or
+  automatic-selection claim.
+- Protocol: one final frozen-epoch stats-enabled required-direct capture of
+  the qualified `LAS -> nndistance(k=10) -> UserData assign -> default LAS`
+  shape. Eight sequential host call-wall spans nest inside the broad query
+  timer without an added synchronization. A second capture forces the existing
+  planner-owned Morton BVH to test whether removing incomplete repair is
+  directionally viable. Each candidate output is compared byte-for-byte with
+  the standard pinned-PDAL output.
+
+| Exact 4M grid/repair span | Seconds |
+| --- | ---: |
+| Broad NND query total | 2.253729404 |
+| Output preparation | 0.032393288 |
+| Query submission call | 0.000110899 |
+| Status allocation | 0.000701313 |
+| Result-transfer call | 0.000007600 |
+| Status-transfer call | 0.138355024 |
+| Explicit stream wait | 0.000732083 |
+| Status scan plus repair | 2.061544515 |
+| Output publication | 0.019728244 |
+| Unattributed residual | 0.000156438 |
+
+The nested spans reconcile to the broad timer. They are host call-wall spans,
+not exclusive CUDA timings. Positive repair telemetry identifies one
+incomplete/repaired row and 2.061175139 seconds of exact compatibility work:
+building the full host KD3 index, recomputing that row in upstream order, and
+refreshing the retained device column. Repair is 91.46% of broad query wall;
+the status-transfer call is 6.14%. B0048/D0111's zero-row inference was caused
+by absent NND repair telemetry and is superseded by D0112.
+
+The final grid/repair candidate takes 3.278321613 seconds before stats. Forced
+Morton BVH eliminates incomplete repair but takes 4.179201213 seconds before
+stats, 27.48% slower. Its broad query is 3.114386288 seconds and the nominal
+status-transfer call absorbs 3.060009216 seconds of queued work. Both outputs
+are 144,000,375 bytes and match pinned PDAL at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+
+Retained reports:
+
+- `build/benchmarks/b0049-nndistance-query-stats.json`, SHA-256
+  `f42abe12ac97aa68ae75b7e652ff685e6b84e83603b10437263a2f87c0a3d4ab`;
+- `build/benchmarks/b0049-nndistance-bvh-prototype-stats.json`, SHA-256
+  `b412f8abd6568b44d62746f88cb54a3da0909b967204fea8666f05585d6790e5`.
+
+Validation: Host Debug and CUDA Release compile. The focused host process test
+passes in both builds. A bounded physical one-shell CUDA unit test positively
+forces incomplete repair, matches the upstream values, verifies positive
+repair telemetry under stats timing, and verifies no telemetry mutation
+without stats. The 21.97M physical v2 gate passes in 258.44 seconds with exact
+NND output and accounting relationships. The final rebuilt 4M capture is
+byte-identical to pinned PDAL.
+
+Decision: reject pinned status storage and reject full Morton BVH for this
+endpoint. B0050 may cheaply prototype selective exact device repair for only
+incomplete NND rows using already-resident coordinates and planner-owned data.
+Proceed only if complete frozen 4M wall materially improves with identical
+bytes. Coverage and automatic selection remain unchanged; ports remain paused.

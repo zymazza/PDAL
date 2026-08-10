@@ -1146,9 +1146,11 @@ each run once against pinned PDAL under a required
 `planner_resident_shared_index_direct_las` stats proof. All three compare full
 status, diagnostics, and LAS bytes. Only the largest-ratio/lowest-wall shape
 may advance. Nndistance wins at 5.275101x; coplanar and normal remain diagnostic
-hypotheses. A separate nndistance stats capture proves zero repaired rows and
-records upload/spill phases, while an 18-launch basic Nsight Compute report
-identifies the 138.57-millisecond `knnGatherKernel` as dominant device work.
+hypotheses. The separate nndistance stats capture originally reported zero
+repaired rows because NND did not yet publish repair telemetry; B0049/D0112
+supersede that inference. It records upload/spill phases, while an 18-launch
+basic Nsight Compute report identifies the 138.57-millisecond
+`knnGatherKernel` as dominant device work.
 B0045 must use the maintained template, repeat the complete-process comparison,
 and add public-boundary differentials before any automatic admission change.
 
@@ -1229,6 +1231,26 @@ these assertions and exact pinned output. Clean final-binary 4M captures keep
 the established NND and LOF hashes. B0049 must split the dominant NND broad
 query span without adding a synchronization; any pageable-status-copy
 explanation remains a hypothesis until those call boundaries are measured.
+
+B0049 adds `execution.nndistance_query_breakdown_seconds` only under the same
+stats-enabled direct single-region manager envelope. Output preparation,
+query submission, status allocation, result/status transfer calls, explicit
+wait, status scan/repair, and publication are sequential host call-wall spans
+nested inside the broad query timer. They do not identify exclusive GPU time:
+queued device work may complete in a later call. Their sum plus the emitted
+nonnegative residual must reconcile to the broad query total; inapplicable and
+host executors report null.
+
+The forced one-shell four-point CUDA regression must match upstream exactly,
+positively record incomplete/repaired rows and repair time when stats timing is
+armed, and leave all three fields at zero without stats. The final frozen 4M
+capture records one incomplete row and 2.061175139 seconds of exact host repair
+inside a 2.253729404-second broad query; the status-transfer call is only
+0.138355024 seconds. A forced planner-owned Morton-BVH prototype must retain
+the same bytes, but its measured 4.179201213-second complete candidate rejects
+that direction against the 3.278321613-second grid/repair capture. B0050 may
+advance only from a cheap selective device-repair prototype that improves the
+complete frozen pipeline without private index state or a selection change.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

@@ -5459,3 +5459,48 @@ their historical text.
   pageable `std::vector<uint8_t>` status destination may make the nominally
   asynchronous D2H call absorb queued work, but that is an explicit unproven
   hypothesis until B0049 measures it. Ports remain paused.
+
+## D0112 — Repair only exceptional NND rows; reject pinned status and full BVH
+
+- Date: 2026-08-10
+- Status: accepted as a measurement decision; it supersedes D0107/D0111's
+  zero-NND-repair inference but changes no compatibility, coverage, placement,
+  or automatic-selection boundary.
+- Correction: NND performed exact host repair for incomplete rows but did not
+  update the shared repair timer/counters. Therefore B0044/B0048's zero-row
+  reports were missing telemetry rather than proof that no repair occurred.
+  Commit `20d9ffabc07a01f60c5c53b2178637fe5377ba18` adds stats-only NND
+  repair accounting plus nested host call-wall spans for output preparation,
+  query submission, status allocation, result/status transfer calls, explicit
+  wait, status scan/repair, and output publication. These are not exclusive
+  CUDA timings; queued device work may complete during a later call.
+- Exact evidence: the final frozen-time 4M `nndistance(k=10) -> assign -> LAS`
+  capture takes 3.278321613 seconds before stats. Its 2.253729404-second broad
+  query contains 0.032393288 seconds output preparation, 0.000110899 query
+  submission, 0.000701313 status allocation, 0.000007600 result-transfer call,
+  0.138355024 status-transfer call, 0.000732083 explicit wait, 2.061544515
+  status scan/repair, 0.019728244 output publication, and 0.000156438 residual.
+  One incomplete row causes 2.061175139 seconds of exact compatibility KD3
+  build, recomputation, and device-column refresh. Output remains byte-equal
+  to pinned PDAL at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`;
+  retained stats SHA-256 is
+  `f42abe12ac97aa68ae75b7e652ff685e6b84e83603b10437263a2f87c0a3d4ab`.
+- Rejected prototypes: pageable status copy is only 6.14% of the broad query,
+  so pinned status storage cannot remove the dominant wall. Forcing the
+  existing planner-owned Morton BVH eliminates incomplete repair, but shifts
+  queued query work into a 3.060009216-second status-transfer call and slows
+  complete candidate wall to 4.179201213 seconds, 27.48% behind the grid plus
+  exact repair. Its output remains exact; retained prototype stats SHA-256 is
+  `b412f8abd6568b44d62746f88cb54a3da0909b967204fea8666f05585d6790e5`.
+- Validation: Host Debug and CUDA Release compile; the focused host process
+  test passes in both builds; a physical four-point one-shell CUDA regression
+  proves exact positive incomplete repair with stats and zero telemetry
+  mutation without stats; the 21.97M physical v2 gate passes in 258.44 seconds;
+  and the final frozen 4M output matches pinned PDAL byte-for-byte.
+- Decision: retain the qualified grid path and its exact host fallback. B0050
+  may cheaply prototype a planner-composable exact device full scan for only
+  incomplete NND rows using already-resident coordinates. Proceed beyond the
+  prototype only if complete frozen 4M wall materially improves with identical
+  bytes. Do not build a private index, widen selection, start calibration, or
+  resume stage ports first.
