@@ -954,3 +954,65 @@ reproducible benchmark record.
 
 Implementation proceeds in phase order. Resequencing across phases requires an
 append-only `DECISIONS.md` entry.
+
+## Appendix A — Post-kernel, whole-pipeline acceleration
+
+After the planned native CUDA stage and kernel catalog is complete, run a
+separate optimization program focused on costs outside individual kernels.
+This work remains subject to the exact-output contract: an optimization that
+changes bytes, metadata, diagnostics, ordering, or fallback behavior is not
+accepted in compatibility mode. Enabling work may land earlier when a phase
+needs it, but this appendix records the intended priority after kernel
+coverage is finished.
+
+Work in the following order, guided by same-machine profiles rather than by
+microbenchmarks alone:
+
+1. **Extend device residency across stage boundaries.** Keep complete point
+   batches and live columns on the GPU across compatible stages. Remove
+   spill/re-upload boundaries only after the producer, consumer, liveness,
+   error, and fallback contracts are exact and covered by mixed-pipeline
+   differentials.
+2. **Reuse planner-owned products.** Reuse compatible spatial indexes,
+   neighborhood results, raster grids, cloth/grid workspaces, and scratch
+   allocations instead of rebuilding them per stage. Every reuse key must
+   include the dimensions, options, source generation, and invalidation rules
+   that affect semantics.
+3. **Accelerate input and output.** Optimize LAS/LAZ/COPC/EPT decode, range
+   selection, point packing, output assembly, compression, and metadata
+   publication. Measure complete cold-cache and warm-cache processes so disk,
+   decompression, and encoding costs are not hidden behind kernel-only timing.
+4. **Pipeline independent work.** Use bounded batches, pinned queues, CUDA
+   streams, and events so reading/decoding batch N+1, uploading and processing
+   batch N, and downloading/encoding batch N-1 can overlap without changing
+   global order or diagnostics.
+5. **Remove allocation and synchronization overhead.** Expand persistent
+   device and pinned-host pools, reuse stage workspaces, replace unnecessary
+   device-wide waits with event-governed dependencies, and reduce repeated
+   context/module/JIT setup. Preserve the allocator and RAII rules.
+6. **Fuse region edges and lightweight consumers.** Fold exact packing,
+   projection, assignment, ferry, predicate, and output-column work into
+   surrounding resident producers or consumers when that removes round trips
+   and stage-dispatch overhead. Do not fuse across an observable ordering,
+   topology, diagnostic, or failure boundary.
+7. **Improve whole-region placement and batching.** Calibrate startup,
+   transfer, boundary, allocation, index-build, and I/O costs; select CPU or
+   GPU using the complete region cost rather than a kernel time. Coalesce
+   nearby profitable stages, retain small or GPU-negative work on the host,
+   and tune batch sizes within explicit RAM/VRAM budgets.
+8. **Attack fallback frequency without weakening proof.** Improve complete
+   index searches, tiling, ambiguity detection, and exact repair scheduling so
+   ordinary data stays on the accelerated path more often. Never replace a
+   tie, incomplete result, or unsupported case with an unproved answer.
+
+For each optimization, record the profile limiter before the change, an
+equivalent complete-process PDAL baseline, exact output and diagnostic hashes,
+transfer/allocation/synchronization counters, peak RAM and VRAM, and an
+append-only `BENCHMARKS.md` result. Prefer improvements that help several
+stages or remove a shared boundary over isolated microsecond reductions.
+
+Exit: representative I/O-bound, neighborhood-heavy, raster/terrain, and mixed
+catalog pipelines are oracle-identical; profiles show no avoidable full-device
+waits, rebuilds, spill/re-upload pairs, or hot-path allocations; CPU/GPU
+placement remains fail-closed; and every published end-to-end speedup has a
+same-machine reproducible PDAL baseline.
