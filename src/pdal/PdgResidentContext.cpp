@@ -110,6 +110,12 @@ void addPhaseSeconds(double* accumulator,
                         .count();
 }
 
+double phaseSecondsBetween(std::chrono::steady_clock::time_point started,
+                           std::chrono::steady_clock::time_point ended) noexcept
+{
+    return std::chrono::duration<double>(ended - started).count();
+}
+
 bool sameLayout(const DimTypeList& left, const DimTypeList& right) noexcept
 {
     if (left.size() != right.size())
@@ -125,6 +131,19 @@ bool sameLayout(const DimTypeList& left, const DimTypeList& right) noexcept
 
 class ResidentExecutionContext::Impl
 {
+    struct ManagerTimingState
+    {
+        std::chrono::steady_clock::time_point managerStarted{};
+        std::chrono::steady_clock::time_point executeStarted{};
+        std::chrono::steady_clock::time_point residentStarted{};
+        std::chrono::steady_clock::time_point spillEnded{};
+        double readerRowTableMaterialization = 0.0;
+        double residentWrapperIndexFilter = 0.0;
+        bool uploadSeen = false;
+        bool spillSeen = false;
+        bool invalid = false;
+    };
+
 public:
     Impl(const pdg::Plan& plan, const pdg::DimensionRegistry& planDimensions,
          std::size_t deviceMemoryBudgetBytes, std::size_t tilePointCapacity)
@@ -667,6 +686,9 @@ public:
             throw std::invalid_argument(
                 "resident boundary marker has the wrong execution region");
 
+        if (direction == ResidentBoundaryDirection::Upload)
+            markManagerUpload();
+
         ensureView(view);
         if (direction == ResidentBoundaryDirection::Upload)
         {
@@ -734,6 +756,7 @@ public:
         // through a new PointView (upstream filters often do); identity
         // stays enforced within each upload/region/spill span.
         m_view = nullptr;
+        markManagerSpill();
     }
 
     void beginDelegatedRegion(PointView& view, std::size_t residentRegion)
@@ -1154,7 +1177,72 @@ public:
         return m_phaseSeconds;
     }
 
+    void beginManagerPhaseTiming(
+        std::chrono::steady_clock::time_point managerStarted,
+        std::chrono::steady_clock::time_point executeStarted) noexcept
+    {
+        m_managerTiming = ManagerTimingState{
+            .managerStarted = managerStarted,
+            .executeStarted = executeStarted};
+    }
+
+    [[nodiscard]] ResidentManagerPhaseSeconds finishManagerPhaseTiming(
+        std::chrono::steady_clock::time_point executeEnded) noexcept
+    {
+        ResidentManagerPhaseSeconds result;
+        if (m_managerTiming && !m_managerTiming->invalid &&
+            m_managerTiming->uploadSeen && m_managerTiming->spillSeen)
+        {
+            const ManagerTimingState& timing = *m_managerTiming;
+            result.managerGraphAndPrepare = phaseSecondsBetween(
+                timing.managerStarted, timing.executeStarted);
+            result.readerRowTableMaterialization =
+                timing.readerRowTableMaterialization;
+            result.residentWrapperIndexFilter =
+                timing.residentWrapperIndexFilter;
+            result.postSpillStageControl = phaseSecondsBetween(
+                timing.spillEnded, executeEnded);
+            result.total =
+                phaseSecondsBetween(timing.managerStarted, executeEnded);
+            result.complete = true;
+        }
+        m_managerTiming.reset();
+        return result;
+    }
+
 private:
+    void markManagerUpload() noexcept
+    {
+        if (!m_managerTiming)
+            return;
+        if (m_managerTiming->uploadSeen || m_managerTiming->spillSeen)
+        {
+            m_managerTiming->invalid = true;
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        m_managerTiming->readerRowTableMaterialization =
+            phaseSecondsBetween(m_managerTiming->executeStarted, now);
+        m_managerTiming->residentStarted = now;
+        m_managerTiming->uploadSeen = true;
+    }
+
+    void markManagerSpill() noexcept
+    {
+        if (!m_managerTiming)
+            return;
+        if (!m_managerTiming->uploadSeen || m_managerTiming->spillSeen)
+        {
+            m_managerTiming->invalid = true;
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        m_managerTiming->residentWrapperIndexFilter =
+            phaseSecondsBetween(m_managerTiming->residentStarted, now);
+        m_managerTiming->spillEnded = now;
+        m_managerTiming->spillSeen = true;
+    }
+
     enum class State
     {
         Empty,
@@ -1894,6 +1982,7 @@ private:
     std::size_t m_completedRegionInputCount = 0U;
     std::vector<PhysicalColumn> m_physicalColumns;
     ResidentPhaseSeconds m_phaseSeconds;
+    std::optional<ManagerTimingState> m_managerTiming;
     bool m_delegatedPlan = false;
     std::size_t m_delegatedBaseDeviceBytes = 0U;
     std::size_t m_delegatedBaseHostBytes = 0U;
@@ -2028,6 +2117,19 @@ ResidentExecutionContext::phaseSeconds() const noexcept
 ResidentPhaseSeconds& ResidentExecutionContext::phaseAccumulator() noexcept
 {
     return m_impl->phaseAccumulator();
+}
+
+void ResidentExecutionContext::beginManagerPhaseTiming(
+    std::chrono::steady_clock::time_point managerStarted,
+    std::chrono::steady_clock::time_point executeStarted) noexcept
+{
+    m_impl->beginManagerPhaseTiming(managerStarted, executeStarted);
+}
+
+ResidentManagerPhaseSeconds ResidentExecutionContext::finishManagerPhaseTiming(
+    std::chrono::steady_clock::time_point executeEnded) noexcept
+{
+    return m_impl->finishManagerPhaseTiming(executeEnded);
 }
 
 std::size_t ResidentExecutionContext::observedOutputPointCount() const noexcept

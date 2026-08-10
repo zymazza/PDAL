@@ -23,6 +23,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -66,6 +67,12 @@ double elapsedSeconds(ResidentCommandClock::time_point started)
 {
     return std::chrono::duration<double>(ResidentCommandClock::now() - started)
         .count();
+}
+
+double elapsedSeconds(ResidentCommandClock::time_point started,
+                      ResidentCommandClock::time_point ended)
+{
+    return std::chrono::duration<double>(ended - started).count();
 }
 
 std::optional<std::string>
@@ -543,6 +550,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                std::optional<std::size_t> residentOutputPointCount,
                const pdal::pdg_detail::ResidentPhaseSeconds* residentPhases,
                const ResidentCommandPhaseSeconds* commandPhases,
+               const pdal::pdg_detail::ResidentManagerPhaseSeconds*
+                   managerPhases,
                bool directResidentLasOutput,
                std::optional<std::size_t> validationBudgetOverride)
 {
@@ -998,6 +1007,23 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                     commandPhases->canonicalLasPublication},
                    {"other_control", commandPhases->otherControl}}
             : Json(nullptr);
+    execution["rewritten_manager_execution_breakdown_seconds"] =
+        managerPhases
+            ? Json{{"manager_graph_and_prepare",
+                    managerPhases->managerGraphAndPrepare},
+                   {"reader_row_table_materialization",
+                    managerPhases->readerRowTableMaterialization},
+                   {"resident_wrapper_index_filter",
+                    managerPhases->residentWrapperIndexFilter},
+                   {"post_spill_stage_control",
+                    managerPhases->postSpillStageControl},
+                   {"total", managerPhases->total},
+                   {"matches_rewritten_manager_execution",
+                    commandPhases &&
+                        std::abs(managerPhases->total -
+                                 commandPhases->rewrittenManagerExecution) <=
+                            1.0e-9}}
+            : Json(nullptr);
 
     return {{"schema", "pdg-resident-stats-v1"},
             {"placement", std::move(placement)},
@@ -1251,6 +1277,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::optional<TiledSchedule> residentSchedule;
         std::optional<std::size_t> residentOutputPointCount;
         std::optional<pdal::pdg_detail::ResidentPhaseSeconds> residentPhases;
+        std::optional<pdal::pdg_detail::ResidentManagerPhaseSeconds>
+            managerPhases;
         std::optional<ResidentCommandPhaseSeconds> commandPhases;
         bool directResidentLasOutput = false;
         if (direct)
@@ -1403,11 +1431,34 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     throw pdal::pdal_error("Couldn't run resident pipeline.");
                 pdal::PointTable rowTable;
                 terminal->prepare(rowTable);
+                const bool collectManagerPhases =
+                    commandPhases && directResidentLasOutput &&
+                    rewrite.selectedRegions.size() == 1U &&
+                    planDeclaresNeighborhoodRegion(plan);
+                std::optional<ResidentCommandClock::time_point>
+                    executeStarted;
+                if (collectManagerPhases)
+                {
+                    executeStarted = ResidentCommandClock::now();
+                    residentScope->context().beginManagerPhaseTiming(
+                        *managerStarted, *executeStarted);
+                }
                 const pdal::PointViewSet outputViews =
                     terminal->execute(rowTable);
                 if (managerStarted)
+                {
+                    const auto managerEnded = ResidentCommandClock::now();
                     commandPhases->rewrittenManagerExecution =
-                        elapsedSeconds(*managerStarted);
+                        elapsedSeconds(*managerStarted, managerEnded);
+                    if (executeStarted)
+                    {
+                        pdal::pdg_detail::ResidentManagerPhaseSeconds phases =
+                            residentScope->context()
+                                .finishManagerPhaseTiming(managerEnded);
+                        if (phases.complete)
+                            managerPhases = phases;
+                    }
+                }
                 residentSchedule = residentScope->context().schedule();
                 residentOutputPointCount =
                     residentScope->context().observedOutputPointCount();
@@ -1463,6 +1514,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           residentOutputPointCount,
                           residentPhases ? &*residentPhases : nullptr,
                           commandPhases ? &*commandPhases : nullptr,
+                          managerPhases ? &*managerPhases : nullptr,
                           directResidentLasOutput,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");

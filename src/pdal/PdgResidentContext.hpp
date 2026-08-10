@@ -7,6 +7,7 @@
 #include <pdg/Scheduler.hpp>
 #include <pdg/index/RasterGrid.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -47,6 +48,19 @@ struct ResidentPhaseSeconds
     std::size_t ambiguousRepairRows = 0U;
     std::size_t incompleteRepairRows = 0U;
     std::size_t repairedRows = 0U;
+};
+
+// Non-overlapping wall-clock partition of one stats-enabled, single-region
+// rewritten manager execution. Boundary/repair phase counters are nested
+// drill-downs inside residentWrapperIndexFilter.
+struct ResidentManagerPhaseSeconds
+{
+    double managerGraphAndPrepare = 0.0;
+    double readerRowTableMaterialization = 0.0;
+    double residentWrapperIndexFilter = 0.0;
+    double postSpillStageControl = 0.0;
+    double total = 0.0;
+    bool complete = false;
 };
 
 // Planner-scoped execution state shared by private resident boundary filters
@@ -117,6 +131,11 @@ public:
     // Mutable accumulator for attach-machinery boundary loops that execute
     // outside the context's tile lanes (the shared-index whole-view path).
     [[nodiscard]] ResidentPhaseSeconds& phaseAccumulator() noexcept;
+    void beginManagerPhaseTiming(
+        std::chrono::steady_clock::time_point managerStarted,
+        std::chrono::steady_clock::time_point executeStarted) noexcept;
+    [[nodiscard]] ResidentManagerPhaseSeconds finishManagerPhaseTiming(
+        std::chrono::steady_clock::time_point executeEnded) noexcept;
 
 private:
     class Impl;

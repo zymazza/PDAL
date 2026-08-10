@@ -149,6 +149,8 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
         )
     )
     assert abs(phases["command_before_stats"] - attributed) < 1e-9, phases
+    assert report["execution"][
+        "rewritten_manager_execution_breakdown_seconds"] is None
 
     plain = subprocess.run(
         [str(PDG), "resident",

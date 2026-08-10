@@ -819,6 +819,36 @@ def main():
             assert phases["rewritten_manager_execution"] > 0.0, phases
             assert phases["canonical_las_publication"] > 0.0, phases
             assert phases["other_control"] >= 0.0, phases
+            manager_breakdown = direct_execution[
+                "rewritten_manager_execution_breakdown_seconds"]
+            assert manager_breakdown[
+                "matches_rewritten_manager_execution"] is True, (
+                    manager_breakdown)
+            for name in (
+                    "manager_graph_and_prepare",
+                    "reader_row_table_materialization",
+                    "resident_wrapper_index_filter",
+                    "post_spill_stage_control",
+                    "total"):
+                assert manager_breakdown[name] >= 0.0, manager_breakdown
+            assert manager_breakdown[
+                "reader_row_table_materialization"] > 0.0, manager_breakdown
+            assert manager_breakdown[
+                "resident_wrapper_index_filter"] > 0.0, manager_breakdown
+            manager_parts = sum(
+                manager_breakdown[name] for name in (
+                    "manager_graph_and_prepare",
+                    "reader_row_table_materialization",
+                    "resident_wrapper_index_filter",
+                    "post_spill_stage_control",
+                )
+            )
+            assert abs(manager_breakdown["total"] - manager_parts) < 1e-9, (
+                manager_breakdown)
+            assert abs(
+                manager_breakdown["total"] -
+                phases["rewritten_manager_execution"]) < 1e-9, (
+                    manager_breakdown, phases)
 
             automatic_output = resident / "candidate-automatic.las"
             automatic_pipeline = write_lof_pipeline(
