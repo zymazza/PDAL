@@ -301,6 +301,17 @@ entry.
   favors reusable fusion/residency/I/O over new per-stage kernels, and resumes
   catalog ports only after higher-value measured surfaces are exhausted or
   when coverage is itself the explicit reason.
+- **D0106 — the measured resident LOF endpoint is selected automatically.**
+  Commit `62016556b` separates refusal from committed execution and admits
+  only the exact explicit `LAS -> LOF(minpts=10) -> UserData assign -> default
+  LAS` public shape. Unsupported graphs/options, input/output state,
+  device/profile/placement, and preflight failures return to the unchanged
+  selector without output or diagnostics; execution errors after commitment
+  do not retry. The host CLI matrix and 281.94-second physical v3 gate are
+  exact. Clean option-free B0043 measures 3.723975123 seconds versus
+  35.738760555 seconds pinned PDAL, or 9.596939x. This makes LOF the eighth
+  automatically selected filter without widening any other resident or writer
+  envelope.
 
 ## Active next task
 
@@ -333,19 +344,22 @@ Do not build a device-column sink next: the surviving 100 MB spill measures
 only 0.0825 seconds publication plus 0.00995 seconds wait, about 2.5% of direct
 wall, while authoritative host repair is still 2.330 seconds.
 
-B0042 proves the public `pdg pipeline` handoff under
-`PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT=1`. The expanded physical v3 gate
-passes in 282.55 seconds, and five clean public-command samples are exact at a
-3.773-second median versus 35.877 seconds pinned PDAL (9.510x). This overlaps
-the explicit resident timing range and is performance-qualified only under the
-positive proof switch; it is not automatically selected.
+B0042 proves the public `pdg pipeline` handoff under a positive proof switch.
+B0043 completes its default admission boundary at `62016556b`. The expanded
+host matrix preserves `--stream`, `--nostream`, metadata, missing-input errors,
+below-placement fallback, and unsupported-graph behavior. The 281.94-second
+physical v3 gate proves exact automatic output plus no-write existing-output
+and injected-preflight refusals. Five clean option-free samples measure a
+3.723975123-second median versus 35.738760555 seconds pinned PDAL (9.596939x),
+with identical 144,000,375-byte output.
 
-The single next task is B0043: separate automatic admission from resident
-execution so unsupported graphs, CLI options, device/profile/preflight refusal,
-or output state delegate before observable side effects. Add stream, metadata,
-diagnostic, and failure differentials, then prove the named LOF/default-LAS
-graph selects option-free before enabling it by default. Do not begin another
-stage port.
+The single next task is B0044: cheaply sweep the already-positive resident
+`approximatecoplanar`, `normal`, and `nndistance` producer + one `UserData`
+point-operation + default-LAS shapes through the direct endpoint on the 4M
+prefix. B0017/B0018 plus B0041 make a positive reusable-fusion result a
+hypothesis, not a conclusion. Use one exact stock-PDAL/candidate sample per
+shape, choose at most one clean qualification target, and record/defer the
+losers. Do not widen automatic admission or begin another stage port first.
 
 ## Rules that bite
 
@@ -400,9 +414,10 @@ stage port.
 - V1-V8, E1-E7, and B1/B2/B3 all hold with recorded evidence; P1.5 is
   complete (D0071). kNN tiling stays prohibited until exact tiling exists
   (it was never a P1.5 item).
-- Production defaults remain unchanged for the diagnostic `pdg resident`
-  path, and no automatic-selection or public GPU-native coverage claim
-  follows from any post-P1.5 decision.
+- The diagnostic `pdg resident` path remains explicit. B0043 changes the
+  public default only for its exact, measured LOF/default-LAS shape; no other
+  post-P1.5 resident envelope inherits automatic selection or public
+  GPU-native coverage.
 
 ## Resident catalog at the tip
 

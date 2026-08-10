@@ -5168,3 +5168,58 @@ their historical text.
 - Consequences: the public integration direction is viable; a default route is
   not accepted merely because the proof route is fast. New stage ports and a
   deeper device-column sink remain deferred.
+
+## D0106 — Automatically select the measured resident LOF/default-LAS envelope
+
+- Date: 2026-08-10
+- Status: accepted for the exact explicit public shape and runtime placement
+  envelope described below; no other resident publisher is promoted.
+- Context: B0042 proves that the public command can reach B0041's qualified
+  writer bypass without a material handoff penalty, but its positive proof
+  variable turns refusal into an error. Default selection needs a queryable
+  admission boundary that can decline before observable side effects and must
+  not retry after an execution has committed.
+- Decision: an option-free `pdg pipeline FILE` may attempt automatic resident
+  execution only when the JSON root contains exactly one four-stage pipeline:
+  explicit default `readers.las`, explicit `filters.lof,minpts=10`, the exact
+  `UserData = 1 WHERE LocalOutlierFactor >= 1.2` assignment, and an explicit
+  default `writers.las`. Input/output default-translation support, a missing
+  target, an exact device/profile, the measured runtime placement decision, a
+  nonempty resident rewrite, direct-publication support, and resident
+  preflight must all accept. A future independent fused executor cannot inherit
+  this decision without its own complete-process evidence.
+- Failure boundary: static graph or CLI refusal returns before planner/device
+  work. Input/output, device/profile/placement, and preflight refusal returns
+  control without output or diagnostics to the unchanged public selector. The
+  execution manager marks the path committed immediately before executing the
+  rewritten graph; any later error is returned and is never retried through a
+  second path. The proof variable remains as a positive selection assertion.
+- Exactness evidence: the host process matrix is byte-identical for
+  below-placement fallback, forced stream failure, forced standard success,
+  complete metadata output, missing-input errors, and an unsupported graph.
+  The hash-pinned 21.97M physical v3 differential passes in 281.94 seconds and
+  compares ordinary resident, direct resident, automatic public, and pinned
+  upstream artifacts. It also proves existing-output and injected-preflight
+  refusals preserve the target and create no temporary output.
+- Performance evidence: on clean `62016556b`, one warmup and five alternating
+  option-free samples produce a 3.723975123-second candidate median
+  (3.699833391–3.765550917) versus 35.738760555 seconds pinned PDAL
+  (35.569560594–36.521455654), or 9.596939x. No `PDG_*` selector is present and
+  the report records `automatic_resident_las_output_required=false`. Every
+  sample produces the exact 144,000,375-byte SHA-256
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`.
+- Decision: add LOF to the automatically selected count only inside this
+  explicit resident/default-LAS shape. It is functionally supported and
+  GPU-native in its bounded shared-kNN work, performance-qualified for the
+  named 4M complete pipeline, and automatically selected when the existing
+  measured runtime placement/preflight envelope accepts. Canonical LAS
+  translation/overlay and exact ambiguous-row closure remain host work.
+- Next task: B0044 runs one cheap exact 4M direct-publication sample for each
+  already-positive resident `approximatecoplanar`, `normal`, and `nndistance`
+  producer followed by one `UserData` operation. Choose at most one clean
+  qualification target from those measurements; do not generalize B0043's
+  string/option envelope or start a new stage port first.
+- Consequences: eight filters now have an accepted automatic CUDA envelope.
+  This is endpoint integration of already-measured resident work, not a new
+  kernel, a general automatic resident planner, or catalog completion. The
+  deeper device-column sink remains deferred by B0041's 2.5% spill ceiling.

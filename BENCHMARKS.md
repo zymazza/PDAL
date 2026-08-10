@@ -3016,3 +3016,73 @@ proof-switched public LOF/default-LAS envelope. It is not automatically
 selected because the environment proof is mandatory. B0043 must implement a
 side-effect-free admission/delegation boundary and complete public CLI option,
 metadata, diagnostic, and failure coverage before default selection (D0105).
+
+## B0043 — Automatically selected resident LOF/default-LAS pipeline
+
+- Recorded: 2026-08-10 18:31:59 UTC.
+- Source state: clean branch `p3-skewness-resident` at
+  `62016556bc664139eca8e1f374c0c6d641886d8b`; pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input/pipeline: identical Ryzen 9 7900, RTX 4090, Release
+  exact-mode build, 4,000,000-point ALS prefix, and explicit
+  `LOF(minpts=10) -> UserData assign -> default LAS` shape to B0041/B0042.
+  Input, template, and materialized pipeline SHA-256 values remain
+  `02071f83...1cff`, `8d587249...7c04`, and `34d6d794...e044`.
+- Protocol: one warmup and five measured samples per executable, alternating
+  oracle/candidate order, warm page cache, frozen epoch 1700000000. Candidate
+  mode is the default public `pdg pipeline` command. No `PDG_*` selector is
+  present, `--require-automatic-resident-las-output` is omitted, and the report
+  records `automatic_resident_las_output_required=false`. Exact status,
+  stdout, stderr, complete artifacts, and artifact manifests are mandatory.
+
+```sh
+python3 scripts/pdg/benchmark_translate.py \
+  --oracle build/pdal-upstream-tests/bin/pdal \
+  --candidate build/pdg-cuda-release/bin/pdg \
+  --input build/bench-data/download-3101-prefix-4m.las \
+  --pipeline bench/pipelines/resident-lof.json \
+  --input-label download-3101-prefix-4m \
+  --work-dir build/benchmarks/b0043-automatic-resident-las-work \
+  --report build/benchmarks/b0043-automatic-resident-las.json \
+  --candidate-mode default --runs 5 --warmups 1 \
+  --frozen-time-library \
+    build/pdg-cuda-release/lib/libpdg_frozen_time.so \
+  --freeze-epoch 1700000000
+```
+
+| Execution | Median wall | Range | M points/s |
+| --- | ---: | ---: | ---: |
+| Pinned PDAL | 35.738760555 s | 35.569560594–36.521455654 s | 0.111923 |
+| Option-free public PDG pipeline | 3.723975123 s | 3.699833391–3.765550917 s | 1.074121 |
+
+The complete option-free result is **9.596939x** pinned PDAL. All samples
+produce one exact 144,000,375-byte artifact with SHA-256
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`
+and manifest SHA-256
+`4d7a4d357a1d94f6e5e61038fc1eb1e5b763f1696983e6da45aecb5dd5890701`.
+The raw report SHA-256 is
+`eb953ef283c291b745bfaf5786fd5d3f8b662a28851f009c6dcf3ab7453f28b0`.
+
+The candidate range overlaps both B0041's required-direct and B0042's
+proof-switched public ranges. B0041 remains the authoritative phase profile:
+exact host closure repair takes 2.329585210 seconds, while the surviving
+100,000,000-byte spill wait/publication is only 0.092467736 seconds, about 2.5%
+of direct wall. There is still no evidence for a deeper device-column sink as
+the next task.
+
+Automatic admission adds no new kernel. The focused host suite passes 50 C++
+tests plus both process boundaries; it compares below-placement output,
+`--stream` failure, `--nostream` output, metadata bytes, missing-input
+diagnostics, and unsupported-graph proof refusal to pinned PDAL. The
+hash-pinned 21.97M physical v3 differential passes in 281.94 seconds and proves
+ordinary resident, direct resident, automatic public, and pinned-PDAL output
+identity plus no-write existing-output and injected-preflight refusals.
+
+Classification: functionally supported for every LOF graph through the exact
+CUDA or pinned fallback chain; GPU-native only for the documented shared-kNN
+LOF work, with exact closure repair and LAS publication still on host;
+performance-qualified for this named 4M complete pipeline; automatically
+selected only for the exact explicit JSON shape after input/output,
+device/profile, measured runtime placement, and preflight acceptance. Other
+resident publisher shapes remain explicit. D0106 records the boundary and
+B0044 owns the cheap measured sweep before any admission widening.

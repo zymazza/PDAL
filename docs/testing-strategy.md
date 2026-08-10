@@ -1110,10 +1110,35 @@ proof only into candidate processes, and accepts it only with
 `--candidate-mode default` plus a pipeline. Its clean repeated report therefore
 cannot pass through the explicit `resident` command or silently delegate.
 
-This remains a proof-switched path. B0043 must make admission separately
-queryable with no output or diagnostics, then cover unsupported graph/options,
-`--stream`/`--nostream`, metadata, warning/error bytes, device/profile/preflight
-refusal, and existing-output behavior before option-free automatic selection.
+At the B0042 checkpoint this remains a proof-switched path. B0043 therefore
+requires separately queryable admission with no output or diagnostics plus
+unsupported graph/options, `--stream`/`--nostream`, metadata, error bytes,
+device/profile/preflight refusal, and existing-output coverage before
+option-free automatic selection.
+
+B0043 completes that boundary at `62016556b`. The public selector calls a
+separately queryable admission path only for an option-free `pipeline FILE`
+command. Static JSON admission requires the exact explicit
+`readers.las -> filters.lof,minpts=10 -> UserData conditional assign ->
+writers.las` shape. Input/output translation state is checked before CUDA;
+device/profile/runtime placement and a rewritten-pipeline preflight must then
+accept before the executor commits. Any refusal returns without output or
+diagnostics to the existing public selection chain. Once the execution manager
+is committed, errors are terminal and cannot cause a second execution.
+
+The host process matrix compares below-placement fallback, `--stream` failure,
+`--nostream` success, complete metadata bytes, missing-input diagnostics, and
+an unsupported graph to pinned PDAL. The hash-pinned physical v3 gate compares
+ordinary resident, direct resident, default public automatic, and pinned-PDAL
+outputs; positive proof guards ensure both existing-output and injected
+preflight refusals preserve the target and create no temporary artifact. The
+gate passes in 281.94 seconds. Clean B0043 timing uses the actual default public
+command with `automatic_resident_las_output_required=false`: one warmup and
+five alternating samples are exact at a 3.723975123-second candidate median
+versus 35.738760555 seconds pinned PDAL (9.596939x). The automatic claim is
+limited to this explicit shape and runtime placement envelope; other resident
+publishers remain explicit. B0044 must measure each proposed additional
+producer/point-operation shape before admission is widened.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

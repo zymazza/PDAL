@@ -78,8 +78,9 @@ The measured priority order is:
    3.700 seconds, or 11.8%, and reach 9.608x pinned PDAL. The remaining 100 MB
    spill costs only 0.0925 seconds of wait plus publication, about 2.5% of the
    direct median, while exact host repair still takes 2.330 seconds. Defer a
-   deeper device-column sink and carry the proven writer bypass into
-   option-free pipeline integration.
+   deeper device-column sink. B0043 carries the writer bypass into a
+   side-effect-free option-free selector: five clean default-command samples
+   reach 3.724 seconds, or 9.597x pinned PDAL, with no proof/force variable.
 4. **Extend reusable point-operation fusion around resident producers and
    consumers.** B0014 lifts the same expression class from 1.448x to 18.038x
    by reaching the fused endpoint. Prefer one exact pass for adjacent
@@ -106,17 +107,28 @@ The measured priority order is:
    implementations may remain force-only and must not be presented as a
    speedup or automatically selected.
 
-The single next smallest task is B0043: build the no-side-effect automatic
-admission/delegation boundary for B0042's qualified public-command envelope.
-B0042's proof-switched `pdg pipeline` route is exact on the physical v3 lane
-and reaches a 3.773-second five-sample median, or 9.510x pinned PDAL, without a
-material handoff penalty. Refactor selection so an unsupported graph, CLI
-option, unavailable profile/device, failed preflight, or output state delegates
-before diagnostics or output, while the exact named LOF/default-LAS graph can
-return a committed resident execution. Add option/metadata/stream/failure
-differentials and an option-free positive selection proof before enabling the
-route by default. B0043 is integration of measured work, not a new stage port
-or a broader resident-output claim.
+B0043 is complete at `62016556b`. Automatic admission is now a separately
+queryable, no-side-effect path for the exact explicit
+`LAS -> LOF(minpts=10) -> UserData assign -> default LAS` shape. Unsupported
+graphs and CLI options decline before planner work; unsupported input/output
+state, device/profile/placement refusal, and failed resident preflight return
+to the unchanged public selector before commitment. After commitment, errors
+remain errors rather than retrying a pipeline with possible side effects. The
+281.94-second physical v3 gate and host option/metadata/stream/error matrix are
+exact. Clean option-free B0043 measures 3.723975123 seconds versus
+35.738760555 seconds pinned PDAL, or 9.596939x, with no selection environment
+variable.
+
+The single next smallest task is B0044: run a cheap, bounded direct-endpoint
+viability sweep over the already-positive resident neighborhood producers
+(`approximatecoplanar`, `normal`, and `nndistance`) followed by one exact
+`UserData` point operation and default LAS publication. This is an explicit
+hypothesis: B0017/B0018 show that their resident compute wins at 21.97M points,
+and B0041 shows that reusable endpoint fusion can remove roughly 0.5 seconds,
+but no option-free direct-publication measurement exists for those shapes.
+Use one exact 4M prefix sample per candidate and stock PDAL baseline to choose
+at most one qualification target; record and defer losing shapes. Do not
+widen automatic admission or start another stage port before that result.
 
 ## Execution status — 2026-08-09
 
@@ -148,8 +160,10 @@ or a broader resident-output claim.
   Functional availability therefore no longer depends on native CUDA stage
   count. `docs/stage-coverage.md` reports functionally supported, GPU-native,
   performance-qualified, and automatically selected envelopes separately, as
-  required by D0011/D0099. Seven filters have accepted automatic CUDA
-  selection; every other implemented envelope is reported individually rather
+  required by D0011/D0099. Eight filters have accepted automatic CUDA
+  selection: the five fused point-program filters, Morton ordering, expression
+  statistics, and the exact resident LOF/default-LAS pipeline admitted by
+  B0043. Every other implemented envelope is reported individually rather
   than collapsed into a misleading qualification count. Neither is catalog
   completion. The public `pdg` launcher is now a dependency-light dispatcher:
   commands and pipelines with no current PDG candidate go directly to sibling
