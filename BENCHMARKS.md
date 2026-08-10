@@ -3954,19 +3954,22 @@ paused.
 - Source state: clean commit `07ea2f4a7dd8a986d5f1520d650bf027ea96bd82` on
   `p3-skewness-resident`; pinned upstream
   `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
-- Machine/build: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release, warm ext4,
-  exact frozen epoch 1700000000. Input is the 4M format-7 LAS prefix,
+- Machine/build: Ryzen 9 7900, RTX 4090/SM 89 with driver 610.43.03,
+  CUDA 13.3 Release with host/device `-O3 -DNDEBUG`, warm NVMe/ext4, and exact
+  frozen epoch 1700000000. Input is the 4M format-7 LAS prefix,
   144,000,375 bytes at SHA-256
   `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Materialized pipeline SHA-256:
+  `33745cba83e3461ad72359f94628e21ee14270f52e7508951e891a3fa2a9b1d6`.
 - Gate: the candidate runs option-free `pdg pipeline` and requires automatic
   resident LAS output, the direct mapped source, the mapped-record summary, no
   resident host XYZ mirror, and bounded exact NND device repair. Every warmup
   and measured output, stdout, stderr, and status must equal pinned PDAL.
 
-| Executable | Five measured seconds | Median |
-| --- | --- | ---: |
-| Pinned PDAL | 18.335137988, 18.080917687, 17.853830217, 17.891433883, 17.864268828 | 17.891433883 |
-| PDG B0060 | 0.774366770, 0.755523193, 0.787392217, 0.718601502, 0.753429041 | 0.755523193 |
+| Executable | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL | 18.335137988, 18.080917687, 17.853830217, 17.891433883, 17.864268828 | 17.891433883 | 17.8559179392 | 18.2842939278 |
+| PDG B0060 | 0.774366770, 0.755523193, 0.787392217, 0.718601502, 0.753429041 | 0.755523193 | 0.7255670098 | 0.7847871276 |
 
 The exact median speedup is 23.680853x. Candidate wall is 0.065942666 seconds
 (8.02744%) below B0055's 0.821465859-second median. Every output is
