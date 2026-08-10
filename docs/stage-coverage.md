@@ -514,8 +514,10 @@ evidence in this order:
    further exact extrema-reuse prototype because its 0.834/0.825/0.844-second
    process samples do not beat that qualified median. B0057 then attributes
    0.058527 seconds to direct-source hydration. B0058 finds only 0.003948
-   seconds in its final wait and rejects D2H-only tuning; both measurements
-   leave coverage, qualification, and selection unchanged;
+   seconds in its final wait and rejects D2H-only tuning. B0059's disposable
+   record-summary scan reproduces the selected frame/backend bit-for-bit in
+   0.00426759 seconds at 4M and 0.0148655 seconds at 16M, clearing a bounded
+   production gate without changing coverage, qualification, or selection;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

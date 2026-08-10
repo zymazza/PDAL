@@ -518,11 +518,19 @@ validation/materialization/allocation, 0.008537849 seconds of transfer/kernel
 submission, and only 0.003948276 seconds of final wait. A D2H-only change is
 too small.
 
-The single next task is B0059: cheaply time an exact mapped-record extrema and
-8,192-sample summary that needs no 96-MiB host XYZ mirror. Only proceed to
-production if it can plausibly remove both host-column hydration and the
-0.062050020-second config scan while preserving PointView/KD3 fallback. Do not
-trust LAS header bounds, widen the envelope, or resume stage ports.
+B0059 is complete as a successful directional prototype. A point-record scan
+reproduces the existing grid frame and adaptive backend bit-for-bit at both 4M
+and 16M while taking 0.00426759 and 0.0148655 seconds median after warmup,
+without allocating or mirroring host XYZ. It clears the production viability
+gate but changes no compatibility, qualification, selection, or coverage
+category.
+
+The single next task is B0060: integrate that exact summary only into the
+already-qualified direct default-LAS NND endpoint. Retain planner-owned device
+XYZ and exact mapped PointView/KD3 repair, prove clustered adaptive and forced
+Grid/BVH behavior plus positive no-host-XYZ use, and stop at the cheap
+complete-process gate unless it materially improves wall. Do not trust LAS
+header bounds, widen the envelope, or resume stage ports.
 
 ## Rules that bite
 
@@ -683,8 +691,10 @@ removable validation. B0055 removes the measured redundant kNN envelope scan
 and improves the exact automatic endpoint another 9.83%. B0056 rejects a
 smaller extrema-reuse scan because it does not improve complete wall. B0057
 finds 58.53 milliseconds in direct-source hydration. B0058 shows allocation
-dominates while final wait is only 3.95 milliseconds; B0059 now tests a cheap
-record-derived summary before any host-mirror/config redesign.
+dominates while final wait is only 3.95 milliseconds. B0059's exact disposable
+record-summary probe clears its directional gate at 4.27 milliseconds for 4M
+and 14.87 milliseconds for 16M; B0060 now tests the bounded production form
+without changing the selected endpoint.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

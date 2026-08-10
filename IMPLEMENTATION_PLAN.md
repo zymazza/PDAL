@@ -274,13 +274,23 @@ submission, and only 0.003948276 seconds in the final stream wait. D2H-only
 elision therefore has too small a complete-pipeline ceiling. Compatibility,
 qualification, selection, and all coverage categories are unchanged.
 
-The single next smallest task is B0059: build a disposable mapped-record
-summary probe that computes exact decoded extrema and the deterministic 8,192
-adaptive samples without allocating the 96-MiB host XYZ mirror. Compare its
-cost with the combined measured hydration/configuration surface before any
-production change. Proceed only if it can plausibly remove both host-column
-allocation/mirroring and the 0.062050020-second host config scan while leaving
-device XYZ and exact PointView/KD3 fallback intact. Do not use LAS header
+B0059 is complete as a successful directional prototype. The disposable
+mapped-record summary reproduced the established grid frame and adaptive
+backend bit-for-bit from point records at both 4M and 16M points. After one
+warmup, five scans take 0.00426759 and 0.0148655 seconds median respectively,
+without allocating or mirroring host XYZ. This clears the viability gate
+against the measured combined hydration/configuration surface, but is not an
+end-to-end performance claim. Compatibility, qualification, selection, and
+all four coverage categories are unchanged.
+
+The single next smallest task is B0060: productionize that summary only for
+the already-qualified direct default-LAS NND endpoint. Derive the exact
+planner-owned kNN configuration from mapped point records, retain device XYZ,
+and avoid the host XYZ mirror; every host-repair path must still read exact
+mapped PointView coordinates before pinned KD3 use. Differentially prove
+adaptive clustered input and forced Grid/BVH selection, add a positive proof
+that the record summary was used without a host XYZ mirror, then run the cheap
+complete-process gate before any certification lane. Do not trust LAS header
 bounds, widen selection, or resume stage ports.
 
 ## Execution status — 2026-08-09

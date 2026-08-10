@@ -3911,3 +3911,39 @@ D2H-only production change is rejected. B0059 next tests a disposable exact
 record summary that could avoid host XYZ allocation/mirroring and the config
 scan together. No coverage, qualification, or automatic-selection change is
 made; stage ports remain paused.
+
+## B0059 — Exact mapped-record summary viability probe
+
+- Recorded: 2026-08-10.
+- Source state: qualified/stats commit `affc0801b`; the probe is disposable and
+  does not modify product code or selection.
+- Question: can a point-record-derived summary reproduce the existing exact
+  kNN frame and adaptive choice cheaply enough to remove host XYZ
+  allocation/mirroring and the following host configuration scan together?
+- Protocol: mmap the exact default-format LAS fixtures, scan raw XYZ integers,
+  decode extrema with the established coordinate operation, gather the same
+  deterministic 8,192 adaptive samples, and construct the candidate
+  grid/backend. Build the established configuration separately and require
+  bit-identical cell size, origin, maximum cell, and backend. Run one warmup
+  and five timed summary scans. LAS header bounds are never consulted.
+
+| Input | Timed scans (seconds, sorted) | Median | Exact configuration |
+| --- | --- | ---: | --- |
+| 4M | 0.00384914, 0.00414110, 0.00426759, 0.00432729, 0.00470010 | 0.00426759 | yes; uniform backend, cell bits `4619326373845485955` |
+| 16M | 0.0146157, 0.0148263, 0.0148655, 0.0152700, 0.0152705 | 0.0148655 | yes; uniform backend, cell bits `4616499172825053958` |
+
+The 4M and 16M inputs are SHA-256
+`02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`
+and `16ac7b91b3fda38b8b5c9a47c03a0a12862967ccacf25dd9584ca51e861b2b86`.
+The retained probe source is
+`build/benchmarks/b0059-record-summary-probe.cpp`, 9,060 bytes at SHA-256
+`8474eff9f47ac0abaff77ea4b4cde7ee0afa959c7e6d56702621b96bd947f0bd`;
+its local binary was 5,590,240 bytes at SHA-256
+`62ffbb7d8d89b02a53470cfd4200ae197779a94474df011ccd8e61aa95128b69`.
+
+This is directional timing, not a complete-process performance claim. It
+clears B0060 to build a bounded production path for the already-qualified
+direct default-LAS NND endpoint, with device XYZ and exact mapped PointView/KD3
+repair retained. Functional support, GPU-native coverage, performance
+qualification, and automatic selection remain unchanged; stage ports remain
+paused.

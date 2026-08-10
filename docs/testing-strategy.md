@@ -1366,6 +1366,17 @@ branch reads the exact original mapped coordinates before PDAL KD3 use. LAS
 header bounds remain insufficient because the reader envelope does not
 validate them against point records.
 
+B0060 productionizes that summary only inside the already-qualified direct
+default-LAS NND envelope. Focused process differentials must cover the ordinary
+adaptive fixture, a clustered fixture that selects the alternate backend, and
+forced Grid and forced Morton-BVH. A positive process proof must observe both
+record-summary use and absence of a host XYZ mirror. Force at least one exact
+host-repair branch and verify that mapped PointView coordinates, not an absent
+resident host column, feed pinned KD3. Run the cheap complete-process gate
+before the alternating benchmark; retain the change only for material wall
+improvement, then repeat the existing hash-pinned large direct-source lane and
+all four focused CUDA sanitizers.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

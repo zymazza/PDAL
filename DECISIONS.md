@@ -5812,3 +5812,29 @@ their historical text.
   mirror. Production work proceeds only if the combined allocation/mirror and
   config-scan removal is viable. Header bounds remain untrusted, device XYZ
   stays planner-owned, and exact PointView/KD3 repair remains available.
+
+## D0122 — Advance the exact mapped-record summary to a bounded production gate
+
+- Date: 2026-08-10
+- Status: accepted directional prototype; compatibility, performance
+  qualification, automatic selection, and all coverage categories are
+  unchanged.
+- Protocol: mmap each retained default-format LAS input, scan raw point-record
+  XYZ integers, decode extrema with the established binary64 coordinate
+  operation, and gather the same deterministic 8,192 adaptive samples used by
+  the planner-owned kNN selector. Build the candidate frame/backend from that
+  summary and compare every configuration field bit-for-bit with the existing
+  full host-column builder. LAS header bounds are not used.
+- Result: after one warmup, five 4M scans have a 0.00426759-second median and
+  five 16M scans have a 0.0148655-second median. Both match the established
+  origin, maximum cell, cell-size bits, and adaptive backend exactly, without
+  allocating or mirroring host XYZ. The retained source is
+  `build/benchmarks/b0059-record-summary-probe.cpp`, 9,060 bytes at SHA-256
+  `8474eff9f47ac0abaff77ea4b4cde7ee0afa959c7e6d56702621b96bd947f0bd`.
+- Decision: the result plausibly removes the measured host allocation/mirror
+  and configuration scan together, so B0060 may productionize it only for the
+  already-qualified direct default-LAS NND endpoint. Device XYZ remains
+  planner-owned; exact host repair must read mapped PointView coordinates
+  before pinned KD3 use. Clustered adaptive and forced Grid/BVH selection plus
+  a positive no-host-mirror proof precede the cheap complete-process gate. No
+  certification lane runs unless that gate shows material wall improvement.
