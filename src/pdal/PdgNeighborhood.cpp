@@ -1036,16 +1036,26 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     {
         ResidentManagerDetailTimer timer(
             &ResidentManagerDetailSeconds::indexConfiguration);
-        config =
-            resident->radiusIndex
-                ? pdg::makeUniformGridConfig(*resident->host,
-                                             resident->spatialDimensions,
-                                             resident->maximumRadius)
-                : selectCudaKnnConfig(*resident->host,
-                                      resident->spatialDimensions,
-                                      resident->maximumNeighbors);
-        if (!pdg::uniformGridMaySupportExactDevice(*resident->host, config))
-            return {};
+        {
+            ResidentManagerDetailTimer selectionTimer(
+                &ResidentManagerDetailSeconds::indexConfigSelection);
+            config =
+                resident->radiusIndex
+                    ? pdg::makeUniformGridConfig(*resident->host,
+                                                 resident->spatialDimensions,
+                                                 resident->maximumRadius)
+                    : selectCudaKnnConfig(*resident->host,
+                                          resident->spatialDimensions,
+                                          resident->maximumNeighbors);
+        }
+        if (resident->radiusIndex)
+        {
+            ResidentManagerDetailTimer validationTimer(
+                &ResidentManagerDetailSeconds::indexEnvelopeValidation);
+            if (!pdg::uniformGridMaySupportExactDevice(*resident->host,
+                                                       config))
+                return {};
+        }
     }
 
     {

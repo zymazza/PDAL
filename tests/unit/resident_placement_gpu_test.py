@@ -297,6 +297,36 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
         resident_work["profiled_subphases_total"] -
         resident_work["resident_wrapper_unattributed"]) < 1e-9, resident_work
 
+    index_config = execution["index_configuration_breakdown_seconds"]
+    assert index_config[
+        "fits_within_index_configuration"] is True, index_config
+    for name in (
+            "config_selection",
+            "exact_envelope_validation",
+            "profiled_subphases_total",
+            "unattributed",
+            "total"):
+        assert index_config[name] >= 0.0, index_config
+    index_profiled = sum(
+        index_config[name] for name in (
+            "config_selection",
+            "exact_envelope_validation",
+        )
+    )
+    assert abs(
+        index_config["profiled_subphases_total"] - index_profiled) < 1e-9, (
+            index_config)
+    assert abs(
+        index_config["total"] -
+        resident_work["index_configuration"]) < 1e-9, (
+            index_config, resident_work)
+    assert abs(
+        index_config["total"] -
+        index_config["profiled_subphases_total"] -
+        index_config["unattributed"]) < 1e-9, index_config
+    assert index_config["config_selection"] > 0.0, index_config
+    assert index_config["exact_envelope_validation"] == 0.0, index_config
+
     nndistance = execution["nndistance_query_breakdown_seconds"]
     if not expect_nndistance:
         assert nndistance is None, nndistance

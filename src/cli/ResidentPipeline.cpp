@@ -1252,9 +1252,23 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"fits_within_resident_wrapper_interval",
              profiled <=
                  managerPhases->residentWrapperIndexFilter + 1.0e-9}};
+        const double indexProfiled = detail.indexConfigSelection +
+                                     detail.indexEnvelopeValidation;
+        execution["index_configuration_breakdown_seconds"] = {
+            {"config_selection", detail.indexConfigSelection},
+            {"exact_envelope_validation", detail.indexEnvelopeValidation},
+            {"profiled_subphases_total", indexProfiled},
+            {"unattributed",
+             std::max(0.0, detail.indexConfiguration - indexProfiled)},
+            {"total", detail.indexConfiguration},
+            {"fits_within_index_configuration",
+             indexProfiled <= detail.indexConfiguration + 1.0e-9}};
     }
     else
+    {
         execution["resident_work_breakdown_seconds"] = Json(nullptr);
+        execution["index_configuration_breakdown_seconds"] = Json(nullptr);
+    }
 
     if (managerPhases)
     {

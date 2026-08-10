@@ -64,8 +64,10 @@ struct CudaNeighborhoodResults
     std::vector<std::uint8_t> status;
 };
 
-// Internal deterministic backend selector. Test-only force switches exercise
-// both traversal implementations without changing public PDAL options.
+// Internal deterministic backend selector. Every returned kNN configuration
+// is derived from and validates the complete host coordinate envelope;
+// callers need not rescan it. Test-only force switches exercise both
+// traversal implementations without changing public PDAL options.
 [[nodiscard]] pdg::UniformGridConfig
 selectCudaKnnConfig(const pdg::PointBatch& hostBatch, std::uint8_t dimensions,
                     std::uint32_t neighbors);

@@ -75,6 +75,8 @@ struct ResidentNnDistanceDetailSeconds
 struct ResidentManagerDetailSeconds
 {
     double indexConfiguration = 0.0;
+    double indexConfigSelection = 0.0;
+    double indexEnvelopeValidation = 0.0;
     double indexBuild = 0.0;
     double neighborhoodQueryProjection = 0.0;
     double adjacentPointProgramBridge = 0.0;

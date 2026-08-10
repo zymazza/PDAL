@@ -812,4 +812,33 @@ TEST(SpatialIndex, AdaptiveKnnUsesBvhOnlyForBroadExpensiveClustering)
     EXPECT_EQ(pdg::makeAdaptiveKnnConfig(batch, 3, 16).backend,
               pdg::SpatialIndexBackend::MortonBvh);
 }
+
+TEST(SpatialIndex, KnnConfigurationBuildersReturnExactHostEnvelopes)
+{
+    SpatialFixture fixture;
+    pdg::PointBatch batch = fixture.makeBatch(
+        {{-0.0, 4800000.0, -1000.0},
+         {0.0, 4800000.0000001, 1000.0},
+         {500000.0, -4800000.0, 0.0},
+         {900000.0, 8100000.0, 1.0}});
+
+    for (const std::uint8_t dimensions : {std::uint8_t{2}, std::uint8_t{3}})
+    {
+        for (const pdg::UniformGridConfig& config :
+             {pdg::makeKnnGridConfig(batch, dimensions, 3),
+              pdg::makeMortonBvhConfig(batch, dimensions),
+              pdg::makeAdaptiveKnnConfig(batch, dimensions, 3)})
+            EXPECT_TRUE(
+                pdg::uniformGridMaySupportExactDevice(batch, config));
+    }
+
+    batch.hostSpan<double>(Y)[2] =
+        (std::numeric_limits<double>::quiet_NaN)();
+    EXPECT_THROW(static_cast<void>(pdg::makeKnnGridConfig(batch, 3, 3)),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pdg::makeMortonBvhConfig(batch, 3)),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pdg::makeAdaptiveKnnConfig(batch, 3, 3)),
+                 std::invalid_argument);
+}
 } // unnamed namespace

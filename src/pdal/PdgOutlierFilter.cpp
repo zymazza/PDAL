@@ -223,8 +223,6 @@ private:
             pdg::PointBatch host = gather(view, *pinnedMemory);
             const pdg::UniformGridConfig config =
                 pdg_detail::selectCudaKnnConfig(host, 3, neighbors);
-            if (!pdg::uniformGridMaySupportExactDevice(host, config))
-                return false;
 
             std::unique_ptr<pdg::MemoryResource> deviceMemory =
                 pdg::makeCudaMemoryResource();
