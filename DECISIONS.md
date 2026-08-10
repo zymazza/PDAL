@@ -5592,3 +5592,59 @@ their historical text.
   transpose, planner-owned columns, and output overlay; do not introduce a
   second parser, widen reader/stage coverage, resume ports, or alter automatic
   selection until a full alternating byte-exact benchmark proves value.
+
+## D0115 — Select the bounded direct LAS source for the qualified NND endpoint
+
+- Date: 2026-08-10
+- Status: accepted for the existing automatic default-LAS NND endpoint; no
+  stage, option, or functional-coverage envelope is added.
+- Exact design: commit `8c8ccb523ed123f0895b18fe5642b392137adf30`
+  maps the already-validated default LAS input through the shared no-follow
+  mapping, reuses `FileView`, the existing coordinate transpose, and exact
+  separate multiply/add expansion, and hydrates the planner-owned resident
+  binary64 XYZ columns and spatial index. An internal reader supplies stable
+  point identity only. Its sparse compatibility table retains original
+  UserData and NNDistance and decodes XYZ on demand for the unchanged exact
+  fallback. The canonical writer still publishes by overlaying final UserData
+  on the mapped input. No private index or second LAS parser exists.
+- Fail-closed envelope: only the already-qualified exact four-stage
+  `readers.las -> nndistance(k=10) -> UserData assign -> writers.las` JSON
+  shape may select the source. Mapping, header, count, rewrite, and resident
+  consumption are proved before or during the committed execution. Explicit
+  disable retains the old PointView path; unsupported inputs decline before
+  side effects. On the automatic/default `pdg pipeline` path,
+  require-plus-disable and any unmet source require return status 124 instead
+  of silently benchmarking fallback; explicit `pdg resident` reports its
+  ordinary execution error status.
+- Same-machine qualification: clean commit `8c8ccb523`, Ryzen 9 7900, RTX
+  4090/SM 89, CUDA 13.3 Release, pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`, and the established 4M ALS
+  prefix. One warmup plus five alternating proof-gated default-command samples
+  give 17.815840889 seconds pinned PDAL and 0.911029970 seconds PDG, or
+  19.555713287x. This is 1.551392002x faster than B0050 and removes
+  35.541759% of its candidate wall. All outputs are 144,000,375 bytes at
+  SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- New profile: the exact stats capture reports 0.802835564 seconds before
+  stats: 0.169932975 validation/placement/preflight, 0.580441540 rewritten
+  manager execution, 0.050543367 canonical publication, and 0.001917682 other
+  control. Manager wall contains 0.045625654 seconds sparse reader/table work
+  and 0.526276268 resident wrapper. The wrapper contains 0.120758605 index
+  configuration, 0.002581176 index-build call wall, 0.276098990 broad query,
+  0.052368779 assignment bridge, and 0.074468718 unattributed wall. The broad
+  query includes 0.139371638 seconds in the status-transfer call, which may
+  absorb queued kernels, plus 0.075863885 status scan/device repair. It is not
+  yet an exclusive kernel profile.
+- Validation: Host Debug and CUDA Release build; focused process and physical
+  exact tests pass; the source changes UserData on a threshold-positive 4M
+  fixture while matching the pinned artifact exactly. Compute Sanitizer
+  memcheck, initcheck, synccheck, and racecheck report zero errors/hazards over
+  expansion and hydration. The hash-pinned 21.97M physical v2 differential and
+  lifecycle gate passes in 232.49 seconds, including source-required and
+  source-disabled paths.
+- Decision: automatically select the direct source only inside the existing
+  qualified endpoint. This improves its performance qualification and
+  automatic implementation without changing functional support or GPU-native
+  stage coverage. B0053 profiles the final path and compares the actionable
+  query ceiling with validation/preflight and index configuration before any
+  prototype. New stage ports remain paused.

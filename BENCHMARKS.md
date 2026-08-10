@@ -3576,3 +3576,69 @@ measured 0.582367542-second ceiling. Advance a bounded production source for
 the already-qualified endpoint, then require the usual alternating pinned-PDAL
 complete pipeline and byte comparison before changing selection or publishing
 performance. No new stage port, calibration ladder, or coverage claim follows.
+
+## B0052 — Bounded direct LAS resident source
+
+- Recorded: 2026-08-10.
+- Source state: clean production commit
+  `8c8ccb523ed123f0895b18fe5642b392137adf30`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: AMD Ryzen 9 7900, RTX 4090/SM 89 with driver 610.43.03,
+  CUDA 13.3 Release exact build, and the 4,000,000-point ALS prefix at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: does the exact reusable direct source improve the complete
+  already-qualified NND endpoint after mapping, validation, allocation,
+  planner index/query, assignment, and canonical publication are all charged?
+- Protocol: one warmup plus five alternating pinned-PDAL/candidate samples of
+  the option-free `LAS -> nndistance(k=10) -> UserData assign -> default LAS`
+  shape. The runner requires automatic resident output, bounded NND device
+  repair, and direct source consumption, freezes the writer epoch, rejects any
+  status/stdout/stderr/artifact difference, and records clean source state.
+
+| Exact automatic 4M pipeline | Median seconds | Relative to pinned PDAL |
+| --- | ---: | ---: |
+| Pinned PDAL | 17.815840889 | 1.000000x |
+| PDG B0052 | 0.911029970 | 19.555713x |
+
+Candidate samples are 0.911029970, 0.842020253, 0.916970152, 0.902285501,
+and 0.915236621 seconds. Pinned samples are 17.812721004, 18.053951260,
+17.861679489, 17.804180652, and 17.815840889 seconds. Compared with B0050's
+1.413364609-second candidate median, B0052 is 1.551392x faster and removes
+35.541759% of candidate wall. Every artifact is 144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The threshold is positive: UserData value 1 occurs in 2,003,758 input rows and
+3,970,706 exact output rows, so equality is not a no-op false positive.
+
+The stats-enabled proof capture reports 0.802835564 seconds before stats:
+0.169932975 seconds validation/placement/preflight, 0.580441540 rewritten
+manager execution, 0.050543367 canonical publication, and 0.001917682 other
+control. Manager wall splits into 0.008537818 graph/prepare, 0.045625654 sparse
+reader/table materialization, 0.526276268 resident wrapper/index/filter, and
+0.000001800 post-spill control. The wrapper contains 0.120758605 index
+configuration, 0.002581176 index-build call wall, 0.276098990 broad
+query/projection, 0.052368779 adjacent assignment bridge, and 0.074468718
+unattributed wall. One incomplete row is repaired on device in 0.075116672
+seconds; exact host repair remains zero. The 0.139371638-second status-transfer
+call includes queued work and is not interpreted as transfer cost without a
+device timeline.
+
+Retained reports:
+
+- `build/benchmarks/b0052-direct-las-source.json`, SHA-256
+  `e72a6038e45a846faedc6f126286c1c6156d862eac907a16be6a193418e31d32`;
+- `build/benchmarks/b0052-direct-las-source-stats.json`, SHA-256
+  `4b5472ba821200b66c40d84a7dbd540de34d6df40d2a7f5251766b05e77c38f0`.
+
+Validation: Host Debug and CUDA Release builds and focused process/physical
+tests pass. Memcheck, initcheck, synccheck, and racecheck report zero
+errors/hazards over exact expansion and source hydration. The hash-pinned
+21.97M physical resident-v2 differential/lifecycle gate passes in 232.49
+seconds. Explicit disable retains the byte-exact old source, and require plus
+disable fails closed.
+
+Decision: the source is automatically selected only inside the already
+qualified NND/default-LAS envelope. Functional support, GPU-native coverage,
+performance qualification, and automatic selection remain independent; no
+new stage is counted. B0053 profiles the final selected path before choosing
+between query, validation/preflight, or index-configuration work. Stage ports
+remain paused.

@@ -1296,6 +1296,19 @@ comparison with B0050 before automatic selection changes. Functional support,
 GPU-native coverage, performance qualification, and automatic selection stay
 independent throughout this gate.
 
+B0052 satisfies that gate only for the existing exact default-LAS
+`nndistance(k=10) -> UserData assign -> default LAS` envelope. Unit coverage
+proves all mapped coordinates match the host decoder even when PointView XYZ
+is deliberately wrong. Process coverage proves require-plus-disable fails
+closed, the ordinary source-disabled path remains byte-exact, and a threshold-
+positive fixture changes UserData before the full artifact is compared with
+the pinned oracle. The clean benchmark must require automatic resident output,
+bounded NND device repair, and direct LAS source use; the retained report must
+record a clean commit and identical status, diagnostics, and artifact bytes.
+Memcheck, initcheck, racecheck, and synccheck cover coordinate expansion plus
+source hydration. The hash-pinned 21.97M v2 gate repeats automatic, direct,
+disabled-source, lifecycle, and exact-output coverage before promotion.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

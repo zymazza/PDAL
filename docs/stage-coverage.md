@@ -494,9 +494,13 @@ evidence in this order:
    automatic median from 3.390 to 1.413 seconds. B0051's disposable exact 4M
    probe hydrates mapped LAS into resident binary64 XYZ at a 0.00840-second
    median, plus 0.09870 seconds for fresh allocation, versus the measured
-   0.58237-second reader/table-plus-upload ceiling. B0052 now integrates that
-   source only into the already-qualified endpoint and must prove complete
-   process value before any selection change;
+   0.58237-second reader/table-plus-upload ceiling. B0052 integrates that
+   source only into the already-qualified endpoint and measures a clean exact
+   automatic median of 0.91103 seconds versus 17.81584 seconds pinned PDAL
+   (19.555713x), 35.54% below B0050 candidate wall. The source is therefore
+   selected automatically inside the existing envelope; this improves its
+   performance qualification without adding functional or GPU-native stage
+   coverage;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

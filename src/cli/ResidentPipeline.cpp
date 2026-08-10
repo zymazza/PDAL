@@ -1572,7 +1572,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 nullptr;
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
-                (requireDirectResidentLasSource ||
+                (automaticAdmission || requireDirectResidentLasSource ||
                  std::getenv(
                      "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE") !=
                      nullptr);

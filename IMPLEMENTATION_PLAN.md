@@ -203,14 +203,27 @@ separately. Every decoded value matched the host coordinate decoder. This is a
 directional prototype, not an end-to-end claim, but it clears the
 0.582367542-second reader/table-plus-upload ceiling with substantial margin.
 
-The single next smallest task is B0052: implement the bounded reusable direct
-LAS resident source only for the already-qualified default-LAS NND endpoint.
-Retain the mapped source bytes for exact overlay publication, reuse existing
-LAS validation/transpose and planner-owned columns, and preserve unchanged PDAL
-fallback before side effects. Add positive direct-source proof plus fallback
-tests, then run an alternating complete-process byte differential against
-B0050. Do not widen the endpoint, introduce a second LAS parser, resume stage
-ports, or change automatic selection unless that complete benchmark wins.
+B0052 is complete at `8c8ccb523`. The bounded source reuses the established LAS
+mapping, validation, coordinate transpose, planner-owned resident batch/index,
+and exact output overlay; its internal execution reader adds no public reader
+or stage-coverage envelope.
+Five clean proof-gated automatic-path samples measure 0.911029970 seconds
+versus 17.815840889 seconds pinned PDAL, or 19.555713x, with identical output.
+This removes 35.541759% of B0050 candidate wall. The unchanged PointView path
+remains the exact fallback, all four focused CUDA sanitizers are clean, and the
+hash-pinned 21.97M physical v2 gate passes in 232.49 seconds. The existing
+default-LAS NND envelope therefore selects the direct source automatically;
+functional support, GPU-native coverage, performance qualification, and
+automatic selection remain scoped independently and no new stage is counted.
+
+The single next smallest task is B0053: profile the final selected 4M endpoint
+and resolve the new 0.276098990-second broad query/projection interval into
+actual queued kernel work versus synchronization. The same capture measures
+0.169932975 seconds validation/placement/preflight and 0.120758605 seconds
+index configuration, so do not assume the query is the best fix. Prototype
+only the largest reusable subphase with at least a roughly 0.09-second
+complete-pipeline ceiling; retain exact fallback, planner-owned index/data,
+the bounded automatic envelope, and the pause on new stage ports.
 
 ## Execution status — 2026-08-09
 

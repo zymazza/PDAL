@@ -471,12 +471,22 @@ LAS coordinates into resident binary64 columns at a 0.00840182-second median;
 fresh allocator/device allocation is another 0.0986952 seconds. All 12,000,000
 values match the host decoder. This is not an end-to-end performance claim.
 
-The single next task is B0052: integrate the reusable direct LAS source only
-for the already-qualified default-LAS NND endpoint, retain mapped bytes for
-exact output overlay, and prove the positive source and fallback boundaries.
-Then compare the complete automatic pipeline against B0050 with identical
-bytes. Do not build another parser, widen the envelope, start a calibration
-ladder, or resume stage ports first.
+B0052 is complete at `8c8ccb523`. The direct mapped-LAS source is bounded to
+the already-qualified default-LAS NND endpoint and reuses the existing parser,
+coordinate transpose, planner-owned batch/index, sparse compatibility table,
+and canonical output overlay. Clean exact automatic samples measure
+0.911029970 seconds versus 17.815840889 seconds pinned PDAL (19.555713x), a
+35.541759% candidate-wall reduction from B0050. All four focused CUDA
+sanitizers are clean and the 21.97M v2 gate passes in 232.49 seconds. The
+source is now automatically selected only inside that existing envelope;
+disable and unsupported inputs retain the unchanged PointView/PDAL paths.
+
+The single next task is B0053: profile the final selected 4M endpoint and
+separate queued CUDA work from the 0.276098990-second broad query/projection
+call. Compare its actionable ceiling with the measured 0.169932975-second
+validation/preflight and 0.120758605-second index configuration phases before
+prototyping one reusable fix. Do not widen the envelope, start a calibration
+ladder, resume stage ports, or infer a kernel bottleneck from host call wall.
 
 ## Rules that bite
 
@@ -629,8 +639,10 @@ dominates. D0101/B0038 then names exact LOF host repair as the resident
 limiter, and D0102/B0039 proves that the current device tie order cannot replace
 pinned KD3 repair. B0040 through B0050 qualify the automatic resident NND
 endpoint and remove its exceptional host-repair cliff. B0051 has now cleared
-the cheap direct-LAS hydration gate; execute the bounded B0052 production
-integration and proceed only if complete-process wall improves.
+the cheap direct-LAS hydration gate, and B0052's bounded production source
+reduces exact complete-process wall another 35.54%. B0053 now profiles the
+final selected endpoint and compares query, validation/preflight, and index
+configuration ceilings before one reusable prototype.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
