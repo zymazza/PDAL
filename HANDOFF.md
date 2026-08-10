@@ -466,13 +466,17 @@ resident-coordinate repair in 0.077210784 seconds, zero host repair, a
 0.492926525-second reader/table phase, and a 0.554462427-second complete
 resident wrapper.
 
-The single next task is B0051: cheaply prototype a reusable direct-LAS source
-for this qualified resident endpoint. The explicit hypothesis is that mapping
-the canonical LAS image directly into planner-owned coordinate columns while
-retaining its bytes for the output overlay can avoid reader/table
-materialization and part of upload packing. Time a bounded 4M prefix before a
-production design; do not build another LAS parser, widen the envelope, start
-a calibration ladder, or resume stage ports first.
+B0051 clears its cheap gate: the disposable exact 4M probe hydrates all mapped
+LAS coordinates into resident binary64 columns at a 0.00840182-second median;
+fresh allocator/device allocation is another 0.0986952 seconds. All 12,000,000
+values match the host decoder. This is not an end-to-end performance claim.
+
+The single next task is B0052: integrate the reusable direct LAS source only
+for the already-qualified default-LAS NND endpoint, retain mapped bytes for
+exact output overlay, and prove the positive source and fallback boundaries.
+Then compare the complete automatic pipeline against B0050 with identical
+bytes. Do not build another parser, widen the envelope, start a calibration
+ladder, or resume stage ports first.
 
 ## Rules that bite
 
@@ -623,8 +627,10 @@ required explicit result. D0100/B0037 rejected the first cross-kind terrain
 sharing hypothesis because its sparse masked HAG traversal, not its boundary,
 dominates. D0101/B0038 then names exact LOF host repair as the resident
 limiter, and D0102/B0039 proves that the current device tie order cannot replace
-pinned KD3 repair. Run the bounded B0040 direct resident LAS endpoint prototype
-next; preserve host repair and proceed only if complete-process wall improves.
+pinned KD3 repair. B0040 through B0050 qualify the automatic resident NND
+endpoint and remove its exceptional host-repair cliff. B0051 has now cleared
+the cheap direct-LAS hydration gate; execute the bounded B0052 production
+integration and proceed only if complete-process wall improves.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

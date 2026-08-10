@@ -5562,3 +5562,33 @@ their historical text.
   stage or option envelope. B0051 next cheaply tests a reusable direct-LAS
   resident-source hypothesis against the now-dominant reader/table plus upload
   cost before any production design or stage port.
+
+## D0114 — Advance direct LAS resident hydration past the cheap prototype gate
+
+- Date: 2026-08-10
+- Status: accepted as a prototype-direction decision only; there is no new
+  public envelope, performance claim, or automatic-selection change.
+- Measured hypothesis: B0050 leaves 0.492926525 seconds in PDAL
+  reader/row-table materialization and 0.089441017 seconds in resident XYZ
+  upload packing. A disposable probe mapped the established 4,000,000-point,
+  144,000,000-record-byte LAS image, reused the existing LAS coordinate
+  transpose, expanded its three int32 columns to exact binary64 resident
+  coordinates, and copied no data back on the timed path.
+- Result: after one warmup, five complete map-image-to-device-column
+  hydrations were 0.00782511, 0.00798922, 0.00840182, 0.00861958, and
+  0.00876669 seconds; median was 0.00840182 seconds. File mapping plus LAS
+  validation was 0.000028979 seconds. Fresh device allocator construction and
+  all temporary/column allocations took 0.0986952 seconds separately. A
+  post-timing comparison proved all 12,000,000 decoded coordinate values equal
+  to the host `CoordinateEncoding::decode` result.
+- Interpretation: the prototype is not a complete-process benchmark and does
+  not imply that B0050's 1.413364609-second median will fall by the full
+  0.582367542-second ceiling. It does establish ample directional margin even
+  when the one-time allocation cost is charged. The production design must
+  retain mapped source bytes for exact output overlay and preserve the
+  unchanged PDAL fallback before any input or output side effect.
+- Decision: advance one bounded production slice for the already-qualified
+  default-LAS resident NND endpoint. Reuse the existing mmap, LAS validation,
+  transpose, planner-owned columns, and output overlay; do not introduce a
+  second parser, widen reader/stage coverage, resume ports, or alter automatic
+  selection until a full alternating byte-exact benchmark proves value.

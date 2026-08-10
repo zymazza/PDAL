@@ -3533,3 +3533,46 @@ mode, public `k=1..15`, and at most 16 incomplete rows inside the already
 qualified NND endpoint; every other repair stays on upstream KD3. B0051 next
 cheaply prototypes a reusable direct-LAS resident source against the measured
 0.493-second reader/table plus upload surface. No stage port resumes.
+
+## B0051 — Direct LAS resident-hydration viability probe
+
+- Recorded: 2026-08-10.
+- Source state: clean `33e3b53be22b87a274bdd08456d901641d382b61` before
+  the disposable probe; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. The probe was removed after
+  measurement and did not enter the product tree.
+- Machine/build/input: AMD Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release
+  exact build, and the established 4,000,000-point LAS 1.4 format-7 prefix.
+  Its file is 144,000,375 bytes, its point records occupy 144,000,000 bytes,
+  and its SHA-256 is
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: can a reusable source hydrate the planner-owned binary64 XYZ
+  columns directly from mapped LAS with enough margin to justify production
+  integration? B0050 measures a 0.492926525-second reader/table phase plus
+  0.089441017 seconds of XYZ upload packing, a 0.582367542-second ceiling.
+- Protocol: map and validate the LAS with the existing `FileView`; copy its
+  interleaved records to device; reuse `decodeCoordinatesAsync` for the three
+  int32 coordinate columns; expand each coordinate with separate
+  round-to-nearest multiply and add into device binary64 columns. Run one
+  warmup and five timed hydrations. Allocation and validation are timed
+  separately. After timing, copy all columns back and compare all 12,000,000
+  values with the host coordinate decoder.
+
+| Prototype component | Seconds |
+| --- | ---: |
+| File map plus LAS validation | 0.000028979 |
+| Fresh allocator plus all device allocations | 0.0986952 |
+| Hydration sample 1 | 0.00782511 |
+| Hydration sample 2 | 0.00798922 |
+| Hydration sample 3 | 0.00840182 |
+| Hydration sample 4 | 0.00861958 |
+| Hydration sample 5 | 0.00876669 |
+| Hydration median | 0.00840182 |
+
+The timed result is a cheap direction test, not an end-to-end speed claim.
+All decoded coordinates match the exact host values. Even charging fresh
+allocation gives 0.10709702 seconds, leaving substantial margin below the
+measured 0.582367542-second ceiling. Advance a bounded production source for
+the already-qualified endpoint, then require the usual alternating pinned-PDAL
+complete pipeline and byte comparison before changing selection or publishing
+performance. No new stage port, calibration ladder, or coverage claim follows.

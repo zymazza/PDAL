@@ -1282,6 +1282,20 @@ compare the full artifact byte-for-byte. Memcheck, initcheck, racecheck, and
 synccheck cover the bounded positive and fallback matrices; the 21.97M v2 gate
 repeats the full lifecycle and exact artifact comparison.
 
+B0051 is a disposable viability measurement, not a new test or performance
+qualification. Its 4M probe must map and validate the established LAS through
+the existing parser, reuse the existing device coordinate transpose, expand
+with the pinned separate multiply/add order, and compare every decoded
+binary64 coordinate with the host decoder after timing. Allocation, mapping,
+and the five post-warmup hydration samples are reported separately. B0052 may
+retain production code only inside the already-qualified default-LAS NND
+envelope. It needs a positive proof that the direct source supplied the
+planner-owned columns, negative/fallback tests before any side effect, the
+existing full-artifact differential, and an alternating complete-process
+comparison with B0050 before automatic selection changes. Functional support,
+GPU-native coverage, performance qualification, and automatic selection stay
+independent throughout this gate.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

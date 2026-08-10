@@ -491,9 +491,12 @@ evidence in this order:
    host repair behind that aggregate, rejects pageable-status work, and rejects
    a slower full Morton-BVH substitution. B0050 replaces that exceptional
    repair with a bounded exact resident-coordinate scan and improves the clean
-   automatic median from 3.390 to 1.413 seconds. B0051 next tests the explicit
-   hypothesis that a reusable direct-LAS resident source can avoid the now
-   largest 0.493-second reader/table phase and part of upload packing;
+   automatic median from 3.390 to 1.413 seconds. B0051's disposable exact 4M
+   probe hydrates mapped LAS into resident binary64 XYZ at a 0.00840-second
+   median, plus 0.09870 seconds for fresh allocation, versus the measured
+   0.58237-second reader/table-plus-upload ceiling. B0052 now integrates that
+   source only into the already-qualified endpoint and must prove complete
+   process value before any selection change;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

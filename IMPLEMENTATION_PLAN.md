@@ -195,16 +195,22 @@ pinned PDAL, or 12.601126x, with the established output bytes. This is a
 2.398772x candidate-wall improvement over B0045's 3.390338813-second automatic
 median. The 21.97M physical v2 gate and all four focused CUDA sanitizers pass.
 
-The single next smallest task is B0051: cheaply prototype a reusable direct-LAS
-source for the already-qualified resident endpoint. **Hypothesis:** hydrating
-planner-owned coordinate columns from the mapped LAS image while retaining the
-original bytes for the exact output overlay can remove the now-dominant
-0.492926525-second reader/row-table materialization and part of the
-0.089441017-second upload packing. Start with a bounded 4M prefix timing and
-reuse the existing native LAS mapping/transpose machinery. Proceed only if the
-complete pipeline materially beats B0050; do not build a second LAS parser,
-widen the endpoint envelope, resume stage ports, or spend a calibration ladder
-on the hypothesis first.
+B0051 is complete. A disposable exact 4M probe mapped and validated the LAS,
+reused the existing coordinate transpose, expanded all 12,000,000 coordinate
+values into resident binary64 columns, and measured a 0.00840182-second median
+after one warmup. Fresh allocator plus device allocation cost 0.0986952 seconds
+separately. Every decoded value matched the host coordinate decoder. This is a
+directional prototype, not an end-to-end claim, but it clears the
+0.582367542-second reader/table-plus-upload ceiling with substantial margin.
+
+The single next smallest task is B0052: implement the bounded reusable direct
+LAS resident source only for the already-qualified default-LAS NND endpoint.
+Retain the mapped source bytes for exact overlay publication, reuse existing
+LAS validation/transpose and planner-owned columns, and preserve unchanged PDAL
+fallback before side effects. Add positive direct-source proof plus fallback
+tests, then run an alternating complete-process byte differential against
+B0050. Do not widen the endpoint, introduce a second LAS parser, resume stage
+ports, or change automatic selection unless that complete benchmark wins.
 
 ## Execution status — 2026-08-09
 
