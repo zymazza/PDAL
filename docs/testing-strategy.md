@@ -1169,6 +1169,26 @@ stats-only phase attribution before any optimization is proposed, because the
 retained device profile places only 138.57 milliseconds in the dominant
 kernel.
 
+B0046 adds one additive `execution.pipeline_phase_seconds` object only when a
+resident command writes stats. Its five non-overlapping fields cover command
+work before stats, validation/placement/preflight, rewritten manager execution,
+canonical LAS publication, and residual control. The host process test requires
+nonnegative fields, positive validation and manager time, zero direct
+publication on an ordinary host pipeline, and an exactly reconciling
+partition. The physical direct-resident gate requires positive publication as
+well. CUDA Release and Host Debug focused process tests pass.
+
+The clean 4M nndistance and LOF captures must use the standard frozen epoch and
+compare complete output bytes to pinned PDAL. Their established exact hashes
+remain
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`
+and `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`.
+Manager execution contains 92.90% and 93.79% of internal wall, while
+publication is only 51–52 milliseconds. B0047 must split reader/row-table
+work from resident wrapper/index work before any optimization. A stage/kernel
+change, wider selection envelope, or new port cannot be justified by the
+B0046 aggregate.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

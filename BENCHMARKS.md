@@ -3207,3 +3207,64 @@ input/output, device/profile, runtime placement, and preflight acceptance.
 Canonical LAS publication remains host work. D0108 records the boundary and
 B0046 owns stats-only attribution of the remaining host wall before any
 optimization proposal.
+
+## B0046 — Resident endpoint host-phase attribution
+
+- Recorded: 2026-08-10.
+- Source state: clean `455bced46a470da25fb3fe5cf2e792a091c04253`;
+  pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release exact
+  build, and the hash-pinned 4,000,000-point ALS prefix used by B0041–B0045.
+  Input SHA-256 is
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: does the remaining direct-endpoint wall belong to reusable
+  validation/manager work or the canonical LAS publisher? This is attribution
+  of already-qualified paths, not a new speed claim.
+- Protocol: one stats-enabled required-direct candidate per exact B0045
+  nndistance and B0043 LOF shape, followed by the corresponding pinned-PDAL
+  oracle. Both use the frozen-time library at epoch 1,700,000,000 and compare
+  complete LAS bytes. The new clock is additive and active only with
+  `--stats`; stats emission itself is outside `command_before_stats`.
+
+| Exact 4M endpoint | Before stats | Validation / placement / preflight | Rewritten manager | Canonical LAS publication | Other control |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `nndistance(k=10) -> assign` | 3.235190260 s | 0.168271752 s | 3.005455534 s | 0.051060884 s | 0.010402090 s |
+| `LOF(minpts=10) -> assign` | 3.735417920 s | 0.169039318 s | 3.503516383 s | 0.051880115 s | 0.010982104 s |
+
+The partitions reconcile exactly. Manager execution is 92.90% of nndistance
+and 93.79% of LOF internal wall; canonical publication is only 1.58% and 1.39%.
+The nndistance capture reports zero repairs and one matching planner-owned
+index build. Its upload pack/spill wait/spill publication phases are
+0.087175680/0.001006051/0.035047875 seconds. Subtracting those phases and
+B0044's retained 0.13857-second dominant kernel leaves 2.743655928 seconds in
+the combined reader, row-table, index-preparation, and resident-wrapper
+manager aggregate.
+
+LOF reports the same 12,716 ambiguous rows, one incomplete row, and 40,982
+repaired rows as B0038/B0041. Exact host repair takes 2.287512704 seconds;
+upload/spill phases take 0.130457485/0.009924283/0.080711092 seconds. The
+manager remainder after boundary and repair work is 0.994910819 seconds before
+subtracting the previously profiled device kernels. This confirms that LOF's
+dominant known cost is still exact repair while nndistance's manager remainder
+needs finer attribution.
+
+Both outputs are byte-identical to the pinned oracle. Nndistance SHA-256 is
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`;
+LOF SHA-256 is
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`.
+The retained stats reports are
+`build/benchmarks/b0046-nndistance-phase-stats.json` (SHA-256
+`2ac15019d4ee190491889cabbcda12f16d76e33652ee898585aa1f9ae0e50aaa`)
+and `build/benchmarks/b0046-lof-phase-stats.json` (SHA-256
+`def5cfbb7f14230cc4a8db7fe0768924690736705894bd3f7d9e965eea0b5d72`).
+
+Validation: CUDA Release and Host Debug compile; the focused resident process
+differential passes in both builds. The bounded physical 4M direct smoke
+observes positive validation, manager, and publication phases and exact output.
+The full fixture gate is not repeated because the change is stats-only and the
+same successful direct path is exercised here.
+
+Decision: reject canonical publication as the next optimization. B0047 must
+split reader/row-table materialization from resident wrapper/index work inside
+the manager aggregate before proposing a fix. Automatic selection and the
+four-category coverage audit are unchanged (D0109).

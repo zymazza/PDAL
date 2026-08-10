@@ -328,6 +328,14 @@ entry.
   exact at 3.390338813 seconds versus 17.726674770 seconds pinned PDAL, or
   5.228585x. Nndistance becomes the ninth automatically selected filter; no
   other option or B0044 shape is promoted.
+- **D0109 — B0046 localizes the remaining wall to manager execution.** Commit
+  `455bced46` adds stats-only command phases. Clean exact 4M nndistance spends
+  3.005455534 of 3.235190260 seconds in rewritten manager execution;
+  validation is 0.168271752 seconds and canonical publication only
+  0.051060884 seconds. After known boundary and device-kernel work,
+  2.743655928 seconds remains inside reader/table/index/wrapper execution.
+  LOF shows the same manager-level dominance, but its known exact host repair
+  accounts for 2.287512704 seconds. The writer is rejected as the next target.
 
 ## Active next task
 
@@ -380,12 +388,18 @@ B0045 is complete. Explicit-direct and option-free five-sample medians are
 seconds pinned PDAL (5.302170x and 5.228585x). Host fallback/options and the
 expanded full-fixture v2 gate are exact.
 
-The single next task is B0046: add stats-only phase attribution around
-validation/placement, rewritten manager execution, and canonical LAS
-publication, then capture exact 4M nndistance and LOF runs. Use it to name the
-reusable source of the remaining ~3.1 seconds before proposing an optimization.
-Do not optimize nndistance's 138.57 ms kernel, widen another automatic shape,
-or resume stage ports first.
+B0046 is complete. Clean exact 4M nndistance and LOF captures put 92.90% and
+93.79% of internal pre-stats wall inside rewritten manager execution.
+Canonical publication is only 51–52 milliseconds. LOF's aggregate contains
+2.287512704 seconds of already-required host repair; nndistance retains a
+2.743655928-second manager remainder after known boundary and kernel work.
+
+The single next task is B0047: split reader/row-table materialization from
+resident wrapper/index work within that manager aggregate, using additive
+stats-only timings or an equivalent bounded CPU profile. Repeat the exact 4M
+nndistance and LOF captures. Do not optimize until one reusable component has
+a material ceiling; do not revisit publication, widen automatic shapes, or
+resume stage ports first.
 
 ## Rules that bite
 

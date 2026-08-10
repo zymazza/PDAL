@@ -5314,3 +5314,52 @@ their historical text.
   nndistance and LOF runs. Proceed only if it identifies a reusable material
   component; do not optimize the 138.57-millisecond kernel or resume stage
   ports first.
+
+## D0109 — Localize resident endpoint wall before optimizing
+
+- Date: 2026-08-10
+- Status: accepted as a measurement decision; no optimization, selection, or
+  coverage envelope changes.
+- Context: B0044 measures only about 0.264 seconds in nndistance's dominant
+  kernel plus upload/spill phases, leaving roughly 3.10 seconds aggregated as
+  reader/control/index preparation and publication. That aggregate is too
+  broad to justify a fix.
+- Instrumentation: clean commit `455bced46` adds an additive stats-only
+  `pipeline_phase_seconds` partition. It measures command work before stats,
+  validation/placement/preflight, rewritten `PipelineManager` execution,
+  canonical direct-LAS publication, and residual control. The timer is active
+  only when `--stats` is requested and changes neither output nor placement.
+  Host Debug and CUDA Release focused process tests pass; a bounded physical
+  direct-resident smoke positively observes every applicable phase.
+- Nndistance evidence: the clean exact 4M capture at `455bced46` takes
+  3.235190260 seconds before stats. Rewritten manager execution is
+  3.005455534 seconds (92.90%), validation/placement/preflight is 0.168271752,
+  canonical publication is 0.051060884, and other control is 0.010402090
+  seconds. B0044's corresponding upload/spill phases total 0.123229606 seconds
+  in this capture and the retained NCU kernel is 0.13857 seconds. Subtracting
+  both leaves 2.743655928 seconds inside the combined reader, row-table,
+  planner-index, and resident-wrapper execution. The output is byte-identical
+  to pinned PDAL at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`;
+  stats SHA-256 is
+  `2ac15019d4ee190491889cabbcda12f16d76e33652ee898585aa1f9ae0e50aaa`.
+- LOF evidence: the matching clean exact capture takes 3.735417920 seconds
+  before stats, of which 3.503516383 seconds (93.79%) is manager execution.
+  Validation is 0.169039318, publication 0.051880115, and other control
+  0.010982104 seconds. Exact host repair is 2.287512704 seconds for 40,982
+  rows; upload/spill phases total 0.221092861 seconds. The post-boundary,
+  post-repair manager remainder is 0.994910819 seconds before subtracting the
+  previously profiled device work. Output SHA-256 is the pinned
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`;
+  stats SHA-256 is
+  `def5cfbb7f14230cc4a8db7fe0768924690736705894bd3f7d9e965eea0b5d72`.
+- Decision: reject canonical LAS publication as the next target; its 51–52
+  milliseconds is only 1.39–1.58% of measured internal wall. Retain exact LOF
+  host repair and the nndistance kernel unchanged. The only reusable material
+  unknown is inside rewritten manager execution, especially nndistance's
+  2.744-second remainder.
+- Next task: B0047 splits reader/row-table materialization from resident
+  wrapper/index work with non-overlapping stats-only timers, or an equivalent
+  bounded CPU profile if such a profiler becomes available. Repeat the same
+  exact 4M nndistance and LOF shapes, and proceed only if one shared component
+  has a material complete-pipeline ceiling. New stage ports remain paused.

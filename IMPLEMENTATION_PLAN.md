@@ -138,15 +138,25 @@ no-side-effect selector. Its host fallback/option matrix is exact, the expanded
 samples measure 3.390338813 seconds versus 17.726674770 seconds pinned PDAL,
 or 5.228585x. The public handoff adds no material penalty.
 
-The single next smallest task is B0046: attribute the remaining host-side wall
-inside the already-qualified direct resident path before changing it. Add
-stats-only phase accounting around validation/placement, rewritten manager
-execution (including reader and resident wrappers), and canonical LAS
-publication; capture exact 4M nndistance and LOF runs and reconcile those phases
-with B0041/B0044's existing upload/spill/kernel evidence. Proceed only on a
-reusable component with a material ceiling. Do not optimize the 138.57 ms
-nndistance kernel, widen another automatic shape, or resume stage ports before
-that attribution.
+B0046 is complete at `455bced46`. Its additive stats-only partition is exact
+on clean 4M nndistance and LOF direct runs. Nndistance spends 3.005455534 of
+3.235190260 seconds (92.90%) in rewritten manager execution, while validation,
+canonical publication, and other control take 0.168271752, 0.051060884, and
+0.010402090 seconds. After B0044's 0.123230 seconds of boundary work and
+138.57-millisecond dominant device kernel, 2.743655928 seconds remain inside
+the reader/table/index/resident-wrapper aggregate. LOF likewise spends
+3.503516383 of 3.735417920 seconds in the manager, but 2.287512704 seconds is
+the already-known exact host repair. Its publication is only 0.051880115
+seconds. Both outputs are byte-identical to pinned PDAL.
+
+The single next smallest task is B0047: split the reusable manager aggregate
+before proposing an optimization. Add stats-only, non-overlapping attribution
+for reader/row-table materialization and each resident wrapper, or use an
+equivalent bounded CPU profile if a suitable profiler is available; capture
+the same exact 4M nndistance and LOF shapes. Proceed only if one shared
+component has a material complete-pipeline ceiling. Canonical publication,
+the 138.57 ms nndistance kernel, wider automatic shapes, and new stage ports
+remain out of scope.
 
 ## Execution status — 2026-08-09
 
