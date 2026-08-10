@@ -512,7 +512,9 @@ evidence in this order:
    GPU-native coverage and automatic selection remain unchanged while the
    existing endpoint's performance qualification improves. B0056 rejects a
    further exact extrema-reuse prototype because its 0.834/0.825/0.844-second
-   process samples do not beat that qualified median;
+   process samples do not beat that qualified median. B0057 then attributes
+   0.058527 seconds to direct-source hydration and leaves coverage,
+   qualification, and selection unchanged;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

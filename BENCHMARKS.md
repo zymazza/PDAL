@@ -3837,3 +3837,41 @@ partitions the 0.083464418-second resident-wrapper residual around mapped-LAS
 coordinate hydration/setup before any transfer-elision design. Coverage,
 qualification, and automatic selection remain unchanged; stage ports remain
 paused.
+
+## B0057 — Direct-LAS hydration attribution
+
+- Recorded: 2026-08-10.
+- Source state: stats-only instrumentation commit `ff3a55044`; the qualified
+  B0055 implementation and selection envelope are unchanged.
+- Question: does direct-LAS coordinate hydration materially explain the
+  remaining 0.083464418-second resident-wrapper residual?
+- Protocol: add non-overlapping call-wall spans around resident product setup
+  and direct-LAS coordinate hydration, add them to the existing exact wrapper
+  partition, and capture one proof-gated 4M stats run without a new CUDA
+  synchronization.
+
+| Exact 4M resident wrapper | Seconds |
+| --- | ---: |
+| Resident product setup | 0.000147437 |
+| Direct-LAS coordinate hydration | 0.058526544 |
+| Index configuration | 0.054057473 |
+| Index build | 0.002781205 |
+| Neighborhood query/projection | 0.272104210 |
+| Adjacent assignment bridge | 0.051291968 |
+| Remaining unattributed | 0.023428953 |
+| Wrapper total | 0.462337790 |
+
+The complete pre-stats command is 0.737562116 seconds. The output remains
+144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The retained report is `build/benchmarks/b0057-hydration-stats.json`, 11,362
+bytes at SHA-256
+`9eb557a44fba21bb5eeb737b16b559ff7ce23445136a03d14823c73b77f215a0`.
+
+Host Debug and CUDA Release focused process tests pass; the hash-pinned 16M
+direct-resident process lane also passes. This is attribution, not a speedup
+claim. The 58.53-millisecond span combines allocation, mapped-record transfer,
+decode/expand submissions, XYZ mirror calls, and the final wait. B0058 must
+separate those costs before a lazy-host/device-summary prototype. Functional
+support, GPU-native coverage, performance qualification, and automatic
+selection are unchanged; stage ports remain paused.

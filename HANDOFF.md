@@ -508,10 +508,13 @@ to 0.026006785 seconds, but exact option-free samples of 0.834/0.825/0.844
 seconds do not improve materially on B0055's 0.821465859-second qualified
 median. The prototype is fully reverted and the qualified binaries rebuilt.
 
-The single next task is B0057: partition the remaining 0.083464418-second
-resident-wrapper residual around direct-LAS coordinate hydration and setup.
-The explicit hypothesis is that the 96-MiB device-to-host XYZ mirror/sync is
-the next transfer ceiling; test it before any lazy-host/device-summary
+B0057 is complete at `ff3a55044`. Direct-LAS coordinate hydration owns
+0.058526544 seconds, product setup 0.000147437 seconds, and the remaining
+wrapper residual falls from 0.083464418 to 0.023428953 seconds. Output and the
+qualified B0055 implementation are unchanged.
+
+The single next task is B0058: split hydration into allocation/materialization,
+transfer/kernel submission, and final wait before any lazy-host/device-summary
 prototype. Preserve exact host repair and do not trust LAS header bounds,
 widen the envelope, or resume stage ports.
 
@@ -673,7 +676,8 @@ validation/placement/preflight aggregate is CUDA/process startup rather than
 removable validation. B0055 removes the measured redundant kNN envelope scan
 and improves the exact automatic endpoint another 9.83%. B0056 rejects a
 smaller extrema-reuse scan because it does not improve complete wall. B0057
-now partitions direct-source hydration inside the remaining wrapper residual.
+finds 58.53 milliseconds in direct-source hydration; B0058 now separates its
+allocation, submission, and wait costs before a transfer-elision prototype.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

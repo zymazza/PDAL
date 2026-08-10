@@ -1345,13 +1345,20 @@ after material option-free complete-process improvement. Its 0.834/0.825/0.844
 second samples fail that gate, so the prototype is reverted without a
 certification lane.
 
-B0057 may add stats-only spans around direct-source coordinate hydration and
-resident setup without adding a CUDA synchronization. Any later lazy-host
-prototype must positively prove that device-derived configuration matches the
-complete record-derived envelope and that every host-repair branch materializes
-the exact original coordinates before PDAL KD3 use. LAS header bounds remain
-insufficient because the reader envelope does not validate them against point
-records.
+B0057 adds stats-only spans around direct-source coordinate hydration and
+resident setup without adding a CUDA synchronization. Both must fit inside the
+existing wrapper interval and reconcile with its profiled total; the direct
+source lane requires positive hydration while ordinary PointView-backed LOF
+requires zero. The exact 4M artifact and hash-pinned 16M direct process lane
+must pass unchanged.
+
+B0058 may nest allocation/materialization, transfer/kernel submission, and
+final-wait spans inside hydration, again without adding synchronization. Any
+later lazy-host prototype must positively prove that device-derived
+configuration matches the complete record-derived envelope and that every
+host-repair branch reads the exact original mapped coordinates before PDAL KD3
+use. LAS header bounds remain insufficient because the reader envelope does
+not validate them against point records.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

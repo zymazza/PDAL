@@ -5765,3 +5765,27 @@ their historical text.
   direct-LAS hydration and setup. Only a material measured transfer surface
   may justify a lazy-host/device-summary prototype; LAS header bounds remain
   untrusted and exact host repair remains mandatory.
+
+## D0120 — Localize the remaining wrapper residual to direct-source hydration
+
+- Date: 2026-08-10
+- Status: accepted measurement; compatibility, code selection, performance
+  qualification, and all coverage categories remain unchanged.
+- Evidence: stats-only commit `ff3a55044` adds no synchronization and splits
+  the direct resident wrapper's previously unattributed wall. On the exact 4M
+  B0055 endpoint, resident product setup takes 0.000147437 seconds and
+  direct-LAS coordinate hydration takes 0.058526544 seconds. The residual
+  falls from B0055's 0.083464418 to 0.023428953 seconds within a
+  0.462337790-second wrapper. Output remains 144,000,375 bytes at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- Interpretation: hydration is material, while creation of the empty resident
+  host/device products is not. The current span still combines pinned/device
+  column and temporary allocation, mapped-record H2D, decode/expand launch
+  calls, three XYZ D2H calls, and the existing final stream wait. B0053's tiny
+  non-query kernels are suggestive but do not attribute fresh allocation or
+  queued transfer wall, so lazy host hydration is not yet authorized.
+- Next gate: B0058 partitions hydration into allocation/materialization,
+  transfer/kernel submission, and final wait without a new synchronization.
+  Only a material transfer/wait result may justify a record-derived device
+  summary plus lazy host coordinates, and exact host repair must remain able to
+  read the original mapped points.

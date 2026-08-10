@@ -259,15 +259,22 @@ two-file prototype was fully reverted and the B0055 binaries rebuilt. No
 certification lane, performance claim, coverage change, or selection change
 follows.
 
-The single next smallest task is B0057: partition the remaining
-0.083464418-second resident-wrapper residual around direct-LAS coordinate
-hydration, allocation/setup, and result teardown using additive stats-only
-host spans. This tests the explicit hypothesis that the 96-MiB device-to-host
-XYZ mirror and synchronization—not the decode kernels—are now the next
-transfer ceiling. Prototype lazy host hydration/device-derived configuration
-only if that span is material and exact host repair can still reconstruct its
-coordinates before use. Do not remove fallback state, trust LAS header bounds,
-widen selection, or resume stage ports.
+B0057 is complete at `ff3a55044`. Additive stats-only spans reduce the fresh
+0.083464418-second wrapper residual to 0.023428953 seconds: direct-LAS
+coordinate hydration owns 0.058526544 seconds and resident product setup only
+0.000147437 seconds. The exact output and qualified implementation are
+unchanged. This confirms a material hydration surface, but does not yet
+distinguish fresh column/device allocation from H2D/decode/expand, the 96-MiB
+XYZ mirror calls, or their final synchronization.
+
+The single next smallest task is B0058: partition that measured
+0.058526544-second hydration interval into allocation/materialization,
+transfer/kernel submission, and final stream wait using nested stats-only host
+spans without adding synchronization. Prototype lazy host coordinates or a
+record-derived device summary only if the transfer/wait portion is material;
+otherwise retain the existing exact source. Exact host repair must still read
+the original mapped coordinates before KD3 use. Do not trust LAS header
+bounds, widen selection, or resume stage ports.
 
 ## Execution status — 2026-08-09
 
