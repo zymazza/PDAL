@@ -1268,11 +1268,29 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"total", detail.indexConfiguration},
             {"fits_within_index_configuration",
              indexProfiled <= detail.indexConfiguration + 1.0e-9}};
+        const double hydrationProfiled = detail.directLasHydrationAllocation +
+                                         detail.directLasHydrationSubmission +
+                                         detail.directLasHydrationWait;
+        execution["direct_las_hydration_breakdown_seconds"] = {
+            {"validation_and_allocation",
+             detail.directLasHydrationAllocation},
+            {"transfer_and_kernel_submission",
+             detail.directLasHydrationSubmission},
+            {"final_stream_wait", detail.directLasHydrationWait},
+            {"profiled_subphases_total", hydrationProfiled},
+            {"unattributed",
+             std::max(0.0, detail.directLasCoordinateHydration -
+                               hydrationProfiled)},
+            {"total", detail.directLasCoordinateHydration},
+            {"fits_within_direct_las_hydration",
+             hydrationProfiled <=
+                 detail.directLasCoordinateHydration + 1.0e-9}};
     }
     else
     {
         execution["resident_work_breakdown_seconds"] = Json(nullptr);
         execution["index_configuration_breakdown_seconds"] = Json(nullptr);
+        execution["direct_las_hydration_breakdown_seconds"] = Json(nullptr);
     }
 
     if (managerPhases)

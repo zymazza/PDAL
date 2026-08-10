@@ -308,6 +308,41 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
         assert resident_work["direct_las_coordinate_hydration"] == 0.0, (
             resident_work)
 
+    hydration = execution["direct_las_hydration_breakdown_seconds"]
+    assert hydration[
+        "fits_within_direct_las_hydration"] is True, hydration
+    for name in (
+            "validation_and_allocation",
+            "transfer_and_kernel_submission",
+            "final_stream_wait",
+            "profiled_subphases_total",
+            "unattributed",
+            "total"):
+        assert hydration[name] >= 0.0, hydration
+    hydration_profiled = sum(
+        hydration[name] for name in (
+            "validation_and_allocation",
+            "transfer_and_kernel_submission",
+            "final_stream_wait",
+        )
+    )
+    assert abs(
+        hydration["profiled_subphases_total"] - hydration_profiled) < 1e-9, (
+            hydration)
+    assert abs(
+        hydration["total"] -
+        resident_work["direct_las_coordinate_hydration"]) < 1e-9, (
+            hydration, resident_work)
+    assert abs(
+        hydration["total"] - hydration["profiled_subphases_total"] -
+        hydration["unattributed"]) < 1e-9, hydration
+    if expect_nndistance:
+        assert hydration["validation_and_allocation"] > 0.0, hydration
+        assert hydration["transfer_and_kernel_submission"] > 0.0, hydration
+        assert hydration["final_stream_wait"] > 0.0, hydration
+    else:
+        assert hydration["total"] == 0.0, hydration
+
     index_config = execution["index_configuration_breakdown_seconds"]
     assert index_config[
         "fits_within_index_configuration"] is True, index_config

@@ -76,6 +76,9 @@ struct ResidentManagerDetailSeconds
 {
     double residentProductSetup = 0.0;
     double directLasCoordinateHydration = 0.0;
+    double directLasHydrationAllocation = 0.0;
+    double directLasHydrationSubmission = 0.0;
+    double directLasHydrationWait = 0.0;
     double indexConfiguration = 0.0;
     double indexConfigSelection = 0.0;
     double indexEnvelopeValidation = 0.0;

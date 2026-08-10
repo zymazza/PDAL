@@ -795,6 +795,8 @@ struct ResidentNeighborhood
 bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
                                        const PointView& view)
 {
+    ResidentManagerDetailTimer allocationTimer(
+        &ResidentManagerDetailSeconds::directLasHydrationAllocation);
     if (ActiveLasSource.empty())
         return false;
     const pdg::las::FileView input(ActiveLasSource);
@@ -835,6 +837,9 @@ bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
     const cudaStream_t stream = static_cast<cudaStream_t>(
         resident.device->nativeStreamHandle());
     const std::byte* records = mapped.data() + header.pointDataOffset;
+    allocationTimer.finish();
+    ResidentManagerDetailTimer submissionTimer(
+        &ResidentManagerDetailSeconds::directLasHydrationSubmission);
     PDG_CUDA_CHECK(cudaMemcpyAsync(deviceRecords->data(), records, recordBytes,
                                    cudaMemcpyHostToDevice, stream));
     observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident.region,
@@ -862,7 +867,12 @@ bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
                         resident.region,
                         resident.pointCount * sizeof(double));
     }
-    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    submissionTimer.finish();
+    {
+        ResidentManagerDetailTimer waitTimer(
+            &ResidentManagerDetailSeconds::directLasHydrationWait);
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
     if (ActiveLasSourceUsed)
         *ActiveLasSourceUsed = true;
     return true;
