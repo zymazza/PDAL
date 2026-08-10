@@ -16,6 +16,7 @@
 #include <pdg/stages/Ordinal.hpp>
 #include <pdg/stages/Partition.hpp>
 #include <pdg/stages/Robust.hpp>
+#include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Summary.hpp>
 #include <pdg/stages/Transformation.hpp>
 
@@ -198,9 +199,10 @@ using StagePayload = std::variant<
     MergeProgram, DividerProgram, SplitterProgram, ColorinterpProgram,
     StatsProgram, InfoProgram, ExpressionStatsProgram, OutlierProgram,
     RadialDensityProgram, RadiusAssignProgram, NnDistanceProgram, LofProgram,
-    LabelDuplicatesProgram, NormalProgram, ApproximateCoplanarProgram,
-    EigenvaluesProgram, CovarianceFeaturesProgram, EstimateRankProgram,
-    OptimalNeighborhoodProgram, NeighborClassifierProgram, FallbackStagePlan>;
+    LabelDuplicatesProgram, SmrfProgram, NormalProgram,
+    ApproximateCoplanarProgram, EigenvaluesProgram, CovarianceFeaturesProgram,
+    EstimateRankProgram, OptimalNeighborhoodProgram, NeighborClassifierProgram,
+    FallbackStagePlan>;
 
 struct PlannedStage
 {

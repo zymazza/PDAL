@@ -38,6 +38,7 @@ set(PDG_CORE_SOURCES
     stages/Partition.cpp
     stages/Range.cpp
     stages/Robust.cpp
+    stages/Smrf.cpp
     stages/Summary.cpp
     stages/Transformation.cpp)
 
@@ -63,6 +64,7 @@ if (PDG_ENABLE_CUDA)
         stages/OrdinalKernels.cu
         stages/PartitionKernels.cu
         stages/RobustKernels.cu
+        stages/SmrfKernels.cu
         stages/SummaryKernels.cu
         stages/TransformationKernels.cu)
 else()
@@ -84,6 +86,7 @@ else()
         stages/OrdinalCudaStub.cpp
         stages/PartitionCudaStub.cpp
         stages/RobustCudaStub.cpp
+        stages/SmrfCudaStub.cpp
         stages/SummaryCudaStub.cpp
         stages/TransformationCudaStub.cpp)
 endif()
@@ -186,6 +189,7 @@ add_executable(pdg_engine
     pdal/PdgResidentContext.cpp
     pdal/PdgReturnsFilter.cpp
     pdal/PdgRobustFilter.cpp
+    pdal/PdgSmrfFilter.cpp
     pdal/PdgStatsFilter.cpp
     pdal/PdgExpressionStatsFilter.cpp
     ${PROJECT_SOURCE_DIR}/filters/private/DimRange.cpp

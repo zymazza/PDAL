@@ -1,6 +1,7 @@
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/stages/Histogram.hpp>
+#include <pdg/stages/Smrf.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -893,6 +894,88 @@ bool eligibleLabelDuplicatesStage(const Json& stage)
     return dimensions == stage.end() || stringOrStringArray(*dimensions);
 }
 
+bool eligibleSmrfStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "cell", "slope", "scalar", "threshold",
+                             "cut", "returns", "window", "ground_class",
+                             "other_class", "only_ground"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.smrf")
+        return false;
+
+    const auto finiteOption = [&](const char* name, double fallback)
+    {
+        if (!stage.contains(name))
+            return fallback;
+        if (!stage.at(name).is_number())
+            return std::numeric_limits<double>::quiet_NaN();
+        return stage.at(name).get<double>();
+    };
+    const double cell = finiteOption("cell", 1.0);
+    const double slope = finiteOption("slope", 0.15);
+    const double scalar = finiteOption("scalar", 1.25);
+    const double threshold = finiteOption("threshold", 0.5);
+    const double cut = finiteOption("cut", 0.0);
+    const double window = finiteOption("window", 18.0 * cell);
+    if (!std::isfinite(cell) || cell <= 0.0 || !std::isfinite(slope) ||
+        !std::isfinite(scalar) || !std::isfinite(threshold) ||
+        !std::isfinite(cut) || cut < 0.0 || !std::isfinite(window) ||
+        window < 0.0 ||
+        std::ceil(window / cell) > SmrfExactDeviceMaximumMorphologyRadius ||
+        (cut > 0.0 &&
+         2.0 * std::ceil(cut / cell) > SmrfExactDeviceMaximumMorphologyRadius))
+        return false;
+
+    const auto validClass = [&](const char* name)
+    {
+        return !stage.contains(name) ||
+               (isUnsignedInteger(stage.at(name)) &&
+                stage.at(name).get<std::uint64_t>() <= 255U);
+    };
+    if (!validClass("ground_class") || !validClass("other_class") ||
+        (stage.contains("only_ground") &&
+         !stage.at("only_ground").is_boolean()))
+        return false;
+    const std::uint64_t ground =
+        stage.contains("ground_class")
+            ? stage.at("ground_class").get<std::uint64_t>()
+            : 2U;
+    const std::uint64_t other =
+        stage.contains("other_class")
+            ? stage.at("other_class").get<std::uint64_t>()
+            : 1U;
+    const bool onlyGround =
+        stage.contains("only_ground") && stage.at("only_ground").get<bool>();
+    if (ground == other && !onlyGround)
+        return false;
+
+    const auto returns = stage.find("returns");
+    if (returns == stage.end())
+        return true;
+    const auto validReturn = [](const Json& value)
+    {
+        if (!value.is_string())
+            return false;
+        std::string text = value.get<std::string>();
+        text.erase(text.begin(),
+                   std::find_if(text.begin(), text.end(), [](unsigned char c)
+                                { return !std::isspace(c); }));
+        text.erase(std::find_if(text.rbegin(), text.rend(), [](unsigned char c)
+                                { return !std::isspace(c); })
+                       .base(),
+                   text.end());
+        return text == "first" || text == "intermediate" || text == "last" ||
+               text == "only";
+    };
+    if (returns->is_string())
+        return validReturn(*returns);
+    return returns->is_array() &&
+           std::all_of(returns->begin(), returns->end(), validReturn);
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -1228,6 +1311,19 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.replacementRegions;
             ++result.fusedStages;
             ++index;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleSmrfStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridSmrfStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            automaticInputCardinalityKnown = false;
             continue;
         }
 

@@ -812,6 +812,15 @@ are recorded with raw benchmark and accuracy artifacts.
 - Test tiles alone and mosaicked, with boundary-heavy halo/seam cases and exact
   raster metadata/block-layout checks.
 
+Progress: D0083/B0021 deliver the first bounded exact SMRF vertical slice:
+host/CUDA primitive, descriptor/compiler contract, conservative hybrid
+fallback, standalone planner-selected region, deterministic process matrix,
+physical sanitizer evidence, benchmark pipeline, and a negative standalone
+placement gate. The current device canvas is limited to 4,096 cells and radius
+64, has no automatic model or composable grid bridge, and is not tiled. It does
+not close the SMRF catalog item or any P3 exit; scalable planner-owned grid
+storage, halo/seam and mosaic proof, PMF/CSF, and the rest of this phase remain.
+
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.
 

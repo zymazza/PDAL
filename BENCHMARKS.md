@@ -1410,3 +1410,49 @@ Raw reports and SHA-256 values:
   `0a589c6cb0cffe7bb2c4c3117053ec04d15c46099388b64c53d74f56d74f96d2`;
 - `build/benchmarks/label-duplicates-hybrid-22m.json`:
   `c4ae9dc94351163a8db19b76247be5607e8a4ce59d661239b4db620f94241495`.
+
+## B0021 — Bounded exact SMRF has a negative standalone CUDA gate
+
+- Date: 2026-08-09 (report timestamp 2026-08-10 UTC)
+- Source state: `p3-smrf-resident`, parent
+  `9dddceff0a3366efb480fd66d4b98a94e534fdfc`; the report records dirty
+  working-tree digest
+  `6e0c98122b35533831f2cd6d86c807aa8dc09ebf0f1f518ca55ad353b81bdcc7`.
+  Pinned upstream is `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Pipeline: `readers.las -> filters.smrf(cell=25) ->
+  writers.las(extra_dims=all)` from `bench/pipelines/smrf.json`. The
+  1,000,000-point format-7 input has SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  return selection produces a 240-cell global raster inside D0083's bounded
+  exact envelope.
+- Protocol: one warmup plus three measured samples per executable, alternating
+  pinned-PDAL/candidate order, frozen time, warm filesystem cache, required
+  `hybrid-cuda` execution, and exact artifact/status/stdout/stderr comparison
+  for every sample.
+- Classification: negative standalone placement gate. It qualifies the forced
+  exact implementation but does not support an automatic selector or a
+  performance claim.
+
+| Points | Pinned PDAL median (min-max) | Forced CUDA median (min-max) | PDG/PDAL | Output SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 1,000,000 | 0.313243 s (0.308598-0.316329) | 0.523012 s (0.521645-0.525181) | **0.599x** | `217e8ea8eaa8e0296a74ed0ce044f0a9e088956d316a76d4a1f9525f673223dd` |
+
+Nsight Compute report `build/profiles/smrf-1m.ncu-rep` has SHA-256
+`22c2c78cbca568e21237b0442ee438c25e4f2dc1e8a933ef817372603d021be7`.
+It records 191 single-block `morphKernel` launches at 2.16 microseconds average,
+0.43% average DRAM throughput, 0.08% average SM throughput, and 16.33% achieved
+occupancy. The point-parallel minimum-raster kernel takes 148.48 microseconds;
+the final classifier takes 36.26 microseconds at 77.37% SM throughput and
+85.35% achieved occupancy. The small exact canvas is therefore dominated by
+the serial launch chain and process/transfer boundary, not by the final
+point-parallel classifier. Kernel fusion, a scalable planner-owned grid, and
+resident composition are the appropriate future performance work; no
+placement model is added from this result.
+
+Raw report and SHA-256:
+
+- `build/benchmarks/smrf-hybrid-1m.json`:
+  `03b35796f2d61f2e4341456d3361e76e9447f5f771375231a62b1a4bfb418641`.

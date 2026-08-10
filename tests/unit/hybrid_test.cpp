@@ -330,6 +330,42 @@ TEST(HybridPipeline, GatesExactAdjacentDuplicateLabeling)
     }
 }
 
+TEST(HybridPipeline, GatesBoundedExactSmrfGridExecution)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.smrf","cell":1.0,"window":7.0,"cut":5.0,
+       "returns":[],"ground_class":9,"other_class":9,
+       "only_ground":true},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridSmrfStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridSmrfStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.smrf","returns":""}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","returns":"bogus"}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","window":65}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","where":"Z > 0"}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","ignore":"Classification[7:7]"}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","classbits":"synthetic"}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","dir":"."}, "out.las"])",
+        })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridSmrfStage), 0U)
+            << unsupported;
+    }
+}
+
 TEST(HybridPipeline, RewritesExactStatsWithoutChangingViewTopology)
 {
     const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(

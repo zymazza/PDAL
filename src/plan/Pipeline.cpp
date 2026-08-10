@@ -10,6 +10,7 @@
 #include <pdg/stages/Ordinal.hpp>
 #include <pdg/stages/Partition.hpp>
 #include <pdg/stages/Range.hpp>
+#include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Summary.hpp>
 
 #include <nlohmann/json.hpp>
@@ -1151,6 +1152,40 @@ compileLabelDuplicatesStage(const Json& node, DimensionRegistry& dimensions,
     const DimensionId duplicate(StandardDimension::Duplicate);
     appendUnique(descriptor.reads, duplicate);
     descriptor.writes = {duplicate};
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
+SmrfProgram compileSmrfStage(const Json& node, StageDescriptor& descriptor)
+{
+    SmrfProgram program;
+    program.cell = node.contains("cell") ? node.at("cell").get<double>() : 1.0;
+    program.slope =
+        node.contains("slope") ? node.at("slope").get<double>() : 0.15;
+    program.scalar =
+        node.contains("scalar") ? node.at("scalar").get<double>() : 1.25;
+    program.threshold =
+        node.contains("threshold") ? node.at("threshold").get<double>() : 0.5;
+    program.cut = node.contains("cut") ? node.at("cut").get<double>() : 0.0;
+    program.window = node.contains("window") ? node.at("window").get<double>()
+                                             : 18.0 * program.cell;
+    program.groundClass = node.contains("ground_class")
+                              ? node.at("ground_class").get<std::uint8_t>()
+                              : std::uint8_t(2);
+    program.otherClass = node.contains("other_class")
+                             ? node.at("other_class").get<std::uint8_t>()
+                             : std::uint8_t(1);
+    program.onlyGround = node.contains("only_ground")
+                             ? node.at("only_ground").get<bool>()
+                             : false;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification),
+                        DimensionId(StandardDimension::ReturnNumber),
+                        DimensionId(StandardDimension::NumberOfReturns)};
+    descriptor.writes = {DimensionId(StandardDimension::Classification)};
     descriptor.preservesOrder = true;
     declarePureStage(descriptor, true);
     return program;
@@ -2674,6 +2709,98 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.descriptor = StageDescriptor{};
                 stage.descriptor.type = type;
                 stage.descriptor.kind = StageKind::Global;
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.smrf")
+        {
+            stage.descriptor.kind = StageKind::Grid;
+            const auto validClass = [&](const char* name)
+            {
+                return !node.contains(name) ||
+                       (isUnsignedInteger(node.at(name)) &&
+                        node.at(name).get<std::uint64_t>() <= 255U);
+            };
+            const auto finiteNumber = [&](const char* name)
+            {
+                return !node.contains(name) ||
+                       (node.at(name).is_number() &&
+                        std::isfinite(node.at(name).get<double>()));
+            };
+            const auto validReturn = [](const Json& value)
+            {
+                if (!value.is_string())
+                    return false;
+                const std::string returnName = trim(value.get<std::string>());
+                return returnName == "first" || returnName == "intermediate" ||
+                       returnName == "last" || returnName == "only";
+            };
+            const auto validReturns = [&]
+            {
+                if (!node.contains("returns"))
+                    return true;
+                const Json& values = node.at("returns");
+                if (values.is_string())
+                    return validReturn(values);
+                return values.is_array() &&
+                       std::all_of(values.begin(), values.end(), validReturn);
+            };
+            const bool optionTypes =
+                finiteNumber("cell") && finiteNumber("slope") &&
+                finiteNumber("scalar") && finiteNumber("threshold") &&
+                finiteNumber("cut") && finiteNumber("window") &&
+                validClass("ground_class") && validClass("other_class") &&
+                (!node.contains("only_ground") ||
+                 node.at("only_ground").is_boolean()) &&
+                validReturns();
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "cell", "slope",
+                                      "scalar", "threshold", "cut", "returns",
+                                      "window", "ground_class", "other_class",
+                                      "only_ground"}) &&
+                optionTypes;
+            bool supportedEnvelope = supportedOptions;
+            if (supportedEnvelope)
+            {
+                const double cell =
+                    node.contains("cell") ? node.at("cell").get<double>() : 1.0;
+                const double cut =
+                    node.contains("cut") ? node.at("cut").get<double>() : 0.0;
+                const double window = node.contains("window")
+                                          ? node.at("window").get<double>()
+                                          : 18.0 * cell;
+                const std::uint64_t ground =
+                    node.contains("ground_class")
+                        ? node.at("ground_class").get<std::uint64_t>()
+                        : 2U;
+                const std::uint64_t other =
+                    node.contains("other_class")
+                        ? node.at("other_class").get<std::uint64_t>()
+                        : 1U;
+                const bool onlyGround = node.contains("only_ground") &&
+                                        node.at("only_ground").get<bool>();
+                const double objectRadius =
+                    cell > 0.0 ? std::ceil(window / cell)
+                               : std::numeric_limits<double>::infinity();
+                const double netRadius =
+                    cell > 0.0 && cut > 0.0 ? 2.0 * std::ceil(cut / cell) : 0.0;
+                supportedEnvelope =
+                    cell > 0.0 && cut >= 0.0 && window >= 0.0 &&
+                    objectRadius <= SmrfExactDeviceMaximumMorphologyRadius &&
+                    netRadius <= SmrfExactDeviceMaximumMorphologyRadius &&
+                    (ground != other || onlyGround);
+            }
+            if (supportedEnvelope)
+            {
+                stage.payload = compileSmrfStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
+                // Automatic placement remains fail-closed until a physical
+                // exactness/profile lane publishes a measured residual.
+                stage.native = true;
+            }
+            else
+            {
                 stage.preferredResidency = MemoryKind::Host;
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
             }

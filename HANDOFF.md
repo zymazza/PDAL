@@ -9,24 +9,25 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p2-label-duplicates-resident`, D0082 checkpoint. Nothing from this
+- Branch: `p3-smrf-resident`, D0083 checkpoint. Nothing from this
   branch has been merged.
 - No build, test, sanitizer, profiler, or benchmark process was left
   running; the working tree is clean.
-- Suites at the checkpoint: physical SM-89 CUDA Release 513/513, host Debug
-  and leak-disabled ASan/UBSan trees 348/348 each (corpus and fixture-gated
-  skips as always). The label_duplicates host/CUDA process matrices and its
-  no-index resident-column gate are exact; focused memcheck, initcheck,
-  racecheck, and synccheck are clean. Frozen placement audit remains 112/112
-  at winner accuracy 1.000 over 29 stage models because the negative standalone
-  gate correctly adds no model.
+- Suites at the checkpoint: physical SM-89 CUDA Release records 514 passes and
+  nine documented fixture-gated skips in 523 registrations; Host Debug and
+  leak-disabled ASan/UBSan each record 355 passes and one opt-in corpus skip in
+  356 registrations. The SMRF host/CUDA process matrices and standalone
+  planner-selected lifecycle are exact; focused memcheck, initcheck, racecheck,
+  and synccheck are clean. Frozen placement audit remains 112/112 at winner
+  accuracy 1.000 over 29 stage models because the negative standalone gate
+  correctly adds no model.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
-  at D0077. Catalog breadth is the current work (D0078-D0082 so far).
+  at D0077. Catalog breadth is the current work (D0078-D0083 so far).
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0082)
+## What changed after P1.5 (D0072-D0083)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -91,6 +92,13 @@ entry.
   an index and feed a later point program. Complete standalone CUDA loses at
   250K, 1M, and 22M (B0020), so the descriptor intentionally has no placement
   model and default execution stays on pinned PDAL.
+- **D0083 — bounded SMRF grid.** The first P3 lane reproduces upstream's
+  column-major minimum raster, ordered eight-nearest fill, progressive diamond
+  morphology, net mask, provisional surface, gradient, and classification on
+  host and CUDA. CUDA is capped at 4,096 cells and radius 64, runtime-checks
+  the actual canvas, and has no automatic model after B0021's 0.599x result.
+  Only a standalone upload-stage-spill region is admitted; an adjacent grid
+  bridge is rejected until the workspace is planner-owned and composable.
 
 ## Rules that bite
 
@@ -168,15 +176,23 @@ producer. It is not in this speedup table because B0020 is a negative
 standalone gate (0.959x at 22M), and no resident end-to-end performance model
 has been accepted.
 
+P3 has started with the bounded D0083 SMRF slice. Exact host and physical
+SM-89 CUDA execution cover the upstream global-raster phase order for finite
+logical-double XYZ, at least a 2x2 canvas, at most 4,096 cells, and morphology
+radius at most 64. The planner can select only a standalone whole-view region;
+it cannot prove runtime canvas dimensions, reuse the grid across a bridge, or
+tile it yet. B0021 is an exact negative standalone gate (0.599x at 1M), so the
+descriptor has no automatic placement model. Unsupported options and runtime
+envelopes retain unchanged PDAL or the exact host wrapper.
+
 ## Next work
 
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
-post-P1.5 roadmap items, radiusassign, and label_duplicates are closed. The
-next catalog slice is the Phase 3 grid/morphology ground-classification family,
-starting with `filters.smrf`, then PMF and CSF; the HAG family and
-raster/overlay stages follow. Feature-kernel prologue/epilogue fusion into
-neighborhood producers (D2's open half) and a `boundary_batch`
-calibration remain the two known engine-side gaps.
+post-P1.5 roadmap items, radiusassign, label_duplicates, and the bounded first
+SMRF lane are closed. The next smallest P3 slice is PMF, followed by CSF and the
+scalable/tiled SMRF workspace; the HAG family and raster/overlay stages follow.
+Feature-kernel prologue/epilogue fusion into neighborhood producers (D2's open
+half) and a `boundary_batch` calibration remain the two known engine-side gaps.
 
 ## Historical slice records (P1.5, superseded by DECISIONS.md)
 

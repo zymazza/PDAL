@@ -113,6 +113,15 @@ in `cmake/pdg-oracle.cmake`. That implementation is Copyright (c) 2024,
 Howard Butler (howard@hobu.co) and is distributed under PDAL's BSD 3-Clause
 license.
 
+The exact minimum raster, eight-nearest inpainting, progressive diamond
+morphology, net cutting, provisional surface, gradient, return selection,
+classification, and diagnostics in `src/pdal/PdgSmrfFilter.cpp` and
+`src/stages/Smrf*` are behaviorally derived from upstream
+`filters/SMRFilter.cpp` and `pdal/private/MathUtils.*` pinned in
+`cmake/pdg-oracle.cmake`. Those implementations are Copyright (c) 2016-2017,
+2020 Bradley J Chambers and other PDAL contributors and are distributed under
+PDAL's BSD 3-Clause license.
+
 The vendored Eigen 3-by-3 tridiagonalization specialization in
 `vendor/eigen/Eigen/src/Eigenvalues/Tridiagonalization.h` is modified by PDG
 only to add Eigen's existing `EIGEN_DEVICE_FUNC` annotation. This permits the

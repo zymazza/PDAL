@@ -165,6 +165,7 @@ public:
         bool delegatedPlan = false;
         std::size_t delegatedRegions = 0;
         std::size_t delegatedScratchBytesPerPoint = 0;
+        std::size_t delegatedFixedScratchBytes = 0;
         for (std::size_t region : m_selectedRegions)
         {
             if (region >= m_plan->summary().residentRegions)
@@ -261,6 +262,38 @@ public:
                     // column, so this whole-view adjacent pass requires no
                     // additional per-point scratch and no private index.
                     regionDelegated = true;
+                }
+                else if (const auto* smrf =
+                             std::get_if<pdg::SmrfProgram>(&stage->payload))
+                {
+                    const double objectRadius =
+                        std::ceil(smrf->window / smrf->cell);
+                    const double netRadius =
+                        smrf->cut > 0.0
+                            ? 2.0 * std::ceil(smrf->cut / smrf->cell)
+                            : 0.0;
+                    if (stage->descriptor.kind != pdg::StageKind::Grid ||
+                        stage->descriptor.index.kind != pdg::IndexKind::None ||
+                        !std::isfinite(smrf->cell) || smrf->cell <= 0.0 ||
+                        !std::isfinite(smrf->slope) ||
+                        !std::isfinite(smrf->scalar) ||
+                        !std::isfinite(smrf->threshold) ||
+                        !std::isfinite(smrf->window) || smrf->window < 0.0 ||
+                        !std::isfinite(smrf->cut) || smrf->cut < 0.0 ||
+                        objectRadius >
+                            pdg::SmrfExactDeviceMaximumMorphologyRadius ||
+                        netRadius >
+                            pdg::SmrfExactDeviceMaximumMorphologyRadius ||
+                        (!smrf->onlyGround &&
+                         smrf->groundClass == smrf->otherClass))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "smrf grid envelope");
+                    regionDelegated = true;
+                    delegatedFixedScratchBytes =
+                        (std::max)(delegatedFixedScratchBytes,
+                                   pdg::
+                                       SmrfExactDeviceMaximumFixedScratchBytes);
                 }
                 else if (std::holds_alternative<
                              pdg::ApproximateCoplanarProgram>(stage->payload))
@@ -445,7 +478,10 @@ public:
                 m_pointCount, delegatedScratchBytesPerPoint,
                 "resident shared-index scratch estimate overflows");
             const std::size_t wholeViewBytes = checkedAdd(
-                m_plan->estimatedDeviceBytes(m_pointCount), scratchBytes,
+                checkedAdd(m_plan->estimatedDeviceBytes(m_pointCount),
+                           scratchBytes,
+                           "resident delegated working set overflows"),
+                delegatedFixedScratchBytes,
                 "resident shared-index working set overflows");
             if (wholeViewBytes > m_deviceMemoryBudgetBytes)
                 throw std::invalid_argument(

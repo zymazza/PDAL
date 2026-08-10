@@ -1255,6 +1255,46 @@ spill_publish); these are diagnostic observability, never compared against
 oracle output, and they are how the B0012 mixed-class deficit was attributed
 to host packing before B0013 re-measured the same byte-identical lanes.
 
+## Bounded grid-stage qualification
+
+D0083's first SMRF lane uses a deliberately small global canvas rather than
+claiming scalable grid coverage. Its deterministic process matrix compares the
+entire pipeline against pinned PDAL for defaults, explicit cell/window/slope/
+scalar/threshold/cut values, return subsets, custom output classes,
+`only_ground`, missing and malformed return metadata, empty selections,
+unsupported options, and host fallback. Named fixtures contain holes,
+equal-distance inpainting ties, a compact elevated object, a low outlier, net
+cuts, return combinations, and preexisting classifications. Every difference
+still reports the ordinary first differing output byte and process diagnostics.
+
+The primitive unit fixes the column-major 5x5 classification result and
+`only_ground` preservation. Compiler/rewrite units require a whole-view Grid
+descriptor, exact dimension reads/writes, no spatial index request, one
+standalone upload/spill region, and explicit rejection of an unimplemented
+grid bridge. The physical resident unit executes the internal wrapper through
+the selected region's preflight and boundary lifecycle and verifies every
+classification byte. Run that unit under memcheck with full leak checking,
+racecheck, initcheck, and synccheck after any grid-kernel or lifetime change.
+
+CUDA admission rechecks the actual view because canvas dimensions are unknown
+to the static planner. It requires finite logical-double XYZ, unsigned-byte
+Classification, at least two rows/columns, no more than 4,096 cells, and
+morphology radius no greater than 64. Equal numeric minima in one cell must
+materialize the earliest source point's exact bits; every device raster address
+is range-checked. Out-of-envelope forced/experimental work falls back exactly,
+and required execution fails closed. Automatic placement stays disabled until
+a same-machine exact lane wins. B0021 is the negative baseline and its Nsight
+report identifies the one-block morphology launch chain as the limiting
+resource.
+
+This is not the P3 mosaic gate. Before SMRF or another grid stage is called
+scalable/resident, add named core/halo tiles that hit every edge and corner,
+compare each tile alone and the owner-only mosaic against the global oracle,
+vary tile size and VRAM budget, and compare raster metadata plus physical block
+layout where output rasters are involved. A planner-owned reusable grid
+workspace and an accepted composition benchmark are required before a grid
+bridge may remain open.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

@@ -3744,3 +3744,53 @@ their historical text.
   The next catalog slice is the Phase 3 ground-classification family, starting
   with `filters.smrf`; unresolved P2 engine exits and other catalog stages
   remain open and are not implied complete by this decision.
+
+## D0083 — filters.smrf starts P3 with a bounded exact global-canvas CUDA lane
+
+- Date: 2026-08-09
+- Status: accepted for forced and standalone planner-selected execution;
+  automatic placement and composable grid residency remain disabled by the
+  negative B0021 gate and the missing scalable workspace
+- Context: upstream SMRF constructs a column-major minimum-Z raster, fills
+  voids from the ordered eight nearest valid cells, applies progressive
+  diamond morphology and optional net cutting, inpaints a provisional surface,
+  and classifies selected returns from its finite-difference gradient. Its
+  canvas size is a runtime property of point bounds and `cell`, not a fact the
+  static pipeline compiler can prove. The existing planner spatial index is
+  neither the upstream raster nor a substitute for its exact inpainting order.
+- Decision: add an exact typed host reference, a precise-FP64 CUDA
+  implementation, and the internal `filters.pdg_smrf` wrapper. The first
+  device envelope is deliberately bounded to finite logical-double XYZ,
+  unsigned-byte Classification, at least two rows and columns, at most 4,096
+  raster cells, morphology radius at most 64, and the upstream-supported
+  return/class options. Equal cell minima retain the earliest source point's
+  exact bits after the parallel numeric minimum. Raster addressing is checked
+  before every device write, and an invalid frame fails closed. `dir`,
+  `ignore`, `classbits`, `where`, unsupported return forms, nonfinite values,
+  degenerate canvases, and larger workspaces retain unchanged PDAL or the exact
+  host wrapper.
+- Decision: declare SMRF as a whole-view, order/cardinality-preserving grid
+  stage that reads XYZ, return fields, and Classification and writes
+  Classification without requesting a spatial index. Its descriptor has no
+  placement model. Forced/experimental selection rechecks the runtime canvas;
+  normal unsupported executions fall back exactly, while a required CUDA
+  execution fails rather than silently changing placement. The resident
+  rewriter admits only a standalone upload-stage-spill region and rejects an
+  adjacent grid bridge explicitly. This is planner-selected bounded execution,
+  not a claim that the grid workspace or output is yet reusable across stages.
+- Evidence: the deterministic process matrix passes 15 host cases and seven
+  forced-CUDA cases, including defaults, return subsets, custom class values,
+  `only_ground`, net cutting, missing/all-zero/partially-zero return fields,
+  empty selections, malformed options, and conservative fallback. Host,
+  compiler, rewrite, primitive, and physical resident-lifecycle units pass.
+  Host Debug and leak-disabled ASan/UBSan each record 355 passes plus one
+  expected skip in 356 registrations; physical SM-89 CUDA Release records 514
+  passes plus nine documented skips in 523 registrations.
+  Physical SM-89 memcheck, racecheck, initcheck, and synccheck report zero
+  findings. B0021 is byte-identical at 1,000,000 points but measures only
+  0.599x pinned PDAL; its Nsight profile records 191 one-block morphology
+  launches averaging 2.16 microseconds and a 36.26-microsecond final classifier.
+- Consequences: P3 has its first exact device implementation, but no P3 exit is
+  closed. Automatic SMRF selection remains off. A scalable planner-owned grid,
+  tiled halo/seam proof, composable raster residency, PMF/CSF, and the remaining
+  terrain/raster catalog are still required.

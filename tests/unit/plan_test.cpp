@@ -942,6 +942,65 @@ TEST(PipelinePlan, CompilesExactAdjacentDuplicateLabeling)
     }
 }
 
+TEST(PipelinePlan, CompilesBoundedExactSmrfGridContract)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.smrf","cell":2.0,
+             "slope":0.2,"scalar":1.1,"threshold":0.4,"window":8.0,
+             "cut":3.0,"returns":[],"ground_class":9,"other_class":9,
+             "only_ground":true}, "out.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(std::holds_alternative<pdg::SmrfProgram>(stage.payload));
+    EXPECT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Grid);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::None);
+    EXPECT_TRUE(stage.descriptor.preservesOrder);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_TRUE(stage.descriptor.placementModel.empty());
+    EXPECT_TRUE(stage.descriptor.fusion.pure);
+    EXPECT_TRUE(stage.descriptor.fusion.cardinalityPreserving);
+    EXPECT_TRUE(stage.descriptor.fusion.deterministicSafe);
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::Classification)}));
+    const pdg::SmrfProgram& program = std::get<pdg::SmrfProgram>(stage.payload);
+    EXPECT_DOUBLE_EQ(program.cell, 2.0);
+    EXPECT_DOUBLE_EQ(program.slope, 0.2);
+    EXPECT_DOUBLE_EQ(program.scalar, 1.1);
+    EXPECT_DOUBLE_EQ(program.threshold, 0.4);
+    EXPECT_DOUBLE_EQ(program.window, 8.0);
+    EXPECT_DOUBLE_EQ(program.cut, 3.0);
+    EXPECT_EQ(program.groundClass, 9U);
+    EXPECT_EQ(program.otherClass, 9U);
+    EXPECT_TRUE(program.onlyGround);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.smrf","returns":""}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","returns":"bogus"}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","cell":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","window":65}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","ground_class":4,"other_class":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.smrf","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+        EXPECT_TRUE(std::holds_alternative<pdg::FallbackStagePlan>(
+            fallback.stages()[1].payload))
+            << unsupported;
+    }
+}
+
 TEST(PipelinePlan, CompilesMortonOrderingAndDelegatesOptionRichForms)
 {
     pdg::DimensionRegistry dimensions;

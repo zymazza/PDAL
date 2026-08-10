@@ -32,6 +32,7 @@ target_sources(pdg_unit_tests PRIVATE transformation_test.cpp)
 target_sources(pdg_unit_tests PRIVATE robust_test.cpp)
 target_sources(pdg_unit_tests PRIVATE scheduler_test.cpp)
 target_sources(pdg_unit_tests PRIVATE placement_test.cpp)
+target_sources(pdg_unit_tests PRIVATE smrf_test.cpp)
 target_compile_features(pdg_unit_tests PRIVATE cxx_std_20)
 target_link_libraries(pdg_unit_tests PRIVATE
     PDG::core PDAL::PDAL pdg_dispatch GTest::gtest_main)
@@ -50,12 +51,14 @@ if(PDG_ENABLE_CUDA)
         label_duplicates_pdal_test.cpp
         neighborclassifier_pdal_test.cpp
         radiusassign_pdal_test.cpp
+        smrf_pdal_test.cpp
         optimalneighborhood_pdal_test.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgEstimateRankFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgOptimalNeighborhoodFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborClassifierFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgRadiusAssignFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgSmrfFilter.cpp
         ${PROJECT_SOURCE_DIR}/filters/private/DimRange.cpp
         ${PROJECT_SOURCE_DIR}/filters/private/expr/AssignParser.cpp
         ${PROJECT_SOURCE_DIR}/filters/private/expr/AssignStatement.cpp

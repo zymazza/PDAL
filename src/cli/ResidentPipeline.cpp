@@ -57,6 +57,7 @@ struct LasHeaderFacts
 };
 
 bool planDeclaresNeighborhoodRegion(const Plan& plan);
+bool planDeclaresSmrfRegion(const Plan& plan);
 
 std::optional<std::size_t>
 residentValidationBudgetOverride(std::size_t defaultBudgetBytes)
@@ -253,7 +254,7 @@ bool residentPointViewExecutorSupports(std::string_view pipelineJson,
     // The PointView row facts describe the tile executor; a shared-index
     // neighborhood plan executes through the whole-view attach machinery and
     // keeps calibration-default accounting.
-    if (planDeclaresNeighborhoodRegion(plan))
+    if (planDeclaresNeighborhoodRegion(plan) || planDeclaresSmrfRegion(plan))
         return false;
     PlanPlacementEstimate allRegions;
     allRegions.choice = PlacementChoice::Device;
@@ -321,6 +322,17 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                         stage.payload) ||
                     std::holds_alternative<RadiusAssignProgram>(stage.payload));
         });
+}
+
+bool planDeclaresSmrfRegion(const Plan& plan)
+{
+    return std::any_of(plan.stages().begin(), plan.stages().end(),
+                       [](const PlannedStage& stage)
+                       {
+                           return stage.residentRegion != NoResidentRegion &&
+                                  std::holds_alternative<SmrfProgram>(
+                                      stage.payload);
+                       });
 }
 
 std::vector<PlacementBoundaryExecutionFact>
@@ -741,6 +753,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             "neighborclassifier",
             "radiusassign"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
+        const bool globalGrid = planDeclaresSmrfRegion(plan);
         const bool calibrationMatchesExecutor =
             sharedIndex && !runtime.regionCalibrations.empty() &&
             std::all_of(runtime.regionCalibrations.begin(),
@@ -754,8 +767,9 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                                    std::end(ResidentCalibratedModels);
                         });
         execution = {
-            {"executor", sharedIndex ? "planner_resident_shared_index"
-                                     : "planner_resident_boundary_batch"},
+            {"executor", sharedIndex  ? "planner_resident_shared_index"
+                         : globalGrid ? "planner_resident_global_grid"
+                                      : "planner_resident_boundary_batch"},
             {"selected_device_calibration_matches_executor",
              calibrationMatchesExecutor},
             {"boundary_accounting_matches_prediction",
@@ -769,11 +783,12 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"selected_regions", rewrite.selectedRegions},
             {"selected_stage_ids", rewrite.selectedStageIds},
             {"schedule",
-             {{"pipeline_class", planDeclaresNeighborhoodRegion(plan)
-                                     ? "whole_view_neighborhood"
-                                 : planDeclaresResidentCardinalityChange(plan)
-                                     ? "ordered_point_program"
-                                     : "fused_point_program"},
+             {{"pipeline_class",
+               planDeclaresNeighborhoodRegion(plan) ? "whole_view_neighborhood"
+               : planDeclaresSmrfRegion(plan)       ? "whole_view_grid"
+               : planDeclaresResidentCardinalityChange(plan)
+                   ? "ordered_point_program"
+                   : "fused_point_program"},
               {"tile_count", residentSchedule->tileCount},
               {"item_count", residentSchedule->itemCount},
               {"observed_output_item_count",
