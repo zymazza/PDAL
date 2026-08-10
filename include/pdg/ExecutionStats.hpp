@@ -26,6 +26,12 @@ enum class ExecutionEventKind : std::uint8_t
     FallbackBoundary,
     IndexBuild,
     IndexRebuild,
+    GridBuild,
+    RasterBuild,
+    // Aggregate surface transfers performed inside one Grid execution. They
+    // are distinct from the point-column residency boundary crossings above.
+    RasterUpload,
+    RasterDownload,
     Count
 };
 

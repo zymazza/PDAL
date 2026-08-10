@@ -107,6 +107,29 @@ or {ref}`filters.smrf` to label ground returns, as shown
 ]
 ```
 
+## PDG compatibility and acceleration
+
+PDG preserves the pinned PDAL behavior and diagnostics for every option form.
+An exact CUDA path is available for whole-view `count=1` execution with finite
+binary64 X/Y coordinates, an unsigned-byte `Classification` column, and a
+unique nearest ground point. It queries the planner-owned two-dimensional
+spatial index; it does not build a private index. Ground points retain exact
+positive zero and non-ground heights use precise binary64 subtraction in the
+same order as PDAL.
+
+Equal-distance nearest-ground ties, an incomplete bounded grid query,
+nonfinite XY, no ground points, `count` values other than one, unsupported
+options, and an unavailable CUDA device retain the original host behavior.
+For a planner-selected resident pipeline, a repaired host HAG column can be
+republished for an adjacent point-program bridge. A following three-dimensional
+neighborhood stage rebuilds the shared index instead of reusing the HAG
+two-dimensional index.
+
+This lane remains host-selected by default. On the controlled 1,000,002-point
+unique-nearest fixture recorded in B0032, the exact complete pipeline measured
+1.513x pinned PDAL. That data-dependent result does not establish automatic
+placement or complete the broader HAG family.
+
 ## Options
 
 count
@@ -124,7 +147,7 @@ allow_extrapolation
 : If false and a non-ground point lies outside of the bounding box of all
   ground points, its `HeightAboveGround` is set to 0.  If true,
   extrapolation is used to assign the `HeightAboveGround` value.  \[Default:
-  false\]
+  true\]
 
 class
 

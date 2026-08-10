@@ -9,27 +9,27 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, D0087 checkpoint. Nothing from this
-  branch has been merged.
-- No build, test, sanitizer, profiler, or benchmark process was left
-  running; the working tree is clean.
-- Suites at the checkpoint: physical SM-89 CUDA Release records 564 passes and
-  nine documented fixture-gated skips in 573 registrations;
-  Host Debug and leak-disabled ASan/UBSan each record 390 passes and one opt-in
-  corpus skip in 391 registrations. The SMRF, PMF, CSF, ELM, and skewness-
-  balancing host/CUDA process matrices are exact; the four Grid stages retain
-  their standalone planner-selected lifecycle coverage, and focused memcheck,
-  initcheck, racecheck, and synccheck are clean. Frozen placement audit remains
-  112/112 at winner
+- Branch: `p3-skewness-resident`, D0094 checkpoint. Nothing from this branch
+  has been merged; the repository should be clean at this stopping point.
+- No build, test, sanitizer, profiler, or benchmark process is left running.
+  The D0088-D0094 RasterGrid/PMF/HAG slices and their records are committed.
+- Suites at the checkpoint: physical SM-89 CUDA Release passes 618 tests plus
+  nine documented skips in 627 registrations; Host ASan/UBSan passes 421 tests
+  plus one opt-in corpus skip in 422 registrations. The SMRF, PMF, CSF, ELM,
+  skewness-balancing, and HAG host/CUDA process matrices are exact. Device-source,
+  full-device, host-tiled, bounded, primitive ambiguity-rejection, and adjacent
+  PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
+  under memcheck, initcheck, racecheck, and synccheck. Frozen placement audit
+  remains 112/112 at winner
   accuracy 1.000 over 29 stage models because the negative standalone gate
   correctly adds no model.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
-  at D0077. Catalog breadth is the current work (D0078-D0087 so far).
+  at D0077. Catalog breadth is the current work (D0078-D0094 so far).
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0087)
+## What changed after P1.5 (D0072-D0094)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -137,6 +137,95 @@ entry.
   its controlled 1M unique-Z fixture, but the data-dependent gate and host
   publication boundary support neither automatic selection nor resident or
   wholly device-native coverage.
+- **D0088 — provisional tiled PMF RasterGrid.** The planner now declares a
+  PMF-specific Grid frame and creates a region-owned, memory-driven product
+  with deterministic column-major cores, clipped one-cell halos, two complete
+  pinned-host backings, owner-only mosaics, and phase barriers. Named tests hit
+  every edge/corner, multiple budgets, >4,096-cell fractional and morphology
+  seams, region release, and ambiguous nearest-fill rejection before class
+  publication. Default and broad experimental PMF execution delegate directly
+  to upstream; only explicit required or planner-resident execution enters the
+  reduced tiled envelope. B0026 recorded an exact but 0.026602x prototype and
+  isolated its repeated all-points-per-tile raster build as the bottleneck.
+- **D0089 — build-once exact PMF source raster.** PMF now constructs the source
+  raster once per resident execution in selected source order, using only the
+  product's two already-budgeted host backings. It preserves first-source
+  binary64 minimum bits, proves identical-bit nearest ties, rejects
+  distinct-bit ties before publication, publishes one `RasterBuild`
+  generation, and closes the resident region even when required execution
+  fails. B0027 measures 1.828354x pinned PDAL on the exact dense 65x65
+  four-tile fixture. The allocation-free host void fill remains proportional
+  to void cells times populated cells, so this does not establish sparse-frame
+  scalability, automatic placement, adjacent Grid composition, or cross-stage
+  reuse.
+- **D0090 — fitting device-resident PMF phases.** PMF's Grid request now
+  declares two full-frame device phase backings. The product permits exactly
+  one raster publication/consumption and cannot allocate the device pair until
+  that generation is pending, so distinct-bit nearest-tie rejection happens
+  before allocation. When the complete pair fits, one raster H2D feeds every
+  global morphology/filter phase with zero raster D2H; larger frames retain
+  the exact tiled host-mosaic path. The existing tile scratch holds an exact
+  column-major populated-source list when possible. B0028 records exact
+  9.009503x dense and 4.764988x sparse/void controlled results. The host source
+  build and worst-case quadratic nearest fill remain; no automatic model,
+  adjacent bridge, or cross-stage reuse follows.
+- **D0091 — exact controlled sparse PMF fill.** The second planner-owned host
+  backing now carries a transient byte occupancy pyramid while the completed
+  raster remains in the first backing. A literal scan handles at most 255
+  populated cells; 256 or more use greedy descent plus a strict-bound exact
+  proof that still observes every equal-distance leaf. Heterogeneous
+  large-origin/fractional tests match a literal raw-bit scan, distinct-bit
+  four-way ties fail before publication and can be retried on the same
+  product, and finite inputs whose represented centers overflow fail closed.
+  B0029 records 6.298x/5.701x pinned PDAL at 25 sources and 1.817x/1.802x at
+  256 sources on 257x257/513x513 matrices. The observed hierarchy scaling is
+  near-linear only for those named distributions; pathological layouts retain
+  no proved subquadratic bound. Source construction is still host work and no
+  automatic model, adjacent bridge, or cross-stage reuse follows.
+- **D0092 — fitting device-native PMF source proof.** PMF now declares a
+  16-byte-per-cell provisional device workspace that exactly aliases the two
+  full-frame phase backings. CUDA preserves first-source minimum bits, compacts
+  original populated cells, scans every compact source for each target with
+  explicit binary64 arithmetic, and rejects equal-distance distinct-bit ties
+  before device Classification materialization/H2D or mutation. Success
+  promotes the same allocation into the phase pair and records zero raster
+  H2D/D2H; failure discards it and permits retry. The wrapper catches that
+  named proof failure and runs pinned upstream on a private copy of the
+  untouched view, preserving Classification and diagnostic bytes. One byte
+  below the proof boundary retains the exact D0091 host builder. B0030 records exact
+  3.156x-38.950x controlled results and profiles
+  the FP64 proof reduction as the limiter. The proof is still
+  target-cells-times-sources work; automatic placement, arbitrary sparse-frame
+  scalability, adjacent composition, and cross-stage reuse remain open.
+- **D0093 — compatible adjacent PMF allocation reuse.** A contiguous PMF pair
+  with the same cell/Grid contract and exact original JSON return selection can
+  now remain in one resident region. The first wrapper creates the product and
+  the final wrapper closes the region; every intermediate wrapper requires the
+  existing product and rechecks the runtime frame. The product accepts a new
+  raster generation only after the previous one is consumed and reuses the
+  same promoted device phase allocation. Each stage still rebuilds its own
+  source raster and publishes Classification between stages. Physical two- and
+  three-stage differentials observe one `GridBuild`, one exact raster
+  generation per PMF, zero raster transfers, and exact final output. Corrected
+  symmetric-scope B0031 v4 measures 3.296628 ms pinned PDAL versus 3.170328 ms
+  resident PDG (1.039838x) for the exact 65x65 pair; the earlier 4.590078x,
+  1.056201x, and candidate-comparison-inclusive 1.016953x measurements are
+  superseded. Different
+  returns/cell frames, non-PMF consumers, semantic raster reuse, cross-kind
+  Grid/cloth composition, and automatic placement remain rejected.
+- **D0094 — exact count-one HAG.** `filters.hag_nn,count=1` now consumes a
+  planner-owned masked 2D kNN index on finite binary64 XY. Both UniformGrid and
+  MortonBvh retain an extra candidate to prove unique nearest-ground results;
+  ties and bounded-grid incompleteness repair with the pinned host filter before
+  publication. Nonfinite XY declines before index allocation, no-ground
+  diagnostics remain upstream-owned, and repaired HAG columns can feed an
+  adjacent point-program bridge. HAG↔3D-neighborhood execution observes two
+  physical index builds. The 20-case host/11-case CUDA matrices, five repeated
+  CUDA runs, full aggregate suites, and all four focused Compute Sanitizer tools
+  are clean. B0032 is exact at 1.512959x on its controlled unique-nearest 1M
+  fixture, but ordinary data can trip the fallback, so no automatic model is
+  admitted. `hag_dem`, `hag_delaunay`, and count-greater-than-one native
+  interpolation remain open.
 
 ## Rules that bite
 
@@ -215,20 +304,45 @@ standalone gate (0.959x at 22M), and no resident end-to-end performance model
 has been accepted.
 
 P3 has started with the bounded D0083 SMRF, D0084 PMF, D0085 CSF, D0086 ELM,
-and D0087 skewness-balancing slices.
+D0087 skewness-balancing, and D0088-D0093 tiled-PMF foundation slices.
 Exact host and physical SM-89 CUDA execution cover each admitted upstream
 global-raster/cloth phase order for finite logical-double XYZ and at most 4,096
 cells. PMF additionally caps morphology at radius 64 and 64 passes; SMRF
 requires at least a 2x2 canvas and caps morphology at radius 64; CSF requires a
 serial non-OpenMP oracle, `smooth=false`, an at-least-2x2 cloth, and no more
 than 64 iterations; ELM preserves stable per-cell numeric-Z/source order and
-strict threshold comparison. The planner can select only standalone whole-view
-regions;
-it cannot prove runtime canvas dimensions, reuse a Grid product across a
-bridge, or tile them yet. B0021, B0022, B0023, and B0024 are exact negative
-standalone gates (0.599x, 0.583x, 0.289x, and 0.866x at 1M), so none has an
-automatic placement model. Unsupported options and runtime envelopes retain
-unchanged PDAL or the exact host wrappers.
+strict threshold comparison. The bounded global lanes select only standalone
+whole-view regions. D0088-D0093 can tile a required PMF region and can keep a
+compatible adjacent PMF chain in that region. Every PMF stage rebuilds and
+consumes its own exact source-raster generation using the runtime frame and
+planner budget, while a fitting chain reuses one promoted device phase
+allocation and performs zero raster transfers. Larger or under-budget frames
+use the exact host-build/tiled path. Different return sources or cell frames,
+non-PMF consumers, and the other canvas stages still cannot cross this bridge.
+B0021, B0022,
+B0023, and B0024 are exact negative standalone gates (0.599x, 0.583x, 0.289x,
+and 0.866x at 1M), so none has an automatic placement model. Unsupported
+options and runtime envelopes retain unchanged PDAL or the exact host wrappers.
+
+The D0088-D0093 PMF product is correctness infrastructure, not the scalable P3
+canvas. It owns deterministic one-cell halo tiles, two cumulative-budgeted
+pinned-host backings, and a serial phase schedule. Distinct-valued
+equal-distance void-fill ties reject before Classification publication.
+D0089 removes B0026's tile-dependent point scans; B0027's exact dense
+65x65/four-tile lane reaches 1.828354x PDAL. D0090 keeps fitting phases on
+device; B0028 reaches 9.009503x dense and 4.764988x sparse/void with one raster
+upload and no phase download. Its final profile records 20 launches per
+candidate and no tiled phase kernel. D0091/B0029 adds an allocation-free exact
+occupancy hierarchy and demonstrates near-linear work on the named 256-source
+257x257/513x513 distributions. D0092/B0030 adds separately budgeted
+device-native construction and tie proof for fitting frames, promotes the
+provisional allocation into the phase pair, and records zero raster transfers.
+D0093/B0031 then reuses that one phase allocation across a compatible adjacent
+PMF pair while rebuilding two exact raster generations. Its final
+symmetric-scope pair is exact at 1.039838x pinned PDAL. The exact device proof
+still scans every compact source per target and has no worst-case subquadratic
+bound. The accepted bridge is allocation reuse only; no general scalability,
+semantic surface reuse, or cross-kind composition claim follows.
 
 The skewness lane is separate from those Grid regions: it uses CUDA only for
 the exact permutation of comparator-unique binary64 Z, then returns to the
@@ -240,10 +354,18 @@ there is no resident product or automatic model.
 
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
 post-P1.5 roadmap items, radiusassign, label_duplicates, and the bounded first
-SMRF, PMF, serial-oracle CSF, ELM, and skewness-balancing lanes are closed. The
-next P3 foundation is the scalable/tiled planner-owned Grid/cloth workspace
-with halo, seam, and mosaic proof, followed by the HAG family and raster/
-overlay stages.
+SMRF, PMF, serial-oracle CSF, ELM, skewness-balancing, and count-one HAG lanes
+are closed. The
+first PMF core/halo/seam/mosaic product and a controlled exact occupancy fill
+are now proved. Fitting PMF frames now also build and prove their complete
+raster on device with zero raster transfers, and compatible adjacent PMF stages
+reuse one planner product/device allocation while rebuilding exact stage-local
+rasters. The next P3 vertical slice is the remaining HAG family
+(`filters.hag_dem`/`filters.hag_delaunay`), followed by raster and overlay
+stages; semantic Grid/cloth reuse remains separate future work.
+D0092's exact proof remains proportional to target cells times populated cells;
+do not generalize the controlled B0030/B0031 results to pathological frames,
+semantic surface reuse, or cross-kind stages.
 Feature-kernel prologue/epilogue fusion into neighborhood producers (D2's open
 half) and a `boundary_batch` calibration remain the two known engine-side gaps.
 

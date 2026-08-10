@@ -1646,3 +1646,617 @@ Raw report and SHA-256:
 
 - `build/benchmarks/skewnessbalancing-hybrid-1m.json`:
   `cd4cb32d3fa5cb734da64d1610349551cb3a51fc220c1dc1e2d20eff707977d1`.
+
+## B0026 — The first tiled PMF RasterGrid is exact but has a negative prototype gate
+
+- Date: 2026-08-10.
+- Source state: `p3-skewness-resident`, parent `3dc5cc287120`; measured from
+  the D0088 dirty working tree. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Workload: the in-tree `pdg_pmf_tiled_benchmark` uses a deterministic 65x65
+  column-major surface (4,225 points), one nontrivial elevated center, one
+  point per cell, `cell_size=1`, and `max_window_size=6`. A 224 KiB
+  planner-like budget produces four serial tiles, 3,364 owner cells in the
+  largest tile, a 226,857-byte peak device lane, and a 201,073-byte cumulative
+  pinned-host working set.
+- Protocol: one warmup and five measured samples of each implementation in
+  alternating order. The pinned-PDAL wall includes fixture materialization,
+  stage prepare/execute, and the completed snapshot. The candidate wall starts
+  at pinned H2D and ends after tiled classification and Classification D2H;
+  region-lifetime product allocation is excluded. This intentionally favors
+  the candidate, so the negative result is conservative. Every measured
+  candidate snapshot matches pinned PDAL for XYZ, Classification, return
+  fields, point count, and point order.
+- Classification: negative prototype gate. This validates a deterministic
+  tiled correctness harness and identifies the next limiting resource; it
+  supports no performance, automatic-placement, scalability, or cross-stage
+  composition claim.
+
+| Points / grid | Pinned PDAL median (min-max) | Tiled CUDA median (min-max) | PDG/PDAL |
+| ---: | ---: | ---: | ---: |
+| 4,225 / 65x65 | 1.970068 ms (1.563425-2.754140) | 74.057412 ms (73.986041-75.713959) | **0.026602x** |
+
+The candidate median comprises 74.036255 ms of classified device work,
+0.011904 ms H2D, and 0.002272 ms Classification D2H. Nsight Compute report
+`build/profiles/pmf-tiled-seams.ncu-rep` has SHA-256
+`4fac525d949389d3e7073ede4c04ebcae445a8b8431f32f10c5b72a7d93b9d6c`.
+It records 39 launches. The four `filledRasterTileKernel` launches total
+94.09 ms under full profiling and each scans all 4,225 input points for only
+1-11 output blocks; their SM throughput ranges from 0.67% to 7.10% and
+achieved occupancy from 15.26% to 16.66%. The morphology and filtering
+launches are individually only a few microseconds. The repeated all-point
+tile raster build, not morphology arithmetic or transfers, is the immediate
+bottleneck.
+
+Raw report and SHA-256:
+
+- `build/benchmarks/pmf-tiled-65x65-v2.json`:
+  `616d2d4e9e2d15f1ffd8ff757724864e2f7f0255cf09f7bc857339d53bdc6d3d`.
+
+## B0027 — Build-once PMF removes the tiled raster bottleneck on a dense frame
+
+- Date: 2026-08-10.
+- Source state: `p3-skewness-resident`, parent `3dc5cc287120`; measured from
+  the D0089 dirty working tree. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Workload: the same deterministic 65x65 column-major, one-point-per-cell
+  surface as B0026 (4,225 points, elevated center, `cell_size=1`,
+  `max_window_size=6`). The same 224 KiB planner-like budget produces four
+  serial tiles, a 226,857-byte peak device lane, and a 201,073-byte cumulative
+  pinned-host working set.
+- Protocol: one warmup and five measured samples in alternating order. The
+  pinned-PDAL wall includes fixture materialization, prepare/execute, and the
+  completed snapshot. Candidate wall includes the new planner-owned raster
+  build, pinned H2D, tiled CUDA classification, and Classification D2H, but
+  excludes region-lifetime product allocation. Every measured snapshot is
+  exact for XYZ, Classification, return fields, point count, and point order.
+- Classification: positive controlled prototype gate. It proves that building
+  the dense source raster once removes B0026's identified bottleneck. It does
+  not qualify automatic placement, sparse-frame scalability, wholly native
+  PMF execution, adjacent Grid composition, or cross-stage reuse.
+
+| Points / grid | Pinned PDAL median (min-max) | Build-once tiled median (min-max) | PDG/PDAL |
+| ---: | ---: | ---: | ---: |
+| 4,225 / 65x65 | 1.950660 ms (1.941550-2.613156) | 1.066894 ms (1.048245-1.104754) | **1.828354x** |
+
+The candidate median comprises 0.126309 ms of exact host raster construction,
+0.921216 ms of classified CUDA work, 0.011936 ms H2D, and 0.002176 ms
+Classification D2H. Nsight Compute report
+`build/profiles/pmf-tiled-build-once.ncu-rep` has SHA-256
+`9886d83240078a51bce072d2b7dd8f040237820702a99d14cb9e7c885a351119`.
+It records one complete 71-launch candidate: one frame validation, one ground
+initialization, 56 morphology, 12 tile filtering, and one classification
+launch, totaling about 179.94 microseconds under full profiling. Morphology
+launches average 2.06-2.21 microseconds and tile filtering averages 4.13
+microseconds. The gap between kernel time and the 0.921 ms classified interval
+identifies the serial host gather, H2D/D2H tile copies, synchronizations, and
+owner mosaics as the next limiting boundary.
+
+Raw report and SHA-256:
+
+- `build/benchmarks/pmf-tiled-build-once-65x65-v2.json`:
+  `4f76039e328fffac1d030b8635c3ac3a483345886df8bb4d8082cd2dc0f533c6`.
+
+## B0028 — Fitting PMF phase surfaces stay on device after one raster upload
+
+- Date: 2026-08-10.
+- Source state: `p3-skewness-resident`, parent `3dc5cc287120`; measured from
+  the D0090 dirty working tree. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Workloads: the dense fixture is B0026/B0027's deterministic 65x65
+  one-point-per-cell surface (4,225 points and one elevated center). The
+  sparse fixture spans the same 65x65 frame with 25 deterministic points and
+  identical `-0.0` elevations so every equal-distance tie is exact. Both use
+  `cell_size=1`, `max_window_size=6`, and a 240 KiB runtime Grid budget.
+- Memory/transfer facts: the dense run reports a 171,161-byte device base,
+  67,600 bytes of full-frame phase backings, a 238,761-byte peak device lane,
+  and 207,025 cumulative host bytes. Sparse reports 66,161, 67,600, 133,761,
+  and 102,025 bytes respectively. Each candidate uploads the completed
+  33,800-byte raster exactly once and downloads no raster phase surface.
+- Protocol: one warmup and five measured samples in alternating order. The
+  pinned-PDAL wall includes fixture materialization, stage prepare/execute,
+  and the completed snapshot. Candidate wall includes exact host raster build,
+  delayed device-backing allocation, the single raster H2D, CUDA
+  classification, and Classification D2H; region-lifetime product setup is
+  excluded. Every measured snapshot is exact for XYZ, Classification, return
+  fields, point count, and point order.
+- Classification: positive controlled Grid-foundation gate. It demonstrates
+  the value of fitting device-resident phase surfaces in both dense and
+  sparse/void regimes. The fixtures are tiny, product setup is excluded,
+  sparse nearest fill remains worst-case quadratic, and no adjacent stage
+  reuses the product; therefore this adds no automatic placement model,
+  general scalability claim, or cross-stage composition claim.
+
+| Fixture | Points / grid | Pinned PDAL median (min-max) | D0090 candidate median (min-max) | PDG/PDAL |
+| --- | ---: | ---: | ---: | ---: |
+| Dense nontrivial seam | 4,225 / 65x65 | 2.134063 ms (1.958714-2.847487) | 0.236868 ms (0.232958-0.245888) | **9.009503x** |
+| Sparse void fill | 25 / 65x65 | 1.682217 ms (1.659437-2.298862) | 0.353037 ms (0.342757-0.436667) | **4.764988x** |
+
+Dense candidate medians comprise 0.128359 ms of exact raster construction,
+0.001090 ms of device-backing materialization, 0.011872 ms point-column H2D,
+0.083584 ms classification, and 0.002336 ms Classification D2H. Sparse
+medians are 0.260668, 0.001210, 0.009600, 0.069664, and 0.002112 ms.
+
+Nsight Compute report
+`build/profiles/pmf-device-phases-dense-v2.ncu-rep` has SHA-256
+`755d599af5e383d4bd59a1736dd354cdca9405062dcc59ab79a07d52e9b9235e`.
+It records two complete 20-launch candidates: one frame validation, one ground
+initialization, 14 full-frame morphology passes, three full-frame ground
+filters, and one classifier per candidate. No tiled filter or tiled phase-copy
+kernel appears. The 28 morphology invocations average 2.22 microseconds,
+1.22% SM throughput, 1.92% memory throughput, and 15.86% achieved occupancy;
+the six filters average 4.37 microseconds, 5.16% SM throughput, and 14.63%
+occupancy. This controlled frame is launch/underutilization limited. Nsight
+Systems is unavailable on the workstation; the report's topology plus the
+candidate's exact one-H2D/zero-D2H execution facts and CUDA-event timings
+provide the transfer evidence.
+
+Raw reports and SHA-256:
+
+- `build/benchmarks/pmf-device-phases-dense-v4.json`:
+  `dd2074617d7149ea3d5dc481d7c57a35f7aafb5ce42b0badc56ddbc8379d838d`.
+- `build/benchmarks/pmf-device-phases-sparse-v3.json`:
+  `71f0f86051300c825ac8c78550697cd49e135ede20e5dfad2868505dbc91b214`.
+
+## B0029 — Exact PMF occupancy fill improves controlled sparse matrices
+
+- Date: 2026-08-10.
+- Source state: `p3-skewness-resident`, parent `3dc5cc287120`; measured from
+  the D0091 dirty working tree. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Workloads: deterministic 257x257 and 513x513 sparse frames with either 25
+  or 256 populated cells, `cell_size=1`, and `max_window_size=6`. Elevations
+  differ by checkerboard parity: lattice sites of opposite parity cannot tie
+  at an integer raster cell, so the fixture is heterogeneous while every
+  representable nearest tie retains identical source bits. The 25-source rows
+  select the fixed literal scan; the 256-source rows select the occupancy
+  hierarchy. A separate 257x257/255-source row audits the selector boundary.
+- Protocol: five warmups and 11 measured samples per primary row, alternating
+  pinned-PDAL/candidate order. Candidate wall time starts before
+  `RasterGridProduct` construction and includes exact host raster build,
+  delayed device backing materialization, point-column H2D, device-resident
+  PMF phases, and Classification D2H. Pinned PDAL includes stage
+  prepare/execute and snapshot. The candidate reads Classification back from
+  CUDA. XYZ are explicitly reported as immutable staging columns, while
+  ReturnNumber/NumberOfReturns are fixture invariants used by the upstream
+  oracle but not materialized in this direct primitive harness. All rows report
+  `classification_exact_and_staged_snapshot_consistent=true`; the independent
+  unit matrix supplies raw binary64 raster parity. The selector row uses three
+  warmups and seven samples.
+- Commands (run sequentially on the same physical device):
+
+  ```sh
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 5 --iterations 11 --fixture sparse --width 257 --sparse-points 25 --output build/benchmarks/pmf-fill-sparse-257-p25-v4.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 3 --iterations 7 --fixture sparse --width 257 --sparse-points 255 --output build/benchmarks/pmf-fill-sparse-257-p255-selector-v2.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 5 --iterations 11 --fixture sparse --width 257 --sparse-points 256 --output build/benchmarks/pmf-fill-sparse-257-p256-v4.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 5 --iterations 11 --fixture sparse --width 513 --sparse-points 25 --output build/benchmarks/pmf-fill-sparse-513-p25-v4.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 5 --iterations 11 --fixture sparse --width 513 --sparse-points 256 --output build/benchmarks/pmf-fill-sparse-513-p256-v4.json
+  ```
+- Classification: positive controlled sparse-distribution gate. It supports
+  the exact occupancy implementation and selector, but not a general
+  scalability or automatic-placement claim. Branch-and-bound can still visit
+  the complete occupied hierarchy on a pathological layout, source raster
+  construction remains on the host, and no downstream stage reuses the Grid.
+
+| Grid / sources | Fill | Pinned PDAL median | Candidate median | Raster-build median | PDG/PDAL |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 257x257 / 25 | literal | 24.489091 ms | 3.888409 ms | 3.763161 ms | **6.298x** |
+| 257x257 / 255 | literal selector control | 51.745307 ms | 31.382101 ms | 31.239504 ms | **1.649x** |
+| 257x257 / 256 | hierarchy | 51.857066 ms | 28.544118 ms | 28.410521 ms | **1.817x** |
+| 513x513 / 25 | literal | 80.580023 ms | 14.133166 ms | 11.759227 ms | **5.701x** |
+| 513x513 / 256 | hierarchy | 206.153994 ms | 114.412385 ms | 111.780849 ms | **1.802x** |
+
+The 256-source hierarchy grows from 66,049 to 263,169 cells (3.984x).
+Raster-build time grows 3.934x, source-leaf visits grow from 92,739 to 344,620
+(3.716x), and hierarchy-node visits grow from 2,286,744 to 9,277,960 (4.057x).
+Those counters establish empirical near-linear behavior only for this named
+distribution. At the selector boundary, the hierarchy's 28.410521 ms at 256
+sources is lower than the literal scan's 31.239504 ms at 255, avoiding the
+64/65-source cliff found during the threshold audit.
+
+The optimized `-pg` profile repeats the 257x257/256-source unit 100 times. Its
+flat profile attributes 48.18% (1.59 s) directly to `fillNearestExact` and
+50.91% (1.68 s) to an inlined literal-distance helper under an impossible
+instrumented call count, so compiler attribution is not reliable below the
+fill routine. The limiting resource is host exact center/bound traversal, not
+the CUDA morphology chain. Profile artifact
+`build/pdg-host-gprof/gmon.out` has SHA-256
+`dd49c7aa2e7bd582484fdb216d074eb48d164e0633eb54e62b70df3688ada735`.
+
+Raw reports and SHA-256:
+
+- `build/benchmarks/pmf-fill-sparse-257-p25-v4.json`:
+  `cba3041798083275b7ed808e1aca84af14b4028fe37d572ee962ea3eb292cc69`.
+- `build/benchmarks/pmf-fill-sparse-257-p255-selector-v2.json`:
+  `4887a067bc20f5bbcce26e0d91de78cd0bfc59cf034d633cd7e11426be7f4388`.
+- `build/benchmarks/pmf-fill-sparse-257-p256-v4.json`:
+  `341b98a2b39e111a24f7ccb9c333db7adb051fc52cb69d55a0c542204cc370e0`.
+- `build/benchmarks/pmf-fill-sparse-513-p25-v4.json`:
+  `7c4b71060de863356837c10a35bc8267d64c59bd9fca5301baadb10353d6f66c`.
+- `build/benchmarks/pmf-fill-sparse-513-p256-v4.json`:
+  `602a608c6cceaf9a4879b828a6a49589cd28c4733d73306ecbc79876b93292d4`.
+
+## B0030 — Device-native PMF source proof removes the raster transfer
+
+- Date: 2026-08-10.
+- Source state: `p3-skewness-resident`, parent `3dc5cc287120`; measured from
+  the D0092 dirty working tree. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Workloads: deterministic dense 65x65 and 513x513 nontrivial-seam surfaces;
+  a 25-source 65x65 sparse/void frame; and controlled 256-source 257x257 and
+  513x513 sparse/void frames. All use `cell_size=1` and
+  `max_window_size=6`. The heterogeneous sparse fixture keeps every
+  representable nearest tie bit-identical by parity construction. Independent
+  tests, rather than the benchmark, cover distinct-bit tie rejection and raw
+  completed-raster parity.
+- Protocol: two warmups and nine measured samples per row, alternating pinned
+  PDAL and candidate order. Pinned wall includes fixture materialization,
+  prepare/execute, and the completed snapshot. Candidate wall starts before
+  planner-product construction and includes source XYZ H2D, the provisional
+  proof allocation, device raster build/tie proof/promotion, Classification
+  H2D, every device-resident PMF phase, and Classification D2H. Every row
+  reports `classification_exact_and_staged_snapshot_consistent=true`,
+  `device_native_raster=true`, `device_native_source_build=true`,
+  `used_device_tie_proof=true`, and zero raster H2D/D2H transfers and bytes.
+- Commands (run sequentially on the same physical device):
+
+  ```sh
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 2 --iterations 9 --fixture dense --width 65 --output build/benchmarks/pmf-device-source-dense-65-v2.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 2 --iterations 9 --fixture sparse --width 65 --sparse-points 25 --output build/benchmarks/pmf-device-source-sparse-65-p25-v2.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 2 --iterations 9 --fixture sparse --width 257 --sparse-points 256 --output build/benchmarks/pmf-device-source-sparse-257-p256-v2.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 2 --iterations 9 --fixture sparse --width 513 --sparse-points 256 --output build/benchmarks/pmf-device-source-sparse-513-p256-v2.json
+  build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 2 --iterations 9 --fixture dense --width 513 --output build/benchmarks/pmf-device-source-dense-513-v2.json
+  ```
+- Classification: positive controlled device-source gate. It proves that a
+  fitting PMF product can construct, prove, promote, and consume its raster
+  without a raster transfer. The exact proof still scans all compact sources
+  per target cell, the frames are controlled, and there is no adjacent
+  consumer; no general scalability, automatic-placement, or composition claim
+  follows.
+
+| Fixture | Points / grid | Pinned PDAL median (min-max) | D0092 candidate median (min-max) | Raster-build median | PDG/PDAL |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense seam | 4,225 / 65x65 | 1.955368 ms (1.937029-2.600642) | 0.331406 ms (0.328036-0.348756) | 0.222347 ms | **5.900x** |
+| Sparse void | 25 / 65x65 | 1.687872 ms (1.668012-1.815280) | 0.534784 ms (0.517795-0.544824) | 0.434036 ms | **3.156x** |
+| Sparse void | 256 / 257x257 | 51.420166 ms (51.029710-62.178898) | 1.383975 ms (1.372185-1.454134) | 1.283706 ms | **37.154x** |
+| Sparse void | 256 / 513x513 | 206.275968 ms (203.477829-207.412746) | 6.097533 ms (5.591308-6.210392) | 3.517992 ms | **33.829x** |
+| Dense seam | 263,169 / 513x513 | 136.063549 ms (130.995324-138.899097) | 3.493292 ms (3.402673-3.750539) | 0.775902 ms | **38.950x** |
+
+The sparse rows report 105,000, 16,843,008, and 67,305,728 exact source-slot
+visits respectively. Dense rows need no void fill. Source XYZ H2D medians range
+from 0.006944 to 0.254496 ms and Classification H2D medians from 0.002912 to
+0.013536 ms; the completed raster is never transferred.
+
+Nsight Compute command:
+
+```sh
+ncu --set basic --target-processes all --force-overwrite -o build/profiles/pmf-device-source-sparse-257-p256-v2 build/pdg-cuda-release/bin/pdg_pmf_tiled_benchmark --warmups 1 --iterations 1 --fixture sparse --width 257 --sparse-points 256
+```
+
+The report contains two complete 27-kernel candidates: seven source-build and
+proof launches followed by the 20 existing device-phase launches. Per
+candidate, `minimumRasterKernel` is about 5.22-5.28 microseconds and
+`compactMinimumSourcesKernel` about 2.56 microseconds.
+`fillNearestProofKernel` dominates at about 1.25 ms, 50.02-50.07% SM
+throughput, 6.69-6.70% memory throughput, 0.02% DRAM pressure, 259 target
+blocks, and 0.34 full waves. The current limiter is exact FP64
+distance/reduction work plus controlled-grid underfill, not source/raster
+transfer. Profiler-instrumented wall time is not used in the table.
+
+Raw reports and SHA-256:
+
+- `build/benchmarks/pmf-device-source-dense-65-v2.json`:
+  `42817cb697eb44c0fc2f7330c18431f14e84434bc5d58355c0b0e0bdb5e29633`.
+- `build/benchmarks/pmf-device-source-sparse-65-p25-v2.json`:
+  `0733289b6e341ad93cdcc2d2c987b4ef5ec1bddb7da3f5d3b9b2ad975bae191d`.
+- `build/benchmarks/pmf-device-source-sparse-257-p256-v2.json`:
+  `3c33efd0533149e35041cbf42d48b3812be171f573d7d5b3383ffecd90e7ab7a`.
+- `build/benchmarks/pmf-device-source-sparse-513-p256-v2.json`:
+  `8b89939279e36d3d7f33ba7c17153baaf40ff96aeb1eeeaff2e061b201378cc5`.
+- `build/benchmarks/pmf-device-source-dense-513-v2.json`:
+  `b8ad858b9ec8f0d8714637582e9a6731f2b382200758612d46a8da2cc719fcb2`.
+- `build/profiles/pmf-device-source-sparse-257-p256-v2.ncu-rep`:
+  `d7bc5359e8b4491c36240d329424b2baa43a67588697cb29ad95516da2f9a3c8`.
+
+## B0031 — Adjacent PMF stages reuse one exact raster allocation
+
+- Date: 2026-08-10.
+- Source state: `p3-skewness-resident`, parent `3dc5cc287120`; measured from
+  the D0093 dirty working tree. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Workload: a deterministic dense 4,225-point 65x65 frame with `cell_size=1`.
+  The first PMF uses `max_window_size=3, returns=only`; the second uses
+  `max_window_size=5, returns=only, only_ground=true, ground_class=9,
+  other_class=9`. Pinned PDAL executes the real prepared two-stage chain.
+- Protocol: two warmups and nine measured samples with alternating oracle and
+  candidate order. Pinned wall starts from fixture materialization and includes
+  both stage prepare/execute operations plus the final snapshot. Candidate
+  total wall includes shared-product construction, pinned source staging, both
+  stages' XYZ and Classification H2D, device raster construction/proof,
+  allocation materialization, device phases, Classification D2H, and the final
+  snapshot. The point batch allocation itself is outside the timed region.
+  Classification is read back after each stage; ReturnNumber and
+  NumberOfReturns are deterministic fixture invariants in this direct
+  primitive harness.
+- Command:
+
+  ```sh
+  build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 2 --iterations 9 --output build/benchmarks/pmf-adjacent-reuse-dense-65-v1.json
+  ```
+- Classification: positive exact PMF-only allocation-reuse gate. It proves one
+  planner product and one underlying device phase allocation across two exact
+  raster generations. It does not prove semantic raster/surface reuse,
+  cross-kind Grid/cloth composition, automatic placement, or arbitrary-frame
+  scalability.
+
+| Fixture | Pinned PDAL median (min-max) | D0093 candidate median (min-max) | Two raster builds median | PDG/PDAL |
+| --- | ---: | ---: | ---: | ---: |
+| Dense 65x65 PMF pair | 3.280602 ms (3.253663-3.887199) | 0.714716 ms (0.696716-0.737806) | 0.441120 ms | **4.590078x** |
+
+The first and second candidate-stage wall medians are 0.311498 and 0.304919
+ms. Their combined classification median is 0.116704 ms, combined source and
+Classification H2D median is 0.022624 ms, and combined Classification D2H
+median is 0.004448 ms. Every sample is exact and records one product, one
+device backing allocation, two native source/tie-proof generations, and zero
+raster H2D/D2H transfers. These counters establish allocation reuse, not
+surface-content reuse; each stage reconstructs its raster before morphology.
+
+Nsight Compute command:
+
+```sh
+ncu --set basic --target-processes all --force-overwrite -o build/profiles/pmf-adjacent-reuse-dense-65-v1 build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 1 --iterations 1
+```
+
+The report contains 62 launches: one warmup and one measured candidate, each
+with a 13-kernel first PMF and an 18-kernel second PMF. The four
+`fillNearestProofKernel` launches take 183.23-183.78 microseconds each and show
+2.11-2.12% SM and memory throughput. Morphology launches take about 2.18-2.37
+microseconds. The exact nearest-source proof therefore dominates this small
+pair, while its 17-block grid occupies only about 0.02 full waves on 128 SMs;
+the controlled fixture is parallelism/launch limited rather than bandwidth or
+arithmetic-throughput limited. Profiler-instrumented wall time is not used in
+the table.
+
+Raw reports and SHA-256:
+
+- `build/benchmarks/pmf-adjacent-reuse-dense-65-v1.json`:
+  `078ce2b07ce1f08770cf7fa93528cebc194bbdcbe9b9626dac0cf745526a744d`.
+- `build/profiles/pmf-adjacent-reuse-dense-65-v1.ncu-rep`:
+  `7bb9c4485ccef641dc806807082c81f98277c6b05c743d4f95c065b3432b0406`.
+
+### B0031 correction — equivalent end-to-end resident wrappers
+
+The B0031 v1 timing table above is rejected as acceptance evidence: its
+candidate timed direct PMF primitives while its oracle timed prepared PDAL
+stages. The following v2 artifact replaces only that performance comparison;
+the product/runtime allocation and lifecycle tests remain the authoritative
+reuse evidence.
+
+- Protocol: the same fixture, options, two warmups, nine measured samples, and
+  alternating order. The PDAL wall includes fixture-view construction, the
+  prepared two-stage `filters.pmf` chain, and a complete X/Y/Z/Classification/
+  ReturnNumber/NumberOfReturns snapshot. The PDG wall includes the same fixture
+  view and snapshot plus the real resident scope/preflight, upload, prepared
+  two-wrapper `filters.pdg_pmf` chain, and spill. Pipeline compilation is outside
+  both measured paths. Return filtering is executed by the wrappers and all six
+  candidate columns are read from the resulting view.
+- Command:
+
+  ```sh
+  build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 2 --iterations 9 --output build/benchmarks/pmf-adjacent-reuse-e2e-dense-65-v2.json
+  ```
+
+| Fixture | Pinned PDAL median (min-max) | D0093 resident median (min-max) | PDG/PDAL |
+| --- | ---: | ---: | ---: |
+| Dense 65x65 PMF pair | 3.288598 ms (3.253378-3.350048) | 3.113610 ms (3.088141-3.415166) | **1.056201x** |
+
+All nine samples are byte-exact across the six observed columns. The actual
+resident path records one product/`GridBuild`, two `RasterBuild` generations,
+zero `RasterUpload`/`RasterDownload` events, and one device-region begin/end.
+`RasterGrid.ReusesPromotedDeviceAllocationForNextRasterGeneration` separately
+proves that the two generations preserve one underlying allocation; the
+benchmark does not infer an allocation count from telemetry.
+
+Corrected Nsight Compute command:
+
+```sh
+ncu --set basic --target-processes all --force-overwrite -o build/profiles/pmf-adjacent-reuse-e2e-dense-65-v2 build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 1 --iterations 1
+```
+
+The corrected report contains the same 62 launches: one warmup and one measured
+candidate, each with a 13-kernel first PMF and an 18-kernel second PMF. Its four
+`fillNearestProofKernel` launches take 183.616-183.744 microseconds at
+2.112846-2.116973% SM and memory throughput; the 17-block grid is 0.02 full
+waves on 128 SMs. Morphology takes 2.176-2.272 microseconds. The exact
+nearest-source proof remains the controlled fixture's limiter, and
+profiler-instrumented wall time is excluded from the comparison table.
+
+Corrected raw reports and SHA-256:
+
+- `build/benchmarks/pmf-adjacent-reuse-e2e-dense-65-v2.json`:
+  `03dfa554ba95358e370386a2f6fe39235e39d8f23d5e91f0e2f9411e313570cd`.
+- `build/profiles/pmf-adjacent-reuse-e2e-dense-65-v2.ncu-rep`:
+  `e92f9ad11ac07b994a4e109ded2577bbf0fa6ee311fda9c861cf196cf26a765c`.
+
+### B0031 final correction — symmetric worker teardown
+
+The B0031 v2 ratio above is also rejected: its candidate stopped timing before
+local resident/table/stage RAII teardown, whereas the externally timed PDAL
+call included the corresponding local teardown. V3 moves both timers into the
+caller around the complete worker call. Both stop only after local tables,
+stages, views, resident resources, and device allocations are destroyed; each
+returned six-column snapshot remains alive for the exact comparison.
+
+- Command:
+
+  ```sh
+  build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 2 --iterations 9 --output build/benchmarks/pmf-adjacent-reuse-e2e-symmetric-dense-65-v3.json
+  ```
+
+| Fixture | Pinned PDAL median (min-max) | D0093 resident median (min-max) | PDG/PDAL |
+| --- | ---: | ---: | ---: |
+| Dense 65x65 PMF pair | 3.244038 ms (3.184489-3.287707) | 3.189958 ms (3.164628-3.676724) | **1.016953x** |
+
+All nine samples remain byte-exact and the representative resident execution
+still reports one product/`GridBuild`, two `RasterBuild` generations, zero
+raster transfers, and one region begin/end. Allocation reuse remains separately
+proved by the product unit.
+
+Final Nsight Compute command:
+
+```sh
+ncu --set basic --target-processes all --force-overwrite -o build/profiles/pmf-adjacent-reuse-e2e-symmetric-dense-65-v3 build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 1 --iterations 1
+```
+
+The 62-launch report records four `fillNearestProofKernel` launches at
+183.584-183.872 microseconds, 2.112010-2.114469% SM and memory throughput, and
+0.02 full waves. Morphology takes 2.144-2.272 microseconds. The limiter
+conclusion is unchanged; profiler wall time is excluded from the comparison.
+
+Final raw reports and SHA-256:
+
+- `build/benchmarks/pmf-adjacent-reuse-e2e-symmetric-dense-65-v3.json`:
+  `e0fa8976e45524232dd1cb2c6fc93cbdcefbc452fd0fa4be3430d11afd057074`.
+- `build/profiles/pmf-adjacent-reuse-e2e-symmetric-dense-65-v3.ncu-rep`:
+  `9d139a414e34b5b10e2990b9ddc12ff9bf95f77d699cf4f7e5d6e0bdf32ea49d`.
+
+### B0031 measurement-hygiene refinement — comparison outside timing
+
+V3 fixed the asymmetric teardown and was accepted by independent review. Its
+candidate timer nevertheless included the six-column byte-comparison pass,
+while the PDAL timer did not. This conservatively biased PDG slower but was not
+a strictly identical timing scope. V4 moves exact comparison after both stop
+times and records `exact_comparison_outside_timed_scope=true`.
+
+- Command:
+
+  ```sh
+  build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 2 --iterations 9 --output build/benchmarks/pmf-adjacent-reuse-e2e-symmetric-dense-65-v4.json
+  ```
+
+| Fixture | Pinned PDAL median (min-max) | D0093 resident median (min-max) | PDG/PDAL |
+| --- | ---: | ---: | ---: |
+| Dense 65x65 PMF pair | 3.296628 ms (3.241838-3.517236) | 3.170328 ms (3.152348-3.207369) | **1.039838x** |
+
+All nine samples remain byte-exact. Lifecycle evidence remains one
+product/`GridBuild`, two `RasterBuild` generations, zero raster transfers, and
+one device-region begin/end; allocation reuse remains separately unit-proved.
+
+Final v4 Nsight Compute command:
+
+```sh
+ncu --set basic --target-processes all --force-overwrite -o build/profiles/pmf-adjacent-reuse-e2e-symmetric-dense-65-v4 build/pdg-cuda-release/bin/pdg_pmf_reuse_benchmark --warmups 1 --iterations 1
+```
+
+The 62-launch report records four `fillNearestProofKernel` launches at
+183.616-184.064 microseconds, 2.113036-2.115619% SM and memory throughput, and
+0.02 full waves. Morphology takes 2.144-2.400 microseconds. Profiler wall time
+is excluded from the comparison.
+
+Final v4 reports and SHA-256:
+
+- `build/benchmarks/pmf-adjacent-reuse-e2e-symmetric-dense-65-v4.json`:
+  `e0991c4873cde077e691b515e72f49a3d65e637afe1f1cc211257b2dcad5eb2c`.
+- `build/profiles/pmf-adjacent-reuse-e2e-symmetric-dense-65-v4.ncu-rep`:
+  `461859d3fcb8290d1468938ddfcaead7bc448a11e26955fd0b207b3ef0db1d65`.
+
+## B0032 — Exact count-one HAG on the shared two-dimensional index
+
+- Recorded: 2026-08-10 12:50:38 UTC.
+- Source state: branch `p3-skewness-resident`, parent
+  `3dc5cc2871208de3a2963d0bdd1177bc00184c2c`; measured from the D0088-D0094
+  dirty working tree with digest
+  `cf60c0048704521d04b70ce70352a9aaddb1c7e7fc98fefcd229c655f1d8aabd`.
+  Pinned upstream is `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM,
+  NVMe/ext4, Linux 7.1.3, `powersave` governor; NVIDIA GeForce RTX 4090
+  (24,564 MiB), driver 610.43.03, CUDA 13.3.73, SM 89; Release GCC/nvcc,
+  `-O3 -DNDEBUG`, exact mode.
+- Input: deterministic LAS 1.4 point format 7, 1,000,002 points, 40,000,701
+  bytes, SHA-256
+  `1d30982adc3d3d16ae1d3bb44482089d2525070067c100bf573af718bb304c62`.
+  The fixture recipe `bench/pipelines/hag_nn_fixture.json` has SHA-256
+  `56195f619fb0114d29e101384fe332352b71523c9653d388a493af0d25831762`.
+  Ground points occupy `Y == 0`; every non-ground row has a unique nearest
+  ground point.
+- Pipeline: reader → `filters.hag_nn,count=1` → LAS writer with
+  `extra_dims=all`. Template SHA-256 is
+  `11b79e4debc3decaf25f2840fdf20282eb2d3734d7a27da379989b0152077621`;
+  materialized pipeline SHA-256 is
+  `dbbad8f3c17618cc0b96d973ce5dbcca2c717bcb0ac4147bd0e7cb3938035bdc`.
+- Protocol: one warmup per executable, three measured samples each,
+  alternating oracle/candidate order, warm page cache without explicit
+  eviction. Candidate mode is `hybrid-cuda` with CUDA hybrid execution
+  required; the timer covers the equivalent complete processes.
+
+```sh
+python3 scripts/pdg/benchmark_translate.py \
+  --oracle build/pdg-cuda-release/bin/pdal \
+  --candidate build/pdg-cuda-release/bin/pdg \
+  --input build/bench-data/hag-nn-unique-grid-1m.las \
+  --pipeline bench/pipelines/hag_nn.json \
+  --input-label hag-nn-unique-grid-1000002 \
+  --work-dir build/benchmarks/work-hag-nn-final \
+  --report build/benchmarks/hag-nn-hybrid-1m-final.json \
+  --candidate-mode hybrid-cuda --warmups 1 --runs 3 \
+  --frozen-time-library build/pdg-cuda-release/lib/libpdg_frozen_time.so
+```
+
+| Executable | Median | Min-max | p5-p95 | M points/s |
+| --- | ---: | ---: | ---: | ---: |
+| Pinned PDAL | 0.896806490 s | 0.894803845-0.970889637 s | 0.895004110-0.963481322 s | 1.115070 |
+| Forced exact PDG | 0.592750133 s | 0.591556441-0.619519179 s | 0.591675810-0.616842274 s | 1.687055 |
+
+Median speedup is **1.512959x**. Every measured output is 48,000,909 bytes
+with SHA-256
+`16a3e6d4404e54bdbfe408afc1446f135d7b59ebd8738fc9c7bcba3f4c1ef036`;
+the output manifest SHA-256 is
+`56989296f044eef8ede5c0ed3342b0785e523d1f71ead1c969d7d498ecfe41e2`.
+The raw report SHA-256 is
+`f2e13af4e04d9c7bffe1c8c5775a0277a060018f83443c9f39be9b36e57b91f2`.
+
+Nsight Compute command:
+
+```sh
+PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+PDG_REQUIRE_CUDA_HYBRID=1 \
+ncu --set basic --target-processes all --force-overwrite \
+  -o build/profiles/hag-nn-1m-final \
+  build/pdg-cuda-release/bin/pdg pipeline \
+  build/profiles/hag-nn-1m-pipeline.json
+```
+
+The 18-launch report identifies the masked `knnGatherKernel` as the limiter:
+1.64 ms, 76.00% SM throughput, 34.10% memory throughput, 1.75% DRAM
+throughput, 47.74% achieved occupancy, 15,626 blocks, and 7.63 waves per SM.
+The exact HAG projection takes 15.94 microseconds, reaches 78.89% memory/DRAM
+throughput and 83.92% occupancy, and is memory-bound. Index cell generation
+takes 45.02 microseconds at 83.35% SM throughput. The report SHA-256 is
+`8a582643c0d6285e107b35b4ba21acec974fbc6ad44dbf8a4276487acf640303`;
+its materialized pipeline SHA-256 is
+`58514b3cca994747f21ea196a051def886898728a1e6445ecd021cf7843d2c88`.
+
+Classification: positive forced, data-dependent exact gate. The fixture was
+constructed to avoid ambiguous nearest ground points, while ordinary data can
+trigger exact tie/incomplete host repair and a separate real-corpus required-
+CUDA trial rejected. This result admits no automatic placement model,
+count-greater-than-one native interpolation, complete HAG-family claim, or P3
+exit.

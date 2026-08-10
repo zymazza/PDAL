@@ -45,4 +45,55 @@ if (PDG_ENABLE_CUDA)
             target_compile_options(pdg_spatial_benchmark PRIVATE -Werror)
         endif()
     endif()
+
+    add_executable(pdg_pmf_reuse_benchmark pmf_reuse_benchmark.cpp)
+    target_sources(pdg_pmf_reuse_benchmark PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgPmfFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgResidentContext.cpp)
+    target_compile_features(pdg_pmf_reuse_benchmark PRIVATE cxx_std_20)
+    target_link_libraries(pdg_pmf_reuse_benchmark PRIVATE
+        PDG::core
+        PDAL::PDAL
+        CUDA::cudart)
+    target_include_directories(pdg_pmf_reuse_benchmark SYSTEM PRIVATE
+        ${PROJECT_SOURCE_DIR})
+    target_include_directories(pdg_pmf_reuse_benchmark PRIVATE
+        ${NLOHMANN_INCLUDE_DIR})
+
+    if (MSVC)
+        target_compile_options(pdg_pmf_reuse_benchmark PRIVATE /W4)
+        if (PDG_WARNINGS_AS_ERRORS)
+            target_compile_options(pdg_pmf_reuse_benchmark PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(pdg_pmf_reuse_benchmark PRIVATE
+            -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+        if (PDG_WARNINGS_AS_ERRORS)
+            target_compile_options(pdg_pmf_reuse_benchmark PRIVATE -Werror)
+        endif()
+    endif()
+
+    add_executable(pdg_pmf_tiled_benchmark pmf_tiled_benchmark.cpp)
+    target_compile_features(pdg_pmf_tiled_benchmark PRIVATE cxx_std_20)
+    target_link_libraries(pdg_pmf_tiled_benchmark PRIVATE
+        PDG::core
+        PDAL::PDAL
+        CUDA::cudart)
+    target_include_directories(pdg_pmf_tiled_benchmark SYSTEM PRIVATE
+        ${PROJECT_SOURCE_DIR})
+    target_include_directories(pdg_pmf_tiled_benchmark PRIVATE
+        ${NLOHMANN_INCLUDE_DIR})
+
+    if (MSVC)
+        target_compile_options(pdg_pmf_tiled_benchmark PRIVATE /W4)
+        if (PDG_WARNINGS_AS_ERRORS)
+            target_compile_options(pdg_pmf_tiled_benchmark PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(pdg_pmf_tiled_benchmark PRIVATE
+            -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+        if (PDG_WARNINGS_AS_ERRORS)
+            target_compile_options(pdg_pmf_tiled_benchmark PRIVATE -Werror)
+        endif()
+    endif()
 endif()

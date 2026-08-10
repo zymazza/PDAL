@@ -24,6 +24,13 @@ struct ResidentPipelineRewrite
     std::string preflightReason;
 };
 
+// Counts planner-owned Grid allocations for the selected resident regions.
+// Multiple compatible grid stages in one region share one allocation even
+// though PlanSummary::gridBuilds retains the stage-local logical count.
+[[nodiscard]] std::size_t
+selectedGridBuildCount(const Plan& plan,
+                       const PlanPlacementEstimate& placement);
+
 // Materializes a placement decision into the diagnostic in-process point-
 // program wrapper. This is observability plumbing, not the planner-owned
 // resident executor calibrated by the direct fused-LAS measurements. The

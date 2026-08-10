@@ -1024,6 +1024,38 @@ TEST(PipelinePlan, CompilesBoundedExactPmfGridContract)
     EXPECT_TRUE(stage.descriptor.fusion.pure);
     EXPECT_TRUE(stage.descriptor.fusion.cardinalityPreserving);
     EXPECT_TRUE(stage.descriptor.fusion.deterministicSafe);
+    EXPECT_EQ(stage.descriptor.grid.framePolicy,
+              pdg::GridFramePolicy::PmfInitialLookupV1);
+    EXPECT_DOUBLE_EQ(stage.descriptor.grid.cellSize, 2.0);
+    EXPECT_EQ(stage.descriptor.grid.deviceBytesPerCell,
+              pdg::PmfTiledDeviceBytesPerCell);
+    EXPECT_EQ(stage.descriptor.grid.deviceBackingCount, 2U);
+    EXPECT_EQ(stage.descriptor.grid.deviceProofBytesPerCell,
+              pdg::PmfTiledDeviceProofBytesPerCell);
+    EXPECT_EQ(stage.descriptor.grid.deviceFixedBytes,
+              pdg::PmfTiledDeviceFixedScratchBytes);
+    EXPECT_EQ(stage.descriptor.grid.hostBytesPerPoint,
+              pdg::PmfTiledHostStagingBytesPerPoint);
+    EXPECT_EQ(stage.descriptor.grid.hostBytesPerCell,
+              pdg::PmfTiledHostBytesPerCell);
+    EXPECT_EQ(stage.descriptor.grid.hostTileBytesPerExpandedCell,
+              sizeof(double));
+    EXPECT_EQ(stage.descriptor.grid.maximumHaloCells, 1U);
+    EXPECT_TRUE(stage.descriptor.grid.phaseSynchronized);
+    EXPECT_EQ(stage.deviceGridBuildBytesPerCell,
+              pdg::PmfTiledDeviceBytesPerCell);
+    EXPECT_EQ(stage.deviceGridProofBytesPerCell,
+              pdg::PmfTiledDeviceProofBytesPerCell);
+    EXPECT_EQ(stage.deviceGridFixedBytes, pdg::PmfTiledDeviceFixedScratchBytes);
+    EXPECT_EQ(plan.summary().gridBuilds, 1U);
+    EXPECT_EQ(plan.summary().peakDeviceGridBytesPerCell,
+              pdg::PmfTiledDeviceBytesPerCell);
+    EXPECT_EQ(plan.summary().peakDeviceGridProofBytesPerCell,
+              pdg::PmfTiledDeviceProofBytesPerCell);
+    EXPECT_EQ(plan.summary().peakDeviceGridFixedBytes,
+              pdg::PmfTiledDeviceFixedScratchBytes);
+    EXPECT_EQ(plan.estimatedDeviceBytes(0U),
+              pdg::PmfTiledDeviceFixedScratchBytes);
     EXPECT_EQ(stage.descriptor.writes,
               (std::vector<pdg::DimensionId>{
                   pdg::DimensionId(pdg::StandardDimension::Classification)}));
@@ -1897,6 +1929,72 @@ TEST(PipelinePlan, CompilesNnDistanceOnTheSharedKnnIndex)
                   pdg::MemoryKind::Host)
             << unsupported;
     }
+}
+
+TEST(PipelinePlan, CompilesCountOneHagNnOnTheSharedTwoDimensionalIndex)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.hag_nn","count":1,
+             "class":9,"max_distance":17.5,"allow_extrapolation":false},
+             "out.las"])",
+        dimensions);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.neighbors, 1U);
+    EXPECT_EQ(stage.descriptor.index.dimensions, 2U);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_EQ(stage.descriptor.reads,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::X),
+                  pdg::DimensionId(pdg::StandardDimension::Y),
+                  pdg::DimensionId(pdg::StandardDimension::Z),
+                  pdg::DimensionId(pdg::StandardDimension::Classification)}));
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{pdg::DimensionId(
+                  pdg::StandardDimension::HeightAboveGround)}));
+    const auto& program = std::get<pdg::HagNnProgram>(stage.payload);
+    EXPECT_EQ(program.count, 1U);
+    EXPECT_EQ(program.groundClass, 9U);
+    EXPECT_DOUBLE_EQ(program.maximumDistance, 17.5);
+    EXPECT_FALSE(program.allowExtrapolation);
+
+    for (std::string_view unsupported : {
+             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
+             R"(["in.las", {"type":"filters.hag_nn","count":2}, "out.las"])",
+             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
+             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
+         })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+    }
+}
+
+TEST(PipelinePlan, RebuildsSharedKnnIndexWhenSpatialDimensionsChange)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.hag_nn","count":1},
+             {"type":"filters.nndistance","k":3}, "out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.stages().size(), 4U);
+    ASSERT_TRUE(plan.stages()[1].native);
+    ASSERT_TRUE(plan.stages()[2].native);
+    EXPECT_EQ(plan.stages()[1].descriptor.index.dimensions, 2U);
+    EXPECT_EQ(plan.stages()[2].descriptor.index.dimensions, 3U);
+    EXPECT_EQ(plan.stages()[1].residentRegion,
+              plan.stages()[2].residentRegion);
+    EXPECT_EQ(plan.summary().indexBuilds, 2U);
+    EXPECT_GT(plan.stages()[1].deviceIndexBuildBytesPerPoint, 0U);
+    EXPECT_GT(plan.stages()[2].deviceIndexBuildBytesPerPoint, 0U);
 }
 
 TEST(PipelinePlan, CompilesApproximateCoplanarWithDirectNeighborCount)

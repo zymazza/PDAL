@@ -51,6 +51,7 @@ bool isNeighborhoodProducer(const StagePayload& payload)
            std::holds_alternative<ApproximateCoplanarProgram>(payload) ||
            std::holds_alternative<LofProgram>(payload) ||
            std::holds_alternative<NnDistanceProgram>(payload) ||
+           std::holds_alternative<HagNnProgram>(payload) ||
            std::holds_alternative<NormalProgram>(payload) ||
            std::holds_alternative<EigenvaluesProgram>(payload) ||
            std::holds_alternative<CovarianceFeaturesProgram>(payload) ||
@@ -80,6 +81,38 @@ bool isElmProducer(const StagePayload& payload) noexcept
     return std::holds_alternative<ElmProgram>(payload);
 }
 
+bool sameOptionalJson(const Json& left, const Json& right, const char* name)
+{
+    const auto leftValue = left.find(name);
+    const auto rightValue = right.find(name);
+    if ((leftValue == left.end()) != (rightValue == right.end()))
+        return false;
+    return leftValue == left.end() || *leftValue == *rightValue;
+}
+
+bool samePmfRasterSource(const PlannedStage& left, const Json& leftNode,
+                         const PlannedStage& right, const Json& rightNode)
+{
+    if (!isPmfProducer(left.payload) || !isPmfProducer(right.payload))
+        return false;
+    const GridRequest& leftGrid = left.descriptor.grid;
+    const GridRequest& rightGrid = right.descriptor.grid;
+    return leftGrid.framePolicy == rightGrid.framePolicy &&
+           leftGrid.cellSize == rightGrid.cellSize &&
+           leftGrid.deviceBytesPerCell == rightGrid.deviceBytesPerCell &&
+           leftGrid.deviceBackingCount == rightGrid.deviceBackingCount &&
+           leftGrid.deviceProofBytesPerCell ==
+               rightGrid.deviceProofBytesPerCell &&
+           leftGrid.deviceFixedBytes == rightGrid.deviceFixedBytes &&
+           leftGrid.hostBytesPerPoint == rightGrid.hostBytesPerPoint &&
+           leftGrid.hostBytesPerCell == rightGrid.hostBytesPerCell &&
+           leftGrid.hostTileBytesPerExpandedCell ==
+               rightGrid.hostTileBytesPerExpandedCell &&
+           leftGrid.maximumHaloCells == rightGrid.maximumHaloCells &&
+           leftGrid.phaseSynchronized == rightGrid.phaseSynchronized &&
+           sameOptionalJson(leftNode, rightNode, "returns");
+}
+
 std::string_view neighborhoodWrapperType(const StagePayload& payload)
 {
     if (std::holds_alternative<LabelDuplicatesProgram>(payload))
@@ -88,6 +121,8 @@ std::string_view neighborhoodWrapperType(const StagePayload& payload)
         return HybridLofStage;
     if (std::holds_alternative<NnDistanceProgram>(payload))
         return HybridNnDistanceStage;
+    if (std::holds_alternative<HagNnProgram>(payload))
+        return HybridHagNnStage;
     if (std::holds_alternative<NormalProgram>(payload))
         return HybridNormalStage;
     if (std::holds_alternative<EigenvaluesProgram>(payload))
@@ -162,7 +197,9 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
                 radiusAssign ? IndexKind::Radius : IndexKind::Knn;
             if (stage.descriptor.index.kind != expected ||
                 (expected == IndexKind::Knn &&
-                 stage.descriptor.index.neighbors == 0U) ||
+                 (stage.descriptor.index.neighbors == 0U ||
+                  (stage.descriptor.index.dimensions != 2U &&
+                   stage.descriptor.index.dimensions != 3U))) ||
                 (expected == IndexKind::Radius &&
                  (!(stage.descriptor.index.radius > 0.0) ||
                   !std::isfinite(stage.descriptor.index.radius))))
@@ -226,6 +263,10 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
             }
             else
                 replacement["pdg_region_neighbors"] = maximumNeighbors;
+            if (regionIndexKind == IndexKind::Knn &&
+                plan.stages()[index].descriptor.index.dimensions != 3U)
+                replacement["pdg_region_dimensions"] =
+                    plan.stages()[index].descriptor.index.dimensions;
             replacement["pdg_region_reuse"] = false;
             replacement["pdg_region_last"] = index + 1U == regionEnd;
             replacement["pdg_resident_context"] = true;
@@ -291,23 +332,66 @@ ResidentPipelineRewrite emitGridRegion(const Plan& plan, const Json& pipeline,
     if (!pipeline.at(index).is_object())
         return unavailable("selected resident " + std::string(name) +
                            " stage is not an object");
-    if (index + 1U < plan.stages().size() && selectedStage[index + 1U] &&
-        plan.stages()[index + 1U].residentRegion == region)
-        return unavailable("selected resident " + std::string(name) +
-                           " region has no composable grid bridge");
     if (region > (std::numeric_limits<std::uint64_t>::max)())
         return unavailable("resident region identifier exceeds uint64");
 
-    Json replacement = pipeline.at(index);
-    replacement["type"] = elm   ? HybridElmStage
-                          : csf ? HybridCsfStage
-                          : pmf ? HybridPmfStage
-                                : HybridSmrfStage;
-    replacement["pdg_resident_context"] = true;
-    replacement["pdg_execution_region"] = static_cast<std::uint64_t>(region);
-    rewritten.push_back(std::move(replacement));
-    result.selectedStageIds.push_back(index);
-    ++index;
+    std::size_t regionEnd = index + 1U;
+    while (regionEnd < plan.stages().size() && selectedStage[regionEnd] &&
+           plan.stages()[regionEnd].residentRegion == region)
+        ++regionEnd;
+    if (regionEnd != index + 1U && !pmf)
+        return unavailable("selected resident " + std::string(name) +
+                           " region has no composable grid bridge");
+    if (pmf)
+        for (std::size_t candidate = index + 1U; candidate < regionEnd;
+             ++candidate)
+        {
+            const PlannedStage& next = plan.stages()[candidate];
+            if (!isPmfProducer(next.payload))
+                return unavailable(
+                    "selected resident pmf region has no composable grid "
+                    "bridge");
+            if (!next.native || next.preferredResidency != MemoryKind::Device ||
+                next.descriptor.kind != StageKind::Grid ||
+                next.descriptor.index.kind != IndexKind::None ||
+                !next.descriptor.fusion.pure ||
+                !next.descriptor.fusion.cardinalityPreserving ||
+                !next.descriptor.fusion.deterministicSafe ||
+                !next.descriptor.preservesOrder ||
+                next.descriptor.mutatesCoordinates ||
+                next.descriptor.fusion.hasWhere ||
+                next.descriptor.fusion.whereMerge !=
+                    WhereMergeMode::NotApplicable ||
+                !pipeline.at(candidate).is_object())
+                return unavailable(
+                    "selected resident pmf region is outside the declared "
+                    "exact envelope");
+            if (!samePmfRasterSource(stage, pipeline.at(index), next,
+                                     pipeline.at(candidate)))
+                return unavailable(
+                    "adjacent resident pmf stages have different raster "
+                    "sources");
+        }
+
+    for (std::size_t candidate = index; candidate < regionEnd; ++candidate)
+    {
+        Json replacement = pipeline.at(candidate);
+        replacement["type"] = elm   ? HybridElmStage
+                              : csf ? HybridCsfStage
+                              : pmf ? HybridPmfStage
+                                    : HybridSmrfStage;
+        replacement["pdg_resident_context"] = true;
+        replacement["pdg_execution_region"] =
+            static_cast<std::uint64_t>(region);
+        if (pmf)
+        {
+            replacement["pdg_grid_reuse"] = candidate != index;
+            replacement["pdg_grid_region_last"] = candidate + 1U == regionEnd;
+        }
+        rewritten.push_back(std::move(replacement));
+        result.selectedStageIds.push_back(candidate);
+    }
+    index = regionEnd;
     ResidentPipelineRewrite emitted;
     emitted.executable = true;
     return emitted;
@@ -329,6 +413,28 @@ Json boundaryMarker(std::size_t id, const ResidencyBoundary& boundary,
         {"pdg_requires_full_point_record", boundary.requiresFullPointRecord}};
 }
 } // unnamed namespace
+
+std::size_t selectedGridBuildCount(const Plan& plan,
+                                   const PlanPlacementEstimate& placement)
+{
+    std::vector<bool> selectedRegion(plan.summary().residentRegions, false);
+    for (const PlacementRegionEstimate& region : placement.regions)
+        if (region.selected && region.residentRegion < selectedRegion.size())
+            selectedRegion[region.residentRegion] = true;
+
+    std::vector<bool> counted(plan.summary().residentRegions, false);
+    std::size_t builds = 0U;
+    for (const PlannedStage& stage : plan.stages())
+        if (stage.residentRegion != NoResidentRegion &&
+            selectedRegion.at(stage.residentRegion) &&
+            stage.deviceGridBuildBytesPerCell != 0U &&
+            !counted.at(stage.residentRegion))
+        {
+            counted[stage.residentRegion] = true;
+            ++builds;
+        }
+    return builds;
+}
 
 ResidentPipelineRewrite
 rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,

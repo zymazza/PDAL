@@ -166,6 +166,7 @@ public:
         std::size_t delegatedRegions = 0;
         std::size_t delegatedScratchBytesPerPoint = 0;
         std::size_t delegatedFixedScratchBytes = 0;
+        std::size_t delegatedHostBytesPerPoint = 0;
         for (std::size_t region : m_selectedRegions)
         {
             if (region >= m_plan->summary().residentRegions)
@@ -298,9 +299,26 @@ public:
                 else if (const auto* pmf =
                              std::get_if<pdg::PmfProgram>(&stage->payload))
                 {
+                    const pdg::GridRequest& grid = stage->descriptor.grid;
                     if (stage->descriptor.kind != pdg::StageKind::Grid ||
                         stage->descriptor.index.kind != pdg::IndexKind::None ||
-                        !pdg::pmfProgramWithinExactDeviceEnvelope(*pmf))
+                        !pdg::pmfProgramWithinExactDeviceEnvelope(*pmf) ||
+                        grid.framePolicy !=
+                            pdg::GridFramePolicy::PmfInitialLookupV1 ||
+                        grid.cellSize != pmf->cellSize ||
+                        grid.deviceBytesPerCell !=
+                            pdg::PmfTiledDeviceBytesPerCell ||
+                        grid.deviceBackingCount != 2U ||
+                        grid.deviceProofBytesPerCell !=
+                            pdg::PmfTiledDeviceProofBytesPerCell ||
+                        grid.deviceFixedBytes !=
+                            pdg::PmfTiledDeviceFixedScratchBytes ||
+                        grid.hostBytesPerPoint !=
+                            pdg::PmfTiledHostStagingBytesPerPoint ||
+                        grid.hostBytesPerCell !=
+                            pdg::PmfTiledHostBytesPerCell ||
+                        grid.hostTileBytesPerExpandedCell != sizeof(double) ||
+                        grid.maximumHaloCells != 1U || !grid.phaseSynchronized)
                         throw std::invalid_argument(
                             "resident execution preflight rejected the exact "
                             "pmf grid envelope");
@@ -308,9 +326,9 @@ public:
                     delegatedScratchBytesPerPoint =
                         (std::max)(delegatedScratchBytesPerPoint,
                                    pdg::PmfExactDeviceScratchBytesPerPoint);
-                    delegatedFixedScratchBytes =
-                        (std::max)(delegatedFixedScratchBytes,
-                                   pdg::PmfExactDeviceMaximumFixedScratchBytes);
+                    delegatedHostBytesPerPoint =
+                        (std::max)(delegatedHostBytesPerPoint,
+                                   grid.hostBytesPerPoint);
                 }
                 else if (const auto* csf =
                              std::get_if<pdg::CsfProgram>(&stage->payload))
@@ -483,6 +501,23 @@ public:
                         (std::max)(delegatedScratchBytesPerPoint,
                                    sizeof(double) + 1U);
                 }
+                else if (std::holds_alternative<pdg::HagNnProgram>(
+                             stage->payload))
+                {
+                    // Ground/non-ground masks, one id/distance row, and its
+                    // exactness status are the stage-local query scratch.
+                    if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors != 1U ||
+                        stage->descriptor.index.dimensions != 2U)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared HAG nearest-neighbor index request");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   3U * sizeof(std::uint8_t) +
+                                       sizeof(std::uint32_t) + sizeof(double));
+                }
                 else
                     throw std::invalid_argument(
                         "resident execution preflight found no supported "
@@ -536,7 +571,18 @@ public:
                 throw std::invalid_argument(
                     "resident shared-index working set exceeds the planner "
                     "VRAM budget");
+            const std::size_t wholeViewHostBytes = checkedProduct(
+                m_pointCount, delegatedHostBytesPerPoint,
+                "resident delegated pinned-host estimate overflows");
+            if (wholeViewHostBytes > m_deviceMemoryBudgetBytes)
+                throw std::invalid_argument(
+                    "resident delegated staging exceeds the conservative "
+                    "pinned-host budget");
             m_delegatedPlan = true;
+            m_delegatedBaseDeviceBytes = wholeViewBytes;
+            m_delegatedBaseHostBytes = wholeViewHostBytes;
+            m_delegatedStagingMemory = pdg::makeCudaPinnedMemoryResource();
+            m_delegatedDeviceMemory = pdg::makeCudaMemoryResource();
             m_schedule = {};
             m_schedule.itemCount = m_pointCount;
             m_schedule.tileItemCapacity = m_pointCount;
@@ -651,6 +697,12 @@ public:
             pdg::ExecutionObservationScope::record(
                 pdg::ExecutionEventKind::FallbackBoundary, boundaryId,
                 packedBytes);
+        // A Grid product belongs to exactly one delegated region. Compatible
+        // PMF stages may reuse its allocation inside that region; their
+        // kernels have synchronized before endDelegatedRegion(), so the
+        // matching spill is the event-governed release point. A later region
+        // must build and validate its own frame.
+        m_rasterGridProduct.reset();
         m_state = State::HostMaterialized;
         // Every device result is now published to host rows, so the context
         // is view-agnostic until the next upload boundary rebinds. A host
@@ -691,6 +743,99 @@ public:
         pdg::ExecutionObservationScope::record(
             pdg::ExecutionEventKind::DeviceRegionEnd, residentRegion);
         m_state = State::RegionComplete;
+    }
+
+    pdg::MemoryResource& delegatedStagingMemory(PointView& view,
+                                                std::size_t residentRegion)
+    {
+        requireActiveDelegatedRegion(view, residentRegion);
+        return *m_delegatedStagingMemory;
+    }
+
+    pdg::MemoryResource& delegatedDeviceMemory(PointView& view,
+                                               std::size_t residentRegion)
+    {
+        requireActiveDelegatedRegion(view, residentRegion);
+        return *m_delegatedDeviceMemory;
+    }
+
+    pdg::RasterGridProduct&
+    acquireRasterGridProduct(PointView& view, std::size_t residentRegion,
+                             const pdg::RasterGridFrame& frame,
+                             bool reuseExpected)
+    {
+        requireActiveDelegatedRegion(view, residentRegion);
+        const std::vector<const pdg::PlannedStage*> stages =
+            regionStages(residentRegion);
+        if (stages.empty())
+            throw std::logic_error(
+                "resident raster grid requires a selected stage");
+        const pdg::GridRequest& request = stages.front()->descriptor.grid;
+        for (const pdg::PlannedStage* stage : stages)
+        {
+            const pdg::GridRequest& stageRequest = stage->descriptor.grid;
+            if (!std::holds_alternative<pdg::PmfProgram>(stage->payload) ||
+                stageRequest.framePolicy !=
+                    pdg::GridFramePolicy::PmfInitialLookupV1 ||
+                frame.policy != pdg::RasterGridFramePolicy::PmfV1 ||
+                stageRequest.cellSize != frame.cellSize ||
+                stageRequest.deviceBytesPerCell !=
+                    pdg::PmfTiledDeviceBytesPerCell ||
+                stageRequest.deviceBackingCount != 2U ||
+                stageRequest.deviceProofBytesPerCell !=
+                    pdg::PmfTiledDeviceProofBytesPerCell ||
+                stageRequest.deviceFixedBytes !=
+                    pdg::PmfTiledDeviceFixedScratchBytes ||
+                stageRequest.hostBytesPerPoint !=
+                    pdg::PmfTiledHostStagingBytesPerPoint ||
+                stageRequest.hostBytesPerCell !=
+                    pdg::PmfTiledHostBytesPerCell ||
+                stageRequest.hostTileBytesPerExpandedCell != sizeof(double) ||
+                stageRequest.maximumHaloCells != 1U ||
+                !stageRequest.phaseSynchronized)
+                throw std::invalid_argument(
+                    "resident raster grid differs from the planned product");
+        }
+        if (m_rasterGridProduct)
+        {
+            if (!reuseExpected)
+                throw std::logic_error(
+                    "resident raster grid reuse marker was not declared");
+            const pdg::RasterGridFrame& existing = m_rasterGridProduct->frame();
+            if (existing.minimumX != frame.minimumX ||
+                existing.minimumY != frame.minimumY ||
+                existing.rows != frame.rows ||
+                existing.columns != frame.columns ||
+                existing.cellSize != frame.cellSize ||
+                existing.policy != frame.policy)
+                throw std::logic_error(
+                    "resident raster grid product changed within its region");
+            return *m_rasterGridProduct;
+        }
+        if (reuseExpected)
+            throw std::logic_error(
+                "resident raster grid reuse has no prior product");
+        m_rasterGridProduct = std::make_unique<pdg::RasterGridProduct>(
+            frame,
+            pdg::RasterGridProductConfig{
+                .haloCells = request.maximumHaloCells,
+                .deviceBytesPerExpandedCell = request.deviceBytesPerCell,
+                .deviceBackingCount = request.deviceBackingCount,
+                .deviceProofBytesPerCell = request.deviceProofBytesPerCell,
+                .hostBytesPerCell = request.hostBytesPerCell,
+                .hostTileBytesPerExpandedCell =
+                    request.hostTileBytesPerExpandedCell,
+                .hostBackingCount = 2U,
+                .baseDeviceBytes = m_delegatedBaseDeviceBytes,
+                .baseHostBytes = m_delegatedBaseHostBytes,
+                .deviceMemoryBudgetBytes = m_deviceMemoryBudgetBytes,
+                .hostMemoryBudgetBytes = m_deviceMemoryBudgetBytes},
+            *m_delegatedStagingMemory, *m_delegatedDeviceMemory);
+        m_schedule = m_rasterGridProduct->schedule();
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::GridBuild, residentRegion,
+            m_rasterGridProduct->schedule().peakLaneBytes);
+        return *m_rasterGridProduct;
     }
 
     void beginRegion(PointView& view, std::size_t residentRegion,
@@ -1549,6 +1694,17 @@ private:
                 "resident execution PointView identity changed");
     }
 
+    void requireActiveDelegatedRegion(PointView& view,
+                                      std::size_t residentRegion)
+    {
+        ensureView(view);
+        if (!m_delegatedPlan || m_state != State::RegionActive ||
+            residentRegion != m_activeRegion || !m_delegatedStagingMemory ||
+            !m_delegatedDeviceMemory)
+            throw std::logic_error(
+                "resident delegated resource requested outside its region");
+    }
+
     std::vector<pdg::PackedPointColumn>
     normalizeColumns(PointView& view,
                      std::span<const pdg::PackedPointColumn> columns) const
@@ -1715,6 +1871,11 @@ private:
     std::vector<PhysicalColumn> m_physicalColumns;
     ResidentPhaseSeconds m_phaseSeconds;
     bool m_delegatedPlan = false;
+    std::size_t m_delegatedBaseDeviceBytes = 0U;
+    std::size_t m_delegatedBaseHostBytes = 0U;
+    std::unique_ptr<pdg::MemoryResource> m_delegatedStagingMemory;
+    std::unique_ptr<pdg::MemoryResource> m_delegatedDeviceMemory;
+    std::unique_ptr<pdg::RasterGridProduct> m_rasterGridProduct;
     bool m_completedRegionHadPredicate = false;
     bool m_cardinalityChanged = false;
     bool m_layoutBound = false;
@@ -1780,6 +1941,28 @@ void ResidentExecutionContext::endDelegatedRegion(PointView& view,
                                                   std::size_t residentRegion)
 {
     m_impl->endDelegatedRegion(view, residentRegion);
+}
+
+pdg::MemoryResource&
+ResidentExecutionContext::delegatedStagingMemory(PointView& view,
+                                                 std::size_t residentRegion)
+{
+    return m_impl->delegatedStagingMemory(view, residentRegion);
+}
+
+pdg::MemoryResource&
+ResidentExecutionContext::delegatedDeviceMemory(PointView& view,
+                                                std::size_t residentRegion)
+{
+    return m_impl->delegatedDeviceMemory(view, residentRegion);
+}
+
+pdg::RasterGridProduct& ResidentExecutionContext::acquireRasterGridProduct(
+    PointView& view, std::size_t residentRegion,
+    const pdg::RasterGridFrame& frame, bool reuseExpected)
+{
+    return m_impl->acquireRasterGridProduct(view, residentRegion, frame,
+                                            reuseExpected);
 }
 
 void ResidentExecutionContext::beginStage(std::size_t tileIndex,

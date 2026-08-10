@@ -44,6 +44,7 @@ inline constexpr std::string_view HybridSkewnessStage =
     "filters.pdg_skewnessbalancing";
 inline constexpr std::string_view HybridNnDistanceStage =
     "filters.pdg_nndistance";
+inline constexpr std::string_view HybridHagNnStage = "filters.pdg_hag_nn";
 inline constexpr std::string_view HybridNormalStage = "filters.pdg_normal";
 inline constexpr std::string_view HybridEigenvaluesStage =
     "filters.pdg_eigenvalues";

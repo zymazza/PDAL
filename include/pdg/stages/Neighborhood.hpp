@@ -49,6 +49,18 @@ struct NnDistanceProgram
     KnnDistanceMode mode = KnnDistanceMode::Kth;
 };
 
+// The first exact filters.hag_nn lane is deliberately the count=1 contract.
+// max_distance and allow_extrapolation remain represented because they are
+// observable public options, although upstream's one-neighbor branch ignores
+// both after the nearest ground point has been selected.
+struct HagNnProgram
+{
+    std::uint32_t count = 1U;
+    double maximumDistance = 0.0;
+    bool allowExtrapolation = true;
+    std::uint8_t groundClass = 2U;
+};
+
 // filters.lof declares its un-incremented `minpts` option; the executing
 // stage replicates upstream's self-inclusive increment when it queries.
 struct LofProgram
@@ -150,5 +162,13 @@ void projectCovarianceFeatureColumns(PointBatch& batch,
                                      const EigenSystem3d* systems,
                                      std::uint8_t* status,
                                      const CovarianceFeaturesProgram& program);
+
+// Projects the count=1 filters.hag_nn result from one masked, planner-owned
+// 2D nearest-ground query. Ground rows become +0.0; exact non-ground rows use
+// one explicitly rounded binary64 subtraction from their selected ground Z.
+void projectHagNnNearestColumn(PointBatch& batch,
+                               const std::uint8_t* groundMask,
+                               const std::uint32_t* nearestPointIds,
+                               const std::uint8_t* status);
 
 } // namespace pdg

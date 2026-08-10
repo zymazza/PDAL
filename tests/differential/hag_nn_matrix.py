@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Exact process matrix for the bounded filters.hag_nn count-one lane."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    fixture: str
+    stage: dict[str, object]
+    hybrid: bool = True
+    cuda: bool = True
+    verbose: bool = False
+    backend: str | None = None
+    cuda_required: bool = True
+    proof: str | None = None
+
+
+CASES = (
+    Case("defaults", "unique", {"type": "filters.hag_nn"}),
+    Case("forced-uniform-grid", "unique", {"type": "filters.hag_nn"},
+         backend="grid"),
+    Case("forced-morton-bvh", "unique", {"type": "filters.hag_nn"},
+         backend="bvh"),
+    Case("supported-empty", "empty", {"type": "filters.hag_nn"}),
+    Case("custom-ground-class", "custom-class", {
+        "type": "filters.hag_nn", "class": 9,
+    }),
+    Case("same-xy-ground", "same-xy", {"type": "filters.hag_nn"}),
+    Case("one-ground", "one-ground", {"type": "filters.hag_nn"}),
+    Case("all-ground", "all-ground", {"type": "filters.hag_nn"}),
+    Case("ignored-count-one-options", "unique", {
+        "type": "filters.hag_nn", "count": 1, "max_distance": -17.5,
+        "allow_extrapolation": False,
+    }),
+    Case("equal-distance-tie-host-repair", "tie",
+         {"type": "filters.hag_nn"}, cuda=False),
+    Case("equal-distance-tie-uniform-grid", "tie",
+         {"type": "filters.hag_nn"}, backend="grid", cuda_required=False,
+         proof="tie"),
+    Case("equal-distance-tie-morton-bvh", "tie",
+         {"type": "filters.hag_nn"}, backend="bvh", cuda_required=False,
+         proof="tie"),
+    Case("no-ground-diagnostic", "no-ground",
+         {"type": "filters.hag_nn"}, cuda=False, verbose=True),
+    Case("nonfinite-xy-host-fallback", "nonfinite-xy",
+         {"type": "filters.hag_nn"}, cuda=False),
+    Case("count-two-host-fallback", "interpolation", {
+        "type": "filters.hag_nn", "count": 2, "max_distance": 100.0,
+        "allow_extrapolation": True,
+    }, hybrid=False, cuda=False),
+    Case("count-two-no-extrapolation", "outside", {
+        "type": "filters.hag_nn", "count": 2,
+        "allow_extrapolation": False,
+    }, hybrid=False, cuda=False),
+    Case("where-fallback", "unique", {
+        "type": "filters.hag_nn", "where": "Classification != 2",
+    }, hybrid=False, cuda=False),
+    Case("count-zero-error", "unique", {
+        "type": "filters.hag_nn", "count": 0,
+    }, hybrid=False, cuda=False),
+    Case("invalid-class-error", "unique", {
+        "type": "filters.hag_nn", "class": 256,
+    }, hybrid=False, cuda=False),
+    Case("missing-classification-error", "missing-classification",
+         {"type": "filters.hag_nn"}, hybrid=False, cuda=False),
+)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--oracle", required=True, type=Path)
+    parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--differential", required=True, type=Path)
+    parser.add_argument("--work-dir", required=True, type=Path)
+    parser.add_argument("--frozen-time-library", required=True, type=Path)
+    parser.add_argument("--oracle-preload", action="append", default=[],
+                        type=Path)
+    parser.add_argument("--candidate-preload", action="append", default=[],
+                        type=Path)
+    parser.add_argument("--require-cuda", action="store_true")
+    return parser.parse_args()
+
+
+def rows(kind: str) -> list[tuple[float, float, float, int]]:
+    if kind in ("empty", "missing-classification"):
+        return []
+    if kind == "custom-class":
+        return [(0.0, 0.0, 10.0, 9), (1.0, 0.0, 17.0, 1),
+                (4.0, 0.0, 14.0, 9)]
+    if kind == "same-xy":
+        return [(0.0, 0.0, 10.0, 2), (0.0, 0.0, 17.0, 1),
+                (4.0, 0.0, 14.0, 2)]
+    if kind == "one-ground":
+        return [(0.0, 0.0, 10.0, 2), (1.0, 0.0, 17.0, 1),
+                (100.0, 100.0, 21.0, 1)]
+    if kind == "all-ground":
+        return [(0.0, 0.0, 10.0, 2), (1.0, 0.0, 17.0, 2)]
+    if kind == "tie":
+        return [(0.0, 0.0, 10.0, 2), (2.0, 0.0, 20.0, 2),
+                (1.0, 0.0, 100.0, 1)]
+    if kind == "no-ground":
+        return [(0.0, 0.0, 10.0, 1), (1.0, 0.0, 17.0, 1)]
+    if kind == "nonfinite-xy":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
+                (float("nan"), 0.0, 20.0, 1)]
+    if kind == "interpolation":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
+                (1.0, 0.0, 100.0, 1), (3.0, 0.0, 200.0, 1)]
+    if kind == "outside":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
+                (9.0, 0.0, 100.0, 1)]
+    return [(0.0, 0.0, 10.0, 2), (1.0, 0.0, 100.0, 1),
+            (4.0, 0.0, 14.0, 2), (8.0, 0.0, 200.0, 1),
+            (10.0, 0.0, 20.0, 2)]
+
+
+def write_fixture(path: Path, kind: str) -> None:
+    if kind == "missing-classification":
+        path.write_text("X,Y,Z\n0,0,10\n", encoding="utf-8")
+        return
+    lines = ["X,Y,Z,Classification\n"]
+    for x, y, z, classification in rows(kind):
+        lines.append(f"{x},{y},{z},{classification}\n")
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def main() -> int:
+    args = parse_args()
+    args.work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="pdg-hag-nn-matrix-",
+                                     dir=args.work_dir) as temporary:
+        generated = Path(temporary)
+        executed = 0
+        for case in CASES:
+            if args.require_cuda and not case.cuda:
+                continue
+            executed += 1
+            fixture = generated / f"{case.fixture}.csv"
+            write_fixture(fixture, case.fixture)
+            pipeline = generated / f"{case.name}.json"
+            pipeline.write_text(
+                json.dumps({"pipeline": [
+                    {"type": "readers.text", "filename": "input.csv"},
+                    case.stage,
+                    {"type": "writers.las", "filename": "out.las",
+                     "extra_dims": "all"},
+                ]}, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8")
+
+            environment = os.environ.copy()
+            if args.require_cuda:
+                environment.update({"PDG_DISABLE_NATIVE": "1",
+                                    "PDG_REQUIRE_HYBRID": "1"})
+                environment.pop("PDG_DISABLE_CUDA_HYBRID", None)
+                if case.cuda_required:
+                    environment["PDG_REQUIRE_CUDA_HYBRID"] = "1"
+                    environment.pop("PDG_EXPERIMENTAL_CUDA_HYBRID", None)
+                else:
+                    environment["PDG_EXPERIMENTAL_CUDA_HYBRID"] = "1"
+                    environment.pop("PDG_REQUIRE_CUDA_HYBRID", None)
+            elif case.hybrid:
+                environment.update({
+                    "PDG_DISABLE_NATIVE": "1",
+                    "PDG_REQUIRE_HYBRID": "1",
+                    "PDG_DISABLE_CUDA_HYBRID": "1",
+                })
+                environment.pop("PDG_REQUIRE_CUDA_HYBRID", None)
+            else:
+                for name in (
+                    "PDG_DISABLE_NATIVE", "PDG_REQUIRE_HYBRID",
+                    "PDG_DISABLE_CUDA_HYBRID", "PDG_REQUIRE_CUDA_HYBRID",
+                    "PDG_EXPERIMENTAL_CUDA_HYBRID",
+                ):
+                    environment.pop(name, None)
+
+            if case.backend == "grid":
+                environment["PDG_FORCE_UNIFORM_GRID"] = "1"
+                environment.pop("PDG_FORCE_MORTON_BVH", None)
+            elif case.backend == "bvh":
+                environment["PDG_FORCE_MORTON_BVH"] = "1"
+                environment.pop("PDG_FORCE_UNIFORM_GRID", None)
+            else:
+                environment.pop("PDG_FORCE_UNIFORM_GRID", None)
+                environment.pop("PDG_FORCE_MORTON_BVH", None)
+            if case.proof == "tie":
+                environment["PDG_REQUIRE_HAG_NN_TIE_FALLBACK"] = "1"
+            else:
+                environment.pop("PDG_REQUIRE_HAG_NN_TIE_FALLBACK", None)
+
+            command = [
+                sys.executable, str(args.differential.resolve()),
+                "--oracle", str(args.oracle.resolve()),
+                "--candidate", str(args.candidate.resolve()),
+                "--case", f"hag-nn-matrix-{case.name}",
+                "--work-dir", str(args.work_dir.resolve()),
+                "--frozen-time-library",
+                str(args.frozen_time_library.resolve()),
+                "--seed-file", f"input.csv={fixture.resolve()}",
+                "--seed-file", f"pipeline.json={pipeline.resolve()}",
+            ]
+            for preload in args.oracle_preload:
+                command.extend(("--oracle-preload", str(preload.resolve())))
+            for preload in args.candidate_preload:
+                command.extend(("--candidate-preload",
+                                str(preload.resolve())))
+            command.extend(("--", "pipeline", "pipeline.json"))
+            if case.verbose:
+                command.extend(("--verbose", "8"))
+            completed = subprocess.run(command, env=environment, check=False)
+            if completed.returncode:
+                return completed.returncode
+
+    print(f"exact hag_nn process matrix: {executed} cases")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

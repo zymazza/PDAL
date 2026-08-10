@@ -343,6 +343,57 @@ TEST(SpatialIndex, KnnGatherMatchesUniqueDistanceOrder)
     }
 }
 
+TEST(SpatialIndex, MaskedKnnGatherUsesOnlyTheReferenceDomain)
+{
+    SpatialFixture fixture;
+    pdg::PointBatch batch = fixture.makeBatch({
+        {0.0, 0.0, 100.0},
+        {2.0, 0.0, 10.0},
+        {5.0, 0.0, 200.0},
+        {8.0, 0.0, 20.0},
+        {10.0, 0.0, 300.0},
+    });
+    constexpr std::uint32_t Neighbors = 1U;
+    constexpr std::uint32_t References = 2U;
+    const std::array<std::uint8_t, 5> sources{1U, 0U, 1U, 0U, 1U};
+    const std::array<std::uint8_t, 5> references{0U, 1U, 0U, 1U, 0U};
+    const std::array<pdg::UniformGridConfig, 2> configs{
+        pdg::makeKnnGridConfig(batch, 2U, Neighbors),
+        pdg::makeMortonBvhConfig(batch, 2U)};
+
+    for (const pdg::UniformGridConfig& config : configs)
+    {
+        SCOPED_TRACE(config.backend == pdg::SpatialIndexBackend::MortonBvh
+                         ? "MortonBvh"
+                         : "UniformGrid");
+        pdg::SpatialIndex index(batch, config);
+        index.build();
+        std::array<std::uint32_t, 5> ids{};
+        std::array<double, 5> distances{};
+        std::array<std::uint8_t, 5> status{};
+        pdg::knnGatherMasked(index, Neighbors, References, sources.data(),
+                             references.data(), ids.data(), distances.data(),
+                             status.data());
+
+        EXPECT_EQ(ids[0], 1U);
+        EXPECT_DOUBLE_EQ(distances[0], 4.0);
+        EXPECT_EQ(status[0], pdg::KnnExact);
+        EXPECT_EQ(ids[2], 1U);
+        EXPECT_DOUBLE_EQ(distances[2], 9.0);
+        EXPECT_EQ(status[2], pdg::KnnDistanceTie);
+        EXPECT_EQ(ids[4], 3U);
+        EXPECT_DOUBLE_EQ(distances[4], 4.0);
+        EXPECT_EQ(status[4], pdg::KnnExact);
+        for (const std::size_t point : {1U, 3U})
+        {
+            EXPECT_EQ(ids[point],
+                      (std::numeric_limits<std::uint32_t>::max)());
+            EXPECT_TRUE(std::isinf(distances[point]));
+            EXPECT_EQ(status[point], pdg::KnnExact);
+        }
+    }
+}
+
 TEST(SpatialIndex, KnnDistanceValuesValidateNativeEnvelope)
 {
     SpatialFixture fixture;

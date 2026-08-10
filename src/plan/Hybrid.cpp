@@ -1227,9 +1227,38 @@ bool eligibleSkewnessStage(const Json& stage)
     return skewnessProgramValid(program);
 }
 
+bool eligibleHagNnStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "count", "max_distance",
+                             "allow_extrapolation", "class"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.hag_nn")
+        return false;
+    if (stage.contains("count") &&
+        (!isUnsignedInteger(stage.at("count")) ||
+         stage.at("count").get<std::uint64_t>() != 1U))
+        return false;
+    if (stage.contains("max_distance") &&
+        (!stage.at("max_distance").is_number() ||
+         !std::isfinite(stage.at("max_distance").get<double>())))
+        return false;
+    if (stage.contains("allow_extrapolation") &&
+        !stage.at("allow_extrapolation").is_boolean())
+        return false;
+    if (stage.contains("class") &&
+        (!isUnsignedInteger(stage.at("class")) ||
+         stage.at("class").get<std::uint64_t>() > 255U))
+        return false;
+    return true;
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
-    return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
+    return eligibleNnDistanceStage(stage) || eligibleHagNnStage(stage) ||
+           eligibleNormalStage(stage) ||
            eligibleApproximateCoplanarStage(stage) || eligibleLofStage(stage) ||
            eligibleEigenvaluesStage(stage) ||
            eligibleCovarianceFeaturesStage(stage) ||
@@ -1241,6 +1270,8 @@ bool eligibleNeighborhoodStage(const Json& stage)
 std::uint32_t neighborhoodRequest(const Json& stage)
 {
     const std::string type = stage.at("type").get<std::string>();
+    if (type == "filters.hag_nn")
+        return 1U;
     if (type == "filters.nndistance")
     {
         const std::uint64_t neighbors =
@@ -1277,11 +1308,18 @@ std::uint32_t neighborhoodRequest(const Json& stage)
     return static_cast<std::uint32_t>(neighbors) + 1U;
 }
 
+std::uint32_t neighborhoodDimensions(const Json& stage)
+{
+    return stage.at("type").get<std::string>() == "filters.hag_nn" ? 2U : 3U;
+}
+
 std::string_view neighborhoodReplacement(const Json& stage)
 {
     const std::string type = stage.at("type").get<std::string>();
     if (type == "filters.nndistance")
         return HybridNnDistanceStage;
+    if (type == "filters.hag_nn")
+        return HybridHagNnStage;
     if (type == "filters.normal")
         return HybridNormalStage;
     if (type == "filters.eigenvalues")
@@ -1665,11 +1703,15 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             // transformations, and every other stage remain hard boundaries.
             std::size_t regionEnd = index;
             std::uint32_t maximumNeighbors = 0;
+            const std::uint32_t spatialDimensions =
+                neighborhoodDimensions(pipeline->at(index));
             for (;;)
             {
                 const std::size_t neighborhoodStart = regionEnd;
                 while (regionEnd < pipeline->size() &&
-                       eligibleNeighborhoodStage(pipeline->at(regionEnd)))
+                       eligibleNeighborhoodStage(pipeline->at(regionEnd)) &&
+                       neighborhoodDimensions(pipeline->at(regionEnd)) ==
+                           spatialDimensions)
                 {
                     maximumNeighbors = (std::max)(maximumNeighbors,
                                                   neighborhoodRequest(
@@ -1692,7 +1734,9 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                 // extends the maximum kNN envelope before anything is
                 // emitted.
                 if (regionEnd == pipeline->size() ||
-                    !eligibleNeighborhoodStage(pipeline->at(regionEnd)))
+                    !eligibleNeighborhoodStage(pipeline->at(regionEnd)) ||
+                    neighborhoodDimensions(pipeline->at(regionEnd)) !=
+                        spatialDimensions)
                     break;
             }
             // Zero is reserved for an unplanned one-stage invocation.  The
@@ -1709,6 +1753,9 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                         neighborhoodReplacement(pipeline->at(index));
                     replacement["pdg_region_id"] = region;
                     replacement["pdg_region_neighbors"] = maximumNeighbors;
+                    if (spatialDimensions != 3U)
+                        replacement["pdg_region_dimensions"] =
+                            spatialDimensions;
                     replacement["pdg_region_reuse"] = !firstNeighborhood;
                     replacement["pdg_region_last"] = index + 1U == regionEnd;
                     rewritten.push_back(std::move(replacement));

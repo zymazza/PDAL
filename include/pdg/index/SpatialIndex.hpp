@@ -60,6 +60,11 @@ void radiusAnyDevice(const SpatialIndex& index, double radius,
 void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
                      std::uint32_t* pointIds, double* squaredDistances,
                      std::uint8_t* status);
+void knnGatherMaskedDevice(
+    const SpatialIndex& index, std::uint32_t neighbors,
+    std::uint32_t referenceCount, const std::uint8_t* sourceMask,
+    const std::uint8_t* referenceMask, std::uint32_t* pointIds,
+    double* squaredDistances, std::uint8_t* status);
 void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                             double* means, std::uint8_t* status);
 void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
@@ -202,6 +207,11 @@ private:
                                         std::uint32_t* pointIds,
                                         double* squaredDistances,
                                         std::uint8_t* status);
+    friend void detail::knnGatherMaskedDevice(
+        const SpatialIndex& index, std::uint32_t neighbors,
+        std::uint32_t referenceCount, const std::uint8_t* sourceMask,
+        const std::uint8_t* referenceMask, std::uint32_t* pointIds,
+        double* squaredDistances, std::uint8_t* status);
     friend void detail::knnMeanDistancesDevice(const SpatialIndex& index,
                                                std::uint32_t neighbors,
                                                double* means,
@@ -254,6 +264,11 @@ private:
     friend void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
                           std::uint32_t* pointIds, double* squaredDistances,
                           std::uint8_t* status);
+    friend void knnGatherMasked(
+        const SpatialIndex& index, std::uint32_t neighbors,
+        std::uint32_t referenceCount, const std::uint8_t* sourceMask,
+        const std::uint8_t* referenceMask, std::uint32_t* pointIds,
+        double* squaredDistances, std::uint8_t* status);
     friend void knnMeanDistances(const SpatialIndex& index,
                                  std::uint32_t neighbors, double* means,
                                  std::uint8_t* status);
@@ -339,6 +354,18 @@ void radiusAny(const SpatialIndex& index, double radius,
 void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
                std::uint32_t* pointIds, double* squaredDistances,
                std::uint8_t* status);
+
+// The same exact kNN query restricted to a planner-owned reference domain.
+// A null source mask queries every row; a zero source row emits the sentinel
+// id/infinite distance with KnnExact. The non-null reference mask must contain
+// exactly referenceCount selected rows. Retaining one candidate beyond the
+// requested width exposes an equal-distance boundary through KnnDistanceTie.
+void knnGatherMasked(const SpatialIndex& index, std::uint32_t neighbors,
+                     std::uint32_t referenceCount,
+                     const std::uint8_t* sourceMask,
+                     const std::uint8_t* referenceMask,
+                     std::uint32_t* pointIds, double* squaredDistances,
+                     std::uint8_t* status);
 
 // Applies PDAL OutlierFilter's ordered online mean to neighbors 1..k-1 while
 // preserving knnGather's tie/incomplete status. The source point at distance

@@ -133,6 +133,13 @@ algorithm citation retained by upstream is K. Zhang et al., "A progressive
 morphological filter for removing nonground measurements from airborne LIDAR
 data," IEEE Transactions on Geoscience and Remote Sensing 41(4), 2003.
 
+The exact `filters.hag_nn` option handling, ground/non-ground partition,
+nearest-ground height arithmetic, host repair, and diagnostics in
+`src/pdal/PdgHagNnFilter.cpp` and `src/stages/Neighborhood*` are behaviorally
+derived from upstream `filters/HagNnFilter.*` pinned in
+`cmake/pdg-oracle.cmake`. That implementation is Copyright (c) 2016 Bradley J
+Chambers and is distributed under PDAL's BSD 3-Clause license.
+
 The exact return selection, coordinate transform, cloth construction,
 rasterization and void fill, serial constraint/collision simulation, and
 classification in `src/pdal/PdgCsfFilter.cpp` and `src/stages/Csf*` are

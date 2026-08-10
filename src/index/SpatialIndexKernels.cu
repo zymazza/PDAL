@@ -717,7 +717,9 @@ __global__ void knnGatherKernel(
     std::uint32_t shellBudget, std::uint32_t neighbors,
     std::uint32_t* outputPoints, double* outputDistances, double* outputMeans,
     double* outputNnDistances, KnnDistanceMode nnDistanceMode,
-    Covariance3d* outputCovariances, std::uint8_t* outputStatus)
+    Covariance3d* outputCovariances, std::uint8_t* outputStatus,
+    const std::uint8_t* sourceMask, const std::uint8_t* referenceMask,
+    std::uint32_t referenceCount)
 {
     const std::size_t thread =
         static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -729,6 +731,19 @@ __global__ void knnGatherKernel(
     for (std::size_t slot = thread; slot < size; slot += grid)
     {
         const std::size_t query = sortedPointIds[slot];
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        if (sourceMask && sourceMask[query] == 0U)
+        {
+            outputStatus[query] = KnnExact;
+            for (std::uint32_t item = 0U; item < neighbors; ++item)
+            {
+                if (outputPoints)
+                    outputPoints[row + item] = 0xffffffffU;
+                if (outputDistances)
+                    outputDistances[row + item] = CUDART_INF;
+            }
+            continue;
+        }
         const double queryCoordinates[3] = {x[query], y[query],
                                             dimensions == 3 ? z[query] : 0.0};
         const double origin[3] = {originX, originY, originZ};
@@ -741,12 +756,15 @@ __global__ void knnGatherKernel(
         const std::uint32_t maximumCell[3] = {
             maximumCellX, maximumCellY, dimensions == 3 ? maximumCellZ : 0U};
         const std::uint32_t pointCount = static_cast<std::uint32_t>(size);
+        const std::uint32_t candidateCount =
+            referenceMask ? referenceCount : pointCount;
         const std::uint32_t outputCount =
-            pointCount < neighbors ? pointCount : neighbors;
+            candidateCount < neighbors ? candidateCount : neighbors;
         const std::uint32_t retainedCapacity =
-            pointCount < neighbors + (pointCount > neighbors ? 1U : 0U)
-                ? pointCount
-                : neighbors + (pointCount > neighbors ? 1U : 0U);
+            candidateCount <
+                    neighbors + (candidateCount > neighbors ? 1U : 0U)
+                ? candidateCount
+                : neighbors + (candidateCount > neighbors ? 1U : 0U);
         std::uint32_t bestPoints[MaximumKnnNeighbors + 1U];
         double bestDistances[MaximumKnnNeighbors + 1U];
         std::uint32_t retained = 0U;
@@ -856,6 +874,8 @@ __global__ void knnGatherKernel(
                         {
                             const std::uint32_t candidate =
                                 sortedPointIds[item];
+                            if (referenceMask && referenceMask[candidate] == 0U)
+                                continue;
                             // Certified float prefilter: skip the double
                             // path when the margin-reduced float squared
                             // distance provably exceeds the current worst.
@@ -922,7 +942,7 @@ __global__ void knnGatherKernel(
                         }
                     }
 
-            if (visited == pointCount)
+            if (visited == candidateCount)
             {
                 provenComplete = true;
                 break;
@@ -945,7 +965,6 @@ __global__ void knnGatherKernel(
             if (bestDistances[item - 1U] == bestDistances[item])
                 status = static_cast<std::uint8_t>(status | KnnDistanceTie);
         outputStatus[query] = status;
-        const std::size_t row = query * static_cast<std::size_t>(neighbors);
         const std::uint32_t available =
             outputCount < retained ? outputCount : retained;
 
@@ -1064,7 +1083,9 @@ __global__ void bvhKnnGatherKernel(
     std::uint32_t leafBase, std::uint32_t neighbors,
     std::uint32_t* outputPoints, double* outputDistances, double* outputMeans,
     double* outputNnDistances, KnnDistanceMode nnDistanceMode,
-    Covariance3d* outputCovariances, std::uint8_t* outputStatus)
+    Covariance3d* outputCovariances, std::uint8_t* outputStatus,
+    const std::uint8_t* sourceMask, const std::uint8_t* referenceMask,
+    std::uint32_t referenceCount)
 {
     const std::size_t thread =
         static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -1074,14 +1095,30 @@ __global__ void bvhKnnGatherKernel(
     const std::uint32_t leafStart = leafBase - 1U;
     for (std::size_t query = thread; query < size; query += grid)
     {
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        if (sourceMask && sourceMask[query] == 0U)
+        {
+            outputStatus[query] = KnnExact;
+            for (std::uint32_t item = 0U; item < neighbors; ++item)
+            {
+                if (outputPoints)
+                    outputPoints[row + item] = 0xffffffffU;
+                if (outputDistances)
+                    outputDistances[row + item] = CUDART_INF;
+            }
+            continue;
+        }
         const double queryCoordinates[3] = {x[query], y[query],
                                             dimensions == 3 ? z[query] : 0.0};
+        const std::uint32_t candidateCount =
+            referenceMask ? referenceCount : pointCount;
         const std::uint32_t outputCount =
-            pointCount < neighbors ? pointCount : neighbors;
+            candidateCount < neighbors ? candidateCount : neighbors;
         const std::uint32_t retainedCapacity =
-            pointCount < neighbors + (pointCount > neighbors ? 1U : 0U)
-                ? pointCount
-                : neighbors + (pointCount > neighbors ? 1U : 0U);
+            candidateCount <
+                    neighbors + (candidateCount > neighbors ? 1U : 0U)
+                ? candidateCount
+                : neighbors + (candidateCount > neighbors ? 1U : 0U);
         std::uint32_t bestPoints[MaximumKnnNeighbors + 1U];
         double bestDistances[MaximumKnnNeighbors + 1U];
         std::uint32_t retained = 0U;
@@ -1106,6 +1143,8 @@ __global__ void bvhKnnGatherKernel(
                 if (position >= pointCount)
                     continue;
                 const std::uint32_t candidate = sortedPointIds[position];
+                if (referenceMask && referenceMask[candidate] == 0U)
+                    continue;
                 const double dx = __dsub_rn(queryCoordinates[0], x[candidate]);
                 const double dy = __dsub_rn(queryCoordinates[1], y[candidate]);
                 double distance =
@@ -1148,7 +1187,6 @@ __global__ void bvhKnnGatherKernel(
             if (bestDistances[item - 1U] == bestDistances[item])
                 status = static_cast<std::uint8_t>(status | KnnDistanceTie);
         outputStatus[query] = status;
-        const std::size_t row = query * static_cast<std::size_t>(neighbors);
         const std::uint32_t available =
             outputCount < retained ? outputCount : retained;
 
@@ -1779,7 +1817,8 @@ void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
                 index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
             static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors,
             pointIds, squaredDistances, nullptr, nullptr, KnnDistanceMode::Kth,
-            nullptr, status);
+            nullptr, status, nullptr, nullptr,
+            static_cast<std::uint32_t>(batch.size()));
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -1810,7 +1849,76 @@ void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
             2U * batch.capacity(),
         knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
         pointIds, squaredDistances, nullptr, nullptr, KnnDistanceMode::Kth,
-        nullptr, status);
+        nullptr, status, nullptr, nullptr,
+        static_cast<std::uint32_t>(batch.size()));
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void knnGatherMaskedDevice(
+    const SpatialIndex& index, std::uint32_t neighbors,
+    std::uint32_t referenceCount, const std::uint8_t* sourceMask,
+    const std::uint8_t* referenceMask, std::uint32_t* pointIds,
+    double* squaredDistances, std::uint8_t* status)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA masked k-nearest gather requires a device spatial index");
+    if (batch.size() == 0U)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.knn_gather_masked"
+                        : "pdg::index.uniform_grid.knn_gather_masked");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhKnnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize),
+                             KnnBlockSize, 0, stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors,
+            pointIds, squaredDistances, nullptr, nullptr, KnnDistanceMode::Kth,
+            nullptr, status, sourceMask, referenceMask, referenceCount);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    if (!index.m_sortedCoordinates)
+        throw std::invalid_argument(
+            "exact masked kNN queries require a kNN-configured device "
+            "spatial index");
+    knnGatherKernel<<<launchBlocks(batch.size(), KnnBlockSize), KnnBlockSize, 0,
+                      stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, config.cellSize, config.origin[0], config.origin[1],
+        config.origin[2], config.maximumCell[0], config.maximumCell[1],
+        config.maximumCell[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        static_cast<const double*>(index.m_sortedCoordinates->data()),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const double*>(index.m_sortedCoordinates->data()) +
+            2U * batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            batch.capacity(),
+        static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
+            2U * batch.capacity(),
+        knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
+        pointIds, squaredDistances, nullptr, nullptr, KnnDistanceMode::Kth,
+        nullptr, status, sourceMask, referenceMask, referenceCount);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1842,7 +1950,8 @@ void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
             static_cast<const BvhBounds*>(
                 index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
             static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors, nullptr,
-            nullptr, means, nullptr, KnnDistanceMode::Kth, nullptr, status);
+            nullptr, means, nullptr, KnnDistanceMode::Kth, nullptr, status,
+            nullptr, nullptr, static_cast<std::uint32_t>(batch.size()));
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -1873,7 +1982,7 @@ void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
             2U * batch.capacity(),
         knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
         nullptr, nullptr, means, nullptr, KnnDistanceMode::Kth, nullptr,
-        status);
+        status, nullptr, nullptr, static_cast<std::uint32_t>(batch.size()));
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1906,7 +2015,8 @@ void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
             static_cast<const BvhBounds*>(
                 index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
             static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors, nullptr,
-            nullptr, nullptr, values, mode, nullptr, status);
+            nullptr, nullptr, values, mode, nullptr, status, nullptr, nullptr,
+            static_cast<std::uint32_t>(batch.size()));
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -1936,7 +2046,8 @@ void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         static_cast<const float*>(index.m_sortedFloatCoordinates->data()) +
             2U * batch.capacity(),
         knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
-        nullptr, nullptr, nullptr, values, mode, nullptr, status);
+        nullptr, nullptr, nullptr, values, mode, nullptr, status, nullptr,
+        nullptr, static_cast<std::uint32_t>(batch.size()));
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1968,7 +2079,8 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                 index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
             static_cast<std::uint32_t>(index.m_bvhLeafBase), neighbors, nullptr,
             nullptr, nullptr, nullptr, KnnDistanceMode::Kth, covariances,
-            status);
+            status, nullptr, nullptr,
+            static_cast<std::uint32_t>(batch.size()));
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -1998,7 +2110,7 @@ void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
             2U * batch.capacity(),
         knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
         nullptr, nullptr, nullptr, nullptr, KnnDistanceMode::Kth, covariances,
-        status);
+        status, nullptr, nullptr, static_cast<std::uint32_t>(batch.size()));
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

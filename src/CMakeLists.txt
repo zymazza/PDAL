@@ -13,6 +13,7 @@ set(PDG_CORE_SOURCES
     core/scheduler.cpp
     expr/Expression.cpp
     index/SpatialIndex.cpp
+    index/RasterGrid.cpp
     index/SpatialTile.cpp
     io/las/Las.cpp
     io/las/LasFerry.cpp
@@ -181,6 +182,7 @@ add_executable(pdg_engine
     pdal/PdgEigenvaluesFilter.cpp
     pdal/PdgEstimateRankFilter.cpp
     pdal/PdgGroupByFilter.cpp
+    pdal/PdgHagNnFilter.cpp
     pdal/PdgInfoFilter.cpp
     pdal/PdgLabelDuplicatesFilter.cpp
     pdal/PdgLocateFilter.cpp

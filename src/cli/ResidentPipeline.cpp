@@ -222,6 +222,14 @@ const char* eventKindName(ExecutionEventKind kind) noexcept
         return "index_build";
     case ExecutionEventKind::IndexRebuild:
         return "index_rebuild";
+    case ExecutionEventKind::GridBuild:
+        return "grid_build";
+    case ExecutionEventKind::RasterBuild:
+        return "raster_build";
+    case ExecutionEventKind::RasterUpload:
+        return "raster_upload";
+    case ExecutionEventKind::RasterDownload:
+        return "raster_download";
     case ExecutionEventKind::Count:
         break;
     }
@@ -474,7 +482,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"configured_device_lane_count",
              estimate.configuredDeviceLaneCount},
             {"active_device_lane_count", estimate.activeDeviceLaneCount},
-            {"index_build_count", selectedIndexBuildCount(plan, estimate)}};
+            {"index_build_count", selectedIndexBuildCount(plan, estimate)},
+            {"grid_build_count", selectedGridBuildCount(plan, estimate)}};
         placement["planned_boundaries"] = plannedBoundariesJson(plan, estimate);
         placement["regions"] = Json::array();
         for (const PlacementRegionEstimate& region : estimate.regions)
@@ -823,6 +832,18 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                    actual
                        .totals[static_cast<std::size_t>(
                            ExecutionEventKind::IndexBuild)]
+                       .count}}},
+            {"grid_builds",
+             {{"predicted", selectedGridBuildCount(plan, runtime.estimate)},
+              {"observed", actual
+                               .totals[static_cast<std::size_t>(
+                                   ExecutionEventKind::GridBuild)]
+                               .count},
+              {"matches_prediction",
+               selectedGridBuildCount(plan, runtime.estimate) ==
+                   actual
+                       .totals[static_cast<std::size_t>(
+                           ExecutionEventKind::GridBuild)]
                        .count}}},
             {"observed_crossings", std::move(observedCrossings)},
             {"events", std::move(events)},

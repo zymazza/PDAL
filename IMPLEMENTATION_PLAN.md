@@ -828,9 +828,64 @@ comparator-unique; the pinned sequential moment recurrence, sign-crossing
 classification, full-record permutation, and class publication remain on the
 host. B0025 is positive on its controlled unique-Z fixture, but this
 data-dependent envelope has no automatic model or resident region. None of
-these slices has a composable Grid product or tiling, closes its catalog item,
-or closes any P3 exit. Scalable planner-owned Grid/cloth storage, halo/seam and
-mosaic proof, the HAG family, and the rest of this phase remain.
+these bounded stage slices closes its catalog item or any P3 exit. D0088/B0026
+adds the first provisional planner-owned tiled `RasterGridProduct` with PMF as
+its single-region consumer: deterministic one-cell halos, owner-only mosaics,
+phase barriers, cumulative device/pinned-host budget checks, and named
+edge/corner/seam differentials are exact beyond the old 4,096-cell cap on its
+tie-safe fixtures. Equal-distance void-fill candidates with distinct minimum
+bits fail closed, adjacent Grid bridges and automatic placement remain off,
+and the product is not reusable across stages. B0026 is a deliberately
+negative 0.026602x prototype gate because each raster tile scans every point.
+D0089/B0027 replace that scan with one exact selected-source-order raster
+construction per execution in the product's two already-budgeted host
+backings, with first-bit minimum semantics, fail-closed distinct-bit nearest
+ties, one producer generation, one `RasterBuild` observation, and
+exception-safe resident completion. The exact dense four-tile fixture reaches
+1.828354x PDAL. D0090/B0028 then declare two planner-owned device phase
+backings and materialize them only after the sole raster generation passes its
+tie proof and while the complete pair fits the runtime Grid budget. Fitting
+frames upload the completed raster once, keep every morphology/filter phase on
+device, and download no phase surface; larger frames retain the exact tiled
+host-mosaic path. The already-budgeted tile scratch also becomes an exact
+column-major populated-source list when it fits, eliminating empty-slot scans
+without changing nearest arithmetic or adding allocation. Exact dense and
+sparse 65x65 fixtures reach 9.009503x and 4.764988x PDAL. The result still
+neither admits an adjacent Grid bridge, cross-stage reuse, nor an automatic
+model. D0091/B0029 reuse the second planned host backing as an exact occupancy
+hierarchy for 256 or more sources, retain a bounded literal scan below that
+selector, add raw-bit heterogeneous and nonfinite-center admission tests, and
+record empirical near-linear work on named 257x257/513x513 sparse
+distributions. The hierarchy has no worst-case subquadratic proof, so a
+general scalability claim remains open. D0092/B0030 add a separately declared
+16-byte-per-cell device proof workspace for fitting frames. CUDA preserves
+first-source minimum bits, compacts original source cells, proves every target
+against every compact source with exact equal-distance bit checks, and promotes
+the same allocation into the two phase backings only after success. The
+primitive rejects distinct-bit ambiguity before mutation and the wrapper then
+falls back to pinned upstream on an untouched private view. Successful
+candidates perform zero raster H2D/D2H transfers and record exact controlled
+3.156x-38.950x results, but the proof remains proportional to target cells
+times populated cells and admits neither an automatic model nor an adjacent
+Grid bridge at that checkpoint. D0093/B0031 then admit one deliberately narrow
+bridge: contiguous PMF stages with the same cell/Grid contract and exact JSON
+return selection keep one resident `RasterGridProduct` and reuse its one device
+phase allocation. They still rebuild and consume one exact raster generation
+per stage because morphology overwrites both backings. The exact 4,225-point
+65x65 pair records one product, a separately proved reused allocation, two
+generations, zero raster transfers, exact output, and 1.039838x pinned PDAL in
+the final symmetric-scope benchmark. The earlier 4.590078x primitive/full-
+pipeline, 1.056201x asymmetric-teardown, and comparison-inclusive 1.016953x
+measurements are superseded. Different return sources, cell frames, non-PMF
+Grid consumers, semantic surface reuse, cross-kind cloth reuse, and automatic
+placement remain rejected. D0094/B0032 add the first HAG slice: exact
+`filters.hag_nn,count=1` on the planner-owned masked 2D index, with both backend
+proofs, tie/incomplete host repair, nonfinite fallback, adjacent point-column
+composition, and explicit 2D↔3D index rebuilds. Its controlled 1,000,002-point
+unique-nearest pipeline is exact at 1.512959x pinned PDAL, but the envelope is
+data-dependent and retains host-default placement. Count-greater-than-one
+native interpolation, `hag_dem`, `hag_delaunay`, the remaining raster/overlay
+catalog, and the rest of this phase are next.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.

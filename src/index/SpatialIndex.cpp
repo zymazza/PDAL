@@ -1359,6 +1359,125 @@ void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
     }
 }
 
+void knnGatherMasked(const SpatialIndex& index, std::uint32_t neighbors,
+                     std::uint32_t referenceCount,
+                     const std::uint8_t* sourceMask,
+                     const std::uint8_t* referenceMask,
+                     std::uint32_t* pointIds, double* squaredDistances,
+                     std::uint8_t* status)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before querying");
+    validateKnnNeighbors(neighbors);
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0U)
+        return;
+    if (!referenceMask || !pointIds || !squaredDistances || !status)
+        throw std::invalid_argument(
+            "masked k-nearest query masks and outputs cannot be null");
+    if (referenceCount == 0U || referenceCount > batch.size())
+        throw std::invalid_argument(
+            "masked k-nearest reference count is outside the batch");
+    if (batch.memoryKind() == MemoryKind::Device)
+    {
+        detail::knnGatherMaskedDevice(
+            index, neighbors, referenceCount, sourceMask, referenceMask,
+            pointIds, squaredDistances, status);
+        return;
+    }
+
+    std::size_t observedReferences = 0U;
+    for (std::size_t point = 0U; point < batch.size(); ++point)
+        observedReferences += static_cast<std::size_t>(referenceMask[point] != 0U);
+    if (observedReferences != referenceCount)
+        throw std::invalid_argument(
+            "masked k-nearest reference count does not match the mask");
+
+    struct Neighbor
+    {
+        std::uint32_t point = 0U;
+        double distance = 0.0;
+    };
+    const std::size_t outputCount =
+        (std::min)(static_cast<std::size_t>(referenceCount),
+                   static_cast<std::size_t>(neighbors));
+    const std::size_t retainedCount = (std::min)(
+        static_cast<std::size_t>(referenceCount),
+        outputCount + (referenceCount > outputCount ? 1U : 0U));
+    const double* x = batch.data<double>(X);
+    const double* y = batch.data<double>(Y);
+    const double* z =
+        index.m_config.dimensions == 3 ? batch.data<double>(Z) : nullptr;
+    std::array<Neighbor, MaximumKnnNeighbors + 1U> best{};
+    for (std::size_t query = 0U; query < batch.size(); ++query)
+    {
+        const std::size_t row = query * static_cast<std::size_t>(neighbors);
+        if (sourceMask && sourceMask[query] == 0U)
+        {
+            status[query] = KnnExact;
+            for (std::size_t item = 0U; item < neighbors; ++item)
+            {
+                pointIds[row + item] =
+                    (std::numeric_limits<std::uint32_t>::max)();
+                squaredDistances[row + item] =
+                    (std::numeric_limits<double>::infinity)();
+            }
+            continue;
+        }
+
+        std::size_t bestCount = 0U;
+        for (std::size_t candidate = 0U; candidate < batch.size(); ++candidate)
+        {
+            if (referenceMask[candidate] == 0U)
+                continue;
+            const double dx = x[query] - x[candidate];
+            const double dy = y[query] - y[candidate];
+            double distance = dx * dx + dy * dy;
+            if (index.m_config.dimensions == 3)
+            {
+                const double dz = z[query] - z[candidate];
+                distance += dz * dz;
+            }
+            const Neighbor value{static_cast<std::uint32_t>(candidate),
+                                 distance};
+            std::size_t insertion = 0U;
+            while (insertion < bestCount &&
+                   (best[insertion].distance < value.distance ||
+                    (best[insertion].distance == value.distance &&
+                     best[insertion].point < value.point)))
+                ++insertion;
+            if (insertion >= retainedCount)
+                continue;
+            const std::size_t newCount =
+                (std::min)(retainedCount, bestCount + 1U);
+            for (std::size_t move = newCount; move > insertion + 1U; --move)
+                best[move - 1U] = best[move - 2U];
+            best[insertion] = value;
+            bestCount = newCount;
+        }
+
+        std::uint8_t queryStatus = KnnExact;
+        for (std::size_t item = 1U; item < bestCount; ++item)
+            if (best[item - 1U].distance == best[item].distance)
+                queryStatus = static_cast<std::uint8_t>(queryStatus |
+                                                        KnnDistanceTie);
+        status[query] = queryStatus;
+        const std::size_t available = (std::min)(outputCount, bestCount);
+        for (std::size_t item = 0U; item < available; ++item)
+        {
+            pointIds[row + item] = best[item].point;
+            squaredDistances[row + item] = best[item].distance;
+        }
+        for (std::size_t item = available; item < neighbors; ++item)
+        {
+            pointIds[row + item] =
+                (std::numeric_limits<std::uint32_t>::max)();
+            squaredDistances[row + item] =
+                (std::numeric_limits<double>::infinity)();
+        }
+    }
+}
+
 void knnMeanDistances(const SpatialIndex& index, std::uint32_t neighbors,
                       double* means, std::uint8_t* status)
 {

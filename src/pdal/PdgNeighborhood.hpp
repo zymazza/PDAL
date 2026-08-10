@@ -160,6 +160,16 @@ tryCudaNeighborClassifierColumn(PointView& view, std::uint32_t neighbors,
                                             CudaNeighborhoodRegion region,
                                             pdg::KnnDistanceMode mode,
                                             bool requireCuda);
+[[nodiscard]] bool tryCudaHagNnColumn(PointView& view,
+                                      std::uint8_t groundClass,
+                                      CudaNeighborhoodRegion region,
+                                      bool requireCuda);
+// After the exact upstream host fallback handles a data-dependent HAG
+// ambiguity, retain its published HAG column with the planner-owned 2D index
+// so a following resident assignment/ferry bridge remains composable.
+[[nodiscard]] bool retainCudaHagNnHostColumn(PointView& view,
+                                             CudaNeighborhoodRegion region,
+                                             bool requireCuda);
 // `neighbors` is the stage's already-incremented minpts (self-inclusive).
 // Distance ties are repaired on host over the exact affected closure: an
 // ambiguous own row rebuilds its density and factor from the compatibility

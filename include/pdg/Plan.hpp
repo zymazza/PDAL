@@ -72,6 +72,39 @@ struct IndexRequest
     IndexKind kind = IndexKind::None;
     double radius = 0.0;
     std::uint32_t neighbors = 0;
+    std::uint8_t dimensions = 3;
+};
+
+enum class GridFramePolicy
+{
+    None,
+    // Preserve PMF's pinned-oracle split between initial
+    // floor(x - minimum) / cell binning and later
+    // floor((x - minimum) / cell) lookup binning.
+    PmfInitialLookupV1
+};
+
+struct GridRequest
+{
+    GridFramePolicy framePolicy = GridFramePolicy::None;
+    double cellSize = 0.0;
+    std::size_t deviceBytesPerCell = 0U;
+    // Number of complete phase backings represented by
+    // deviceBytesPerCell. When the complete frame fits the runtime budget,
+    // the Grid product owns these backings for the whole resident region.
+    std::size_t deviceBackingCount = 0U;
+    // Complete-frame bytes per cell that may exist only while a Grid producer
+    // is proving a generation. A successful proof may explicitly promote
+    // this storage into the phase backings; failed proofs expose no product.
+    std::size_t deviceProofBytesPerCell = 0U;
+    std::size_t deviceFixedBytes = 0U;
+    std::size_t hostBytesPerPoint = 0U;
+    std::size_t hostBytesPerCell = 0U;
+    std::size_t hostTileBytesPerExpandedCell = 0U;
+    std::size_t maximumHaloCells = 0U;
+    // Each stencil iteration mosaics every owner core into a completed
+    // global backing before the next iteration begins.
+    bool phaseSynchronized = false;
 };
 
 enum class WhereMergeMode
@@ -123,6 +156,7 @@ struct StageDescriptor
     std::vector<DimensionId> reads;
     std::vector<DimensionId> writes;
     IndexRequest index;
+    GridRequest grid;
     double maximumRadius = 0.0;
     bool mutatesCoordinates = false;
     bool preservesOrder = true;
@@ -201,8 +235,9 @@ using StagePayload = std::variant<
     OrderingProgram, MortonProgram, GroupByProgram, ReturnsProgram,
     MergeProgram, DividerProgram, SplitterProgram, ColorinterpProgram,
     StatsProgram, InfoProgram, ExpressionStatsProgram, OutlierProgram,
-    RadialDensityProgram, RadiusAssignProgram, NnDistanceProgram, LofProgram,
-    LabelDuplicatesProgram, SmrfProgram, PmfProgram, CsfProgram, ElmProgram,
+    RadialDensityProgram, RadiusAssignProgram, NnDistanceProgram, HagNnProgram,
+    LofProgram, LabelDuplicatesProgram, SmrfProgram, PmfProgram, CsfProgram,
+    ElmProgram,
     NormalProgram, ApproximateCoplanarProgram, EigenvaluesProgram,
     CovarianceFeaturesProgram, EstimateRankProgram, OptimalNeighborhoodProgram,
     NeighborClassifierProgram, FallbackStagePlan>;
@@ -231,6 +266,9 @@ struct PlannedStage
     std::size_t deviceIndexBytesPerPoint = 0;
     std::size_t deviceIndexBuildBytesPerPoint = 0;
     std::size_t deviceIndexReleaseBytesPerPoint = 0;
+    std::size_t deviceGridBuildBytesPerCell = 0U;
+    std::size_t deviceGridProofBytesPerCell = 0U;
+    std::size_t deviceGridFixedBytes = 0U;
     bool native = false;
 };
 
@@ -247,6 +285,10 @@ struct PlanSummary
     std::size_t fallbackBoundaries = 0;
     std::size_t residentRegions = 0;
     std::size_t indexBuilds = 0;
+    std::size_t gridBuilds = 0;
+    std::size_t peakDeviceGridBytesPerCell = 0U;
+    std::size_t peakDeviceGridProofBytesPerCell = 0U;
+    std::size_t peakDeviceGridFixedBytes = 0U;
     double maximumRadius = 0.0;
     bool allStagesNative = false;
     bool deterministic = false;

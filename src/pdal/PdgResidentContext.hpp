@@ -5,6 +5,7 @@
 #include <pdg/Plan.hpp>
 #include <pdg/PointBatch.hpp>
 #include <pdg/Scheduler.hpp>
+#include <pdg/index/RasterGrid.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -77,6 +78,18 @@ public:
     // region events.
     void beginDelegatedRegion(PointView& view, std::size_t residentRegion);
     void endDelegatedRegion(PointView& view, std::size_t residentRegion);
+    // A delegated Grid stage obtains both its memory resources and global
+    // cell backing from this planner-scoped context. The product request is
+    // checked against the selected stage descriptor before any cell storage
+    // is allocated.
+    [[nodiscard]] pdg::MemoryResource&
+    delegatedStagingMemory(PointView& view, std::size_t residentRegion);
+    [[nodiscard]] pdg::MemoryResource&
+    delegatedDeviceMemory(PointView& view, std::size_t residentRegion);
+    [[nodiscard]] pdg::RasterGridProduct&
+    acquireRasterGridProduct(PointView& view, std::size_t residentRegion,
+                             const pdg::RasterGridFrame& frame,
+                             bool reuseExpected);
     [[nodiscard]] std::size_t tileCount() const noexcept;
     pdg::PointBatch& acquireTile(PointView& view, std::size_t tileIndex);
     // Device storage for the declared keep mask of the acquired tile. Valid

@@ -379,7 +379,95 @@ TEST(ResidentPipeline, MaterializesAStandaloneGlobalPmfGridRegion)
     EXPECT_EQ(pmf.at("type"), pdg::HybridPmfStage);
     EXPECT_TRUE(pmf.at("pdg_resident_context").get<bool>());
     EXPECT_EQ(pmf.at("pdg_execution_region"), 0U);
+    EXPECT_FALSE(pmf.at("pdg_grid_reuse").get<bool>());
+    EXPECT_TRUE(pmf.at("pdg_grid_region_last").get<bool>());
     EXPECT_EQ(stages.at(3U).at("pdg_boundary_kind"), "spill");
+}
+
+TEST(ResidentPipeline, MaterializesAdjacentPmfAllocationReuse)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.pmf","cell_size":1.0,"max_window_size":3.0,
+       "returns":"only"},
+      {"type":"filters.pmf","cell_size":1.0,"max_window_size":5.0,
+       "returns":"only","only_ground":true,"ground_class":9,
+       "other_class":9},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().gridBuilds, 2U);
+    EXPECT_EQ(pdg::selectedGridBuildCount(plan, selectAll(plan)), 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 6U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& first = stages.at(2U);
+    EXPECT_EQ(first.at("type"), pdg::HybridPmfStage);
+    EXPECT_TRUE(first.at("pdg_resident_context").get<bool>());
+    EXPECT_EQ(first.at("pdg_execution_region"), 0U);
+    EXPECT_FALSE(first.at("pdg_grid_reuse").get<bool>());
+    EXPECT_FALSE(first.at("pdg_grid_region_last").get<bool>());
+    const Json& second = stages.at(3U);
+    EXPECT_EQ(second.at("type"), pdg::HybridPmfStage);
+    EXPECT_TRUE(second.at("pdg_resident_context").get<bool>());
+    EXPECT_EQ(second.at("pdg_execution_region"), 0U);
+    EXPECT_TRUE(second.at("pdg_grid_reuse").get<bool>());
+    EXPECT_TRUE(second.at("pdg_grid_region_last").get<bool>());
+    EXPECT_EQ(stages.at(4U).at("pdg_boundary_kind"), "spill");
+}
+
+TEST(ResidentPipeline, RejectsAdjacentPmfWithDifferentSourceSelection)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.pmf","cell_size":1.0,"returns":"only"},
+      {"type":"filters.pmf","cell_size":1.0,"returns":"last"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_EQ(rewritten.reason,
+              "adjacent resident pmf stages have different raster sources");
+}
+
+TEST(ResidentPipeline, RejectsAdjacentPmfWithImplicitAndExplicitReturnSource)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.pmf","cell_size":1.0},
+      {"type":"filters.pmf","cell_size":1.0,
+       "returns":["first","intermediate","last","only"]},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_EQ(rewritten.reason,
+              "adjacent resident pmf stages have different raster sources");
+}
+
+TEST(ResidentPipeline, RejectsAdjacentPmfWithDifferentCellFrames)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.pmf","cell_size":1.0,"returns":"only"},
+      {"type":"filters.pmf","cell_size":0.5,"returns":"only"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_EQ(rewritten.reason,
+              "adjacent resident pmf stages have different raster sources");
 }
 
 TEST(ResidentPipeline, RejectsAnUnimplementedPmfGridBridge)
@@ -388,6 +476,22 @@ TEST(ResidentPipeline, RejectsAnUnimplementedPmfGridBridge)
       {"type":"readers.las","filename":"in.las"},
       {"type":"filters.pmf","returns":[]},
       {"type":"filters.assign","value":"UserData = Classification"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_EQ(rewritten.reason,
+              "selected resident pmf region has no composable grid bridge");
+}
+
+TEST(ResidentPipeline, RejectsPmfToDifferentGridKind)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.pmf","returns":[]},
+      {"type":"filters.smrf","returns":[]},
       {"type":"writers.las","filename":"out.las"}
     ]})";
     const pdg::Plan plan = compile(Pipeline);
@@ -503,6 +607,30 @@ TEST(ResidentPipeline, LabelingCanPrecedeAPlannerOwnedSharedIndex)
     EXPECT_EQ(neighborhood.at("type"), pdg::HybridNnDistanceStage);
     EXPECT_EQ(neighborhood.at("pdg_region_id"), labeling.at("pdg_region_id"));
     EXPECT_TRUE(neighborhood.at("pdg_region_last").get<bool>());
+}
+
+TEST(ResidentPipeline, MaterializesCountOneHagNnWithATwoDimensionalIndex)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.hag_nn","count":1,"class":9},
+      {"type":"filters.ferry","dimensions":"HeightAboveGround=>UserData"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 6U);
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridHagNnStage);
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 1U);
+    EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 2U);
+    EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
+    EXPECT_EQ(stages.at(3U).at("type"), pdg::HybridPointProgramStage);
 }
 
 TEST(ResidentPipeline, MaterializesASharedKnnLofRegion)
@@ -703,6 +831,7 @@ TEST(ResidentPipeline, MaterializesASharedKnnNormalRegion)
     EXPECT_EQ(neighborhood.at("type"), pdg::HybridNormalStage);
     EXPECT_EQ(neighborhood.at("knn"), 8);
     EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 9U);
+    EXPECT_FALSE(neighborhood.contains("pdg_region_dimensions"));
     EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
     EXPECT_TRUE(neighborhood.at("pdg_region_last").get<bool>());
 }

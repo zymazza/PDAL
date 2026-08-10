@@ -13,8 +13,8 @@
 #include <pdg/stages/Partition.hpp>
 #include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Range.hpp>
-#include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Skewness.hpp>
+#include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Summary.hpp>
 
 #include <nlohmann/json.hpp>
@@ -802,6 +802,7 @@ RadiusAssignProgram compileRadiusAssignStage(const Json& node,
     descriptor.writes = program.updates.writes;
     descriptor.index.kind = IndexKind::Radius;
     descriptor.index.radius = program.radius;
+    descriptor.index.dimensions = program.search3d ? 3U : 2U;
     descriptor.maximumRadius = program.radius;
     descriptor.preservesOrder = true;
     descriptor.mutatesCoordinates =
@@ -942,6 +943,35 @@ NnDistanceProgram compileNnDistanceStage(const Json& node,
     descriptor.writes = {DimensionId(StandardDimension::NNDistance)};
     descriptor.index.kind = IndexKind::Knn;
     descriptor.index.neighbors = program.k + 1U;
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
+HagNnProgram compileHagNnStage(const Json& node, StageDescriptor& descriptor)
+{
+    HagNnProgram program;
+    program.count =
+        static_cast<std::uint32_t>(unsignedOption(node, "count", 1U));
+    program.maximumDistance =
+        node.contains("max_distance")
+            ? node.at("max_distance").get<double>()
+            : 0.0;
+    program.allowExtrapolation =
+        node.contains("allow_extrapolation")
+            ? node.at("allow_extrapolation").get<bool>()
+            : true;
+    program.groundClass = static_cast<std::uint8_t>(
+        unsignedOption(node, "class", 2U));
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification)};
+    descriptor.writes = {
+        DimensionId(StandardDimension::HeightAboveGround)};
+    descriptor.index.kind = IndexKind::Knn;
+    descriptor.index.neighbors = 1U;
+    descriptor.index.dimensions = 2U;
     descriptor.preservesOrder = true;
     declarePureStage(descriptor, true);
     return program;
@@ -1230,6 +1260,17 @@ PmfProgram compilePmfStage(const Json& node, StageDescriptor& descriptor)
                         DimensionId(StandardDimension::ReturnNumber),
                         DimensionId(StandardDimension::NumberOfReturns)};
     descriptor.writes = {DimensionId(StandardDimension::Classification)};
+    descriptor.grid.framePolicy = GridFramePolicy::PmfInitialLookupV1;
+    descriptor.grid.cellSize = program.cellSize;
+    descriptor.grid.deviceBytesPerCell = PmfTiledDeviceBytesPerCell;
+    descriptor.grid.deviceBackingCount = 2U;
+    descriptor.grid.deviceProofBytesPerCell = PmfTiledDeviceProofBytesPerCell;
+    descriptor.grid.deviceFixedBytes = PmfTiledDeviceFixedScratchBytes;
+    descriptor.grid.hostBytesPerPoint = PmfTiledHostStagingBytesPerPoint;
+    descriptor.grid.hostBytesPerCell = PmfTiledHostBytesPerCell;
+    descriptor.grid.hostTileBytesPerExpandedCell = sizeof(double);
+    descriptor.grid.maximumHaloCells = 1U;
+    descriptor.grid.phaseSynchronized = true;
     descriptor.preservesOrder = true;
     declarePureStage(descriptor, true);
     return program;
@@ -1682,6 +1723,33 @@ void finishPlan(std::vector<PlannedStage>& stages,
 
     for (PlannedStage& stage : stages)
     {
+        const GridRequest& grid = stage.descriptor.grid;
+        if (stage.preferredResidency != MemoryKind::Device ||
+            grid.framePolicy == GridFramePolicy::None)
+            continue;
+        if (!grid.deviceBytesPerCell || !grid.deviceBackingCount ||
+            !grid.deviceProofBytesPerCell || !grid.hostBytesPerPoint ||
+            !grid.hostBytesPerCell || !grid.hostTileBytesPerExpandedCell ||
+            !grid.maximumHaloCells || !grid.phaseSynchronized)
+            throw PlanError("native grid request has an incomplete product "
+                            "contract");
+        ++summary.gridBuilds;
+        stage.deviceGridBuildBytesPerCell = grid.deviceBytesPerCell;
+        stage.deviceGridProofBytesPerCell = grid.deviceProofBytesPerCell;
+        stage.deviceGridFixedBytes = grid.deviceFixedBytes;
+        summary.peakDeviceGridBytesPerCell =
+            (std::max)(summary.peakDeviceGridBytesPerCell,
+                       grid.deviceBytesPerCell);
+        summary.peakDeviceGridProofBytesPerCell =
+            (std::max)(summary.peakDeviceGridProofBytesPerCell,
+                       grid.deviceProofBytesPerCell);
+        summary.peakDeviceGridFixedBytes =
+            (std::max)(summary.peakDeviceGridFixedBytes,
+                       stage.deviceGridFixedBytes);
+    }
+
+    for (PlannedStage& stage : stages)
+    {
         if (stage.role == StageRole::Reader)
             stage.descriptor.writes = summary.touchedDimensions;
         else if (stage.role == StageRole::Writer)
@@ -1797,6 +1865,8 @@ void finishPlan(std::vector<PlannedStage>& stages,
         std::size_t firstStage = 0;
         std::size_t lastStage = 0;
         std::size_t bytesPerPoint = 0;
+        IndexKind kind = IndexKind::None;
+        std::uint8_t dimensions = 0U;
     };
     std::vector<IndexLifetime> indexLifetimes;
     std::vector<std::size_t> outputIndex(stages.size(), NoResidentRegion);
@@ -1808,7 +1878,11 @@ void finishPlan(std::vector<PlannedStage>& stages,
         {
             const std::size_t candidate = outputIndex.at(stage.inputs.front());
             if (candidate != NoResidentRegion &&
-                indexLifetimes[candidate].region == stage.residentRegion)
+                indexLifetimes[candidate].region == stage.residentRegion &&
+                indexLifetimes[candidate].kind ==
+                    stage.descriptor.index.kind &&
+                indexLifetimes[candidate].dimensions ==
+                    stage.descriptor.index.dimensions)
                 available = candidate;
         }
         const std::size_t requested =
@@ -1826,7 +1900,9 @@ void finishPlan(std::vector<PlannedStage>& stages,
             ++summary.indexBuilds;
             available = indexLifetimes.size();
             indexLifetimes.push_back(
-                {stage.residentRegion, stage.id, stage.id, requested});
+                {stage.residentRegion, stage.id, stage.id, requested,
+                 stage.descriptor.index.kind,
+                 stage.descriptor.index.dimensions});
             stage.deviceIndexBuildBytesPerPoint = requested;
             if (stage.inputs.size() == 1U)
                 outputIndex.at(stage.inputs.front()) = available;
@@ -2219,7 +2295,11 @@ std::size_t Plan::estimatedDeviceBytes(std::size_t pointCapacity) const
     if (bytesPerPoint &&
         pointCapacity > std::numeric_limits<std::size_t>::max() / bytesPerPoint)
         throw std::overflow_error("pipeline device-memory estimate overflows");
-    return pointCapacity * bytesPerPoint;
+    const std::size_t pointBytes = pointCapacity * bytesPerPoint;
+    if (m_summary.peakDeviceGridFixedBytes >
+        (std::numeric_limits<std::size_t>::max)() - pointBytes)
+        throw std::overflow_error("pipeline device-memory estimate overflows");
+    return pointBytes + m_summary.peakDeviceGridFixedBytes;
 }
 
 void preparePlannedDeviceColumns(PointBatch& batch, const PlannedStage& stage)
@@ -3327,6 +3407,49 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.payload = compileNnDistanceStage(node, stage.descriptor);
                 stage.preferredResidency = MemoryKind::Device;
                 stage.descriptor.placementModel = "nndistance";
+                stage.native = true;
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.hag_nn")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const bool optionTypes =
+                (!node.contains("count") ||
+                 isUnsignedInteger(node.at("count"))) &&
+                (!node.contains("max_distance") ||
+                 node.at("max_distance").is_number()) &&
+                (!node.contains("allow_extrapolation") ||
+                 node.at("allow_extrapolation").is_boolean()) &&
+                (!node.contains("class") ||
+                 isUnsignedInteger(node.at("class")));
+            const std::uint64_t count =
+                node.contains("count") && isUnsignedInteger(node.at("count"))
+                    ? node.at("count").get<std::uint64_t>()
+                    : 1U;
+            const std::uint64_t groundClass =
+                node.contains("class") && isUnsignedInteger(node.at("class"))
+                    ? node.at("class").get<std::uint64_t>()
+                    : 2U;
+            const bool maximumDistanceValid =
+                !node.contains("max_distance") ||
+                (node.at("max_distance").is_number() &&
+                 std::isfinite(node.at("max_distance").get<double>()));
+            const bool supportedOptions =
+                hasOnlyOptions(node,
+                               {"type", "tag", "inputs", "count",
+                                "max_distance", "allow_extrapolation",
+                                "class"}) &&
+                optionTypes && count == 1U && groundClass <= 255U &&
+                maximumDistanceValid;
+            if (supportedOptions)
+            {
+                stage.payload = compileHagNnStage(node, stage.descriptor);
+                stage.preferredResidency = MemoryKind::Device;
                 stage.native = true;
             }
             else

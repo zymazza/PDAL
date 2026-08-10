@@ -33,6 +33,8 @@ constexpr DimensionId EigenvalueSum(StandardDimension::EigenvalueSum);
 constexpr DimensionId SurfaceVariation(StandardDimension::SurfaceVariation);
 constexpr DimensionId
     DemantkeVerticality(StandardDimension::DemantkeVerticality);
+constexpr DimensionId Z(StandardDimension::Z);
+constexpr DimensionId HeightAboveGround(StandardDimension::HeightAboveGround);
 
 constexpr std::uint32_t SupportedCovarianceFeatures =
     CovarianceLinearity | CovariancePlanarity | CovarianceScattering |
@@ -130,6 +132,25 @@ __global__ void approximateCoplanarKernel(std::size_t size,
             system.values[1] > __dmul_rn(threshold1, system.values[0]) &&
             __dmul_rn(threshold2, system.values[1]) > system.values[2];
         coplanar[point] = label ? 1U : 0U;
+    }
+}
+
+__global__ void hagNnNearestKernel(std::size_t size, const double* z,
+                                   const std::uint8_t* groundMask,
+                                   const std::uint32_t* nearestPointIds,
+                                   const std::uint8_t* status, double* hag)
+{
+    for (std::size_t point = blockIdx.x * blockDim.x + threadIdx.x;
+         point < size; point += gridDim.x * blockDim.x)
+    {
+        if (groundMask[point] != 0U)
+        {
+            hag[point] = 0.0;
+            continue;
+        }
+        if (status[point] != KnnExact || nearestPointIds[point] == 0xffffffffU)
+            continue;
+        hag[point] = __dsub_rn(z[point], z[nearestPointIds[point]]);
     }
 }
 
@@ -319,6 +340,32 @@ void projectCovarianceFeatureColumns(PointBatch& batch,
     covarianceFeatureKernel<<<launchBlocks(batch.size()), BlockSize, 0,
                               stream>>>(
         batch.size(), systems, status, program.mode, program.features, columns);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void projectHagNnNearestColumn(PointBatch& batch,
+                               const std::uint8_t* groundMask,
+                               const std::uint32_t* nearestPointIds,
+                               const std::uint8_t* status)
+{
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "HAG nearest projection requires a device point batch");
+    if (!batch.has(Z) ||
+        batch.columnInfo(Z).physicalType != DimensionType::Double)
+        throw std::invalid_argument(
+            "HAG nearest projection requires binary64 Z");
+    if (batch.size() && (!groundMask || !nearestPointIds || !status))
+        throw std::invalid_argument(
+            "HAG nearest projection requires device masks, ids, and status");
+    double* hag = materializeDouble(batch, HeightAboveGround);
+    if (!batch.size())
+        return;
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    hagNnNearestKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        batch.size(), batch.data<double>(Z), groundMask, nearestPointIds,
+        status, hag);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

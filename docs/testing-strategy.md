@@ -1339,6 +1339,177 @@ CUDA matrix, actual resident lifecycle, and all four Compute Sanitizer tools
 are required after a PMF kernel or ownership change. B0022 is the negative
 standalone performance baseline.
 
+D0088 adds a separate required planner-resident tiled correctness lane; it
+does not widen the automatically or experimentally selected envelope. Fix the
+tile frame in column-major order, clip a one-cell halo at every edge/corner,
+run each morphology phase over every tile before swapping global backings, and
+mosaic owner cells only. Vary shapes and budgets in whole-grid stencil tests,
+prove the exact one-byte cumulative pinned-host budget boundary, compare
+fractional and nontrivial >4,096-cell fixtures directly with upstream, repeat
+the deterministic lane five times, and prove product release at the matching
+spill. A distinct-valued equal-distance void-fill tie must reject before
+Classification changes because upstream nanoflann visit order is not encoded
+by the grid metric. Default and broad experimental wrapper execution must
+delegate before reduced-envelope validation or diagnostics; explicit required
+and resident execution fail closed.
+
+Run the ambiguity and both seam/oracle tests under memcheck with leak checking,
+initcheck, racecheck, and synccheck. B0026 is the negative tiled-prototype
+baseline: its 65x65 four-tile fixture is exact but only 0.026602x PDAL, and the
+profile shows four all-points-per-tile raster launches dominating the run.
+
+D0089's build-once contract requires named tests proving that raster-build
+count is independent of tile count, an unconsumed generation cannot be
+overwritten, equal numeric cell minima retain the first source's signed-zero
+bits, identical-bit nearest ties are accepted, and distinct-bit equidistant
+sources reject before publication. The wrapper lane must observe exactly one
+`GridBuild` and one `RasterBuild`, allocate no storage beyond the two planned
+host backings, and reach its matching spill even when a required execution
+fails before CUDA publication. Re-run the enlarged-frame and nontrivial-seam
+lanes under all four Compute Sanitizer tools after changes to the build,
+generation, or resident-completion paths.
+
+B0027 is the controlled positive dense follow-up: the same exact 65x65
+four-tile fixture reaches 1.828354x PDAL with raster construction included.
+The profile contains no per-tile all-point raster kernel and identifies serial
+tile gather, copies, synchronization, and mosaic as the next boundary. The
+dense fixture has no void cells, while the allocation-free host nearest fill
+remains proportional to void cells times populated cells. Do not call PMF
+scalable or the Grid product composable until an exact accelerated sparse/void
+fill is bounded and tested, phase storage remains on device, and an exact
+cross-stage reuse benchmark is accepted.
+
+D0090's device-phase contract adds a one-byte exact budget boundary for the
+complete two-backing frame. A fitting product must allocate nothing before its
+sole raster generation is published, reject double publication even after
+consumption, reject consumption without publication, and refuse
+materialization after consumption. The ambiguous nearest-tie lane must prove
+that no `RasterBuild` or `RasterUpload` occurs. Larger frames must still take
+D0088's exact host-tiled path; the new path is conditional full-frame
+residency, not a universal replacement.
+
+For a fitting frame, record exactly one full-raster H2D and zero raster D2H
+transfers, compare sparse and dense fixtures with pinned PDAL, retain the
+fractional/return/`only_ground` and nontrivial-seam matrices, and repeat the
+fractional lane five times. The allocation-free sparse source list must scan
+populated cells in column-major order, fall back to the full column-major scan
+when scratch is insufficient, and never change first-bit minimum or
+equal-distance tie semantics. Run full-device, host-tiled, and ambiguous-
+rejection lanes under memcheck, initcheck, racecheck, and synccheck after any
+phase-backing or generation-lifetime change.
+
+B0028 is a controlled positive follow-up: the exact dense 4,225-point 65x65
+fixture reaches 9.009503x PDAL and the exact 25-point sparse/void fixture
+reaches 4.764988x, each with one 33,800-byte raster upload and zero raster
+downloads. Its Nsight Compute report shows 20 launches per candidate and no
+tiled phase kernel. The tiny fixtures, excluded product setup, host source
+build, remaining worst-case quadratic nearest fill, and absent cross-stage
+consumer prohibit an automatic model, a general scalability claim, or a
+composable Grid claim.
+
+D0091 replaces the unbounded populated-source scan above 255 sources with an
+exact byte occupancy hierarchy stored in the already planned second host
+backing. Tests must compare a heterogeneous, greater-than-255-source raster to
+the literal all-source result by raw binary64 bits, including large-origin and
+fractional-cell arithmetic. They must also prove that nonfinite represented
+centers reject admission, identical-bit multiway ties succeed, distinct-bit
+multiway ties fail before publication, and the same unpublished product can be
+retried successfully after the input ambiguity is removed. Work counters must
+include both visited source leaves and all visited hierarchy nodes; leaf counts
+alone are not scalability evidence.
+
+The literal/hierarchy selector is a performance contract, not an exactness
+branch: record both sides of every threshold change with product setup inside
+candidate wall time. B0029 fixes the selector at 255 after a 64/65-source
+audit exposed a large cliff and the 255/256 pair measured 31.239504 versus
+28.410521 ms of raster construction. Its heterogeneous 257x257 and 513x513
+rows read candidate Classification back from CUDA; XYZ are immutable staging
+columns and return fields are fixture invariants in this direct primitive
+harness. Raw binary64 raster parity belongs to the independent literal-scan
+unit. The rows record empirical near-linear hierarchy work for that named
+distribution. The branch-and-bound walk has no proved worst-case subquadratic
+bound, so documentation must not generalize B0029 to arbitrary sparse layouts.
+Re-run the fitting, host-tiled, and ambiguity paths under memcheck, initcheck,
+racecheck, and synccheck after changes to the hierarchy, backing lifetime,
+selector, or finite-center gate.
+
+D0092 adds a distinct device-proof budget to the planner contract. For PMF it
+must equal the complete two-phase-backing width: the product rejects a
+mismatched width, allocates nothing one byte below the full-frame boundary, and
+retains the exact D0091 host-build/tiled path. At the exact boundary, test that
+the allocation remains provisional and is not visible as phase storage, host
+publication and early phase materialization fail, duplicate proof
+materialization fails, and successful publication promotes the same pointer
+without a second allocation. A rejected proof must discard the allocation,
+publish no generation, and permit a successful retry on the same product.
+
+Device raster exactness requires an independent raw-binary64 completed-raster
+comparison on a greater-than-255-source, large-origin, fractional-cell frame.
+The matrix must include same-cell signed-zero minima, identical-bit
+equal-distance ties, and a distinct-bit tie that fails before Classification
+device materialization/H2D or any mutation. The older bounded direct CUDA path
+must use the same tie-proof semantics. Both wrappers must catch only that
+named ambiguity, execute pinned upstream on a private copy of the untouched
+view, and preserve Classification plus warning bytes. A fitting resident execution records
+`deviceNativeRaster`, `deviceNativeSourceBuild`, and `usedDeviceTieProof`, one
+`RasterBuild`, zero `RasterUpload`/`RasterDownload` events, and zero raster
+H2D/D2H bytes. The one-byte-below wrapper case must remain byte-exact through
+the host fallback and use more than one morphology tile.
+
+B0030 includes product setup, XYZ and Classification H2D, device source
+construction/proof/promotion, all device phases, and Classification D2H in
+candidate wall time. Its dense 65x65/513x513 and sparse
+65x65/257x257/513x513 rows are Classification-exact at 3.156x-38.950x pinned
+PDAL with zero raster transfers. This is a controlled device-source gate, not
+an automatic-placement or scalability gate: the proof scans every compact
+source per target. The sparse 257x257 Nsight Compute report must remain the
+limiter record; it attributes about 1.25 ms and 50.3% SM throughput to the
+exact FP64 proof reduction rather than transfers. Re-run the raw-bit, tie
+failure/retry, bounded-direct, and one-byte-fallback lanes under memcheck,
+initcheck, racecheck, and synccheck after any proof kernel, workspace, promotion,
+or allocation-order change.
+
+D0093 supersedes the one-generation PMF product lifetime only for a contiguous
+PMF chain with the same Grid/cell contract and exact original JSON `returns`
+value. Rewrite tests must prove first/reuse/final hidden markers, preserve the
+standalone shape, and reject absent-versus-explicit return forms, unequal
+returns, unequal cell frames, and every non-PMF Grid consumer. The runtime must
+create the product only for the first marker, require it for reuse markers,
+revalidate the exact frame, keep the delegated region active through
+intermediate stages, and reach the matching spill after the final stage or an
+exception.
+
+The product contract is sequential generation reuse, not content reuse. A new
+host build or device proof is legal only after the previous generation is
+consumed; it resets phase orientation and native-build state while preserving a
+successful phase allocation. Tests must prove cumulative build/consume counts,
+the pending-generation overwrite guard, identical device backing pointers
+across two promotions, exactly one underlying allocation, and discard/retry
+behavior for a failed provisional proof. Every PMF stage must still rebuild and
+consume its own exact raster because morphology overwrites both backings.
+
+The physical D0093 differential executes a real prepared two-stage PMF chain
+and must match pinned PDAL exactly while observing one `GridBuild`, two
+`RasterBuild` events, zero raster H2D/D2H, and final region completion. Run that
+pair under memcheck, initcheck, racecheck, and synccheck after changes to
+generation state, reuse markers, backing allocation, or region completion.
+B0031 v4 times the actual resident scope/preflight, upload, prepared wrapper
+chain, spill, return selection, both exact device raster generations/phases,
+and a complete six-column readback against the corresponding prepared PDAL
+chain and symmetrically includes each worker's RAII teardown. Exact comparison
+runs outside both timers. Its 65x65 pair measures 1.039838x pinned PDAL with one
+observed product; one underlying allocation is proved separately by the
+product unit. The
+earlier 4.590078x direct-primitive comparison is rejected. Three-stage tests
+cover a true nonterminal reuse stage, an all-fallback tie chain that stays open
+through a nonterminal reuse marker and closes at the final fallback, and
+exception completion followed by final rejection and spill. A successful
+post-tie generation is outside this fixture: unchanged geometry and the exact
+source contract reproduce the same tie at each stage.
+This is a PMF-only allocation-reuse gate; it supplies no semantic
+raster/surface reuse, cross-kind Grid/cloth, automatic-placement, or general
+scalability evidence.
+
 CSF uses the same whole-view contract with a bounded cloth-simulation envelope:
 `smooth=false`, finite logical-double XYZ, unsigned-byte Classification, at
 least a 2x2 and at most 4,096-cell cloth, `0 <= iterations <= 64`,
@@ -1391,6 +1562,33 @@ time, including 202.11 microseconds in eight radix-sort passes. This is a
 positive forced gate for the controlled exact envelope; ordinary tied-Z data,
 the host recurrence, full-record publication, and the missing resident product
 preclude an automatic model.
+
+D0094 adds an exact count-one `filters.hag_nn` lane on the planner-owned
+two-dimensional kNN index. The process matrix must cover the default and both
+forced backends, empty/all-ground/one-ground/custom-class/same-XY shapes,
+count-one options ignored by the pinned single-neighbor branch, equal-distance
+tie repair on both backends, sparse-grid incompleteness, no-ground diagnostics,
+nonfinite-XY fallback, unsupported counts/options, and preparation errors. The
+host matrix has 20 cases; the physical CUDA subset has 11 and is repeated five
+times. Tie and incomplete rows use explicit proof switches so a silent native
+success cannot pass as fallback coverage.
+
+Resident tests must execute both HAG→3D-neighborhood and reverse order, compare
+both output columns exactly, and observe two physical index builds. They must
+also cover a HAG tie and no-ground host repair before the 3D consumer, plus
+HAG-column reuse through an adjacent point-program bridge for unique, tie,
+no-ground, nonfinite, and empty inputs. Any 2D/3D dimension-marker change must
+rerun the established neighborhood host matrices because their wrappers retain
+the default 3D hidden-option surface.
+
+B0032 is a positive forced gate only. Its controlled 1,000,002-point fixture
+has a unique nearest ground point for every non-ground query and measures the
+exact complete pipeline at 1.512959x pinned PDAL. The same-pipeline profile
+identifies the masked nearest-neighbor gather as the limiter (1.64 ms, 76.00%
+SM throughput, 34.10% memory throughput, 47.74% achieved occupancy). The HAG
+projection is 15.94 microseconds and memory-bound. Data-dependent ties and a
+failed required-CUDA trial on ordinary corpus data preclude an automatic model;
+the broader `hag_dem`/`hag_delaunay` family remains open.
 
 This is not the P3 mosaic gate. Before SMRF, PMF, ELM, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,
