@@ -885,6 +885,156 @@ void radiusCounts(const SpatialIndex& index, double radius,
     }
 }
 
+void radiusAny(const SpatialIndex& index, double radius,
+               const std::uint8_t* sourceMask,
+               const std::uint8_t* referenceMask, double maximumAbove,
+               double maximumBelow, std::uint8_t* matches)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before querying");
+    validateRadius(index, radius);
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0U)
+        return;
+    if (!matches)
+        throw std::invalid_argument("radius-any output cannot be null");
+    if (batch.memoryKind() == MemoryKind::Device)
+    {
+        detail::radiusAnyDevice(index, radius, sourceMask, referenceMask,
+                                maximumAbove, maximumBelow, matches);
+        return;
+    }
+
+    const auto* uniqueKeys =
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data());
+    const auto* cellOffsets =
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data());
+    const auto* cellCounts =
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data());
+    const auto* pointIds =
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data());
+    const double* x = batch.data<double>(X);
+    const double* y = batch.data<double>(Y);
+    const double* z = batch.data<double>(Z);
+    const double radiusSquared = radius * radius;
+    const auto accepts = [&](std::size_t query, std::uint32_t candidate)
+    {
+        if (referenceMask && !referenceMask[candidate])
+            return false;
+        const double dx = x[query] - x[candidate];
+        const double dy = y[query] - y[candidate];
+        double distance = dx * dx + dy * dy;
+        if (index.m_config.dimensions == 3)
+        {
+            const double dz = z[query] - z[candidate];
+            distance += dz * dz;
+        }
+        if (!(distance < radiusSquared))
+            return false;
+        if (index.m_config.dimensions == 2)
+        {
+            const double difference = z[candidate] - z[query];
+            if (maximumAbove >= 0.0 && difference > 0.0 &&
+                difference > maximumAbove)
+                return false;
+            if (maximumBelow >= 0.0 && difference < 0.0 &&
+                -difference > maximumBelow)
+                return false;
+        }
+        return true;
+    };
+
+    if (index.m_config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        const auto* bounds = static_cast<const BvhBounds*>(
+            index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr);
+        const std::size_t leafBase = index.m_bvhLeafBase;
+        const std::size_t leafStart = leafBase - 1U;
+        for (std::size_t query = 0; query < batch.size(); ++query)
+        {
+            matches[query] = 0U;
+            if (sourceMask && !sourceMask[query])
+                continue;
+            const std::array<double, 3> queryCoordinates{
+                x[query], y[query],
+                index.m_config.dimensions == 3 ? z[query] : 0.0};
+            std::array<std::size_t, 64> stack{};
+            std::size_t stackSize = 1U;
+            stack[0] = leafBase > 1U ? 0U : leafStart;
+            while (stackSize != 0U && !matches[query])
+            {
+                const std::size_t node = stack[--stackSize];
+                const BvhBounds nodeBounds =
+                    heapBvhBounds(node, leafBase, batch.size(), pointIds,
+                                  bounds, batch, index.m_config);
+                if (bvhDistanceSquared(queryCoordinates, index.m_config,
+                                       nodeBounds) >= radiusSquared)
+                    continue;
+                if (node >= leafStart)
+                {
+                    const std::size_t position = node - leafStart;
+                    if (position < batch.size() &&
+                        accepts(query, pointIds[position]))
+                        matches[query] = 1U;
+                    continue;
+                }
+                if (stackSize + 2U > stack.size())
+                    throw std::logic_error("Morton BVH traversal overflow");
+                stack[stackSize++] = node * 2U + 2U;
+                stack[stackSize++] = node * 2U + 1U;
+            }
+        }
+        return;
+    }
+
+    for (std::size_t query = 0; query < batch.size(); ++query)
+    {
+        matches[query] = 0U;
+        if (sourceMask && !sourceMask[query])
+            continue;
+        const auto queryCell = pointCell(batch, index.m_config, query);
+        const int zMinimum = index.m_config.dimensions == 3 ? -1 : 0;
+        const int zMaximum = index.m_config.dimensions == 3 ? 1 : 0;
+        for (int dzCell = zMinimum; dzCell <= zMaximum && !matches[query];
+             ++dzCell)
+            for (int dyCell = -1; dyCell <= 1 && !matches[query]; ++dyCell)
+                for (int dxCell = -1; dxCell <= 1 && !matches[query]; ++dxCell)
+                {
+                    const std::int64_t cellX =
+                        static_cast<std::int64_t>(queryCell[0]) + dxCell;
+                    const std::int64_t cellY =
+                        static_cast<std::int64_t>(queryCell[1]) + dyCell;
+                    const std::int64_t cellZ =
+                        static_cast<std::int64_t>(queryCell[2]) + dzCell;
+                    if (cellX < 0 || cellY < 0 || cellZ < 0 ||
+                        cellX > MaximumCell || cellY > MaximumCell ||
+                        cellZ > MaximumCell)
+                        continue;
+                    const std::uint64_t key =
+                        cellKey(static_cast<std::uint32_t>(cellX),
+                                static_cast<std::uint32_t>(cellY),
+                                static_cast<std::uint32_t>(cellZ));
+                    const auto position = std::lower_bound(
+                        uniqueKeys, uniqueKeys + index.m_cellCount, key);
+                    if (position == uniqueKeys + index.m_cellCount ||
+                        *position != key)
+                        continue;
+                    const std::size_t cell =
+                        static_cast<std::size_t>(position - uniqueKeys);
+                    const std::size_t end =
+                        static_cast<std::size_t>(cellOffsets[cell]) +
+                        cellCounts[cell];
+                    for (std::size_t item = cellOffsets[cell]; item < end;
+                         ++item)
+                        if (accepts(query, pointIds[item]))
+                        {
+                            matches[query] = 1U;
+                            break;
+                        }
+                }
+    }
+}
+
 void radiusScaledValues(const SpatialIndex& index, double radius, double factor,
                         double* values)
 {

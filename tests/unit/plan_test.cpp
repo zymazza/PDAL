@@ -1423,6 +1423,60 @@ TEST(PipelinePlan, CompilesRadialDensityOnTheSharedRadiusIndex)
     }
 }
 
+TEST(PipelinePlan, CompilesRadiusAssignOnTheSharedRadiusIndex)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",
+             {"type":"filters.radiusassign","radius":1.5,
+              "src_domain":"Classification[1:1]",
+              "reference_domain":"Classification[2:2]",
+              "is3d":false,"max2d_above":2.0,
+              "update_expression":"UserData = Intensity + 1 WHERE Classification == 1"},
+             "out.las"])",
+        dimensions);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::Radius);
+    EXPECT_DOUBLE_EQ(stage.descriptor.index.radius, 1.5);
+    EXPECT_DOUBLE_EQ(stage.descriptor.maximumRadius, 1.5);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_TRUE(
+        std::find(stage.descriptor.reads.begin(), stage.descriptor.reads.end(),
+                  pdg::DimensionId(pdg::StandardDimension::Classification)) !=
+        stage.descriptor.reads.end());
+    EXPECT_TRUE(
+        std::find(stage.descriptor.reads.begin(), stage.descriptor.reads.end(),
+                  pdg::DimensionId(pdg::StandardDimension::Intensity)) !=
+        stage.descriptor.reads.end());
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::UserData)}));
+    const auto& program = std::get<pdg::RadiusAssignProgram>(stage.payload);
+    EXPECT_DOUBLE_EQ(program.radius, 1.5);
+    EXPECT_FALSE(program.search3d);
+    EXPECT_DOUBLE_EQ(program.maximumAbove, 2.0);
+    EXPECT_DOUBLE_EQ(program.maximumBelow, -1.0);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.radiusassign","radius":0,"update_expression":"UserData = 1"}, "out.las"])",
+            R"(["in.las", {"type":"filters.radiusassign","radius":1,"update_expression":"X = 1"}, "out.las"])",
+            R"(["in.las", {"type":"filters.radiusassign","radius":1,"src_domain":"Missing[0:1]","update_expression":"UserData = 1"}, "out.las"])",
+            R"(["in.las", {"type":"filters.radiusassign","radius":1,"where":"Z > 0","update_expression":"UserData = 1"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+    }
+}
+
 TEST(PipelinePlan, CompilesDefaultNormalOnTheSharedKnnIndex)
 {
     pdg::DimensionRegistry dimensions;

@@ -158,6 +158,86 @@ TEST(CudaSpatialIndex, CellTableAndRadiusCountsMatchHost)
     }
 }
 
+TEST(CudaSpatialIndex, RadiusAnyMatchesHostDomainsAndVerticalCaps)
+{
+    if (!spatialDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    constexpr std::size_t Count = 6U;
+    pdg::DimensionRegistry dimensions;
+    pdg::CoordinateEncoding coordinates{{0.01, 0.01, 0.01}, {0.0, 0.0, 0.0}};
+    pdg::HostMemoryResource hostMemory;
+    std::unique_ptr<pdg::MemoryResource> deviceMemory =
+        pdg::makeCudaMemoryResource(16U * 1024U * 1024U);
+    pdg::PointBatch host(Count, coordinates, dimensions, hostMemory);
+    pdg::PointBatch device(Count, coordinates, dimensions, *deviceMemory);
+    for (pdg::PointBatch* batch : {&host, &device})
+    {
+        for (pdg::DimensionId dimension : {X, Y, Z})
+            batch->materialize(dimension, pdg::DimensionType::Double);
+        batch->setSize(Count);
+    }
+    const std::array<std::array<double, 3>, Count> points{{
+        {0.0, 0.0, 0.0},
+        {0.5, 0.0, 2.0},
+        {10.0, 0.0, 0.0},
+        {10.5, 0.0, 2.01},
+        {20.0, 0.0, 0.0},
+        {21.0, 0.0, 0.0},
+    }};
+    for (std::size_t point = 0; point < Count; ++point)
+    {
+        host.hostSpan<double>(X)[point] = points[point][0];
+        host.hostSpan<double>(Y)[point] = points[point][1];
+        host.hostSpan<double>(Z)[point] = points[point][2];
+    }
+    const std::vector<std::uint8_t> source{1, 0, 1, 0, 1, 0};
+    const std::vector<std::uint8_t> reference{0, 1, 0, 1, 0, 1};
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(device.nativeStreamHandle());
+    for (pdg::DimensionId dimension : {X, Y, Z})
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            device.rawData(dimension), host.rawData(dimension),
+            Count * sizeof(double), cudaMemcpyHostToDevice, stream));
+    std::unique_ptr<pdg::Allocation> deviceSource =
+        deviceMemory->allocate(Count, alignof(std::uint8_t));
+    std::unique_ptr<pdg::Allocation> deviceReference =
+        deviceMemory->allocate(Count, alignof(std::uint8_t));
+    std::unique_ptr<pdg::Allocation> deviceMatches =
+        deviceMemory->allocate(Count, alignof(std::uint8_t));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(deviceSource->data(), source.data(), Count,
+                                   cudaMemcpyHostToDevice, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(deviceReference->data(), reference.data(),
+                                   Count, cudaMemcpyHostToDevice, stream));
+
+    const std::array<pdg::UniformGridConfig, 2> configs{
+        pdg::makeUniformGridConfig(host, 2, 1.0),
+        pdg::makeMortonBvhConfig(host, 2)};
+    for (const pdg::UniformGridConfig& config : configs)
+    {
+        SCOPED_TRACE(config.backend == pdg::SpatialIndexBackend::MortonBvh
+                         ? "MortonBvh"
+                         : "UniformGrid");
+        pdg::SpatialIndex hostIndex(host, config);
+        pdg::SpatialIndex deviceIndex(device, config);
+        hostIndex.build();
+        deviceIndex.build();
+        std::vector<std::uint8_t> expected(Count);
+        std::vector<std::uint8_t> actual(Count);
+        pdg::radiusAny(hostIndex, 1.0, source.data(), reference.data(), 2.0,
+                       -1.0, expected.data());
+        pdg::radiusAny(
+            deviceIndex, 1.0,
+            static_cast<const std::uint8_t*>(deviceSource->data()),
+            static_cast<const std::uint8_t*>(deviceReference->data()), 2.0,
+            -1.0, static_cast<std::uint8_t*>(deviceMatches->data()));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(actual.data(), deviceMatches->data(),
+                                       Count, cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        EXPECT_EQ(actual, expected);
+    }
+}
+
 TEST(CudaSpatialIndex, TiledRadiusMosaicMatchesWholeViewAcrossGhostSeams)
 {
     if (!spatialDeviceAvailable())

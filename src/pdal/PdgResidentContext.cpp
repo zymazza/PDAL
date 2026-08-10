@@ -348,6 +348,28 @@ public:
                                             sizeof(double)) +
                                        2U);
                 }
+                else if (const auto* radiusAssign =
+                             std::get_if<pdg::RadiusAssignProgram>(
+                                 &stage->payload))
+                {
+                    // Source, reference, and match masks are the only device
+                    // scratch beyond the planner-declared resident columns
+                    // and shared radius index. Ordered assignment evaluation
+                    // is the exact host finale and written columns are
+                    // uploaded before a downstream resident bridge runs.
+                    if (stage->descriptor.index.kind !=
+                            pdg::IndexKind::Radius ||
+                        !std::isfinite(stage->descriptor.index.radius) ||
+                        stage->descriptor.index.radius <= 0.0 ||
+                        radiusAssign->updates.writes.empty())
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "declared radius index request");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   std::size_t{3U});
+                }
                 else if (std::holds_alternative<pdg::NnDistanceProgram>(
                              stage->payload))
                 {

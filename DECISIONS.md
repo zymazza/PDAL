@@ -3643,3 +3643,53 @@ their historical text.
   radiusassign and label_duplicates (radius and sort primitives rather
   than kNN), then the Ph 3 grid/morphology ground-classification and
   raster families.
+
+## D0081 — filters.radiusassign uses the shared radius index with an exact host assignment finale
+
+- Date: 2026-08-09
+- Status: accepted; the §7.6 radius-selection slice is native and resident
+- Context: `filters.radiusassign` selects source rows having at least one
+  independently domain-filtered reference point at strict distance less than
+  `radius`. It supports 2D or 3D search, inclusive one-sided 2D Z caps, and an
+  ordered list of upstream assignment expressions. The selection is
+  data-parallel; the expression evaluator and PDAL physical casts are the
+  compatibility oracle and are not CUDA-compatible as a whole.
+- Decision: the planner-owned `SpatialIndex` gains `radiusAny`, which consumes
+  source/reference masks and writes one match byte per query through either
+  the uniform-grid or Morton-BVH backend. It preserves self-inclusion, strict
+  radius comparison, 2D non-finite-Z behavior, and inclusive above/below caps;
+  the stage never builds a private index. `filters.pdg_radiusassign` is the
+  exact wrapper. Its resident path performs selection on CUDA, evaluates the
+  original prepared `AssignStatement` objects in source and statement order
+  on the host, and uploads every written non-coordinate column before a
+  downstream resident bridge. Coordinate targets, unsupported options,
+  malformed programs, and unavailable CUDA retain the untouched pinned-host
+  path. The CUDA selection path is therefore implemented-device coverage, but
+  the stage is not represented as wholly device-native.
+- Decision: `RadiusAssignProgram` declares domain/update reads, dynamic writes,
+  `IndexKind::Radius`, radius/dimensionality, order preservation, and XYZ
+  invalidation. Resident regions reject mixed radius/kNN or mixed 2D/3D index
+  requests. The SM-89 model is fitted as a planner residual from seven exact
+  resident lanes, bounded to the measured 250,000–21,970,934-point envelope;
+  the constrained 170 ms device intercept preserves every observed winner.
+  The profile holds 29 models and the frozen placement audit is 112/112 at
+  winner accuracy 1.000.
+- Evidence: the exact process matrices pass 17 host cases and 13 CUDA-admitted
+  cases, covering self-inclusion, duplicates, strict boundaries, 2D/3D,
+  both Z caps and equality, open/negated and OR domains, conditionals, empty
+  input, and malformed/fallback envelopes. Wrapper and shared-index unit
+  differentials pass on both backends. V8 runs the 21,970,934-point resident
+  stage followed by a device assign consuming the re-uploaded UserData column;
+  it is byte-exact, reports one predicted/observed index build, and proves
+  executor/calibration agreement. Host Debug and leak-disabled ASan/UBSan pass
+  339/339; the serialized CUDA Release tree passes 497/497 (nine fixture-gated
+  skips in the default aggregate). Focused Compute Sanitizer memcheck reports
+  zero errors and racecheck zero hazards across all four radius tests. The B2
+  lane is byte-exact at 5.503x over pinned PDAL
+  (`build/benchmarks/resident-radiusassign-22m.json`,
+  `55e6c109652f5910e2c2775082852a38fa8b800a1887f5564537fb125df2814b`;
+  full provenance and the calibration ladder are B0019).
+- Consequences: ten stages now execute under the measured resident shared-index
+  family (nine kNN plus radiusassign). `filters.label_duplicates`, whose exact
+  semantics need the stable-sort machinery rather than a neighborhood query,
+  is the next Phase 2 catalog slice.

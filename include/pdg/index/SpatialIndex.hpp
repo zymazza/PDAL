@@ -53,6 +53,10 @@ void radiusCountsDevice(const SpatialIndex& index, double radius,
                         std::uint32_t* counts);
 void radiusScaledValuesDevice(const SpatialIndex& index, double radius,
                               double factor, double* values);
+void radiusAnyDevice(const SpatialIndex& index, double radius,
+                     const std::uint8_t* sourceMask,
+                     const std::uint8_t* referenceMask, double maximumAbove,
+                     double maximumBelow, std::uint8_t* matches);
 void knnGatherDevice(const SpatialIndex& index, std::uint32_t neighbors,
                      std::uint32_t* pointIds, double* squaredDistances,
                      std::uint8_t* status);
@@ -189,6 +193,10 @@ private:
     friend void detail::radiusScaledValuesDevice(const SpatialIndex& index,
                                                  double radius, double factor,
                                                  double* values);
+    friend void detail::radiusAnyDevice(
+        const SpatialIndex& index, double radius,
+        const std::uint8_t* sourceMask, const std::uint8_t* referenceMask,
+        double maximumAbove, double maximumBelow, std::uint8_t* matches);
     friend void detail::knnGatherDevice(const SpatialIndex& index,
                                         std::uint32_t neighbors,
                                         std::uint32_t* pointIds,
@@ -238,6 +246,11 @@ private:
                              std::uint32_t* counts);
     friend void radiusScaledValues(const SpatialIndex& index, double radius,
                                    double factor, double* values);
+    friend void radiusAny(const SpatialIndex& index, double radius,
+                          const std::uint8_t* sourceMask,
+                          const std::uint8_t* referenceMask,
+                          double maximumAbove, double maximumBelow,
+                          std::uint8_t* matches);
     friend void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
                           std::uint32_t* pointIds, double* squaredDistances,
                           std::uint8_t* status);
@@ -305,6 +318,17 @@ void radiusCounts(const SpatialIndex& index, double radius,
 // the stage's factor so its literal operation order remains explicit.
 void radiusScaledValues(const SpatialIndex& index, double radius, double factor,
                         double* values);
+
+// Emits one when a source point has any reference point at a squared distance
+// strictly below radius^2. Null masks mean every point. Two-dimensional
+// indexes optionally reject reference points farther than maximumAbove or
+// maximumBelow in Z; a negative maximum disables that side. Three-dimensional
+// indexes ignore the vertical caps. The query is the reusable selection
+// primitive for filters.radiusassign and never constructs a private index.
+void radiusAny(const SpatialIndex& index, double radius,
+               const std::uint8_t* sourceMask,
+               const std::uint8_t* referenceMask, double maximumAbove,
+               double maximumBelow, std::uint8_t* matches);
 
 // Emits `neighbors` entries per source point, ordered by increasing squared
 // distance. Rows have a fixed `neighbors` stride. When the input has fewer

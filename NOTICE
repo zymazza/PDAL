@@ -95,6 +95,16 @@ RadialDensityFilter is Copyright (c) 2016, Bradley J Chambers. KDIndex/KDImpl
 are Copyright (c) 2020, Hobu Inc. They are distributed under PDAL's BSD
 3-Clause license.
 
+The exact radius-domain selection, strict distance predicate, two-dimensional
+vertical caps, ordered assignment finale, and diagnostics in
+`src/pdal/PdgRadiusAssignFilter.cpp` and `src/pdal/PdgNeighborhood.cpp` are
+derived from upstream `filters/RadiusAssignFilter.cpp`,
+`filters/private/DimRange.cpp`, `pdal/KDIndex.cpp`, and
+`pdal/private/KDImpl.hpp` pinned in `cmake/pdg-oracle.cmake`.
+RadiusAssignFilter and DimRange are Copyright (c) 2015, Brad Chambers.
+KDIndex/KDImpl are Copyright (c) 2020, Hobu Inc. They are distributed under
+PDAL's BSD 3-Clause license.
+
 The vendored Eigen 3-by-3 tridiagonalization specialization in
 `vendor/eigen/Eigen/src/Eigenvalues/Tridiagonalization.h` is modified by PDG
 only to add Eigen's existing `EIGEN_DEVICE_FUNC` annotation. This permits the

@@ -393,6 +393,31 @@ TEST(ResidentPipeline, MaterializesASharedKnnNeighborClassifierRegion)
     EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
 }
 
+TEST(ResidentPipeline, MaterializesASharedRadiusAssignRegion)
+{
+    constexpr std::string_view Pipeline = R"([
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.radiusassign","radius":1.5,
+       "src_domain":"Classification[1:1]",
+       "reference_domain":"Classification[2:2]",
+       "is3d":false,"max2d_above":2.0,
+       "update_expression":"UserData = 9"},
+      {"type":"writers.las","filename":"out.las"}
+    ])";
+    const pdg::Plan plan = compile(Pipeline);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json document = Json::parse(rewritten.json);
+    const Json& stages =
+        document.is_object() ? document.at("pipeline") : document;
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridRadiusAssignStage);
+    EXPECT_DOUBLE_EQ(neighborhood.at("pdg_region_radius").get<double>(), 1.5);
+    EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 2U);
+    EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
+}
+
 TEST(ResidentPipeline, MaterializesASharedKnnOptimalNeighborhoodRegion)
 {
     constexpr std::string_view Pipeline = R"([

@@ -126,6 +126,30 @@ def write_lof_pipeline(path, source, destination):
     return path
 
 
+def write_radiusassign_pipeline(path, source, destination):
+    """V8: the radius-selection stage performs the exact ordered assignment
+    finale on the host, re-uploads UserData, and a resident assign bridge must
+    consume that updated device column without rebuilding the shared index."""
+    stages = [
+        {"type": "readers.las", "filename": str(source)},
+        {
+            "type": "filters.radiusassign",
+            "radius": 2.0,
+            "src_domain": "ReturnNumber[1:1]",
+            "reference_domain": "ReturnNumber[2:15]",
+            "is3d": True,
+            "update_expression": "UserData = 9",
+        },
+        {
+            "type": "filters.assign",
+            "value": "Classification = 7 WHERE UserData == 9",
+        },
+        {"type": "writers.las", "filename": str(destination)},
+    ]
+    path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
+    return path
+
+
 def write_where_expression_pipeline(path, source, destination):
     stages = [{"type": "readers.las", "filename": str(source)}]
     stages.extend(fused_chain())
@@ -386,7 +410,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode",
                         choices=("direct", "v1", "v2", "v3", "v4", "v5",
-                                 "v6", "v7"))
+                                 "v6", "v7", "v8"))
     parser.add_argument("pdg", type=pathlib.Path)
     parser.add_argument("oracle", type=pathlib.Path)
     parser.add_argument("small_input", type=pathlib.Path)
@@ -628,6 +652,62 @@ def main():
                 memory_after["SwapTotal"] - memory_after["SwapFree"])
             assert swap_used_after <= swap_used_before + 256 * 1024 * 1024, (
                 swap_used_before, swap_used_after)
+            return 0
+
+        if args.mode == "v8":
+            resident = root / "radiusassign"
+            resident.mkdir()
+            environment = fixed_direct_scheduler_environment()
+            environment["PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE"] = "1"
+            candidate_output = resident / "candidate.las"
+            oracle_output = resident / "oracle.las"
+            stats_path = resident / "stats.json"
+            candidate_pipeline = write_radiusassign_pipeline(
+                resident / "candidate.json", large_input, candidate_output)
+            oracle_pipeline = write_radiusassign_pipeline(
+                resident / "oracle.json", large_input, oracle_output)
+            candidate = run([
+                str(args.pdg), "resident", str(candidate_pipeline),
+                "--stats", str(stats_path),
+            ], environment)
+            assert candidate.returncode == 0, candidate.stderr
+            stats = json.loads(stats_path.read_text(encoding="utf-8"))
+            placement = stats["placement"]
+            assert placement["available"] is True, placement
+            assert placement["choice"] == "device", placement
+            assert placement["selected_region_count"] == 1, placement
+
+            execution = stats["execution"]
+            assert execution["executor"] == (
+                "planner_resident_shared_index"), execution
+            assert execution[
+                "selected_device_calibration_matches_executor"] is True, (
+                    execution)
+            assert execution["rewrite_executable"] is True, execution
+            assert execution["resident_preflight"]["accepted"] is True, (
+                execution)
+            assert execution["selected_regions"] == [0], execution
+            builds = execution["index_builds"]
+            assert builds["predicted"] == 1, builds
+            assert builds["observed"] == 1, builds
+            assert builds["matches_prediction"] is True, builds
+            kinds = [event["kind"] for event in execution["events"]]
+            assert kinds.count("index_build") == 1, kinds
+            assert kinds.count("device_region_begin") == 1, kinds
+            assert kinds.count("device_region_end") == 1, kinds
+
+            reference = run([
+                str(args.oracle), "pipeline", str(oracle_pipeline),
+            ])
+            assert_exact(candidate, reference, candidate_output, oracle_output)
+            print(json.dumps({
+                "v8": {
+                    "point_count": las_point_count(large_input),
+                    "executor": execution["executor"],
+                    "index_builds": builds,
+                    "output_sha256": sha256(candidate_output),
+                }
+            }, sort_keys=True))
             return 0
 
         if args.mode == "v3":

@@ -1,6 +1,8 @@
 #include "PdgNeighborhood.hpp"
 #include "PdgResidentContext.hpp"
 
+#include <filters/private/DimRange.hpp>
+#include <filters/private/expr/AssignStatement.hpp>
 #include <pdal/KDIndex.hpp>
 
 #include <pdg/Cuda.hpp>
@@ -674,6 +676,9 @@ struct ResidentNeighborhood
 {
     std::uint64_t region = 0;
     std::uint32_t maximumNeighbors = 0;
+    double maximumRadius = 0.0;
+    std::uint8_t spatialDimensions = 3;
+    bool radiusIndex = false;
     std::size_t pointCount = 0;
     pdg::DimensionRegistry dimensions;
     std::unique_ptr<pdg::MemoryResource> pinnedMemory;
@@ -791,22 +796,44 @@ public:
 
 std::shared_ptr<ResidentNeighborhood>
 makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
-                         std::uint32_t neighbors)
+                         std::uint32_t neighbors, double radius = 0.0)
 {
     auto resident = std::make_shared<ResidentNeighborhood>();
     resident->region = region.id;
-    resident->maximumNeighbors =
-        region.maximumNeighbors ? region.maximumNeighbors : neighbors;
-    if (resident->maximumNeighbors < neighbors ||
-        resident->maximumNeighbors > 64U)
-        throw std::invalid_argument(
-            "invalid resident neighborhood neighbor envelope");
+    resident->radiusIndex = region.radiusIndex;
+    resident->spatialDimensions = static_cast<std::uint8_t>(region.dimensions);
+    if (resident->radiusIndex)
+    {
+        resident->maximumRadius =
+            region.maximumRadius > 0.0 ? region.maximumRadius : radius;
+        if ((resident->spatialDimensions != 2U &&
+             resident->spatialDimensions != 3U) ||
+            !std::isfinite(radius) || radius <= 0.0 ||
+            !std::isfinite(resident->maximumRadius) ||
+            resident->maximumRadius < radius)
+            throw std::invalid_argument(
+                "invalid resident neighborhood radius envelope");
+    }
+    else
+    {
+        resident->maximumNeighbors =
+            region.maximumNeighbors ? region.maximumNeighbors : neighbors;
+        if (resident->maximumNeighbors < neighbors ||
+            resident->maximumNeighbors > 64U)
+            throw std::invalid_argument(
+                "invalid resident neighborhood neighbor envelope");
+    }
     resident->pointCount = static_cast<std::size_t>(view.size());
     resident->pinnedMemory = pdg::makeCudaPinnedMemoryResource();
     resident->host = std::make_unique<pdg::PointBatch>(
         gather(view, resident->dimensions, *resident->pinnedMemory));
     const pdg::UniformGridConfig config =
-        selectCudaKnnConfig(*resident->host, 3, resident->maximumNeighbors);
+        resident->radiusIndex
+            ? pdg::makeUniformGridConfig(*resident->host,
+                                         resident->spatialDimensions,
+                                         resident->maximumRadius)
+            : selectCudaKnnConfig(*resident->host, 3,
+                                  resident->maximumNeighbors);
     if (!pdg::uniformGridMaySupportExactDevice(*resident->host, config))
         return {};
 
@@ -847,10 +874,25 @@ bool matches(const ResidentNeighborhood& resident, const PointView& view,
 {
     const std::uint32_t maximumNeighbors =
         region.maximumNeighbors ? region.maximumNeighbors : neighbors;
-    return region.id != 0 && resident.region == region.id &&
+    return !resident.radiusIndex && !region.radiusIndex && region.id != 0 &&
+           resident.region == region.id &&
            resident.maximumNeighbors == maximumNeighbors &&
            resident.pointCount == static_cast<std::size_t>(view.size()) &&
            neighbors <= resident.maximumNeighbors;
+}
+
+bool matchesRadius(const ResidentNeighborhood& resident, const PointView& view,
+                   CudaNeighborhoodRegion region, double radius,
+                   std::uint8_t dimensions)
+{
+    const double maximumRadius =
+        region.maximumRadius > 0.0 ? region.maximumRadius : radius;
+    return resident.radiusIndex && region.radiusIndex && region.id != 0 &&
+           resident.region == region.id &&
+           resident.maximumRadius == maximumRadius &&
+           resident.spatialDimensions == dimensions &&
+           resident.pointCount == static_cast<std::size_t>(view.size()) &&
+           radius <= resident.maximumRadius;
 }
 
 struct OutputColumn
@@ -1320,6 +1362,258 @@ bool tryCudaRadiusScaledValues(PointView& view, double radius, double factor,
                                                 dimensions, staging, device,
                                                 output);
         });
+}
+
+bool tryCudaRadiusAssign(PointView& view, double radius, bool search3d,
+                         double maximumAbove, double maximumBelow,
+                         const DimRangeList& sourceDomain,
+                         const DimRangeList& referenceDomain,
+                         std::vector<expr::AssignStatement>& updates,
+                         CudaNeighborhoodRegion region, bool requireCuda)
+{
+    const std::uint8_t dimensions = search3d ? 3U : 2U;
+    region.radiusIndex = true;
+    region.dimensions = dimensions;
+    if (region.maximumRadius <= 0.0)
+        region.maximumRadius = radius;
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0U)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0U && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (!std::isfinite(radius) || radius <= 0.0 ||
+        region.maximumRadius < radius)
+    {
+        invalidateRegion();
+        return false;
+    }
+    std::vector<Dimension::Id> targets;
+    for (expr::AssignStatement& update : updates)
+    {
+        const Dimension::Id target = update.identExpr().eval();
+        if (target == Dimension::Id::Unknown || target == Dimension::Id::X ||
+            target == Dimension::Id::Y || target == Dimension::Id::Z)
+        {
+            invalidateRegion();
+            return false;
+        }
+        if (std::find(targets.begin(), targets.end(), target) == targets.end())
+            targets.push_back(target);
+    }
+    if (view.empty())
+    {
+        closeRegion();
+        return true;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0U)
+    {
+        const std::shared_ptr<void> product =
+            ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matchesRadius(*resident, view, region, radius, dimensions))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident radius index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    const auto physicalType = [](Dimension::Type type)
+    {
+        switch (type)
+        {
+        case Dimension::Type::Signed8:
+            return pdg::DimensionType::Signed8;
+        case Dimension::Type::Signed16:
+            return pdg::DimensionType::Signed16;
+        case Dimension::Type::Signed32:
+            return pdg::DimensionType::Signed32;
+        case Dimension::Type::Signed64:
+            return pdg::DimensionType::Signed64;
+        case Dimension::Type::Unsigned8:
+            return pdg::DimensionType::Unsigned8;
+        case Dimension::Type::Unsigned16:
+            return pdg::DimensionType::Unsigned16;
+        case Dimension::Type::Unsigned32:
+            return pdg::DimensionType::Unsigned32;
+        case Dimension::Type::Unsigned64:
+            return pdg::DimensionType::Unsigned64;
+        case Dimension::Type::Float:
+            return pdg::DimensionType::Float;
+        case Dimension::Type::Double:
+            return pdg::DimensionType::Double;
+        case Dimension::Type::None:
+            return pdg::DimensionType::None;
+        }
+        return pdg::DimensionType::None;
+    };
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident radius rebuild had no CUDA device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, 0U, radius);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident radius rebuild was not created");
+                return false;
+            }
+            if (region.id != 0U)
+                ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        const std::size_t count = resident->pointCount;
+        std::vector<std::uint8_t> sourceMask(count, 1U);
+        std::vector<std::uint8_t> referenceMask(count, 1U);
+        std::vector<std::uint8_t> matchesMask(count, 0U);
+        PointRef point(view, 0);
+        const auto fillMask =
+            [&](const DimRangeList& domain, std::vector<std::uint8_t>& mask)
+        {
+            if (domain.ranges().empty())
+                return;
+            std::fill(mask.begin(), mask.end(), 0U);
+            for (PointId id = 0; id < view.size(); ++id)
+            {
+                point.setPointId(id);
+                for (const DimRange& range : domain.ranges())
+                    if (range.valuePasses(point.getFieldAs<double>(range.m_id)))
+                    {
+                        mask[static_cast<std::size_t>(id)] = 1U;
+                        break;
+                    }
+            }
+        };
+        fillMask(sourceDomain, sourceMask);
+        fillMask(referenceDomain, referenceMask);
+
+        std::unique_ptr<pdg::Allocation> deviceSource =
+            resident->deviceMemory->allocate(count, alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceReference =
+            resident->deviceMemory->allocate(count, alignof(std::uint8_t));
+        std::unique_ptr<pdg::Allocation> deviceMatches =
+            resident->deviceMemory->allocate(count, alignof(std::uint8_t));
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(deviceSource->data(), sourceMask.data(),
+                                       count, cudaMemcpyHostToDevice, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(deviceReference->data(),
+                                       referenceMask.data(), count,
+                                       cudaMemcpyHostToDevice, stream));
+        observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident->region,
+                        2U * count);
+        pdg::radiusAny(
+            *resident->index, radius,
+            static_cast<const std::uint8_t*>(deviceSource->data()),
+            static_cast<const std::uint8_t*>(deviceReference->data()),
+            maximumAbove, maximumBelow,
+            static_cast<std::uint8_t*>(deviceMatches->data()));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(matchesMask.data(),
+                                       deviceMatches->data(), count,
+                                       cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        count);
+        ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+        const auto waitStarted = std::chrono::steady_clock::now();
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                               waitStarted);
+
+        for (PointId id = 0; id < view.size(); ++id)
+        {
+            if (!matchesMask[static_cast<std::size_t>(id)])
+                continue;
+            point.setPointId(id);
+            for (expr::AssignStatement& update : updates)
+                if (update.conditionalExpr().eval(point))
+                    point.setField(update.identExpr().eval(),
+                                   update.valueExpr().eval(point));
+        }
+
+        const bool physicalRows = rowBoundaryUsable(view);
+        for (Dimension::Id target : targets)
+        {
+            const std::string name = view.layout()->dimName(target);
+            const Dimension::Type pointViewType =
+                view.layout()->dimType(target);
+            const pdg::DimensionType type = physicalType(pointViewType);
+            if (type == pdg::DimensionType::None)
+                throw UnsupportedResidentAssignments();
+            const pdg::DimensionDefinition* definition =
+                resident->dimensions.find(name);
+            if (!definition)
+                definition = &resident->dimensions.registerCustom(name, type);
+            if (resident->device->has(definition->id) &&
+                resident->device->columnInfo(definition->id).physicalType !=
+                    type)
+                throw UnsupportedResidentAssignments();
+            if (!resident->device->has(definition->id))
+            {
+                resident->host->materialize(definition->id, type);
+                resident->device->materialize(definition->id, type);
+            }
+            const std::size_t stride = pdg::dimensionTypeSize(type);
+            const auto packStarted = std::chrono::steady_clock::now();
+            gatherColumnFromView(view, target, pointViewType, physicalRows,
+                                 static_cast<std::byte*>(
+                                     resident->host->rawData(definition->id)),
+                                 stride);
+            accumulatePhaseSeconds(phases ? &phases->uploadPack : nullptr,
+                                   packStarted);
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                resident->device->rawData(definition->id),
+                resident->host->rawData(definition->id), count * stride,
+                cudaMemcpyHostToDevice, stream));
+            observeTransfer(pdg::ExecutionEventKind::HostToDevice,
+                            resident->region, count * stride);
+        }
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
 }
 
 bool tryCudaNormalColumns(
@@ -2532,6 +2826,14 @@ bool tryCudaRadiusCounts(PointView&, double, std::vector<std::uint32_t>&, bool)
 
 bool tryCudaRadiusScaledValues(PointView&, double, double, std::vector<double>&,
                                bool)
+{
+    return false;
+}
+
+bool tryCudaRadiusAssign(PointView&, double, bool, double, double,
+                         const DimRangeList&, const DimRangeList&,
+                         std::vector<expr::AssignStatement>&,
+                         CudaNeighborhoodRegion, bool)
 {
     return false;
 }

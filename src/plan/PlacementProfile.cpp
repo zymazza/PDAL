@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 28> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 29> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -147,6 +147,20 @@ constexpr std::array<PlacementStageCalibration, 28> Sm89StageModels{{
       .hostNanosecondsPerPoint = 3721.0713612740547,
       .deviceNanosecondsPerPoint = 954.6708793776946,
       .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    // D0081 audit residual over seven exact resident-executor process pairs.
+    // Planner-owned startup/transfer/index terms carry the device curve; this
+    // stage residual fits the measured device-minus-host delta, not either
+    // executable's absolute wall time. The unconstrained 206.68 ms intercept
+    // is capped at 170 ms so the fit preserves every measured winner,
+    // including the 250k envelope floor.
+    {"radiusassign",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 170000000.0,
+      .hostNanosecondsPerPoint = 1664.610423445786,
+      .deviceNanosecondsPerPoint = 0.0,
+      .minimumDevicePointCount = 250000U,
+      .maximumDevicePointCount = 21970934U,
       .calibrated = true}},
 }};
 

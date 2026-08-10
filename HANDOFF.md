@@ -9,21 +9,22 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p1.5/v6-dirty-index-rebuild`, tip `a58e94628` (D0080). Nothing
-  from this branch has been merged.
+- Branch: `p2-radiusassign-resident`, D0081 checkpoint. Nothing from this
+  branch has been merged.
 - No build, test, sanitizer, profiler, or benchmark process was left
   running; the working tree is clean.
-- Suites at the tip: physical SM-89 CUDA Release 487/487, host Debug and
-  leak-disabled ASan/UBSan trees 335/335 each (corpus and fixture-gated
-  skips as always). Frozen placement audit 105/105 at winner accuracy
-  1.000 over 28 stage models.
+- Suites at the checkpoint: physical SM-89 CUDA Release 497/497, host Debug
+  and leak-disabled ASan/UBSan trees 339/339 each (corpus and fixture-gated
+  skips as always). The explicit V8 21,970,934-point process gate is exact;
+  focused memcheck and racecheck are clean. Frozen placement audit 112/112 at
+  winner accuracy 1.000 over 29 stage models.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog breadth is the current work (D0078-D0080 so far).
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0080)
+## What changed after P1.5 (D0072-D0081)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -75,6 +76,12 @@ entry.
   differs bitwise between glibc and CUDA, so host arithmetic *is* the
   oracle there. neighborclassifier's integer vote runs entirely on
   device.
+- **D0081 — shared radius selection.** radiusassign uses planner-owned
+  `radiusAny` over the grid or Morton BVH, then preserves exact upstream
+  expression order and physical casts in a host assignment finale. Written
+  non-XYZ columns are re-uploaded before a resident consumer. This is a
+  measured hybrid stage, not a claim that assignment evaluation is wholly on
+  device.
 
 ## Rules that bite
 
@@ -122,7 +129,7 @@ entry.
   `selected_device_calibration_matches_executor` true from their own
   measured provenance; `planner_resident_boundary_batch` remains honestly
   false pending its own calibration — do not synthesize it.
-- V1-V7, E1-E7, and B1/B2/B3 all hold with recorded evidence; P1.5 is
+- V1-V8, E1-E7, and B1/B2/B3 all hold with recorded evidence; P1.5 is
   complete (D0071). kNN tiling stays prohibited until exact tiling exists
   (it was never a P1.5 item).
 - Production defaults remain unchanged for the diagnostic `pdg resident`
@@ -131,11 +138,12 @@ entry.
 
 ## Resident catalog at the tip
 
-Eight neighborhood stages execute under the resident planner with
+Ten neighborhood/radius stages execute under the resident planner with
 measured, resident-provenance models, all byte-exact on the 22M fixture:
 
 | Stage | 22M resident lane | Record |
 | --- | ---: | --- |
+| `filters.radiusassign` | 5.503x | B0019 / D0081 |
 | `filters.lof` | 8.459x | B0017 |
 | `filters.optimalneighborhood` | 5.062x | D0079 |
 | `filters.nndistance` | 4.356x | B0018 |
@@ -148,11 +156,9 @@ measured, resident-provenance models, all byte-exact on the 22M fixture:
 
 ## Next work
 
-`IMPLEMENTATION_PLAN.md` holds the ordered list. At this tip the four
-post-P1.5 roadmap items are closed and the remaining work is catalog
-breadth needing new device primitives (spec §7): `filters.radiusassign`
-and `filters.label_duplicates` reuse the radius and stable-sort
-machinery rather than kNN; then the Ph 3 grid/morphology
+`IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
+post-P1.5 roadmap items and radiusassign are closed. The next catalog slice is
+`filters.label_duplicates`, reusing the stable-sort machinery; then the Ph 3 grid/morphology
 ground-classification family (smrf, pmf, csf), the hag family, and the
 raster/overlay stages. Feature-kernel prologue/epilogue fusion into
 neighborhood producers (D2's open half) and a `boundary_batch`

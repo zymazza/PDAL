@@ -186,6 +186,105 @@ __global__ void radiusCountsKernel(
     }
 }
 
+__device__ bool
+radiusCandidateAccepted(const double* x, const double* y, const double* z,
+                        std::size_t query, std::uint32_t candidate,
+                        std::uint8_t dimensions, double radiusSquared,
+                        const std::uint8_t* referenceMask, double maximumAbove,
+                        double maximumBelow) noexcept
+{
+    if (referenceMask && referenceMask[candidate] == 0U)
+        return false;
+    const double dx = __dsub_rn(x[query], x[candidate]);
+    const double dy = __dsub_rn(y[query], y[candidate]);
+    double distance = __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+    if (dimensions == 3)
+    {
+        const double dz = __dsub_rn(z[query], z[candidate]);
+        distance = __dadd_rn(distance, __dmul_rn(dz, dz));
+    }
+    if (!(distance < radiusSquared))
+        return false;
+    if (dimensions == 2)
+    {
+        const double difference = __dsub_rn(z[candidate], z[query]);
+        if (maximumAbove >= 0.0 && difference > 0.0 &&
+            difference > maximumAbove)
+            return false;
+        if (maximumBelow >= 0.0 && difference < 0.0 &&
+            -difference > maximumBelow)
+            return false;
+    }
+    return true;
+}
+
+__global__ void radiusAnyKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, double cellSize, double originX, double originY,
+    double originZ, const std::uint64_t* uniqueKeys,
+    const std::uint32_t* cellOffsets, const std::uint32_t* cellCounts,
+    std::uint32_t cellCount, const std::uint32_t* sortedPointIds,
+    double radiusSquared, const std::uint8_t* sourceMask,
+    const std::uint8_t* referenceMask, double maximumAbove, double maximumBelow,
+    std::uint8_t* matches)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        bool found = false;
+        if (!sourceMask || sourceMask[query] != 0U)
+        {
+            const std::uint32_t queryCellX =
+                cellCoordinate(x[query], originX, cellSize);
+            const std::uint32_t queryCellY =
+                cellCoordinate(y[query], originY, cellSize);
+            const std::uint32_t queryCellZ =
+                dimensions == 3 ? cellCoordinate(z[query], originZ, cellSize)
+                                : 0U;
+            const int zMinimum = dimensions == 3 ? -1 : 0;
+            const int zMaximum = dimensions == 3 ? 1 : 0;
+            for (int dzCell = zMinimum; dzCell <= zMaximum && !found; ++dzCell)
+                for (int dyCell = -1; dyCell <= 1 && !found; ++dyCell)
+                    for (int dxCell = -1; dxCell <= 1 && !found; ++dxCell)
+                    {
+                        const long long cellX =
+                            static_cast<long long>(queryCellX) + dxCell;
+                        const long long cellY =
+                            static_cast<long long>(queryCellY) + dyCell;
+                        const long long cellZ =
+                            static_cast<long long>(queryCellZ) + dzCell;
+                        if (cellX < 0 || cellY < 0 || cellZ < 0 ||
+                            cellX > MaximumCell || cellY > MaximumCell ||
+                            cellZ > MaximumCell)
+                            continue;
+                        const std::uint64_t key =
+                            cellKey(static_cast<std::uint32_t>(cellX),
+                                    static_cast<std::uint32_t>(cellY),
+                                    static_cast<std::uint32_t>(cellZ));
+                        const std::uint32_t cell =
+                            findCell(uniqueKeys, cellCount, key);
+                        if (cell == cellCount)
+                            continue;
+                        const std::uint32_t end =
+                            cellOffsets[cell] + cellCounts[cell];
+                        for (std::uint32_t item = cellOffsets[cell]; item < end;
+                             ++item)
+                            if (radiusCandidateAccepted(
+                                    x, y, z, query, sortedPointIds[item],
+                                    dimensions, radiusSquared, referenceMask,
+                                    maximumAbove, maximumBelow))
+                            {
+                                found = true;
+                                break;
+                            }
+                    }
+        }
+        matches[query] = static_cast<std::uint8_t>(found);
+    }
+}
+
 // Gathers the batch coordinates into sorted-point order so candidate loops
 // read them contiguously. The double copies are bit-identical to their
 // batch column sources; the float copies are grid-origin-shifted and feed
@@ -504,6 +603,58 @@ __global__ void bvhRadiusCountsKernel(
             outputCounts[query] = count;
         if (outputValues)
             outputValues[query] = __dmul_rn(static_cast<double>(count), factor);
+    }
+}
+
+__global__ void bvhRadiusAnyKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, double originX, double originY, double originZ,
+    const std::uint32_t* sortedPointIds, const BvhBounds* internalBounds,
+    std::uint32_t leafBase, double radiusSquared,
+    const std::uint8_t* sourceMask, const std::uint8_t* referenceMask,
+    double maximumAbove, double maximumBelow, std::uint8_t* matches)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    const double origin[3] = {originX, originY, originZ};
+    const std::uint32_t pointCount = static_cast<std::uint32_t>(size);
+    const std::uint32_t leafStart = leafBase - 1U;
+    for (std::size_t query = thread; query < size; query += grid)
+    {
+        bool found = false;
+        if (!sourceMask || sourceMask[query] != 0U)
+        {
+            const double queryCoordinates[3] = {
+                x[query], y[query], dimensions == 3 ? z[query] : 0.0};
+            std::uint32_t stack[64];
+            std::uint32_t stackSize = 1U;
+            stack[0] = leafBase > 1U ? 0U : leafStart;
+            while (stackSize != 0U && !found)
+            {
+                const std::uint32_t node = stack[--stackSize];
+                const BvhBounds bounds =
+                    heapBvhBounds(node, leafBase, pointCount, sortedPointIds,
+                                  internalBounds, x, y, z, dimensions, origin);
+                if (bvhDistanceSquared(queryCoordinates, dimensions, origin,
+                                       bounds) >= radiusSquared)
+                    continue;
+                if (node >= leafStart)
+                {
+                    const std::uint32_t position = node - leafStart;
+                    if (position < pointCount &&
+                        radiusCandidateAccepted(
+                            x, y, z, query, sortedPointIds[position],
+                            dimensions, radiusSquared, referenceMask,
+                            maximumAbove, maximumBelow))
+                        found = true;
+                    continue;
+                }
+                stack[stackSize++] = node * 2U + 2U;
+                stack[stackSize++] = node * 2U + 1U;
+            }
+        }
+        matches[query] = static_cast<std::uint8_t>(found);
     }
 }
 
@@ -1500,6 +1651,54 @@ void radiusCountsDevice(const SpatialIndex& index, double radius,
         static_cast<std::uint32_t>(index.m_cellCount),
         static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
         radiusSquared, counts, nullptr, 0.0);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void radiusAnyDevice(const SpatialIndex& index, double radius,
+                     const std::uint8_t* sourceMask,
+                     const std::uint8_t* referenceMask, double maximumAbove,
+                     double maximumBelow, std::uint8_t* matches)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA radius-any query requires a device spatial index");
+    if (batch.size() == 0U)
+        return;
+
+    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(config.backend == SpatialIndexBackend::MortonBvh
+                        ? "pdg::index.morton_bvh.radius_any"
+                        : "pdg::index.uniform_grid.radius_any");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    const double radiusSquared = radius * radius;
+    if (config.backend == SpatialIndexBackend::MortonBvh)
+    {
+        bvhRadiusAnyKernel<<<launchBlocks(batch.size()), BlockSize, 0,
+                             stream>>>(
+            batch.data<double>(X), batch.data<double>(Y), batch.data<double>(Z),
+            batch.size(), config.dimensions, config.origin[0], config.origin[1],
+            config.origin[2],
+            static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+            static_cast<const BvhBounds*>(
+                index.m_bvhBounds ? index.m_bvhBounds->data() : nullptr),
+            static_cast<std::uint32_t>(index.m_bvhLeafBase), radiusSquared,
+            sourceMask, referenceMask, maximumAbove, maximumBelow, matches);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    radiusAnyKernel<<<launchBlocks(batch.size()), BlockSize, 0, stream>>>(
+        batch.data<double>(X), batch.data<double>(Y), batch.data<double>(Z),
+        batch.size(), config.dimensions, config.cellSize, config.origin[0],
+        config.origin[1], config.origin[2],
+        static_cast<const std::uint64_t*>(index.m_uniqueKeys->data()),
+        static_cast<const std::uint32_t*>(index.m_cellOffsets->data()),
+        static_cast<const std::uint32_t*>(index.m_cellCounts->data()),
+        static_cast<std::uint32_t>(index.m_cellCount),
+        static_cast<const std::uint32_t*>(index.m_sortedPointIds->data()),
+        radiusSquared, sourceMask, referenceMask, maximumAbove, maximumBelow,
+        matches);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

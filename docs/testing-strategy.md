@@ -233,6 +233,14 @@ differentials that pin bit-equality against upstream on the host and CUDA
 paths — including a forced distance-tie dataset exercising the closure
 repair and upstream's stateful per-call minpts increment — plus
 host/device engine comparisons across both index backends.
+V8 extends the physical composition gate to the shared radius index:
+`filters.radiusassign` selects ReturnNumber-1 rows with a ReturnNumber-2–15
+reference strictly inside a three-dimensional radius, evaluates the upstream
+ordered `UserData = 9` assignment finale on the host, re-uploads that column,
+and keeps it resident for a downstream assign bridge that reads UserData.
+The full hash-pinned fixture must select the measured radiusassign model,
+report one predicted and observed index build, preserve one resident region,
+declare executor/calibration agreement, and match the pinned oracle bytes.
 Planner metadata alone does not satisfy those process gates.
 
 The current reader matrix runs the same ordered

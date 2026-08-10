@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -54,7 +55,8 @@ bool isNeighborhoodProducer(const StagePayload& payload)
            std::holds_alternative<CovarianceFeaturesProgram>(payload) ||
            std::holds_alternative<EstimateRankProgram>(payload) ||
            std::holds_alternative<OptimalNeighborhoodProgram>(payload) ||
-           std::holds_alternative<NeighborClassifierProgram>(payload);
+           std::holds_alternative<NeighborClassifierProgram>(payload) ||
+           std::holds_alternative<RadiusAssignProgram>(payload);
 }
 
 std::string_view neighborhoodWrapperType(const StagePayload& payload)
@@ -75,6 +77,8 @@ std::string_view neighborhoodWrapperType(const StagePayload& payload)
         return HybridOptimalNeighborhoodStage;
     if (std::holds_alternative<NeighborClassifierProgram>(payload))
         return HybridNeighborClassifierStage;
+    if (std::holds_alternative<RadiusAssignProgram>(payload))
+        return HybridRadiusAssignStage;
     return HybridApproximateCoplanarStage;
 }
 
@@ -96,6 +100,9 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
     };
     std::size_t regionEnd = index;
     std::uint32_t maximumNeighbors = 0U;
+    double maximumRadius = 0.0;
+    std::uint32_t spatialDimensions = 0U;
+    IndexKind regionIndexKind = IndexKind::None;
     while (regionEnd < plan.stages().size() && selectedStage[regionEnd] &&
            plan.stages()[regionEnd].residentRegion == region)
     {
@@ -113,13 +120,41 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
                 "declared exact envelope");
         if (isNeighborhoodProducer(stage.payload))
         {
-            if (stage.descriptor.index.kind != IndexKind::Knn ||
-                stage.descriptor.index.neighbors == 0U)
+            const bool radiusAssign =
+                std::holds_alternative<RadiusAssignProgram>(stage.payload);
+            const IndexKind expected =
+                radiusAssign ? IndexKind::Radius : IndexKind::Knn;
+            if (stage.descriptor.index.kind != expected ||
+                (expected == IndexKind::Knn &&
+                 stage.descriptor.index.neighbors == 0U) ||
+                (expected == IndexKind::Radius &&
+                 (!(stage.descriptor.index.radius > 0.0) ||
+                  !std::isfinite(stage.descriptor.index.radius))))
                 return unavailableRegion(
-                    "selected resident neighborhood stage declares no kNN "
-                    "index request");
-            maximumNeighbors =
-                (std::max)(maximumNeighbors, stage.descriptor.index.neighbors);
+                    "selected resident neighborhood stage declares an "
+                    "invalid shared-index request");
+            if (regionIndexKind != IndexKind::None &&
+                regionIndexKind != expected)
+                return unavailableRegion(
+                    "selected resident neighborhood region mixes radius and "
+                    "kNN index requests");
+            regionIndexKind = expected;
+            if (expected == IndexKind::Knn)
+                maximumNeighbors = (std::max)(maximumNeighbors,
+                                              stage.descriptor.index.neighbors);
+            else
+            {
+                maximumRadius =
+                    (std::max)(maximumRadius, stage.descriptor.index.radius);
+                const auto& program =
+                    std::get<RadiusAssignProgram>(stage.payload);
+                const std::uint32_t dimensions = program.search3d ? 3U : 2U;
+                if (spatialDimensions != 0U && spatialDimensions != dimensions)
+                    return unavailableRegion(
+                        "selected resident radius region mixes 2D and 3D "
+                        "index requests");
+                spatialDimensions = dimensions;
+            }
         }
         else if (!std::holds_alternative<FerryProgram>(stage.payload) &&
                  !std::holds_alternative<AssignProgram>(stage.payload))
@@ -144,7 +179,13 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
             replacement["type"] =
                 neighborhoodWrapperType(plan.stages()[index].payload);
             replacement["pdg_region_id"] = neighborhoodId;
-            replacement["pdg_region_neighbors"] = maximumNeighbors;
+            if (regionIndexKind == IndexKind::Radius)
+            {
+                replacement["pdg_region_radius"] = maximumRadius;
+                replacement["pdg_region_dimensions"] = spatialDimensions;
+            }
+            else
+                replacement["pdg_region_neighbors"] = maximumNeighbors;
             replacement["pdg_region_reuse"] = false;
             replacement["pdg_region_last"] = index + 1U == regionEnd;
             replacement["pdg_resident_context"] = true;

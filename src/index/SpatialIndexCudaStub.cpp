@@ -20,6 +20,12 @@ void radiusScaledValuesDevice(const SpatialIndex&, double, double, double*)
     throw std::logic_error("CUDA spatial index support is not compiled");
 }
 
+void radiusAnyDevice(const SpatialIndex&, double, const std::uint8_t*,
+                     const std::uint8_t*, double, double, std::uint8_t*)
+{
+    throw std::logic_error("CUDA spatial index support is not compiled");
+}
+
 void knnGatherDevice(const SpatialIndex&, std::uint32_t, std::uint32_t*,
                      double*, std::uint8_t*)
 {

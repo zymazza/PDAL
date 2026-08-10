@@ -1,7 +1,7 @@
 {
  "schema": "pdg-placement-calibration-v1",
  "calibration_id": "sm89-2026-08-07-pre-p1.5-matrix",
- "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended 2026-08-08 with the six clean forced ordered-CUDA rows that calibrate the ordered-point-program residual for the fused-endpoint direct executor (D0064).",
+ "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through D0081 with executor-specific exact ladders, including seven planner-resident shared-radius-index filters.radiusassign rows from 250,000 through 21,970,934 points.",
  "device": {
   "name": "NVIDIA GeForce RTX 4090",
   "compute_capability": "8.9",
@@ -203,6 +203,14 @@
    "host_ns_per_point": 3721.0713612740547,
    "device_ns_per_point": 954.6708793776946,
    "minimum_device_points": 250000
+  },
+  "radiusassign": {
+   "host_fixed_ns": 0.0,
+   "device_fixed_ns": 170000000.0,
+   "host_ns_per_point": 1664.610423445786,
+   "device_ns_per_point": 0.0,
+   "minimum_device_points": 250000,
+   "maximum_device_points": 21970934
   }
  },
  "pipelines": {
@@ -510,8 +518,20 @@
   "neighborclassifier": [
    "input.las",
    {
-    "type": "filters.neighborclassifier",
-    "k": 7
+   "type": "filters.neighborclassifier",
+   "k": 7
+   },
+   "output.las"
+  ],
+  "radiusassign": [
+   "input.las",
+   {
+    "type": "filters.radiusassign",
+    "radius": 2.0,
+    "src_domain": "ReturnNumber[1:1]",
+    "reference_domain": "ReturnNumber[2:15]",
+    "is3d": true,
+    "update_expression": "UserData = 9"
    },
    "output.las"
   ]
@@ -2190,6 +2210,118 @@
    "report": {
     "path": "build/benchmarks/resident-cal-neighborclassifier-16m.json",
     "sha256": "8ed8ef1fdd3986ac67aeba742a0764323ccacdbfb7ca3ad589483b812c299e68",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-radiusassign-250k",
+   "model": "radiusassign",
+   "pipeline": "radiusassign",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 0.471359155,
+   "device_seconds": 0.35588474,
+   "report": {
+    "path": "build/benchmarks/resident-cal-radiusassign-250k.json",
+    "sha256": "66173f2d849c800d56738462604b63370fe9fc19a4c547feb6c6a0383bd26188",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-radiusassign-1m",
+   "model": "radiusassign",
+   "pipeline": "radiusassign",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 1.899099864,
+   "device_seconds": 0.644410386,
+   "report": {
+    "path": "build/benchmarks/resident-cal-radiusassign-1m.json",
+    "sha256": "6500f356a97c6593ef2450a39f2b642aca002cf7191f5875c0067228f4fe3e63",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-radiusassign-2m",
+   "model": "radiusassign",
+   "pipeline": "radiusassign",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 3.940458307,
+   "device_seconds": 1.045489297,
+   "report": {
+    "path": "build/benchmarks/resident-cal-radiusassign-2m.json",
+    "sha256": "f8725d458bdb43b39dd4df55ded22149deff8e6af155283ae1be789876ee5140",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-radiusassign-4m",
+   "model": "radiusassign",
+   "pipeline": "radiusassign",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 7.937036074,
+   "device_seconds": 1.721033165,
+   "report": {
+    "path": "build/benchmarks/resident-cal-radiusassign-4m.json",
+    "sha256": "850ea87f5d2ae5663fc1a40ed97d19afc7adc592580c74a643f786f8c5d5ed30",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-radiusassign-8m",
+   "model": "radiusassign",
+   "pipeline": "radiusassign",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 15.846777349,
+   "device_seconds": 3.170344542,
+   "report": {
+    "path": "build/benchmarks/resident-cal-radiusassign-8m.json",
+    "sha256": "0ed134c5a5eb82d06bcd74ecf88a3d16ffeeb7bfd9a6a322b1404c3260f24982",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-radiusassign-16m",
+   "model": "radiusassign",
+   "pipeline": "radiusassign",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 31.955543051,
+   "device_seconds": 6.100228363,
+   "report": {
+    "path": "build/benchmarks/resident-cal-radiusassign-16m.json",
+    "sha256": "74d781a1e552d28f13f42415e44bfe2016e0ff0834e78a432ab35eaad3d7ff35",
+    "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "resident-radiusassign-22m",
+   "model": "radiusassign",
+   "pipeline": "radiusassign",
+   "input_points": 21970934,
+   "output_points": 21970934,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 44.460714151,
+   "device_seconds": 8.079814078,
+   "report": {
+    "path": "build/benchmarks/resident-radiusassign-22m.json",
+    "sha256": "55e6c109652f5910e2c2775082852a38fa8b800a1887f5564537fb125df2814b",
     "status": "clean-resident-shared-index"
    }
   }

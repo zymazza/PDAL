@@ -512,6 +512,19 @@ set_tests_properties(pdg_radialdensity_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;radialdensity;neighborhood;spatial-index;radius;matrix;fallback")
 
+add_test(NAME pdg_radiusassign_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/radiusassign_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_radiusassign_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;hybrid;host;exact;radiusassign;neighborhood;spatial-index;radius;matrix;fallback")
+
 add_test(NAME pdg_nndistance_process_matrix_host_exact
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/nndistance_matrix.py
@@ -776,6 +789,20 @@ if(PDG_ENABLE_CUDA AND PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR)
 endif()
 
 if(PDG_ENABLE_CUDA)
+    add_test(NAME pdg_radiusassign_process_matrix_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/radiusassign_matrix.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --fixture-root ${PROJECT_SOURCE_DIR}/test/data
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --require-cuda)
+    set_tests_properties(pdg_radiusassign_process_matrix_cuda_exact
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;exact;radiusassign;neighborhood;spatial-index;radius;matrix")
+
     add_test(NAME pdg_expressionstats_process_matrix_cuda_exact
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/expressionstats_matrix.py

@@ -332,6 +332,58 @@ std::vector<std::string> rangeSpecifications(const Json& node)
     return specifications;
 }
 
+std::vector<std::string> stringSpecifications(const Json& node,
+                                              std::string_view key)
+{
+    const auto position = node.find(std::string(key));
+    if (position == node.end() || position->is_null())
+        return {};
+    std::vector<std::string> specifications;
+    const auto append = [&](const Json& value)
+    { specifications.push_back(requireString(value, key)); };
+    if (position->is_array())
+        for (const Json& value : *position)
+            append(value);
+    else
+        append(*position);
+    return specifications;
+}
+
+bool appendRadiusDomainReads(const Json& node, std::string_view key,
+                             const DimensionRegistry& dimensions,
+                             StageDescriptor& descriptor)
+{
+    for (const std::string& specification : stringSpecifications(node, key))
+    {
+        std::size_t begin = 0U;
+        while (begin < specification.size())
+        {
+            const std::size_t end = specification.find(',', begin);
+            std::string range = trim(std::string_view(specification)
+                                         .substr(begin, end == std::string::npos
+                                                            ? std::string::npos
+                                                            : end - begin));
+            const std::size_t opener = range.find_first_of("[(");
+            if (opener == std::string::npos)
+                return false;
+            std::string name = trim(std::string_view(range).substr(0, opener));
+            if (!name.empty() && name.back() == '!')
+            {
+                name.pop_back();
+                name = trim(name);
+            }
+            const DimensionDefinition* definition = dimensions.find(name);
+            if (!definition)
+                return false;
+            appendUnique(descriptor.reads, definition->id);
+            if (end == std::string::npos)
+                break;
+            begin = end + 1U;
+        }
+    }
+    return true;
+}
+
 std::string cropBounds(const Json& node)
 {
     const auto position = node.find("bounds");
@@ -682,6 +734,43 @@ RadialDensityProgram compileRadialDensityStage(const Json& node,
         descriptor.index.radius = program.radius;
         descriptor.maximumRadius = program.radius;
     }
+    declarePureStage(descriptor, true);
+    return program;
+}
+
+RadiusAssignProgram compileRadiusAssignStage(const Json& node,
+                                             DimensionRegistry& dimensions,
+                                             StageDescriptor& descriptor)
+{
+    RadiusAssignProgram program;
+    program.radius = node.at("radius").get<double>();
+    program.search3d =
+        node.contains("is3d") ? node.at("is3d").get<bool>() : false;
+    program.maximumAbove = node.contains("max2d_above")
+                               ? node.at("max2d_above").get<double>()
+                               : -1.0;
+    program.maximumBelow = node.contains("max2d_below")
+                               ? node.at("max2d_below").get<double>()
+                               : -1.0;
+    program.updates = compileAssignments(
+        stringSpecifications(node, "update_expression"), dimensions);
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z)};
+    if (!appendRadiusDomainReads(node, "src_domain", dimensions, descriptor) ||
+        !appendRadiusDomainReads(node, "reference_domain", dimensions,
+                                 descriptor))
+        throw PlanError("filters.radiusassign domain dimension does not exist");
+    appendUnique(descriptor.reads, program.updates.reads);
+    descriptor.writes = program.updates.writes;
+    descriptor.index.kind = IndexKind::Radius;
+    descriptor.index.radius = program.radius;
+    descriptor.maximumRadius = program.radius;
+    descriptor.preservesOrder = true;
+    descriptor.mutatesCoordinates =
+        contains(descriptor.writes, DimensionId(StandardDimension::X)) ||
+        contains(descriptor.writes, DimensionId(StandardDimension::Y)) ||
+        contains(descriptor.writes, DimensionId(StandardDimension::Z));
     declarePureStage(descriptor, true);
     return program;
 }
@@ -2384,6 +2473,68 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             }
             else
             {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.radiusassign")
+        {
+            stage.descriptor.kind = StageKind::Knn;
+            const auto stringOrStringArray = [](const Json& value)
+            {
+                return value.is_string() ||
+                       (value.is_array() && !value.empty() &&
+                        std::all_of(value.begin(), value.end(),
+                                    [](const Json& item)
+                                    { return item.is_string(); }));
+            };
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "src_domain",
+                                      "reference_domain", "radius",
+                                      "update_expression", "is3d",
+                                      "max2d_above", "max2d_below"}) &&
+                node.contains("radius") && node.at("radius").is_number() &&
+                std::isfinite(node.at("radius").get<double>()) &&
+                node.at("radius").get<double>() > 0.0 &&
+                node.contains("update_expression") &&
+                stringOrStringArray(node.at("update_expression")) &&
+                (!node.contains("src_domain") ||
+                 stringOrStringArray(node.at("src_domain"))) &&
+                (!node.contains("reference_domain") ||
+                 stringOrStringArray(node.at("reference_domain"))) &&
+                (!node.contains("is3d") || node.at("is3d").is_boolean()) &&
+                (!node.contains("max2d_above") ||
+                 node.at("max2d_above").is_number()) &&
+                (!node.contains("max2d_below") ||
+                 node.at("max2d_below").is_number());
+            bool compiled = false;
+            if (supportedOptions)
+            {
+                try
+                {
+                    stage.payload = compileRadiusAssignStage(node, dimensions,
+                                                             stage.descriptor);
+                    compiled = !stage.descriptor.mutatesCoordinates &&
+                               !stage.descriptor.writes.empty();
+                }
+                catch (const ExpressionError&)
+                {
+                }
+                catch (const PlanError&)
+                {
+                }
+            }
+            if (compiled)
+            {
+                stage.preferredResidency = MemoryKind::Device;
+                stage.descriptor.placementModel = "radiusassign";
+                stage.native = true;
+            }
+            else
+            {
+                stage.descriptor = StageDescriptor{};
+                stage.descriptor.type = type;
+                stage.descriptor.kind = StageKind::Knn;
                 stage.preferredResidency = MemoryKind::Host;
                 stage.payload = FallbackStagePlan{sourceNode.dump()};
             }

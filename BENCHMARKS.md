@@ -1300,3 +1300,62 @@ All four lanes are byte-exact. Raw reports and SHA-256 values:
   `e3ae75ab98bd32c563a7a709501f99ea76b8c709a954c2141ae16b4e4ecad74e`;
 - `build/benchmarks/resident-nndistance-22m-port.json`:
   `33840c2d22955aaf380ffcfdb536de90788c568f0796895bb157229295d3dcb0`.
+
+## B0019 — Resident exact radius assignment on the shared radius index
+
+- Recorded: 2026-08-09 (report timestamp 2026-08-10 UTC)
+- Source state: `p2-radiusassign-resident`, parent
+  `38f32f0c9fcffab159c654840a0d0ad4081d97f3`; measured working-tree
+  implementation digest
+  `bb2726666004d5b86b985852408317ca172ada28ccafd4a2a4e18d664d887cb5`;
+  pinned upstream `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. The report records the
+  dirty implementation state explicitly; it is not represented as a clean-tip
+  release benchmark.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3, NVMe/ext4; exact Release, real SM 89 code.
+- Protocol: one warmup and three measured samples per executable, alternating
+  pinned-PDAL/candidate order, frozen time, byte-identical artifacts, and
+  required `planner_resident_shared_index` device execution on every candidate
+  run. The pipeline selects ReturnNumber 1 source points having a ReturnNumber
+  2–15 point strictly within a 3D radius of 2, then performs the upstream
+  ordered `UserData = 9` assignment finale.
+- Classification: B2 exact end-to-end measurement and resident placement
+  calibration over the hash-pinned format-7 fixture.
+
+| Points | Pinned PDAL median | PDG resident median | PDG/PDAL |
+| ---: | ---: | ---: | ---: |
+| 250,000 | 0.471359 s | 0.355885 s | **1.324x** |
+| 1,000,000 | 1.899100 s | 0.644410 s | **2.947x** |
+| 2,000,000 | 3.940458 s | 1.045489 s | **3.769x** |
+| 4,000,000 | 7.937036 s | 1.721033 s | **4.612x** |
+| 8,000,000 | 15.846777 s | 3.170345 s | **4.998x** |
+| 16,000,000 | 31.955543 s | 6.100228 s | **5.238x** |
+| 21,970,934 | 44.460714 s (44.315184–45.346039) | 8.079814 s (7.999678–8.094402) | **5.503x** |
+
+All seven lanes are byte-exact. The 22M run uses one planner-owned index build
+and a 1,252,343,238-byte predicted peak lane within the 18,649,645,056-byte
+budget. The placement residual starts from `pdg_placement_audit
+--suggest-models` after the planner's startup, transfer, packing, and index
+terms, so it models the measured device-minus-host decision boundary rather
+than either process's absolute wall time. Its device intercept is constrained
+from the unconstrained 206.68 ms fit to 170 ms so every measured winner,
+including the 250,000-point floor, remains correctly classified. Its
+automatic-selection envelope is bounded to the measured
+250,000–21,970,934-point interval.
+
+Raw reports and SHA-256 values:
+
+- `build/benchmarks/resident-cal-radiusassign-250k.json`:
+  `66173f2d849c800d56738462604b63370fe9fc19a4c547feb6c6a0383bd26188`;
+- `build/benchmarks/resident-cal-radiusassign-1m.json`:
+  `6500f356a97c6593ef2450a39f2b642aca002cf7191f5875c0067228f4fe3e63`;
+- `build/benchmarks/resident-cal-radiusassign-2m.json`:
+  `f8725d458bdb43b39dd4df55ded22149deff8e6af155283ae1be789876ee5140`;
+- `build/benchmarks/resident-cal-radiusassign-4m.json`:
+  `850ea87f5d2ae5663fc1a40ed97d19afc7adc592580c74a643f786f8c5d5ed30`;
+- `build/benchmarks/resident-cal-radiusassign-8m.json`:
+  `0ed134c5a5eb82d06bcd74ecf88a3d16ffeeb7bfd9a6a322b1404c3260f24982`;
+- `build/benchmarks/resident-cal-radiusassign-16m.json`:
+  `74d781a1e552d28f13f42415e44bfe2016e0ff0834e78a432ab35eaad3d7ff35`;
+- `build/benchmarks/resident-radiusassign-22m.json`:
+  `55e6c109652f5910e2c2775082852a38fa8b800a1887f5564537fb125df2814b`.

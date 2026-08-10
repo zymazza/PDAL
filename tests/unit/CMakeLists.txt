@@ -47,11 +47,24 @@ if(PDG_ENABLE_CUDA)
         estimaterank_pdal_test.cpp
         lof_pdal_test.cpp
         neighborclassifier_pdal_test.cpp
+        radiusassign_pdal_test.cpp
         optimalneighborhood_pdal_test.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgApproximateCoplanarFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgEstimateRankFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgOptimalNeighborhoodFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborClassifierFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgRadiusAssignFilter.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/DimRange.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/AssignParser.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/AssignStatement.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/BaseParser.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/ConditionalExpression.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/ConditionalParser.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/Expression.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/IdentExpression.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/Lexer.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/MathExpression.cpp
+        ${PROJECT_SOURCE_DIR}/filters/private/expr/MathParser.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgLofFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborhood.cpp
         color_map_cuda_test.cu
@@ -107,7 +120,7 @@ set_tests_properties(pdg_resident_pipeline_process
     PROPERTIES LABELS "pdg;unit;resident;process")
 
 if(PDG_ENABLE_CUDA)
-    foreach(validation IN ITEMS v7 v4 v5 v6 v3 v2 v1 direct)
+    foreach(validation IN ITEMS v8 v7 v4 v5 v6 v3 v2 v1 direct)
         add_test(NAME pdg_resident_placement_${validation}_gpu
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/resident_placement_gpu_test.py

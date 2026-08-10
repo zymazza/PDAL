@@ -722,11 +722,13 @@ interface, all byte-exact on the 22M fixture): D0075 ported normal,
 eigenvalues, covariancefeatures, and nndistance; D0078 added
 `filters.estimaterank`; D0079 added `filters.optimalneighborhood`,
 completing the spec §7.5 flagship family; D0080 added
-`filters.neighborclassifier`. Nine neighborhood stages now execute
-resident with measured, resident-provenance models (audit 105/105 over
-28 models). Next by machinery rather than family: `filters.radiusassign`
-and `filters.label_duplicates` reuse the radius and stable-sort
-primitives; then the Ph 3 grid/morphology ground-classification family,
+`filters.neighborclassifier`; D0081 added exact 2D/3D
+`filters.radiusassign` selection on the shared radius index, with the original
+ordered assignment-expression finale retained on the host. Ten neighborhood
+stages now execute resident with measured, resident-provenance models (audit
+112/112 over 29 models). Next by machinery rather than family:
+`filters.label_duplicates` reuses the stable-sort primitive; then the Ph 3
+grid/morphology ground-classification family,
 the hag family, and the raster/overlay stages. Feature-kernel
 prologue/epilogue fusion into neighborhood producers (D2's open half)
 and a `planner_resident_boundary_batch` calibration remain the two known
@@ -743,7 +745,11 @@ covariance/eigensystem primitives, planner build/reuse/invalidation accounting,
 device-memory estimate, both outlier clients, exact `filters.radialdensity`,
 both `filters.nndistance` modes, and bounded kNN `filters.normal`,
 `filters.eigenvalues`, `filters.covariancefeatures`, and
-`filters.approximatecoplanar` clients are implemented. Approximate-coplanar
+`filters.approximatecoplanar` clients are implemented. The shared index also
+provides exact source/reference-masked radius-any selection for
+`filters.radiusassign`, including 2D vertical caps; its assignment expressions
+retain the pinned host evaluator and synchronize written resident columns.
+Approximate-coplanar
 uses the upstream direct, self-inclusive neighbor count for
 `3 <= knn <= 64`, strict threshold comparisons, and a typed unsigned-byte
 `Coplanar` result; zero covariance preserves the previous byte and diagnostic.

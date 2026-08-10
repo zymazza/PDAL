@@ -1418,6 +1418,9 @@ private:
         PointViewPtr output = m_hasPredicate ? view->makeNew() : view;
         bool usedCuda = false;
 #if PDG_HAS_CUDA
+        pdg_detail::CudaNeighborhoodRegion neighborhoodRegion;
+        neighborhoodRegion.id = m_neighborhoodRegion;
+        neighborhoodRegion.last = m_neighborhoodRegionLast;
         if (m_residentContext && m_neighborhoodRegion)
         {
             // Planner-selected shared-index bridge: consume resident
@@ -1427,9 +1430,7 @@ private:
                 throwError("planner-owned resident neighborhood bridge is "
                            "outside the exact envelope");
             usedCuda = pdg_detail::tryCudaResidentAssignments(
-                *view,
-                {m_neighborhoodRegion, 0U, false, m_neighborhoodRegionLast},
-                m_program, /*requireCuda=*/true);
+                *view, neighborhoodRegion, m_program, /*requireCuda=*/true);
             if (!usedCuda)
                 throwError("planner-selected resident shared-index bridge "
                            "path was not used");
@@ -1455,9 +1456,7 @@ private:
         if (!usedCuda && m_neighborhoodRegion && !m_hasPredicate &&
             !m_hasTransformation)
             usedCuda = pdg_detail::tryCudaResidentAssignments(
-                *view,
-                {m_neighborhoodRegion, 0U, false, m_neighborhoodRegionLast},
-                m_program, requireCuda);
+                *view, neighborhoodRegion, m_program, requireCuda);
         bool deviceAvailable = false;
         if (!usedCuda && (forceCuda || automaticCuda))
         {

@@ -171,6 +171,32 @@ TEST(SpatialIndex, TwoDimensionalQueriesIgnoreZ)
     EXPECT_EQ(actual, (std::vector<std::uint32_t>{2, 2, 1}));
 }
 
+TEST(SpatialIndex, RadiusAnyHonorsDomainsStrictBoundaryAndTwoDimensionalCaps)
+{
+    SpatialFixture fixture;
+    pdg::PointBatch batch = fixture.makeBatch({{0.0, 0.0, 0.0},
+                                               {0.5, 0.0, 2.0},
+                                               {10.0, 0.0, 0.0},
+                                               {10.5, 0.0, 2.01},
+                                               {20.0, 0.0, 0.0},
+                                               {21.0, 0.0, 0.0}});
+    const pdg::UniformGridConfig config =
+        pdg::makeUniformGridConfig(batch, 2, 1.0);
+    pdg::SpatialIndex index(batch, config);
+    index.build();
+
+    const std::vector<std::uint8_t> source{1, 0, 1, 0, 1, 0};
+    const std::vector<std::uint8_t> reference{0, 1, 0, 1, 0, 1};
+    std::vector<std::uint8_t> actual(batch.size(), 0xffU);
+    pdg::radiusAny(index, 1.0, source.data(), reference.data(), 2.0, -1.0,
+                   actual.data());
+
+    // The first candidate is exactly at the allowed height and passes.  The
+    // second is above the cap, and the third lies exactly on the strict XY
+    // radius boundary.  Non-source rows are always false.
+    EXPECT_EQ(actual, (std::vector<std::uint8_t>{1, 0, 0, 0, 0, 0}));
+}
+
 TEST(SpatialIndex, InvalidationReusesStorageAndAccountsForRebuild)
 {
     SpatialFixture fixture;

@@ -32,6 +32,8 @@ inline constexpr std::string_view HybridExpressionStatsStage =
 inline constexpr std::string_view HybridOutlierStage = "filters.pdg_outlier";
 inline constexpr std::string_view HybridRadialDensityStage =
     "filters.pdg_radialdensity";
+inline constexpr std::string_view HybridRadiusAssignStage =
+    "filters.pdg_radiusassign";
 inline constexpr std::string_view HybridNnDistanceStage =
     "filters.pdg_nndistance";
 inline constexpr std::string_view HybridNormalStage = "filters.pdg_normal";

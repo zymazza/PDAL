@@ -1,6 +1,7 @@
 #pragma once
 
 #include <pdg/index/SpatialIndex.hpp>
+#include <pdg/stages/Assign.hpp>
 
 #include <cstdint>
 
@@ -27,6 +28,19 @@ struct OutlierProgram
 struct RadialDensityProgram
 {
     double radius = 1.0;
+};
+
+// filters.radiusassign selects source rows through a strict radius query over
+// an independently masked reference domain. The original ordered PDAL
+// assignment statements remain the exact host finale; this compiled program
+// declares their reads and writes to the resident planner.
+struct RadiusAssignProgram
+{
+    double radius = 0.0;
+    bool search3d = false;
+    double maximumAbove = -1.0;
+    double maximumBelow = -1.0;
+    AssignProgram updates;
 };
 
 struct NnDistanceProgram

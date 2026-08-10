@@ -12,6 +12,15 @@
 
 #include <pdal/KDIndex.hpp>
 
+namespace pdal
+{
+class DimRangeList;
+namespace expr
+{
+class AssignStatement;
+}
+} // namespace pdal
+
 namespace pdal::pdg_detail
 {
 
@@ -36,6 +45,9 @@ struct CudaNeighborhoodRegion
 {
     std::uint64_t id = 0;
     std::uint32_t maximumNeighbors = 0;
+    double maximumRadius = 0.0;
+    std::uint32_t dimensions = 3;
+    bool radiusIndex = false;
     bool reuseExpected = false;
     bool last = true;
 };
@@ -61,6 +73,13 @@ selectCudaKnnConfig(const pdg::PointBatch& hostBatch, std::uint8_t dimensions,
                                              double factor,
                                              std::vector<double>& values,
                                              bool requireCuda);
+[[nodiscard]] bool
+tryCudaRadiusAssign(PointView& view, double radius, bool search3d,
+                    double maximumAbove, double maximumBelow,
+                    const DimRangeList& sourceDomain,
+                    const DimRangeList& referenceDomain,
+                    std::vector<expr::AssignStatement>& updates,
+                    CudaNeighborhoodRegion region, bool requireCuda);
 
 // The only class allowed to access PointView's opaque fork-internal resident
 // product.  Keeping the product type out of libpdal avoids coupling upstream

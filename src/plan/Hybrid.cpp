@@ -853,6 +853,34 @@ bool eligibleNeighborClassifierStage(const Json& stage)
     return neighbors >= 1 && neighbors <= 64;
 }
 
+bool eligibleRadiusAssignStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "src_domain", "reference_domain", "radius",
+                             "update_expression", "is3d", "max2d_above",
+                             "max2d_below"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.radiusassign")
+        return false;
+    if (!stage.contains("radius") || !stage.at("radius").is_number() ||
+        stage.at("radius").get<double>() <= 0.0 ||
+        !stage.contains("update_expression") ||
+        !stringOrStringArray(stage.at("update_expression")))
+        return false;
+    for (const char* domain : {"src_domain", "reference_domain"})
+    {
+        if (stage.contains(domain) && !stringOrStringArray(stage.at(domain)))
+            return false;
+    }
+    return (!stage.contains("is3d") || stage.at("is3d").is_boolean()) &&
+           (!stage.contains("max2d_above") ||
+            stage.at("max2d_above").is_number()) &&
+           (!stage.contains("max2d_below") ||
+            stage.at("max2d_below").is_number());
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -1158,6 +1186,19 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         {
             Json replacement = pipeline->at(index);
             replacement["type"] = HybridRadialDensityStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            automaticInputCardinalityKnown = false;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleRadiusAssignStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridRadiusAssignStage;
             rewritten.push_back(std::move(replacement));
             ++result.replacementRegions;
             ++result.fusedStages;

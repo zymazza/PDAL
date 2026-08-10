@@ -316,7 +316,8 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                     std::holds_alternative<OptimalNeighborhoodProgram>(
                         stage.payload) ||
                     std::holds_alternative<NeighborClassifierProgram>(
-                        stage.payload));
+                        stage.payload) ||
+                    std::holds_alternative<RadiusAssignProgram>(stage.payload));
         });
 }
 
@@ -720,7 +721,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     else if (residentSchedule)
     {
         // The shared-index neighborhood models were re-measured against the
-        // planner-selected resident executor itself (D0077 ladders, status
+        // planner-selected resident executor itself (D0077/D0081 ladders,
+        // status
         // clean-resident-shared-index), so a whole-view execution whose
         // every applied region calibration is one of those models matches
         // its calibration honestly. The boundary_batch executor still has
@@ -734,7 +736,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             "covariancefeatures",
             "estimaterank",
             "optimalneighborhood",
-            "neighborclassifier"};
+            "neighborclassifier",
+            "radiusassign"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
         const bool calibrationMatchesExecutor =
             sharedIndex && !runtime.regionCalibrations.empty() &&
