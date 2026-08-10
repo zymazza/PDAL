@@ -488,11 +488,20 @@ prototypes save at most 4.946912 milliseconds of gather time with no stable
 material complete-process gain; 512 threads fails launch, and the 64-thread
 qualified build is restored.
 
-The single next task is B0054: add stats-only host spans around original PDAL
-validation, device/profile/placement work, and rewritten-source resident
-preflight inside the 0.169932975-second aggregate. Prototype only a material
-reusable subphase after it is named. Do not weaken validation/fallback, widen
-the envelope, tune the one-row exception, or resume stage ports.
+B0054 is complete at `8aaac57ff`. Its fresh 0.175984958-second startup
+partition contains only 0.002231646 seconds of plan/original validation and
+0.000567514 seconds of rewrite/preflight. Runtime placement consumes
+0.173185798 seconds: 0.078605269 seconds for CUDA device/profile discovery,
+0.094578699 seconds for initial memory-budget placement, and 0.000001830
+seconds for executor selection. This is necessary process-level CUDA startup,
+not removable validation work, so no prototype is retained.
+
+The single next task is B0055: split the measured 0.120758605-second
+planner-owned index-configuration interval into adaptive configuration and
+exact-envelope validation. Prototype one exact reusable single-pass/precomputed
+extrema path only if a repeated scan is material. Do not trust LAS header
+bounds, weaken malformed/nonfinite fallback, widen the envelope, or resume
+stage ports.
 
 ## Rules that bite
 
@@ -647,8 +656,10 @@ pinned KD3 repair. B0040 through B0050 qualify the automatic resident NND
 endpoint and remove its exceptional host-repair cliff. B0051 has now cleared
 the cheap direct-LAS hydration gate, and B0052's bounded production source
 reduces exact complete-process wall another 35.54%. B0053 resolves the device
-timeline and rejects launch-size tuning; B0054 now partitions the remaining
-validation/placement/preflight host aggregate before one reusable prototype.
+timeline and rejects launch-size tuning. B0054 finds that the remaining
+validation/placement/preflight aggregate is CUDA/process startup rather than
+removable validation. B0055 now partitions the measured planner-owned
+index-configuration scan before one bounded reusable prototype.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -225,13 +225,26 @@ only 4.946912 milliseconds at best; 512 threads is not launchable. The
 complete-process samples show no stable material win, so launch-size tuning is
 rejected and the qualified 64-thread build is restored.
 
-The single next smallest task is B0054: partition the measured
-0.169932975-second validation/placement/preflight aggregate into original
-PDAL validation, device/profile/placement work, and rewritten-source resident
-preflight using additive stats-only host timers. Proceed to one cheap reusable
-prototype only if a subphase has a material complete-pipeline ceiling; do not
-skip exact option/error validation, widen the endpoint, tune the one-row
-special case, or resume stage ports.
+B0054 is complete at `8aaac57ff`. Additive host-only spans partition a fresh
+0.175984958-second validation/placement/preflight interval into 0.002231646
+seconds of plan/original validation, 0.173185798 seconds of runtime placement,
+and 0.000567514 seconds of rewrite/resident preflight. Runtime placement is
+0.078605269 seconds of CUDA device/profile discovery, 0.094578699 seconds of
+the initial memory-budget placement, and 0.000001830 seconds of executor
+selection. The apparent validation target is therefore CUDA/process startup,
+not redundant PDAL validation. Deferring it would move the same initialization
+into the first device allocation, so no production prototype or performance
+claim follows. Compatibility, placement, selection, and all four coverage
+categories are unchanged.
+
+The single next smallest task is B0055: split the measured
+0.120758605-second planner-owned index-configuration interval into adaptive
+configuration and exact-envelope validation using additive stats-only host
+spans. If a repeated coordinate scan is material, prototype one exact
+single-pass/precomputed-extrema path and measure the complete automatic
+pipeline before retaining it. Preserve malformed/nonfinite fallback, forced
+grid/BVH behavior, and planner ownership; do not trust unverified LAS header
+bounds, widen the endpoint, or resume stage ports.
 
 ## Execution status — 2026-08-09
 

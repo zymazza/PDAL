@@ -5683,3 +5683,31 @@ their historical text.
   measured 0.169932975-second validation/placement/preflight aggregate into
   original validation, runtime placement, and rewritten resident preflight
   before choosing a prototype. Ports remain paused.
+
+## D0117 — Treat resident placement wall as necessary CUDA process startup
+
+- Date: 2026-08-10
+- Status: accepted as a measurement and negative-optimization decision;
+  compatibility, placement, automatic selection, and all four coverage
+  categories are unchanged.
+- Evidence: stats-only instrumentation committed at `8aaac57ff` adds no CUDA
+  synchronization and exactly reconciles nested host intervals. On the exact
+  B0052 4M automatic endpoint, the fresh validation/placement/preflight total
+  is 0.175984958 seconds: 0.002231646 seconds plan/original validation,
+  0.173185798 seconds runtime placement, and 0.000567514 seconds rewritten
+  source/resident preflight. Runtime placement contains 0.078605269 seconds
+  device/profile discovery, 0.094578699 seconds initial memory-budget
+  placement, and 0.000001830 seconds executor selection. The output remains
+  144,000,375 bytes at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- Interpretation: original validation and resident preflight together consume
+  only 2.799160 milliseconds. The material interval initializes the CUDA
+  device/profile and allocator budget needed before runtime placement; moving
+  it later would charge the same process startup to the first allocation.
+  Therefore B0054 retains the additive observability but no optimization
+  prototype and makes no speedup claim.
+- Next gate: B0055 partitions the measured 0.120758605-second planner-owned
+  index-configuration interval into adaptive configuration and exact-envelope
+  validation. A one-pass/precomputed-extrema prototype proceeds only if a
+  repeated scan is measured material, without trusting unvalidated LAS header
+  bounds or weakening generic/forced-backend fallback.

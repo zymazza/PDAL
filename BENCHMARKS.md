@@ -3696,3 +3696,49 @@ Decision: reject block-size tuning. B0054 next partitions the still-larger
 0.169932975-second validation/placement/preflight host aggregate before any
 new prototype. This changes no performance qualification or automatic
 selection and resumes no stage port.
+
+## B0054 — Resident validation and placement startup partition
+
+- Recorded: 2026-08-10.
+- Source state: instrumentation commit `8aaac57ff`; pinned upstream, exact
+  B0052 endpoint, 4M input, direct source, bounded repair, and 64-thread gather
+  are unchanged.
+- Question: is the measured 0.169932975-second
+  validation/placement/preflight aggregate removable host validation or a
+  material reusable preflight surface?
+- Protocol: add non-synchronizing `steady_clock` spans around plan/original
+  validation, runtime placement, and rewrite/resident preflight, then split
+  runtime placement into device/profile discovery, initial memory-budget
+  placement, and executor selection. Capture one stats-enabled exact automatic
+  run and require both nested sums to match their parents within one
+  nanosecond.
+
+| Fresh exact 4M startup interval | Seconds |
+| --- | ---: |
+| Plan and original validation | 0.002231646 |
+| Device/profile discovery | 0.078605269 |
+| Initial memory-budget placement | 0.094578699 |
+| Executor selection | 0.000001830 |
+| Runtime placement total | 0.173185798 |
+| Rewrite and resident preflight | 0.000567514 |
+| Validation/placement/preflight total | 0.175984958 |
+
+The complete pre-stats command interval is 0.811730159 seconds, including
+0.583259502 seconds rewritten manager execution, 0.050280172 seconds canonical
+publication, and 0.002205527 seconds other control. The exact artifact remains
+144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The retained stats report is
+`build/benchmarks/b0054-validation-placement-stats.json`, 10,975 bytes at
+SHA-256
+`5be495f67ee0c673e34831a88eb756cb3976df0f836ef52097987012c0a41b28`.
+
+Host Debug and CUDA Release focused resident process tests pass and verify the
+two exact stats partitions. This is attribution, not a fresh speedup
+qualification. Only 2.799160 milliseconds lie in original validation plus
+rewrite/preflight; 173.185798 milliseconds initialize the CUDA device/profile
+and memory-budget context needed by later allocation. No prototype is retained
+because deferral would move rather than remove this process cost. B0055 next
+partitions the measured 0.120758605-second planner-owned index-configuration
+interval before one bounded reusable scan prototype. Stage ports remain
+paused.

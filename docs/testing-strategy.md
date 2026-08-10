@@ -1317,6 +1317,22 @@ serially, and must compare the complete artifact after every valid run. Any
 invalid launch is a rejected prototype, not a fallback result. Restore and
 rebuild the qualified 64-thread source before recording the decision.
 
+B0054 adds an optional nested breakdown beneath
+`execution.pipeline_phase_seconds.validation_placement_preflight`. The three
+outer spans and the three runtime-placement subspans must be nonnegative and
+must reconcile to their parent within one nanosecond without adding a CUDA
+synchronization. Host Debug and CUDA Release process tests check both sums.
+The exact 4M proof must retain its established output hash while recording the
+fresh partition. Device/profile discovery and initial memory-budget placement
+are process startup; their measured wall is not an optimization claim.
+
+B0055 may further partition planner-owned index configuration, but only in
+stats-enabled execution. Any prototype that reuses extrema or validation must
+retain forced-grid/BVH behavior, reject nonfinite/malformed coordinates at the
+same boundary, and compare the complete automatic artifact. LAS header bounds
+alone are not proof because the accepted reader envelope does not validate
+them against point records.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,
