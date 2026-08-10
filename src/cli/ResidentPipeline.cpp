@@ -63,6 +63,12 @@ struct ResidentCommandPhaseSeconds
 {
     double commandBeforeStats = 0.0;
     double validationPlacementPreflight = 0.0;
+    double planAndOriginalValidation = 0.0;
+    double runtimePlacement = 0.0;
+    double runtimeDeviceAndProfile = 0.0;
+    double runtimeInitialPlacement = 0.0;
+    double runtimeExecutorSelection = 0.0;
+    double rewriteAndResidentPreflight = 0.0;
     double rewrittenManagerExecution = 0.0;
     double canonicalLasPublication = 0.0;
     double otherControl = 0.0;
@@ -1178,6 +1184,33 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                     commandPhases->canonicalLasPublication},
                    {"other_control", commandPhases->otherControl}}
             : Json(nullptr);
+    execution["validation_placement_preflight_breakdown_seconds"] =
+        commandPhases
+            ? Json{{"plan_and_original_validation",
+                    commandPhases->planAndOriginalValidation},
+                   {"runtime_placement", commandPhases->runtimePlacement},
+                   {"runtime_device_and_profile",
+                    commandPhases->runtimeDeviceAndProfile},
+                   {"runtime_initial_placement",
+                    commandPhases->runtimeInitialPlacement},
+                   {"runtime_executor_selection",
+                    commandPhases->runtimeExecutorSelection},
+                   {"runtime_subphases_match",
+                    std::abs(commandPhases->runtimeDeviceAndProfile +
+                                 commandPhases->runtimeInitialPlacement +
+                                 commandPhases->runtimeExecutorSelection -
+                                 commandPhases->runtimePlacement) <=
+                        1.0e-9},
+                   {"rewrite_and_resident_preflight",
+                    commandPhases->rewriteAndResidentPreflight},
+                   {"total", commandPhases->validationPlacementPreflight},
+                   {"matches_validation_placement_preflight",
+                    std::abs(commandPhases->planAndOriginalValidation +
+                                 commandPhases->runtimePlacement +
+                                 commandPhases->rewriteAndResidentPreflight -
+                                 commandPhases->validationPlacementPreflight) <=
+                        1.0e-9}}
+            : Json(nullptr);
     execution["rewritten_manager_execution_breakdown_seconds"] =
         managerPhases
             ? Json{{"manager_graph_and_prepare",
@@ -1418,10 +1451,18 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         validation.prepare();
         const std::size_t pointRecordBytes =
             validation.pointTable().layout()->pointSize();
+        const std::optional<ResidentCommandClock::time_point>
+            originalValidationEnded =
+                validationStarted
+                    ? std::optional<ResidentCommandClock::time_point>(
+                          ResidentCommandClock::now())
+                    : std::nullopt;
 
         RuntimePlacementResult runtime;
         std::optional<RuntimePlacementFacts> runtimeFacts;
         const PlacementCalibrationProfile* profile = nullptr;
+        std::optional<ResidentCommandClock::time_point>
+            deviceAndProfileEnded;
         const std::optional<LasHeaderFacts> las = lasHeaderFacts(plan);
         if (!las)
             runtime.unavailableReason =
@@ -1451,6 +1492,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             {
                 profile = nullptr;
             }
+            if (validationStarted)
+                deviceAndProfileEnded = ResidentCommandClock::now();
             if (!profile)
                 runtime.unavailableReason =
                     RuntimePlacementUnavailableReason::ProfileNotExact;
@@ -1473,6 +1516,14 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
             }
         }
+        if (validationStarted && !deviceAndProfileEnded)
+            deviceAndProfileEnded = ResidentCommandClock::now();
+        const std::optional<ResidentCommandClock::time_point>
+            initialPlacementEnded =
+                validationStarted
+                    ? std::optional<ResidentCommandClock::time_point>(
+                          ResidentCommandClock::now())
+                    : std::nullopt;
 
         ExecutionObservationScope observation;
         std::optional<std::size_t> validationBudgetOverride;
@@ -1503,6 +1554,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                                    : PipelineClass::FusedPointProgram);
             runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
         }
+        const std::optional<ResidentCommandClock::time_point>
+            runtimePlacementEnded =
+                validationStarted
+                    ? std::optional<ResidentCommandClock::time_point>(
+                          ResidentCommandClock::now())
+                    : std::nullopt;
 
         ResidentPipelineRewrite rewrite;
         ExecutionStatsSnapshot actual;
@@ -1682,9 +1739,23 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
 
             if (validationStarted)
             {
+                const ResidentCommandClock::time_point preflightEnded =
+                    ResidentCommandClock::now();
                 commandPhases.emplace();
                 commandPhases->validationPlacementPreflight =
-                    elapsedSeconds(*validationStarted);
+                    elapsedSeconds(*validationStarted, preflightEnded);
+                commandPhases->planAndOriginalValidation = elapsedSeconds(
+                    *validationStarted, *originalValidationEnded);
+                commandPhases->runtimePlacement = elapsedSeconds(
+                    *originalValidationEnded, *runtimePlacementEnded);
+                commandPhases->runtimeDeviceAndProfile = elapsedSeconds(
+                    *originalValidationEnded, *deviceAndProfileEnded);
+                commandPhases->runtimeInitialPlacement = elapsedSeconds(
+                    *deviceAndProfileEnded, *initialPlacementEnded);
+                commandPhases->runtimeExecutorSelection = elapsedSeconds(
+                    *initialPlacementEnded, *runtimePlacementEnded);
+                commandPhases->rewriteAndResidentPreflight = elapsedSeconds(
+                    *runtimePlacementEnded, preflightEnded);
             }
 
             const std::optional<ResidentCommandClock::time_point>

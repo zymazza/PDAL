@@ -150,6 +150,38 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
         )
     )
     assert abs(phases["command_before_stats"] - attributed) < 1e-9, phases
+    validation_breakdown = report["execution"][
+        "validation_placement_preflight_breakdown_seconds"]
+    assert validation_breakdown[
+        "matches_validation_placement_preflight"] is True, (
+            validation_breakdown)
+    assert validation_breakdown["runtime_subphases_match"] is True, (
+        validation_breakdown)
+    validation_parts = sum(
+        validation_breakdown[name] for name in (
+            "plan_and_original_validation",
+            "runtime_placement",
+            "rewrite_and_resident_preflight",
+        )
+    )
+    assert validation_breakdown["plan_and_original_validation"] > 0.0, (
+        validation_breakdown)
+    runtime_parts = sum(
+        validation_breakdown[name] for name in (
+            "runtime_device_and_profile",
+            "runtime_initial_placement",
+            "runtime_executor_selection",
+        )
+    )
+    assert abs(
+        validation_breakdown["runtime_placement"] - runtime_parts) < 1e-9, (
+            validation_breakdown)
+    assert abs(validation_breakdown["total"] - validation_parts) < 1e-9, (
+        validation_breakdown)
+    assert abs(
+        validation_breakdown["total"] -
+        phases["validation_placement_preflight"]) < 1e-9, (
+            validation_breakdown, phases)
     assert report["execution"][
         "rewritten_manager_execution_breakdown_seconds"] is None
     assert report["execution"]["resident_work_breakdown_seconds"] is None

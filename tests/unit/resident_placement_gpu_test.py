@@ -197,6 +197,38 @@ def assert_manager_execution_breakdown(execution, expect_nndistance=False):
     assert phases["rewritten_manager_execution"] > 0.0, phases
     assert phases["canonical_las_publication"] > 0.0, phases
     assert phases["other_control"] >= 0.0, phases
+    validation_breakdown = execution[
+        "validation_placement_preflight_breakdown_seconds"]
+    assert validation_breakdown[
+        "matches_validation_placement_preflight"] is True, (
+            validation_breakdown)
+    assert validation_breakdown["runtime_subphases_match"] is True, (
+        validation_breakdown)
+    validation_names = (
+        "plan_and_original_validation",
+        "runtime_placement",
+        "rewrite_and_resident_preflight",
+    )
+    assert all(validation_breakdown[name] >= 0.0
+               for name in validation_names), validation_breakdown
+    validation_parts = sum(
+        validation_breakdown[name] for name in validation_names)
+    runtime_parts = sum(
+        validation_breakdown[name] for name in (
+            "runtime_device_and_profile",
+            "runtime_initial_placement",
+            "runtime_executor_selection",
+        )
+    )
+    assert abs(
+        validation_breakdown["runtime_placement"] - runtime_parts) < 1e-9, (
+            validation_breakdown)
+    assert abs(validation_breakdown["total"] - validation_parts) < 1e-9, (
+        validation_breakdown)
+    assert abs(
+        validation_breakdown["total"] -
+        phases["validation_placement_preflight"]) < 1e-9, (
+            validation_breakdown, phases)
     manager_breakdown = execution[
         "rewritten_manager_execution_breakdown_seconds"]
     assert manager_breakdown[
