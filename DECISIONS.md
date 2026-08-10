@@ -5648,3 +5648,38 @@ their historical text.
   stage coverage. B0053 profiles the final path and compares the actionable
   query ceiling with validation/preflight and index configuration before any
   prototype. New stage ports remain paused.
+
+## D0116 — Reject kNN launch tuning after profiling the final selected path
+
+- Date: 2026-08-10
+- Status: accepted as a measurement and negative-prototype decision; code,
+  compatibility, selection, and all four coverage categories are unchanged.
+- Final-path profile: clean commit `4af574307`, the B0052 4M input, and the
+  exact automatic endpoint with direct source and bounded repair required.
+  Nsight Compute records 21 launches and 218.520992 milliseconds total kernel
+  time. `knnGatherKernel` takes 139.479840 milliseconds; the one-row
+  `repairIncompleteKthDistanceKernel` takes 77.548288 milliseconds; every
+  other launch together takes 1.492864 milliseconds. The output remains
+  144,000,375 bytes at the established SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- Profile interpretation: the gather uses 64 threads, 64 registers per thread,
+  59.90% achieved occupancy, 29.06% compute throughput, 45.16% memory
+  throughput, and only 0.51% DRAM throughput. The repair is intentionally one
+  block for one incomplete row and reports 4.17% achieved occupancy. The broad
+  0.276098990-second host query interval is therefore principally real queued
+  gather/repair work rather than a pageable-status transfer bottleneck.
+- Cheap reusable prototype: 64-thread complete-process samples were
+  0.92/0.85/0.84 seconds; 128-thread samples were 0.90/0.82/0.82; and
+  256-thread samples were 0.92/0.83/0.83. These are directional warm-cache
+  timings, not a qualification lane. One-pass kernel durations were
+  137.899776 milliseconds at 128 threads and 134.532928 milliseconds at 256,
+  versus 139.479840 at 64. The best valid result saves 4.946912 milliseconds,
+  only 3.546686% of the kernel and about 0.543% of B0052 median wall. A
+  512-thread launch returns `cudaErrorInvalidValue` before output; 1024 is not
+  attempted. Every valid output is exact.
+- Decision: reject launch-size tuning as immaterial and restore/rebuild the
+  qualified 64-thread kernel. Do not optimize the one-row data-dependent
+  exception ahead of larger reusable host surfaces. B0054 partitions the
+  measured 0.169932975-second validation/placement/preflight aggregate into
+  original validation, runtime placement, and rewritten resident preflight
+  before choosing a prototype. Ports remain paused.

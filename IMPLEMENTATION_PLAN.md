@@ -216,14 +216,22 @@ default-LAS NND envelope therefore selects the direct source automatically;
 functional support, GPU-native coverage, performance qualification, and
 automatic selection remain scoped independently and no new stage is counted.
 
-The single next smallest task is B0053: profile the final selected 4M endpoint
-and resolve the new 0.276098990-second broad query/projection interval into
-actual queued kernel work versus synchronization. The same capture measures
-0.169932975 seconds validation/placement/preflight and 0.120758605 seconds
-index configuration, so do not assume the query is the best fix. Prototype
-only the largest reusable subphase with at least a roughly 0.09-second
-complete-pipeline ceiling; retain exact fallback, planner-owned index/data,
-the bounded automatic envelope, and the pause on new stage ports.
+B0053 is complete. The final exact Nsight Compute capture attributes
+218.520992 milliseconds across 21 launches: 139.479840 milliseconds in the
+reusable `knnGatherKernel`, 77.548288 milliseconds in the one-row bounded
+repair, and only 1.492864 milliseconds in every other launch combined. A
+64/128/256-thread gather sweep stays exact but reduces the dominant kernel by
+only 4.946912 milliseconds at best; 512 threads is not launchable. The
+complete-process samples show no stable material win, so launch-size tuning is
+rejected and the qualified 64-thread build is restored.
+
+The single next smallest task is B0054: partition the measured
+0.169932975-second validation/placement/preflight aggregate into original
+PDAL validation, device/profile/placement work, and rewritten-source resident
+preflight using additive stats-only host timers. Proceed to one cheap reusable
+prototype only if a subphase has a material complete-pipeline ceiling; do not
+skip exact option/error validation, widen the endpoint, tune the one-row
+special case, or resume stage ports.
 
 ## Execution status — 2026-08-09
 

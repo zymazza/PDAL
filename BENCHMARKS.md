@@ -3642,3 +3642,57 @@ performance qualification, and automatic selection remain independent; no
 new stage is counted. B0053 profiles the final selected path before choosing
 between query, validation/preflight, or index-configuration work. Stage ports
 remain paused.
+
+## B0053 — Final-path device profile and kNN launch sweep
+
+- Recorded: 2026-08-10.
+- Source state: clean selected-source commit `4af574307`; the disposable
+  launch-size edits were fully reverted and the qualified 64-thread binary was
+  rebuilt. Pinned upstream and the 4M B0052 input are unchanged.
+- Question: does actual device work justify optimizing the broad
+  0.276098990-second query call, and can a reusable launch-size change capture
+  a material part of that ceiling cheaply?
+- Protocol: profile the exact automatically selected B0052 pipeline with
+  automatic resident output, direct source, and bounded device repair all
+  required. Then change only `KnnBlockSize`, rebuild serially, run exact
+  warm-cache complete-process probes, and measure one-pass gather duration for
+  valid variants. This is a directional prototype, not a performance claim.
+
+| Kernel group | Nsight duration |
+| --- | ---: |
+| `knnGatherKernel` | 139.479840 ms |
+| one-row bounded repair | 77.548288 ms |
+| other 19 launches combined | 1.492864 ms |
+| total 21 launches | 218.520992 ms |
+
+The gather reports 64 registers/thread, 59.90% achieved occupancy, 29.06% SM
+throughput, 45.16% memory throughput, and 0.51% DRAM throughput. The one-row
+repair reports one 64-thread block, 4.17% achieved occupancy, 0.25% SM
+throughput, and 0.13% memory/DRAM throughput. The host status-copy call absorbs
+queued work; it is not itself the dominant transfer.
+
+| Gather block | Coarse exact process samples | One-pass gather |
+| ---: | --- | ---: |
+| 64 | 0.92, 0.85, 0.84 s | 139.479840 ms |
+| 128 | 0.90, 0.82, 0.82 s | 137.899776 ms |
+| 256 | 0.92, 0.83, 0.83 s | 134.532928 ms |
+| 512 | rejected: `cudaErrorInvalidValue`, no output | not profiled |
+
+Every valid variant emits the established exact 144,000,375-byte artifact.
+The best valid launch saves 4.946912 milliseconds, about 0.543% of B0052
+median wall, and produces no stable material complete-process gain. The
+qualified 64-thread source and binary are restored.
+
+Retained Nsight reports:
+
+- `build/profiles/b0053-final-nnd-4m.ncu-rep`, SHA-256
+  `9486690afd2d5a1723973728c1ae1ee63d141003efbdf441a7290418e77180b5`;
+- `build/profiles/b0053-knn-block128.ncu-rep`, SHA-256
+  `f4d103cc12ccb62547d2ede1c85cab56aa47063b3bae7901d3c5e4ccc074f9b4`;
+- `build/profiles/b0053-knn-block256.ncu-rep`, SHA-256
+  `b0ef93e9e9d0aefe4c51b4f4ef9e826dd9ba4061052ebde19262a77304b4ff32`.
+
+Decision: reject block-size tuning. B0054 next partitions the still-larger
+0.169932975-second validation/placement/preflight host aggregate before any
+new prototype. This changes no performance qualification or automatic
+selection and resumes no stage port.

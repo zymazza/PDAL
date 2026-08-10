@@ -500,7 +500,10 @@ evidence in this order:
    (19.555713x), 35.54% below B0050 candidate wall. The source is therefore
    selected automatically inside the existing envelope; this improves its
    performance qualification without adding functional or GPU-native stage
-   coverage;
+   coverage. B0053 then profiles 218.521 milliseconds of total kernel work and
+   rejects a 64/128/256-thread reusable-gather sweep because its best valid
+   variant saves only 4.947 milliseconds without a material complete-process
+   gain;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

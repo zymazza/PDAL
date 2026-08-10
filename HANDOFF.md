@@ -481,12 +481,18 @@ sanitizers are clean and the 21.97M v2 gate passes in 232.49 seconds. The
 source is now automatically selected only inside that existing envelope;
 disable and unsupported inputs retain the unchanged PointView/PDAL paths.
 
-The single next task is B0053: profile the final selected 4M endpoint and
-separate queued CUDA work from the 0.276098990-second broad query/projection
-call. Compare its actionable ceiling with the measured 0.169932975-second
-validation/preflight and 0.120758605-second index configuration phases before
-prototyping one reusable fix. Do not widen the envelope, start a calibration
-ladder, resume stage ports, or infer a kernel bottleneck from host call wall.
+B0053 is complete. The final exact profile records 139.479840 milliseconds in
+the reusable kNN gather, 77.548288 milliseconds in the one-row repair, and
+1.492864 milliseconds across all other kernels. Valid 128/256-thread launch
+prototypes save at most 4.946912 milliseconds of gather time with no stable
+material complete-process gain; 512 threads fails launch, and the 64-thread
+qualified build is restored.
+
+The single next task is B0054: add stats-only host spans around original PDAL
+validation, device/profile/placement work, and rewritten-source resident
+preflight inside the 0.169932975-second aggregate. Prototype only a material
+reusable subphase after it is named. Do not weaken validation/fallback, widen
+the envelope, tune the one-row exception, or resume stage ports.
 
 ## Rules that bite
 
@@ -640,9 +646,9 @@ limiter, and D0102/B0039 proves that the current device tie order cannot replace
 pinned KD3 repair. B0040 through B0050 qualify the automatic resident NND
 endpoint and remove its exceptional host-repair cliff. B0051 has now cleared
 the cheap direct-LAS hydration gate, and B0052's bounded production source
-reduces exact complete-process wall another 35.54%. B0053 now profiles the
-final selected endpoint and compares query, validation/preflight, and index
-configuration ceilings before one reusable prototype.
+reduces exact complete-process wall another 35.54%. B0053 resolves the device
+timeline and rejects launch-size tuning; B0054 now partitions the remaining
+validation/placement/preflight host aggregate before one reusable prototype.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

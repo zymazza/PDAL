@@ -1309,6 +1309,14 @@ Memcheck, initcheck, racecheck, and synccheck cover coordinate expansion plus
 source hydration. The hash-pinned 21.97M v2 gate repeats automatic, direct,
 disabled-source, lifecycle, and exact-output coverage before promotion.
 
+B0053 profiles the final selected pipeline with automatic output, direct
+source, and bounded device repair all positively required. The complete
+artifact must remain pinned-oracle exact after profiling. A disposable launch
+sweep may vary only the shared uniform-grid kNN block size, must rebuild
+serially, and must compare the complete artifact after every valid run. Any
+invalid launch is a rejected prototype, not a fallback result. Restore and
+rebuild the qualified 64-thread source before recording the decision.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,
