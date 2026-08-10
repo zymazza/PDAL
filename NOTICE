@@ -145,6 +145,16 @@ Apache License 2.0 retained in those files. The algorithm citation retained by
 upstream is W. Zhang et al., "An Easy-to-Use Airborne LiDAR Data Filtering
 Method Based on Cloth Simulation," Remote Sensing 8(6):501, 2016.
 
+The exact cell framing and binning, stable per-cell height ordering, strict
+threshold walk, classification, and diagnostics in
+`src/pdal/PdgElmFilter.cpp` and `src/stages/Elm*` are behaviorally derived
+from upstream `filters/ELMFilter.*` pinned in `cmake/pdg-oracle.cmake`. That
+implementation is Copyright (c) 2017 Bradley J Chambers and is distributed
+under PDAL's BSD 3-Clause license. The algorithm citation retained by upstream
+is Z. Chen, B. Devereux, B. Gao, and G. Amable, "Upward-fusion urban DTM
+generating method using airborne Lidar data," ISPRS Journal of Photogrammetry
+and Remote Sensing 72, 121-130, 2012.
+
 The vendored Eigen 3-by-3 tridiagonalization specialization in
 `vendor/eigen/Eigen/src/Eigenvalues/Tridiagonalization.h` is modified by PDG
 only to add Eigen's existing `EIGEN_DEVICE_FUNC` annotation. This permits the

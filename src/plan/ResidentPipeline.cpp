@@ -75,6 +75,11 @@ bool isCsfProducer(const StagePayload& payload) noexcept
     return std::holds_alternative<CsfProgram>(payload);
 }
 
+bool isElmProducer(const StagePayload& payload) noexcept
+{
+    return std::holds_alternative<ElmProgram>(payload);
+}
+
 std::string_view neighborhoodWrapperType(const StagePayload& payload)
 {
     if (std::holds_alternative<LabelDuplicatesProgram>(payload))
@@ -264,8 +269,12 @@ ResidentPipelineRewrite emitGridRegion(const Plan& plan, const Json& pipeline,
     const bool smrf = isSmrfProducer(stage.payload);
     const bool pmf = isPmfProducer(stage.payload);
     const bool csf = isCsfProducer(stage.payload);
-    const std::string_view name = csf ? "csf" : pmf ? "pmf" : "smrf";
-    if ((!smrf && !pmf && !csf) || !selectedStage[index] ||
+    const bool elm = isElmProducer(stage.payload);
+    const std::string_view name = elm   ? "elm"
+                                  : csf ? "csf"
+                                  : pmf ? "pmf"
+                                        : "smrf";
+    if ((!smrf && !pmf && !csf && !elm) || !selectedStage[index] ||
         stage.residentRegion != region || !stage.native ||
         stage.preferredResidency != MemoryKind::Device ||
         stage.descriptor.kind != StageKind::Grid ||
@@ -290,7 +299,8 @@ ResidentPipelineRewrite emitGridRegion(const Plan& plan, const Json& pipeline,
         return unavailable("resident region identifier exceeds uint64");
 
     Json replacement = pipeline.at(index);
-    replacement["type"] = csf   ? HybridCsfStage
+    replacement["type"] = elm   ? HybridElmStage
+                          : csf ? HybridCsfStage
                           : pmf ? HybridPmfStage
                                 : HybridSmrfStage;
     replacement["pdg_resident_context"] = true;
@@ -445,7 +455,8 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
         }
         if (isSmrfProducer(plan.stages()[index].payload) ||
             isPmfProducer(plan.stages()[index].payload) ||
-            isCsfProducer(plan.stages()[index].payload))
+            isCsfProducer(plan.stages()[index].payload) ||
+            isElmProducer(plan.stages()[index].payload))
         {
             const ResidentPipelineRewrite emitted =
                 emitGridRegion(plan, *pipeline, selectedStage, region, index,

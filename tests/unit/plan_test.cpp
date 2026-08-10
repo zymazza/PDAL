@@ -1123,6 +1123,53 @@ TEST(PipelinePlan, CompilesBoundedExactCsfGridContract)
     }
 }
 
+TEST(PipelinePlan, CompilesBoundedExactElmGridContract)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.elm","cell":1.25,
+             "class":18,"threshold":-1.0}, "out.las"])",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(std::holds_alternative<pdg::ElmProgram>(stage.payload));
+    EXPECT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Grid);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::None);
+    EXPECT_TRUE(stage.descriptor.preservesOrder);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_TRUE(stage.descriptor.placementModel.empty());
+    EXPECT_TRUE(stage.descriptor.fusion.pure);
+    EXPECT_TRUE(stage.descriptor.fusion.cardinalityPreserving);
+    EXPECT_TRUE(stage.descriptor.fusion.deterministicSafe);
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::Classification)}));
+    const pdg::ElmProgram& program = std::get<pdg::ElmProgram>(stage.payload);
+    EXPECT_DOUBLE_EQ(program.cell, 1.25);
+    EXPECT_EQ(program.classification, 18U);
+    EXPECT_DOUBLE_EQ(program.threshold, -1.0);
+
+    for (std::string_view unsupported : {
+             R"(["in.las", {"type":"filters.elm","cell":0}, "out.las"])",
+             R"(["in.las", {"type":"filters.elm","class":256}, "out.las"])",
+             R"(["in.las", {"type":"filters.elm","where":"Z > 0"}, "out.las"])",
+         })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+        EXPECT_TRUE(std::holds_alternative<pdg::FallbackStagePlan>(
+            fallback.stages()[1].payload))
+            << unsupported;
+    }
+}
+
 TEST(PipelinePlan, CompilesMortonOrderingAndDelegatesOptionRichForms)
 {
     pdg::DimensionRegistry dimensions;

@@ -3903,3 +3903,63 @@ their historical text.
   A scalable/tiled planner-owned Grid/cloth product with halo, seam, and mosaic
   proof is now the next terrain foundation; ELM, skewness balancing, DEM/HAG,
   and the rest of the phase remain open.
+
+## D0086 — filters.elm gains a bounded exact stable-cell CUDA lane
+
+- Date: 2026-08-10
+- Status: accepted for forced and standalone planner-selected execution;
+  automatic placement and composable Grid residency remain disabled by B0024
+  and the missing scalable workspace
+- Context: upstream ELM builds a whole-view frame, assigns points with the
+  non-reassociated expression `floor(coordinate - minimum) / cell`, and stores
+  each cell in column-major order. Within a cell it walks numeric Z order,
+  retaining source order for equivalent values, and marks each prefix point
+  until the strict test `fabs(current - next) < threshold` succeeds. The
+  exact contract therefore includes the unusual fractional-cell formula,
+  stable equal-Z and signed-zero behavior, strict threshold boundaries,
+  original point order, and the stage's info diagnostic.
+- Decision: add an exact typed host reference, a precise-FP64 CUDA
+  implementation, and the internal `filters.pdg_elm` wrapper. Native admission
+  requires finite logical-double XYZ, unsigned-byte Classification, finite
+  positive `cell`, finite threshold, a valid unsigned-byte class, no `where`,
+  no more than `INT_MAX` points, and a runtime frame of at most 4,096 cells.
+  CUDA performs a stable radix sort by canonicalized Z and then a stable radix
+  sort by column-major cell key, preserving source order for equal numeric Z
+  while never changing stored Z bits. One thread walks each cell's prefix in
+  oracle order. Nonfinite and oversized input are rejected before
+  Classification publication; unsupported forms retain unchanged PDAL or the
+  exact host wrapper.
+- Decision: declare ELM as a whole-view, order/cardinality-preserving Grid
+  stage that reads XYZ and Classification and writes Classification without
+  requesting or constructing a spatial index. Its descriptor has no placement
+  model. The resident rewriter admits only a standalone upload-stage-spill
+  region, closes an empty delegated region without allocation, and rejects an
+  adjacent Grid bridge. Scratch preflight queries the active toolkit's CUB
+  reduction and both radix-sort temporary sizes, accounts for the maximum
+  overlapping allocation phase plus allocator slack, and fails at one byte
+  below the derived budget. This is a bounded execution boundary, not a
+  reusable planner-owned Grid product.
+- Evidence: the deterministic process matrix passes 15 host and 10 forced-CUDA
+  cases covering defaults and diagnostics, empty/one-point input, a custom
+  class, fractional-cell binning, source-order equal-Z ties with signed zeros,
+  strict and near-strict threshold boundaries, zero/negative thresholds,
+  malformed options, `where` fallback, and nonfinite host fallback. Eleven
+  focused Host Debug/ASan tests and 17 focused physical CUDA tests cover the
+  primitive, compiler/rewrite contract, standalone and empty lifecycles,
+  runtime rejection before publication, direct-device mutation safety, and
+  the exact 1M scratch budget. Five consecutive CUDA matrices are byte-exact.
+  Host Debug and leak-disabled ASan/UBSan each record 382 passes plus one
+  expected skip in 383 registrations; physical SM-89 CUDA Release records 553
+  passes plus nine documented skips in 562 registrations. Physical SM-89
+  memcheck reports zero bytes leaked and zero errors; initcheck and synccheck
+  report zero errors; racecheck reports zero hazards. The frozen placement
+  audit remains 112/112 because B0024 adds no model.
+- Evidence: B0024 is byte-identical at 1,000,000 points but measures only
+  0.866x pinned PDAL. Its Nsight report records 470.78 microseconds total
+  kernel time, including 254.51 microseconds in radix sorting, so the roughly
+  74-millisecond median complete-process deficit is outside the kernel chain.
+- Consequences: ELM gains a bounded exact device implementation without
+  closing the ELM catalog item or any P3 exit. Automatic selection remains
+  off. A scalable/tiled planner-owned Grid product with halo, seam, and mosaic
+  proof remains the terrain foundation; skewness balancing, DEM/HAG, and the
+  rest of the phase remain open.

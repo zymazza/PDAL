@@ -9,26 +9,26 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-csf-resident`, D0085 checkpoint. Nothing from this
+- Branch: `p3-elm-resident`, D0086 checkpoint. Nothing from this
   branch has been merged.
 - No build, test, sanitizer, profiler, or benchmark process was left
   running; the working tree is clean.
-- Suites at the checkpoint: physical SM-89 CUDA Release records 536 passes and
-  nine documented fixture-gated skips in 545 registrations; Host Debug and
-  leak-disabled ASan/UBSan each record 371 passes and one opt-in corpus skip in
-  372 registrations. The SMRF, PMF, and CSF host/CUDA process matrices and
+- Suites at the checkpoint: physical SM-89 CUDA Release records 553 passes and
+  nine documented fixture-gated skips in 562 registrations; Host Debug and
+  leak-disabled ASan/UBSan each record 382 passes and one opt-in corpus skip in
+  383 registrations. The SMRF, PMF, CSF, and ELM host/CUDA process matrices and
   standalone planner-selected lifecycles are exact; focused memcheck,
   initcheck, racecheck, and synccheck are clean. Frozen placement audit remains
   112/112 at winner
   accuracy 1.000 over 29 stage models because the negative standalone gate
   correctly adds no model.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
-  at D0077. Catalog breadth is the current work (D0078-D0085 so far).
+  at D0077. Catalog breadth is the current work (D0078-D0086 so far).
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
 
-## What changed after P1.5 (D0072-D0085)
+## What changed after P1.5 (D0072-D0086)
 
 Read these as the current operating rules; each has a full DECISIONS
 entry.
@@ -117,6 +117,15 @@ entry.
   OpenMP-enabled or smoothed builds fail closed to PDAL. B0023 is exact but
   only 0.289x PDAL because serial frame/raster work dominates, so CSF remains
   host-selected and admits only a standalone upload-stage-spill region.
+- **D0086 — bounded stable-cell ELM grid.** ELM now has an exact typed host
+  mirror and precise-FP64 CUDA lane for finite logical-double XYZ,
+  unsigned-byte Classification, valid scalar options, and at most 4,096 cells.
+  It preserves upstream's `floor(coordinate - minimum) / cell` binning,
+  column-major cells, numeric-Z order, source-stable equal values including
+  signed zero, strict threshold comparison, point order, and diagnostics. CUB
+  scratch is queried from the active toolkit and preflighted at its exact
+  overlapping-allocation peak. B0024 is exact but only 0.866x PDAL, so ELM is
+  host-selected and admits only a standalone upload-stage-spill region.
 
 ## Rules that bite
 
@@ -194,27 +203,30 @@ producer. It is not in this speedup table because B0020 is a negative
 standalone gate (0.959x at 22M), and no resident end-to-end performance model
 has been accepted.
 
-P3 has started with the bounded D0083 SMRF, D0084 PMF, and D0085 CSF slices.
+P3 has started with the bounded D0083 SMRF, D0084 PMF, D0085 CSF, and D0086
+ELM slices.
 Exact host and physical SM-89 CUDA execution cover each admitted upstream
 global-raster/cloth phase order for finite logical-double XYZ and at most 4,096
 cells. PMF additionally caps morphology at radius 64 and 64 passes; SMRF
 requires at least a 2x2 canvas and caps morphology at radius 64; CSF requires a
 serial non-OpenMP oracle, `smooth=false`, an at-least-2x2 cloth, and no more
-than 64 iterations. The planner can select only standalone whole-view regions;
+than 64 iterations; ELM preserves stable per-cell numeric-Z/source order and
+strict threshold comparison. The planner can select only standalone whole-view
+regions;
 it cannot prove runtime canvas dimensions, reuse a Grid product across a
-bridge, or tile them yet. B0021, B0022, and B0023 are exact negative standalone
-gates (0.599x, 0.583x, and 0.289x at 1M), so none has an automatic placement
-model. Unsupported options and runtime envelopes retain unchanged PDAL or the
-exact host wrappers.
+bridge, or tile them yet. B0021, B0022, B0023, and B0024 are exact negative
+standalone gates (0.599x, 0.583x, 0.289x, and 0.866x at 1M), so none has an
+automatic placement model. Unsupported options and runtime envelopes retain
+unchanged PDAL or the exact host wrappers.
 
 ## Next work
 
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
 post-P1.5 roadmap items, radiusassign, label_duplicates, and the bounded first
-SMRF, PMF, and serial-oracle CSF lanes are closed. The next P3 foundation is the
-scalable/tiled planner-owned Grid/cloth workspace with halo, seam, and mosaic
-proof; ELM and skewness balancing are the next bounded stage clients, followed
-by the HAG family and raster/overlay stages.
+SMRF, PMF, serial-oracle CSF, and ELM lanes are closed. The next P3 foundation
+is the scalable/tiled planner-owned Grid/cloth workspace with halo, seam, and
+mosaic proof; skewness balancing is the next bounded stage client, followed by
+the HAG family and raster/overlay stages.
 Feature-kernel prologue/epilogue fusion into neighborhood producers (D2's open
 half) and a `boundary_batch` calibration remain the two known engine-side gaps.
 

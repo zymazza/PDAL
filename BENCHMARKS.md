@@ -1548,3 +1548,50 @@ Raw report and SHA-256:
 
 - `build/benchmarks/csf-hybrid-1m.json`:
   `fb3cda49b5bd1eeabea66a1776a32568b56f8ba7507b29a470891e0861d5423f`.
+
+## B0024 — Bounded exact ELM has a negative standalone CUDA gate
+
+- Date: 2026-08-10 (report timestamp 2026-08-10 UTC)
+- Source state: `p3-elm-resident` at
+  `bd473a81d22f25d498cd871b721a5ae88009ef3c`; the report records dirty
+  working-tree digest
+  `1e36fe054a8b08ebdcbe3aa60c34211b43de4fa9fe53cd9df19192391b4b3ddc`
+  and nine untracked files. Pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, NVIDIA GeForce RTX 4090 (24,564 MiB),
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3; exact Release, real SM 89 code,
+  CPU governor `powersave`.
+- Pipeline: `readers.las -> filters.elm(cell=25) ->
+  writers.las(extra_dims=all)` from `bench/pipelines/elm.json` (template
+  SHA-256 `49616c0fcbae609244ed69bf70e2cfba328905b7f81d5b5c1c5c6e42f4557a73`).
+  The 1,000,000-point format-7 input has SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  its frame fits D0086's bounded exact 4,096-cell envelope.
+- Protocol: one warmup plus three measured samples per executable, alternating
+  pinned-PDAL/candidate order, frozen time, warm filesystem cache, required
+  `hybrid-cuda` execution, and exact artifact/status/stdout/stderr comparison
+  for every sample.
+- Classification: negative standalone placement gate. It qualifies the forced
+  exact implementation but does not support an automatic selector or a
+  performance claim.
+
+| Points | Pinned PDAL median (min-max) | Forced CUDA median (min-max) | PDG/PDAL | Output SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 1,000,000 | 0.481540 s (0.472704-0.483204) | 0.555779 s (0.519601-0.635498) | **0.866x** | `69f25352c7cd26529e157a96afae4c752e18a9d75ca4a61703ad59e76fdf4511` |
+
+Nsight Compute report `build/profiles/elm-1m.ncu-rep` has SHA-256
+`1910f9189026462112d9df69e5d2fb817342b9cdd0bcf0466911dcaf64f75dd6`.
+It records 29 launches and 470.78 microseconds of total kernel time. Radix-sort
+passes total 254.51 microseconds. The finite validator takes 27.17
+microseconds at 90.05% DRAM throughput; sort initialization takes 60.32
+microseconds at 80.65% SM throughput; cell-key construction takes 62.91
+microseconds at 81.13% SM throughput; and the strict per-cell classifier takes
+2.78 microseconds. The roughly 74-millisecond median complete-process deficit
+therefore lies in process/upload/allocation/output boundaries rather than the
+kernel chain. Residency composition and a scalable planner-owned Grid product
+are the appropriate future performance work; no placement model is added.
+
+Raw report and SHA-256:
+
+- `build/benchmarks/elm-hybrid-1m.json`:
+  `8e22ac8e98cb305fc0b52b49bbf9255032be1ac6e5ed44278bf0d35e6aa3b0aa`.

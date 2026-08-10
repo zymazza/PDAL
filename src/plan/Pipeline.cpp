@@ -3,6 +3,7 @@
 #include <pdg/stages/ColorMap.hpp>
 #include <pdg/stages/Crop.hpp>
 #include <pdg/stages/Csf.hpp>
+#include <pdg/stages/Elm.hpp>
 #include <pdg/stages/Expression.hpp>
 #include <pdg/stages/Information.hpp>
 #include <pdg/stages/Locate.hpp>
@@ -1265,6 +1266,25 @@ CsfProgram compileCsfStage(const Json& node, StageDescriptor& descriptor)
                         DimensionId(StandardDimension::Classification),
                         DimensionId(StandardDimension::ReturnNumber),
                         DimensionId(StandardDimension::NumberOfReturns)};
+    descriptor.writes = {DimensionId(StandardDimension::Classification)};
+    descriptor.preservesOrder = true;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
+ElmProgram compileElmStage(const Json& node, StageDescriptor& descriptor)
+{
+    ElmProgram program;
+    program.cell = node.contains("cell") ? node.at("cell").get<double>() : 10.0;
+    program.classification = node.contains("class")
+                                 ? node.at("class").get<std::uint8_t>()
+                                 : std::uint8_t(7);
+    program.threshold =
+        node.contains("threshold") ? node.at("threshold").get<double>() : 1.0;
+    descriptor.reads = {DimensionId(StandardDimension::X),
+                        DimensionId(StandardDimension::Y),
+                        DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification)};
     descriptor.writes = {DimensionId(StandardDimension::Classification)};
     descriptor.preservesOrder = true;
     declarePureStage(descriptor, true);
@@ -2931,6 +2951,49 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 CsfProgram program = compileCsfStage(node, stage.descriptor);
                 if (csfProgramWithinExactDeviceEnvelope(program))
+                {
+                    stage.payload = program;
+                    stage.preferredResidency = MemoryKind::Device;
+                    stage.native = true;
+                }
+                else
+                {
+                    stage.descriptor = StageDescriptor{};
+                    stage.descriptor.type = type;
+                    stage.descriptor.kind = StageKind::Grid;
+                    stage.preferredResidency = MemoryKind::Host;
+                    stage.payload = FallbackStagePlan{sourceNode.dump()};
+                }
+            }
+            else
+            {
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
+        }
+        else if (type == "filters.elm")
+        {
+            stage.descriptor.kind = StageKind::Grid;
+            const bool validCell =
+                !node.contains("cell") ||
+                (node.at("cell").is_number() &&
+                 std::isfinite(node.at("cell").get<double>()));
+            const bool validThreshold =
+                !node.contains("threshold") ||
+                (node.at("threshold").is_number() &&
+                 std::isfinite(node.at("threshold").get<double>()));
+            const bool validClass =
+                !node.contains("class") ||
+                (isUnsignedInteger(node.at("class")) &&
+                 node.at("class").get<std::uint64_t>() <= 255U);
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs", "cell", "class",
+                                      "threshold"}) &&
+                validCell && validThreshold && validClass;
+            if (supportedOptions)
+            {
+                ElmProgram program = compileElmStage(node, stage.descriptor);
+                if (elmProgramWithinExactDeviceEnvelope(program))
                 {
                     stage.payload = program;
                     stage.preferredResidency = MemoryKind::Device;

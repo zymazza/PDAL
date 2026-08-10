@@ -329,6 +329,21 @@ public:
                         (std::max)(delegatedFixedScratchBytes,
                                    pdg::CsfExactDeviceMaximumFixedScratchBytes);
                 }
+                else if (const auto* elm =
+                             std::get_if<pdg::ElmProgram>(&stage->payload))
+                {
+                    if (stage->descriptor.kind != pdg::StageKind::Grid ||
+                        stage->descriptor.index.kind != pdg::IndexKind::None ||
+                        !pdg::elmProgramWithinExactDeviceEnvelope(*elm))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "elm grid envelope");
+                    regionDelegated = true;
+                    delegatedFixedScratchBytes =
+                        (std::max)(delegatedFixedScratchBytes,
+                                   pdg::elmExactDeviceScratchBytes(
+                                       m_pointCount));
+                }
                 else if (std::holds_alternative<
                              pdg::ApproximateCoplanarProgram>(stage->payload))
                 {

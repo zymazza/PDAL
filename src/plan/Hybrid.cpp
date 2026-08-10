@@ -1,6 +1,7 @@
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/stages/Csf.hpp>
+#include <pdg/stages/Elm.hpp>
 #include <pdg/stages/Histogram.hpp>
 #include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Smrf.hpp>
@@ -1158,6 +1159,40 @@ bool eligibleCsfStage(const Json& stage)
            std::all_of(returns->begin(), returns->end(), validReturn);
 }
 
+bool eligibleElmStage(const Json& stage)
+{
+    if (!stage.is_object() ||
+        !hasOnlyKeys(stage, {"type", "cell", "class", "threshold"}))
+        return false;
+    const auto type = stage.find("type");
+    if (type == stage.end() || !type->is_string() ||
+        type->get<std::string>() != "filters.elm")
+        return false;
+
+    ElmProgram program;
+    if (stage.contains("cell"))
+    {
+        if (!stage.at("cell").is_number())
+            return false;
+        program.cell = stage.at("cell").get<double>();
+    }
+    if (stage.contains("threshold"))
+    {
+        if (!stage.at("threshold").is_number())
+            return false;
+        program.threshold = stage.at("threshold").get<double>();
+    }
+    if (stage.contains("class"))
+    {
+        if (!isUnsignedInteger(stage.at("class")) ||
+            stage.at("class").get<std::uint64_t>() > 255U)
+            return false;
+        program.classification =
+            static_cast<std::uint8_t>(stage.at("class").get<std::uint64_t>());
+    }
+    return elmProgramWithinExactDeviceEnvelope(program);
+}
+
 bool eligibleNeighborhoodStage(const Json& stage)
 {
     return eligibleNnDistanceStage(stage) || eligibleNormalStage(stage) ||
@@ -1527,6 +1562,19 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         {
             Json replacement = pipeline->at(index);
             replacement["type"] = HybridCsfStage;
+            rewritten.push_back(std::move(replacement));
+            ++result.replacementRegions;
+            ++result.fusedStages;
+            ++index;
+            automaticInputCardinalityKnown = false;
+            continue;
+        }
+
+        if (enableExperimentalReplacements &&
+            eligibleElmStage(pipeline->at(index)))
+        {
+            Json replacement = pipeline->at(index);
+            replacement["type"] = HybridElmStage;
             rewritten.push_back(std::move(replacement));
             ++result.replacementRegions;
             ++result.fusedStages;

@@ -3,6 +3,7 @@ add_executable(pdg_unit_tests
     compaction_test.cpp
     coordinate_test.cpp
     csf_test.cpp
+    elm_test.cpp
     pmf_test.cpp
     crop_test.cpp
     dispatcher_test.cpp
@@ -54,6 +55,7 @@ if(PDG_ENABLE_CUDA)
         neighborclassifier_pdal_test.cpp
         pmf_pdal_test.cpp
         csf_pdal_test.cpp
+        elm_pdal_test.cpp
         radiusassign_pdal_test.cpp
         smrf_pdal_test.cpp
         optimalneighborhood_pdal_test.cpp
@@ -63,6 +65,7 @@ if(PDG_ENABLE_CUDA)
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgNeighborClassifierFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgPmfFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgCsfFilter.cpp
+        ${PROJECT_SOURCE_DIR}/src/pdal/PdgElmFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgRadiusAssignFilter.cpp
         ${PROJECT_SOURCE_DIR}/src/pdal/PdgSmrfFilter.cpp
         ${PROJECT_SOURCE_DIR}/filters/private/DimRange.cpp

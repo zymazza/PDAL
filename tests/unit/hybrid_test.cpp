@@ -439,6 +439,37 @@ TEST(HybridPipeline, GatesBoundedExactCsfGridExecution)
     }
 }
 
+TEST(HybridPipeline, GatesBoundedExactElmGridExecution)
+{
+    constexpr std::string_view Pipeline = R"(["in.las",
+      {"type":"filters.elm","cell":1.25,"class":18,
+       "threshold":-1.0},
+      "out.las"] )";
+    const pdg::HybridPipelineRewrite defaultRewrite =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_EQ(defaultRewrite.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(defaultRewrite.json, pdg::HybridElmStage), 0U);
+
+    const pdg::HybridPipelineRewrite enabled =
+        pdg::rewriteHybridPipeline(Pipeline, false, true);
+    EXPECT_EQ(enabled.replacementRegions, 1U);
+    EXPECT_EQ(occurrences(enabled.json, pdg::HybridElmStage), 1U);
+    EXPECT_FALSE(enabled.hasUnstableInputOrderRegion);
+
+    for (std::string_view unsupported : {
+             R"(["in.las", {"type":"filters.elm","cell":0}, "out.las"])",
+             R"(["in.las", {"type":"filters.elm","class":256}, "out.las"])",
+             R"(["in.las", {"type":"filters.elm","where":"Z > 0"}, "out.las"])",
+             R"(["in.las", {"type":"filters.elm","extra":1}, "out.las"])",
+         })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(unsupported, false, true);
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridElmStage), 0U)
+            << unsupported;
+    }
+}
+
 TEST(HybridPipeline, RewritesExactStatsWithoutChangingViewTopology)
 {
     const pdg::HybridPipelineRewrite rewritten = pdg::rewriteHybridPipeline(

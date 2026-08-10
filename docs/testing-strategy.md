@@ -195,6 +195,18 @@ controls after kernel ownership changes. Stage behavior and benchmarks are
 recorded under B0023 as bounded-envelope evidence and are not classified as a
 P3 exit.
 
+The bounded ELM lane records a 15-case host matrix and a 10-case CUDA matrix.
+Its named fixtures pin empty and one-point execution, fractional-cell binning,
+strict equality and near-equality thresholds, zero/negative thresholds,
+custom classes, malformed options, nonfinite host fallback, and source-stable
+equal-Z ordering across cells with `-0.0`/`+0.0`. Focused tests cover the
+descriptor/compiler/rewrite contract, standalone and empty resident
+lifecycles, runtime oversize/nonfinite rejection before publication, and the
+CUB-derived scratch estimate at the exact 1M budget and one byte below it.
+Run the CUDA matrix five times and all four Compute Sanitizer tools after any
+ELM kernel, sort, allocation, or ownership change. B0024 is bounded-envelope
+evidence, not a P3 exit.
+
 Only genuinely linear, single-reader graphs are currently eligible for an
 in-process rewrite. Tagged stages, explicit `inputs`, multiple readers, and
 multiple writers retain the original graph wholesale. This is an exactness
@@ -1331,7 +1343,23 @@ classifier reaches 79.48% SM throughput, 21.81% DRAM throughput, and 84.28%
 occupancy. The lane remains host-selected in production placement and does not
 claim P3 exit.
 
-This is not the P3 mosaic gate. Before SMRF, PMF, or another grid stage is called
+ELM uses the same standalone whole-view boundary but no reusable Grid product
+or spatial index. Admission requires finite logical-double XYZ, unsigned-byte
+Classification, finite positive `cell`, finite threshold, a valid output
+class, and at most 4,096 runtime cells. Its exact sort is stable by Z and then
+stable by column-major cell key; signed zeros are canonicalized only in the
+sort key so they remain one upstream-equivalent class while source order and
+stored bits are preserved. The strict threshold walk is serial within each
+cell. Empty delegated regions close without allocation, and required CUDA
+fails before Classification publication for nonfinite or oversized input.
+
+Benchmark B0024 on the same 1M fixture reports pinned PDAL 0.481539710 s versus
+forced CUDA 0.555778589 s (ratio 0.866424x), with exact output `69f253...`.
+The same-pipeline Nsight report records 470.78 microseconds total kernel time,
+including 254.51 microseconds in radix sorting. The complete-process deficit
+is therefore outside kernel throughput and no automatic model is accepted.
+
+This is not the P3 mosaic gate. Before SMRF, PMF, ELM, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,
 compare each tile alone and the owner-only mosaic against the global oracle,
 vary tile size and VRAM budget, and compare raster metadata plus physical block

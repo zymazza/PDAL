@@ -39,6 +39,7 @@ inline constexpr std::string_view HybridLabelDuplicatesStage =
 inline constexpr std::string_view HybridSmrfStage = "filters.pdg_smrf";
 inline constexpr std::string_view HybridPmfStage = "filters.pdg_pmf";
 inline constexpr std::string_view HybridCsfStage = "filters.pdg_csf";
+inline constexpr std::string_view HybridElmStage = "filters.pdg_elm";
 inline constexpr std::string_view HybridNnDistanceStage =
     "filters.pdg_nndistance";
 inline constexpr std::string_view HybridNormalStage = "filters.pdg_normal";
