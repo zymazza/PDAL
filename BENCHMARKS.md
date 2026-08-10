@@ -2599,3 +2599,104 @@ tie/incomplete repair; nonfinite values, insufficient ground references, and
 device/index refusal retain pinned host behavior. No automatically selected
 model, ordinary-data speedup, HAG-NN `count >= 5`, wider/default HAG Delaunay,
 complete HAG-family claim, or P3 exit follows.
+
+## B0037 — PMF to HAG-NN to normal mixed-pipeline viability gate
+
+- Recorded: 2026-08-10 16:59:16 UTC.
+- Source state: clean branch `p3-skewness-resident` at
+  `edc419e76c592bf59943c28a5152eacfe0b77369`; pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM,
+  NVMe/ext4, Linux 7.1.3, `powersave` governor; NVIDIA GeForce RTX 4090
+  (24,564 MiB), driver 610.43.03, CUDA 13.3.73, SM 89; Release GCC/nvcc,
+  `-O3 -DNDEBUG`, exact mode.
+- Input: deterministic LAS 1.4 point format 7, 1,003,520 points, 40,141,421
+  bytes, SHA-256
+  `2a3591a628a1dc6e946a34575080e83c2b9645d2933c2c853abe1c196a3b16e6`.
+  The 64 by 64 by 245 fixture uses deterministic sub-cell XY offsets and one
+  PMF ground return per raster cell. Its maintained recipe
+  `bench/pipelines/pmf_hag_nn_normal_fixture.json` has SHA-256
+  `b52a51b5f3c3101498afa1c88070a8f0e475a9722dc431adbc999f6788856a9e`.
+- Pipeline: LAS reader -> bounded exact `filters.pmf,cell_size=1` ->
+  `filters.hag_nn,count=4` -> `filters.normal,knn=8` -> LAS 1.4/7 writer with
+  all extra dimensions. Template SHA-256 is
+  `e6fbd99c8e5d4c490cf43ab88d0c82e09a9a7818292049de52f3a5e26484f76a`;
+  materialized pipeline SHA-256 is
+  `f7fed5e649e05401b904145529f776544604fcb141d07a2e946613c6479887d4`.
+- Protocol: cheap viability prototype only—zero warmups and one measured
+  sample per executable, oracle then candidate, warm page cache, frozen epoch
+  1700000000. Candidate mode is forced exact hybrid CUDA with
+  `PDG_FORCE_MORTON_BVH=1`; UniformGrid cannot prove the sparse masked-HAG
+  query complete on this deliberately dense fixture. This is not a certified
+  timing lane or a performance qualification.
+
+```sh
+PDG_FORCE_MORTON_BVH=1 \
+python3 scripts/pdg/benchmark_translate.py \
+  --oracle build/pdal-upstream-tests/bin/pdal \
+  --candidate build/pdg-cuda-release/bin/pdg \
+  --input build/bench-data/pmf-hag-nn-normal-1m.las \
+  --pipeline bench/pipelines/pmf_hag_nn_normal.json \
+  --input-label pmf-hag-nn-normal-1m \
+  --work-dir build/benchmarks/b0037-v2-bvh-proof2-work \
+  --report build/benchmarks/b0037-v2-bvh-proof2.json \
+  --repo-root . --runs 1 --warmups 0 \
+  --candidate-mode hybrid-cuda \
+  --frozen-time-library \
+    build/pdg-cuda-release/lib/libpdg_frozen_time.so \
+  --freeze-epoch 1700000000
+```
+
+| Executable | Wall | M points/s |
+| --- | ---: | ---: |
+| Pinned PDAL | 3.967187545 s | 0.252955 |
+| Forced exact PDG | 4.689327584 s | 0.214001 |
+
+The diagnostic ratio is **0.846003x**. Both processes produce an identical
+80,283,181-byte artifact with SHA-256
+`b76d783e93da505bc0e52b4fdedb2b7b267ac88e0ae57eb221a35881c603ea42`;
+the output-manifest SHA-256 is
+`f08c822032ba8c2390f5c1bf34fc7891d7d27f9b9ed8681ea5721e5287ba13c0`.
+The raw report SHA-256 is
+`a7804a55eb3f6571b7b7f4bdd1ee77a55ce1fce9c1eaf6ce2c5c18f7ad260a5e`.
+
+Nsight Compute command:
+
+```sh
+PDG_DISABLE_NATIVE=1 PDG_REQUIRE_HYBRID=1 \
+PDG_REQUIRE_CUDA_HYBRID=1 PDG_FORCE_MORTON_BVH=1 \
+ncu --set basic --target-processes all --force-overwrite \
+  -o build/profiles/b0037-pmf-hag-normal-native-v2 \
+  build/pdg-cuda-release/bin/pdg pipeline \
+  build/profiles/b0037-pmf-hag-normal-native-v2.json
+```
+
+The 95-launch report separates PMF (launches 0-19), HAG and its 2D index
+(20-56), and normal and its independent 3D index (57-94). The masked HAG
+`bvhKnnGatherKernel` is the dominant complete-process cost at 3.77 seconds:
+80.99% compute throughput, 69.07% memory throughput, only 1.85% DRAM
+throughput, and 63.21% achieved occupancy. The same all-point kernel for
+normal takes 72.50 milliseconds. PMF's largest kernel is the 213.12-microsecond
+nearest-source proof; normal's eigensystem and projection take 1.19
+milliseconds and 123.26 microseconds. The report SHA-256 is
+`e219771cc69426b9d7ef6523fa03ad4bf3645feb7e16ee5734ff7aac7c09c5fc`.
+The materialized profiler pipeline SHA-256 is
+`3bde0cf5ecda37f0d06e234f8e9053b0df7e9613092a924ec802f76eeb464705`.
+
+The normal public path does not select a resident region for this mixed graph,
+so there are no planner spill/upload events and no shared semantic product.
+The forced wrappers construct two independent Morton indexes. Auditing their
+bulk memcpy sites gives 115,404,800 H2D bytes and 44,154,880 D2H bytes,
+excluding scalar proof/status traffic. PointView pack reads total 113,397,760
+bytes and publication writes total 41,144,320 bytes. A separate 20-ms
+diagnostic sampler observed 464,592 KiB candidate peak RSS versus 193,040 KiB
+for pinned PDAL and 688 MiB peak VRAM above idle; those monitored runs are not
+timing samples.
+
+Classification: exact, GPU-native forced diagnostic and a negative viability
+result. With only 4,096 ground references inside a 1,003,520-point all-point
+BVH, the masked HAG query traverses mostly irrelevant leaves and alone exceeds
+the candidate's loss. Grid-to-HAG or HAG-to-normal product work is deferred:
+the PMF raster, ground-masked 2D index, and normal all-point 3D index are not
+interchangeable or reusable. B0037 admits no performance qualification,
+automatic selector, ordinary-data speedup, or stage-coverage claim (D0100).

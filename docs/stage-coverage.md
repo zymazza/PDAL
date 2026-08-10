@@ -112,9 +112,14 @@ reusable planner product today, and residency alone is only a hypothesis until
 a clean mixed-pipeline profile shows a material spill/re-upload cost. PMF loses
 its bounded standalone lane at 0.583x, while compatible adjacent PMFs reach
 only 1.039838x after allocation reuse; semantic surface reuse remains unproved.
-PMF-to-HAG composition is nevertheless a plausible measurement target because
-the current plan crosses explicit Grid-to-2D-index and 2D-to-3D-index
-materialization boundaries. That is a labelled hypothesis, not a speed claim.
+B0037 tested the PMF-to-HAG hypothesis on a controlled 1,003,520-point exact
+all-native graph. Forced Morton-BVH execution is only 0.846x pinned PDAL, and
+the masked HAG gather consumes 3.77 seconds of the 4.69-second candidate while
+normal's gather is 72.5 milliseconds. The Grid-to-index boundaries are not the
+dominant cost on this fixture, the 2D HAG product is semantically incompatible
+with normal's 3D all-point index, and this cross-kind composition is deferred.
+The one-shot result is diagnostic, not performance qualification or automatic
+selection (D0100/B0037).
 
 ## Execution paths
 
@@ -459,8 +464,9 @@ conversion failure must not become a successful CUDA result.
 D0099 pauses the former port-first queue. Work now follows complete-process
 evidence in this order:
 
-1. profile representative mixed pipelines, starting with the B0037
-   terrain-to-feature gate;
+1. profile representative mixed pipelines; B0037 rejected the first
+   terrain-to-feature sharing hypothesis, and B0038 now measures the
+   already-positive resident LOF endpoint/attach budget;
 2. fuse resident reader/writer endpoints and remove measured host attach,
    packing, and publication boundaries;
 3. fold lightweight point operations into surrounding resident producers and

@@ -4912,3 +4912,59 @@ their historical text.
   after catalog completion. The catalog-wide exact/native goal remains; only
   its order changes. Exact-but-slower CUDA code may stay as force-only coverage
   but cannot be called a speedup or automatically selected.
+
+## D0100 — Defer PMF-to-HAG product work after the B0037 limiter proof
+
+- Date: 2026-08-10
+- Status: accepted; closes the first D0099 mixed-pipeline gate without changing
+  code, placement, or automatic selection.
+- Context: D0099 labelled the Grid-to-masked-2D-to-3D transitions in an exact
+  `PMF -> HAG-NN(count=4) -> normal -> LAS` graph as a hypothesis. The initial
+  profiling recipe used `cell_size=100`, whose first PMF radius is 149 and is
+  outside the bounded exact CUDA radius of 64. It therefore measured host PMF
+  and could not answer the stated all-native question. The corrected recipe
+  uses a deterministic 64 by 64 raster with 245 points per cell, one PMF ground
+  return per cell, sub-cell deterministic XY offsets, and a native-eligible
+  `cell_size=1` program. It produces 1,003,520 points and 4,096 ground
+  references.
+- Evidence: a clean one-shot viability run at `edc419e76` forced exact hybrid
+  execution and Morton BVH. Pinned PDAL took 3.967187545 seconds; PDG took
+  4.689327584 seconds, or 0.846003x. The 80,283,181-byte outputs are identical
+  with SHA-256
+  `b76d783e93da505bc0e52b4fdedb2b7b267ac88e0ae57eb221a35881c603ea42`.
+  This deliberate one-sample/no-warmup prototype is diagnostic and not a
+  performance qualification.
+- Profile: the 95-launch Nsight Compute report separates PMF (launches 0-19),
+  HAG/index/projection (20-56), and normal/index/eigensystem/projection
+  (57-94). HAG's masked `bvhKnnGatherKernel` takes 3.77 seconds, about 80% of
+  candidate wall, while normal's all-point gather takes 72.50 milliseconds.
+  The HAG kernel is 80.99% compute-throughput active with 63.21% achieved
+  occupancy but only 1.85% DRAM throughput: the sparse 4,096-reference mask in
+  a million-point all-point tree causes traversal through irrelevant leaves.
+  PMF device work, both index-build kernel sequences, HAG projection, and
+  normal projection are not the complete-process limiter.
+- Boundary accounting: normal public execution does not select a resident
+  region for this graph, so it has no planner spill/upload events or shared
+  semantic product. The forced wrappers build two independent Morton indexes.
+  Auditing their bulk memcpy sites gives 115,404,800 H2D bytes and 44,154,880
+  D2H bytes, excluding scalar proof/status traffic; PointView packing reads
+  113,397,760 bytes and publication writes 41,144,320 bytes. A 20-ms diagnostic
+  sampler observed 464,592 KiB candidate peak RSS versus 193,040 KiB for the
+  oracle and 688 MiB peak VRAM above idle. Those costs are real but cannot
+  recover a 3.77-second masked traversal.
+- Decision: do not implement Grid-to-HAG or HAG-to-normal product sharing from
+  this profile. PMF's raster, HAG's ground-masked 2D neighborhood, and normal's
+  all-point 3D neighborhood are distinct semantic products. A future
+  planner-owned compact ground-only index may be reconsidered for a pipeline
+  that reuses it across multiple HAG consumers, but a private one-stage index
+  is not admitted here.
+- Next task: B0038 is a bounded profile-only gate over the existing positive
+  resident `LOF(minpts=10) -> assign -> LAS` lane. It measures the 4M ALS
+  prefix and decomposes reader/writer, PointView attach, pack/publish,
+  transfer, index-build, and query walls. A reusable resident LAS endpoint is
+  prototyped only if that measured non-kernel budget is material.
+- Consequences: B0037 adds no speed claim, performance qualification, or
+  automatic selector. It demonstrates the D0099 decision loop working as
+  intended: correct the envelope, prove exactness cheaply, name the limiter,
+  and defer an attractive but unsupported residency idea before spending a
+  certification ladder.

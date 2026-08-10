@@ -53,11 +53,13 @@ candidate must follow this loop:
 
 The measured priority order is:
 
-1. **Profile representative mixed pipelines before changing code.** The first
-   gate is a terrain-to-feature pipeline crossing the existing Grid, masked-2D
-   kNN, and 3D kNN products. **Hypothesis:** its explicit spill/upload and index
-   transitions may dominate enough to justify a reusable boundary fix. No
-   current record proves that.
+1. **Profile representative mixed pipelines before changing code.** B0037
+   closes the first terrain-to-feature gate: an exact all-native
+   `PMF -> HAG-NN(count=4) -> normal` prototype is only 0.846x pinned PDAL.
+   Its 3.77-second masked HAG gather, not a product boundary, dominates the
+   4.69-second candidate. Cross-kind Grid/2D/3D reuse is therefore deferred;
+   the next profile targets an already-positive resident lane whose endpoint
+   and attach costs are known to matter.
 2. **Fuse resident endpoints and remove host attach/I/O boundaries.** B0017's
    exact 21.97M shared-index lanes already reach 3.962x and 8.459x after the kNN
    tail fix; their remaining wall is reader/writer, index-build, and host-attach
@@ -89,11 +91,14 @@ The measured priority order is:
    implementations may remain force-only and must not be presented as a
    speedup or automatically selected.
 
-The single next smallest task is the profile-only B0037 gate: measure pinned
-PDAL and current PDG for an exact `PMF -> HAG-NN(count=4) -> normal -> LAS`
-pipeline, record stage/transfer/index phase accounting, and choose the first
-implementation only from that evidence. The gate itself changes no stage
-selection and admits no performance claim.
+The single next smallest task is the profile-only B0038 gate: use the bounded
+4M prefix of the hash-pinned ALS fixture to decompose exact resident
+`LOF(minpts=10) -> assign -> LAS` into reader/writer, PointView attach,
+packing/publication, transfer, index-build, and query walls. **Hypothesis:** a
+reusable resident LAS endpoint can remove a material part of the already
+positive B0017 lane. Prototype that endpoint only if the measured non-kernel
+budget is large enough; B0038 itself changes no selector and admits no speed
+claim.
 
 ## Execution status — 2026-08-09
 

@@ -304,20 +304,25 @@ entry.
 
 ## Active next task
 
-The single next task is a profile-only B0037 gate, not a new port or selector:
+B0037 is complete as a negative diagnostic, not a speed claim. The corrected
+1,003,520-point all-native `PMF -> HAG-NN(count=4) -> normal -> LAS` prototype
+is byte-exact but only 0.846x pinned PDAL. Nsight Compute attributes 3.77
+seconds of the 4.69-second candidate to the masked HAG Morton-BVH gather;
+normal's gather is 72.5 milliseconds. The semantic product boundaries are not
+the limiter, so cross-kind Grid/2D/3D sharing is deferred.
 
-1. define an exact `PMF -> HAG-NN(count=4) -> normal -> LAS` fixture/pipeline;
-2. measure the equivalent pinned-PDAL and current-PDG complete processes on the
-   reference machine;
-3. record the Grid, masked-2D, and 3D index builds, every spill/upload and
-   packing byte, peak RAM/VRAM, and phase wall times;
-4. profile the dominant phase; then choose endpoint fusion, product reuse,
-   index transition work, an optimized host bridge, or deferral from that
-   evidence.
+The single next task is the profile-only B0038 endpoint gate:
 
-The boundary-win premise is explicitly a hypothesis. Do not implement product
-sharing or append B0037 as a speed claim until the equivalent processes are
-byte-exact and the dominant complete-pipeline cost is named.
+1. use the bounded 4M ALS prefix and the maintained resident
+   `LOF(minpts=10) -> assign -> LAS` pipeline;
+2. measure pinned PDAL and current planner-resident execution;
+3. separate reader/writer, PointView attach, pack/publish, transfer,
+   index-build, and query walls; and
+4. prototype a reusable resident LAS endpoint only if that non-kernel budget
+   is material.
+
+B0038 changes no selector and is not a certified performance lane. Do not
+start another stage port while this higher-value endpoint hypothesis is open.
 
 ## Rules that bite
 
@@ -463,10 +468,11 @@ boundaries and never carry either semantic product across the boundary.
 Do not start the next P3 stage port. D0099 completed the audit of every
 implemented stage as functionally supported, GPU-native,
 performance-qualified, and automatically selected, treating “unmeasured” as a
-required explicit result. Run the B0037 stock-PDAL/current-PDG mixed-pipeline
-gate next, name its dominant end-to-end cost, and only then select one smallest
-reusable fusion, residency, shared-product, host-bridge, or justified
-standalone task. The remaining HAG
+required explicit result. D0100/B0037 rejected the first cross-kind terrain
+sharing hypothesis because its sparse masked HAG traversal, not its boundary,
+dominates. Run the bounded B0038 resident LOF endpoint/attach gate next and
+only prototype endpoint fusion if its measured non-kernel budget is material.
+The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
 stage count no longer determines their order.
