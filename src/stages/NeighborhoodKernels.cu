@@ -612,7 +612,7 @@ void projectHagNnColumn(PointBatch& batch, const std::uint8_t* groundMask,
         batch.columnInfo(Y).physicalType != DimensionType::Double ||
         batch.columnInfo(Z).physicalType != DimensionType::Double)
         throw std::invalid_argument("HAG projection requires binary64 XYZ");
-    if (neighbors < 1U || neighbors > 2U || groundCount == 0U ||
+    if (neighbors < 1U || neighbors > 3U || groundCount == 0U ||
         groundCount > batch.size())
         throw std::invalid_argument(
             "HAG projection requires a bounded ground-neighbor request");

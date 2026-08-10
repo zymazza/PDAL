@@ -55,8 +55,8 @@ double interpolateGround(PointViewPtr ground, const PointIdList& ids,
     double accumulatedZ = 0.0;
     for (std::size_t item = 0U; item < ids.size(); ++item)
     {
-        const double z = ground->getFieldAs<double>(Dimension::Id::Z,
-                                                    ids[item]);
+        const double z =
+            ground->getFieldAs<double>(Dimension::Id::Z, ids[item]);
         const double squaredDistance = squaredDistances[item];
         if (maximumDistanceSquared > 0.0 &&
             squaredDistance > maximumDistanceSquared)
@@ -70,7 +70,7 @@ double interpolateGround(PointViewPtr ground, const PointIdList& ids,
 } // unnamed namespace
 
 // Exact compatibility wrapper for the pinned filters.hag_nn implementation.
-// The native count-one/two lane consumes one planner-owned 2D index and a
+// The native count-one/two/three lane consumes one planner-owned 2D index and a
 // masked ground reference domain. Every other option shape, and any
 // data-dependent nearest-distance ambiguity, executes the original ordered
 // host algorithm.
@@ -146,8 +146,7 @@ private:
         pdg_detail::ResidentExecutionContext& context =
             pdg_detail::requireResidentExecutionContext();
         PointView& view = **views.begin();
-        const std::size_t region =
-            static_cast<std::size_t>(m_executionRegion);
+        const std::size_t region = static_cast<std::size_t>(m_executionRegion);
         context.beginDelegatedRegion(view, region);
         if (m_region.last)
             context.endDelegatedRegion(view, region);
@@ -179,8 +178,7 @@ private:
         }
 
         const KD2Index& index = ground->build2dIndex();
-        const double maximumDistanceSquared =
-            std::pow(m_maximumDistance, 2.0);
+        const double maximumDistanceSquared = std::pow(m_maximumDistance, 2.0);
         for (PointId point = 0U; point < nonGround->size(); ++point)
         {
             PointRef query = nonGround->point(point);
@@ -199,12 +197,11 @@ private:
             double groundZ = z0;
             if ((x0 == x && y0 == y) || ids.size() == 1U)
                 groundZ = z;
-            else if (!groundBounds.contains(x0, y0) &&
-                     !m_allowExtrapolation)
+            else if (!groundBounds.contains(x0, y0) && !m_allowExtrapolation)
                 groundZ = z0;
             else
-                groundZ = interpolateGround(
-                    ground, ids, squaredDistances, maximumDistanceSquared, z0);
+                groundZ = interpolateGround(ground, ids, squaredDistances,
+                                            maximumDistanceSquared, z0);
             nonGround->setField(Dimension::Id::HeightAboveGround, point,
                                 z0 - groundZ);
         }
@@ -215,7 +212,7 @@ private:
 #if PDG_HAS_CUDA
         NvtxRange range("pdg::filters.hag_nn");
 #endif
-        const bool eligible = m_count >= 1U && m_count <= 2U;
+        const bool eligible = m_count >= 1U && m_count <= 3U;
         const pdg::HagNnProgram program{static_cast<std::uint32_t>(m_count),
                                         m_maximumDistance, m_allowExtrapolation,
                                         m_groundClass};

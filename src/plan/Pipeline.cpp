@@ -953,22 +953,20 @@ HagNnProgram compileHagNnStage(const Json& node, StageDescriptor& descriptor)
     HagNnProgram program;
     program.count =
         static_cast<std::uint32_t>(unsignedOption(node, "count", 1U));
-    program.maximumDistance =
-        node.contains("max_distance")
-            ? node.at("max_distance").get<double>()
-            : 0.0;
+    program.maximumDistance = node.contains("max_distance")
+                                  ? node.at("max_distance").get<double>()
+                                  : 0.0;
     program.allowExtrapolation =
         node.contains("allow_extrapolation")
             ? node.at("allow_extrapolation").get<bool>()
             : true;
-    program.groundClass = static_cast<std::uint8_t>(
-        unsignedOption(node, "class", 2U));
+    program.groundClass =
+        static_cast<std::uint8_t>(unsignedOption(node, "class", 2U));
     descriptor.reads = {DimensionId(StandardDimension::X),
                         DimensionId(StandardDimension::Y),
                         DimensionId(StandardDimension::Z),
                         DimensionId(StandardDimension::Classification)};
-    descriptor.writes = {
-        DimensionId(StandardDimension::HeightAboveGround)};
+    descriptor.writes = {DimensionId(StandardDimension::HeightAboveGround)};
     descriptor.index.kind = IndexKind::Knn;
     descriptor.index.neighbors = program.count;
     descriptor.index.dimensions = 2U;
@@ -1917,8 +1915,7 @@ void finishPlan(std::vector<PlannedStage>& stages,
             const std::size_t candidate = outputIndex.at(stage.inputs.front());
             if (candidate != NoResidentRegion &&
                 indexLifetimes[candidate].region == stage.residentRegion &&
-                indexLifetimes[candidate].kind ==
-                    stage.descriptor.index.kind &&
+                indexLifetimes[candidate].kind == stage.descriptor.index.kind &&
                 indexLifetimes[candidate].dimensions ==
                     stage.descriptor.index.dimensions)
                 available = candidate;
@@ -1937,10 +1934,9 @@ void finishPlan(std::vector<PlannedStage>& stages,
         {
             ++summary.indexBuilds;
             available = indexLifetimes.size();
-            indexLifetimes.push_back(
-                {stage.residentRegion, stage.id, stage.id, requested,
-                 stage.descriptor.index.kind,
-                 stage.descriptor.index.dimensions});
+            indexLifetimes.push_back({stage.residentRegion, stage.id, stage.id,
+                                      requested, stage.descriptor.index.kind,
+                                      stage.descriptor.index.dimensions});
             stage.deviceIndexBuildBytesPerPoint = requested;
             if (stage.inputs.size() == 1U)
                 outputIndex.at(stage.inputs.front()) = available;
@@ -3503,7 +3499,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 hasOnlyOptions(node, {"type", "tag", "inputs", "count",
                                       "max_distance", "allow_extrapolation",
                                       "class"}) &&
-                optionTypes && count >= 1U && count <= 2U &&
+                optionTypes && count >= 1U && count <= 3U &&
                 groundClass <= 255U && maximumDistanceValid;
             if (supportedOptions)
             {

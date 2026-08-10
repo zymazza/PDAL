@@ -895,9 +895,14 @@ exact `filters.hag_delaunay,count=3` lane: the planner-owned masked 2D query,
 three-point Delaunator seed order, barycentric edge/overflow semantics, and
 native or repaired adjacent-column bridges are exact at 1.314103x pinned PDAL
 on the controlled 1,000,002-point fixture. It remains a forced,
-data-dependent gate. HAG-NN `count >= 3`, HAG Delaunay `count >= 4` and its
-default ten, `hag_dem`, the remaining raster/overlay catalog, and the rest of
-this phase are next.
+data-dependent gate. D0097/B0035 extend the exact HAG-NN interpolation lane to
+explicit `count=3`, including the pinned three-term inverse-squared-distance
+operation order, strict cutoff/bounds behavior, real binary64 squared-distance
+overflow, candidate-boundary tie/incomplete repair, and repaired resident
+bridges. The controlled 1,000,002-point pipeline is exact at 1.482696x pinned
+PDAL and remains a forced, data-dependent gate. HAG-NN `count >= 4`, HAG
+Delaunay `count >= 4` and its default ten, `hag_dem`, the remaining
+raster/overlay catalog, and the rest of this phase are next.
 
 Exit: `dtm.json` matches the oracle byte-for-byte in strict mode, qualitative
 and statistical invariants are also green, and the reference run is <= 30 s.

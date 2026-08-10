@@ -110,29 +110,29 @@ or {ref}`filters.smrf` to label ground returns, as shown
 ## PDG compatibility and acceleration
 
 PDG preserves the pinned PDAL behavior and diagnostics for every option form.
-Exact CUDA paths are available for whole-view `count=1` and `count=2`
-execution with finite binary64 coordinates, an unsigned-byte
+Exact CUDA paths are available for whole-view `count=1`, `count=2`, and
+`count=3` execution with finite binary64 coordinates, an unsigned-byte
 `Classification` column, enough ground references, and a provably ordered
 nearest-ground result. They query the planner-owned two-dimensional spatial
 index; they do not build a private index. Ground points retain exact positive
 zero. Count one uses precise binary64 subtraction in the same order as PDAL;
-count two preserves the pinned ordered inverse-squared-distance interpolation,
-strict `max_distance` cutoff, and inclusive ground bounds used when
-extrapolation is disabled.
+counts two and three preserve the pinned ordered inverse-squared-distance
+interpolation, strict `max_distance` cutoff, and inclusive ground bounds used
+when extrapolation is disabled.
 
 Equal-distance candidate-boundary ties, an incomplete bounded grid query,
-nonfinite XY, no ground points, count-two nonfinite Z or too few ground
-references, `count >= 3`, unsupported options, and an unavailable CUDA device
-retain the original host behavior. For a planner-selected resident pipeline,
-a repaired host HAG column can be republished for an adjacent point-program
-bridge. A following three-dimensional neighborhood stage rebuilds the shared
-index instead of reusing the HAG two-dimensional index.
+nonfinite XY, no ground points, count-two/count-three nonfinite Z or too few
+ground references, `count >= 4`, unsupported options, and an unavailable CUDA
+device retain the original host behavior. For a planner-selected resident
+pipeline, a repaired host HAG column can be republished for an adjacent
+point-program bridge. A following three-dimensional neighborhood stage rebuilds
+the shared index instead of reusing the HAG two-dimensional index.
 
 These lanes remain host-selected by default. On the controlled 1,000,002-point
-fixtures recorded in B0032 and B0033, the exact complete pipelines measured
-1.513x pinned PDAL for count one and 1.493x for count two. Those data-dependent
-results do not establish automatic placement or complete the broader HAG
-family.
+fixtures recorded in B0032, B0033, and B0035, the exact complete pipelines
+measured 1.513x pinned PDAL for count one, 1.493x for count two, and 1.483x for
+count three. Those data-dependent results do not establish automatic placement
+or complete the broader HAG family.
 
 ## Options
 

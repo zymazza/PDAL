@@ -49,10 +49,10 @@ struct NnDistanceProgram
     KnnDistanceMode mode = KnnDistanceMode::Kth;
 };
 
-// The bounded exact filters.hag_nn lane supports one or two ground neighbors.
+// The bounded exact filters.hag_nn lane supports one to three ground neighbors.
 // The one-neighbor branch ignores max_distance and allow_extrapolation, as the
-// pinned implementation does. The two-neighbor branch preserves the original
-// ordered inverse-squared-distance interpolation and ground-bounds check.
+// pinned implementation does. Wider branches preserve the original ordered
+// inverse-squared-distance interpolation and ground-bounds check.
 struct HagNnProgram
 {
     std::uint32_t count = 1U;
@@ -176,8 +176,9 @@ void projectCovarianceFeatureColumns(PointBatch& batch,
 
 // Projects the bounded filters.hag_nn result from one masked, planner-owned 2D
 // nearest-ground query. Ground rows become +0.0. Count one uses one explicitly
-// rounded binary64 subtraction; count two preserves the pinned interpolation
-// order. Non-exact rows retain their prior output for whole-stage host repair.
+// rounded binary64 subtraction; counts two and three preserve the pinned
+// interpolation order. Non-exact rows retain their prior output for whole-stage
+// host repair.
 void projectHagNnColumn(PointBatch& batch, const std::uint8_t* groundMask,
                         const std::uint32_t* nearestPointIds,
                         const double* squaredDistances,

@@ -504,12 +504,13 @@ public:
                 else if (std::holds_alternative<pdg::HagNnProgram>(
                              stage->payload))
                 {
-                    // Ground/non-ground masks, up to two id/distance entries,
-                    // and one exactness status are stage-local query scratch.
+                    // Ground/non-ground masks, up to three id/distance
+                    // entries, and one exactness status are stage-local query
+                    // scratch.
                     const auto& program =
                         std::get<pdg::HagNnProgram>(stage->payload);
                     if (stage->descriptor.index.kind != pdg::IndexKind::Knn ||
-                        program.count < 1U || program.count > 2U ||
+                        program.count < 1U || program.count > 3U ||
                         stage->descriptor.index.neighbors != program.count ||
                         stage->descriptor.index.dimensions != 2U)
                         throw std::invalid_argument(

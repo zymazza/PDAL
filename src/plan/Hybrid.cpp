@@ -4,8 +4,8 @@
 #include <pdg/stages/Elm.hpp>
 #include <pdg/stages/Histogram.hpp>
 #include <pdg/stages/Pmf.hpp>
-#include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Skewness.hpp>
+#include <pdg/stages/Smrf.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -1240,7 +1240,7 @@ bool eligibleHagNnStage(const Json& stage)
     if (stage.contains("count") &&
         (!isUnsignedInteger(stage.at("count")) ||
          stage.at("count").get<std::uint64_t>() < 1U ||
-         stage.at("count").get<std::uint64_t>() > 2U))
+         stage.at("count").get<std::uint64_t>() > 3U))
         return false;
     if (stage.contains("max_distance") &&
         (!stage.at("max_distance").is_number() ||

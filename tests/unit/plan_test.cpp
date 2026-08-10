@@ -1964,7 +1964,7 @@ TEST(PipelinePlan, CompilesCountOneHagNnOnTheSharedTwoDimensionalIndex)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":3}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":4}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -2012,7 +2012,55 @@ TEST(PipelinePlan, CompilesCountTwoHagNnOnTheSharedTwoDimensionalIndex)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":3}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":4}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
+        })
+    {
+        pdg::DimensionRegistry fallbackDimensions;
+        const pdg::Plan fallback =
+            pdg::compilePipeline(unsupported, fallbackDimensions);
+        EXPECT_FALSE(fallback.stages()[1].native) << unsupported;
+        EXPECT_EQ(fallback.stages()[1].preferredResidency,
+                  pdg::MemoryKind::Host)
+            << unsupported;
+    }
+}
+
+TEST(PipelinePlan, CompilesCountThreeHagNnOnTheSharedTwoDimensionalIndex)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.hag_nn","count":3,
+             "class":9,"max_distance":17.5,"allow_extrapolation":false},
+             "out.las"])",
+        dimensions);
+    const pdg::PlannedStage& stage = plan.stages()[1];
+    ASSERT_TRUE(stage.native);
+    EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::Knn);
+    EXPECT_EQ(stage.descriptor.index.neighbors, 3U);
+    EXPECT_EQ(stage.descriptor.index.dimensions, 2U);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
+    EXPECT_EQ(stage.descriptor.reads,
+              (std::vector<pdg::DimensionId>{
+                  pdg::DimensionId(pdg::StandardDimension::X),
+                  pdg::DimensionId(pdg::StandardDimension::Y),
+                  pdg::DimensionId(pdg::StandardDimension::Z),
+                  pdg::DimensionId(pdg::StandardDimension::Classification)}));
+    EXPECT_EQ(stage.descriptor.writes,
+              (std::vector<pdg::DimensionId>{pdg::DimensionId(
+                  pdg::StandardDimension::HeightAboveGround)}));
+    const auto& program = std::get<pdg::HagNnProgram>(stage.payload);
+    EXPECT_EQ(program.count, 3U);
+    EXPECT_EQ(program.groundClass, 9U);
+    EXPECT_DOUBLE_EQ(program.maximumDistance, 17.5);
+    EXPECT_FALSE(program.allowExtrapolation);
+
+    for (
+        std::string_view unsupported : {
+            R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":4}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -2159,8 +2207,7 @@ TEST(PipelinePlan, RebuildsSharedKnnIndexWhenSpatialDimensionsChange)
     ASSERT_TRUE(plan.stages()[2].native);
     EXPECT_EQ(plan.stages()[1].descriptor.index.dimensions, 2U);
     EXPECT_EQ(plan.stages()[2].descriptor.index.dimensions, 3U);
-    EXPECT_EQ(plan.stages()[1].residentRegion,
-              plan.stages()[2].residentRegion);
+    EXPECT_EQ(plan.stages()[1].residentRegion, plan.stages()[2].residentRegion);
     EXPECT_EQ(plan.summary().indexBuilds, 2U);
     EXPECT_GT(plan.stages()[1].deviceIndexBuildBytesPerPoint, 0U);
     EXPECT_GT(plan.stages()[2].deviceIndexBuildBytesPerPoint, 0U);

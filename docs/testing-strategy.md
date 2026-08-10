@@ -1065,6 +1065,44 @@ contraction/denormal variability but do not replace the physical matrix:
 libdevice, Eigen device code, and CCCL policies remain toolkit- and
 architecture-sensitive exactness surfaces.
 
+D0097 extends the bounded exact `filters.hag_nn` contract to explicit
+`count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
+cases. Count-three rows cover unique interpolation on forced grid and BVH,
+same-XY selection, exact `max_distance` equality, partial and negative
+cutoffs, inclusive no-extrapolation bounds, outside-bounds behavior, large
+finite coordinates, signed zero, subnormal squared distances, weight overflow,
+finite-coordinate squared-distance overflow, nonfinite XY/Z, one/two/no-ground
+repair, internal and third/fourth boundary ties, bounded-grid incompleteness,
+and explicit count-four host ownership. Every repair row has a positive proof
+switch; five consecutive physical CUDA matrices must remain byte-exact.
+
+Direct wrapper tests pin the three-term upstream operation order and compare
+NaNs by representation-aware semantics where the oracle produces them. A real
+squared-distance overflow fixture separates finite coordinates by at least
+`1.4e154` and must positively prove tie repair on both index backends. Strict
+cutoff tests include equality, partial selection, and negative
+`max_distance`. Resident tests execute terminal counts one/two/three and a
+nonterminal count-three HAG-to-assignment bridge after native,
+insufficient-ground, tied-fourth, and incomplete-grid results. Each
+repair must republish the pinned host HAG column into the retained 2D product
+and close the delegated lifecycle. Preflight budgets 39 bytes per point for
+count three.
+
+B0035 remains a positive forced, data-dependent gate. Its deterministic
+1,000,002-point fixture measures the exact complete pipeline at 1.482696x
+pinned PDAL. The 18-launch profile identifies masked `knnGatherKernel` as the
+limiter at 2.68 ms, 74.13% compute throughput, 65.01% memory throughput, 64
+registers per thread, and 48.93% achieved occupancy. The 59.55-microsecond HAG
+projection is memory-bound. The 436-registration Host ASan/UBSan aggregate and
+667-registration physical CUDA aggregate pass with their documented skips;
+all four Compute Sanitizer tools are clean across the 12-test focused lane.
+The D0096 no-ground case deliberately reaches an upstream assertion after its
+diagnostic; sanitizer injection alone omits that row because glibc prefixes
+the otherwise-identical assertion with `pdal:` versus `pdg:`. Ordinary host
+and CUDA matrices retain its byte-exact comparison. No automatic model,
+`count >= 4`, wider Delaunay, `filters.hag_dem`, or complete HAG-family claim
+follows.
+
 ## P1.5 descriptor-planned fusion lane
 
 Fusion tests must prove both selection and execution. Planner unit tests cover
@@ -1664,8 +1702,8 @@ limiter at 1.96 ms, 67.82% compute throughput, 52.33% memory throughput, and
 register-limited. The 433-registration Host ASan/UBSan and 653-registration
 physical CUDA aggregates pass with their documented skips, and all four
 Compute Sanitizer tools are clean across the nine-test focused lane. No
-automatic model, wider Delaunay/HAG-NN count, `filters.hag_dem`, or complete
-HAG-family claim follows.
+automatic model, HAG Delaunay `count >= 4`, HAG-NN `count >= 4`,
+`filters.hag_dem`, or complete HAG-family claim follows.
 
 This is not the P3 mosaic gate. Before SMRF, PMF, ELM, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,

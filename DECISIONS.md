@@ -4700,3 +4700,72 @@ their historical text.
   controlled speedup do not justify automatic placement. HAG NN counts three
   and greater, Delaunay counts four and greater/default ten,
   `filters.hag_dem`, the remaining P3 catalog, and the phase exit remain open.
+
+## D0097 — Extend exact shared-index HAG interpolation to count three
+
+- Date: 2026-08-10
+- Status: accepted as an exact, data-dependent `filters.hag_nn,count=3`
+  CUDA/resident slice; rejected as an automatic placement model, `count >= 4`
+  admission, complete HAG family, or P3 exit.
+- Context: the pinned HAG-NN branch for counts greater than one visits the
+  selected ground candidates in kNN order and performs one binary64
+  inverse-squared-distance weight and weighted-Z accumulation per candidate.
+  D0095 already reproduced that loop for two candidates and proved that a
+  requested-width-only result is insufficient when the next candidate ties or
+  a bounded grid search is incomplete. Count three adds one ordered term but no
+  new algorithm or semantic product.
+- Decision: admit explicit integer counts one through three, boolean
+  `allow_extrapolation`, binary64 `max_distance`, and an unsigned-byte ground
+  class. Counts four and greater, `where`, malformed options, or unavailable
+  CUDA retain the original stage. Counts two and three require finite XYZ and
+  at least the requested number of ground references. The planner-owned masked
+  two-dimensional index remains the only spatial index. Count-three preflight
+  budgets 39 bytes per point for the three masks/status bytes plus three
+  source ids and three binary64 squared distances.
+- Decision: the exact projection retains the pinned loop order for each of the
+  three candidates: divide one by squared distance, add the weight, add
+  weight-times-ground-Z, then divide the final Z accumulator by the weight sum
+  and subtract it from query Z. Ground rows receive positive zero; same-XY
+  lookup, the strict `distance > max_distance` cutoff (including negative
+  distance squaring), and inclusive no-extrapolation BOX2D bounds remain
+  unchanged. The exact CUDA translation-unit flags disable FMA contraction and
+  FTZ and require precise binary64 division.
+- Decision: internal or third/fourth candidate ties, squared-distance overflow
+  that collapses distinct finite coordinates to equal infinities, incomplete
+  bounded-grid searches, nonfinite Z, or fewer than three ground references
+  run the pinned host filter before publication. Positive proof switches cover
+  each repair class on both forced shared-index backends where applicable. A
+  nonterminal repair republishes the exact HAG column into the retained 2D
+  resident product so an adjacent point program can consume it; native,
+  insufficient-ground, tied-boundary, and incomplete cases preserve the
+  delegated lifecycle.
+- Evidence: the expanded 54-case host and 46-case physical CUDA matrices cover
+  count-three admission, both forced backends, same-XY and unique interpolation,
+  strict equality and partial/negative cutoffs, inclusive bounds, disabled
+  extrapolation, large finite coordinates, signed zero, subnormal squared
+  distances, weight overflow, true squared-distance overflow, nonfinite XY/Z,
+  insufficient/no ground, internal and boundary ties, incomplete grid search,
+  exact diagnostics, and count-four host ownership. Five consecutive current-
+  code CUDA matrix runs are byte-exact. Focused units add terminal execution and
+  native plus repaired HAG-to-assignment bridges. Host ASan/UBSan passes 435
+  tests plus one expected corpus skip in 436 registrations. Its D0096
+  deliberate assertion-abort row is omitted only when ASan is injected because
+  glibc prefixes otherwise-identical stderr with the differing executable
+  names; normal host and CUDA matrices retain that byte-exact row. Physical
+  SM-89 CUDA Release passes 658 tests plus nine documented corpus/placement
+  skips in 667 registrations. Memcheck, initcheck, racecheck, and synccheck are
+  clean across the 12-test count-three and masked-index lane.
+- Evidence: B0035 measures the exact complete process on a deterministic
+  1,000,002-point fixture with a unique first three references and
+  third/fourth boundary. Pinned PDAL measures 0.957174561 s median and forced
+  exact PDG 0.645563424 s, or 1.482696x, with byte-identical output. The
+  18-launch Nsight report identifies masked `knnGatherKernel` as the limiter at
+  2.68 ms, 74.13% compute throughput, 65.01% memory throughput, and 48.93%
+  achieved occupancy. The exact count-three HAG projection takes 59.55
+  microseconds and is memory-bound.
+- Consequences: the bounded HAG-NN interpolation branch now composes through
+  count three without changing shared-index ownership or weakening the oracle
+  contract. Data-dependent proof and the controlled speedup do not justify an
+  automatic model. HAG-NN counts four and greater, Delaunay counts four and
+  greater/default ten, `filters.hag_dem`, the remaining P3 catalog, and the
+  phase exit remain open.
