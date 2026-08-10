@@ -170,6 +170,24 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     empty_report = json.loads(empty_stats.read_text(encoding="utf-8"))
     assert empty_report["execution"]["direct_las_output"] is False
 
+    required_automatic_output = experimental_dir / "required-automatic.las"
+    required_automatic_environment = os.environ.copy()
+    required_automatic_environment[
+        "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
+    required_automatic = subprocess.run(
+        [str(PDG), "pipeline",
+         str(pipeline(experimental_dir / "required-automatic.json",
+                      required_automatic_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=required_automatic_environment,
+    )
+    assert required_automatic.returncode != 0, required_automatic
+    assert "required direct resident LAS output path was not used" in (
+        required_automatic.stderr), required_automatic.stderr
+    assert not required_automatic_output.exists()
+
     # Stats are a separate artifact. Reject both lexical and symlink-equivalent
     # aliases before the pipeline can create or replace its point output.
     alias_output = candidate_dir / "alias.las"

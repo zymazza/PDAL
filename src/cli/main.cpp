@@ -19,6 +19,7 @@
 #include <pdal/PointView.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <charconv>
@@ -1499,6 +1500,21 @@ int main(int argc, char** argv)
         return doctor();
     if (command == "resident")
         return pdg::cli::runResidentPipeline(argc, argv);
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"))
+    {
+        if (command != "pipeline" || argc != 3)
+        {
+            std::cerr << "pdg: required automatic resident LAS output path "
+                         "was not used\n";
+            return 124;
+        }
+        char residentCommand[] = "resident";
+        std::array<char*, 4> residentArguments{
+            argv[0], residentCommand, argv[2], nullptr};
+        return pdg::cli::runResidentPipeline(
+            static_cast<int>(residentArguments.size() - 1U),
+            residentArguments.data());
+    }
 
     if (tryNativeTranslate(argc, argv))
         return 0;

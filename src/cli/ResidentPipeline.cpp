@@ -1165,7 +1165,9 @@ int runResidentPipeline(int argc, char** argv)
 
             const bool requireDirectResidentLasOutput =
                 std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") !=
-                nullptr;
+                    nullptr ||
+                std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") !=
+                    nullptr;
             const bool tryDirectResidentLasOutput =
                 requireDirectResidentLasOutput ||
                 std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=

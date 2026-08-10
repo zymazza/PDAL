@@ -802,6 +802,19 @@ def main():
             assert direct_execution["index_builds"]["observed"] == 1, (
                 direct_execution)
 
+            automatic_output = resident / "candidate-automatic.las"
+            automatic_pipeline = write_lof_pipeline(
+                resident / "candidate-automatic.json", large_input,
+                automatic_output)
+            automatic_environment = environment.copy()
+            automatic_environment[
+                "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
+            automatic = run([
+                str(args.pdg), "pipeline", str(automatic_pipeline),
+            ], automatic_environment)
+            assert_exact(automatic, reference, automatic_output,
+                         oracle_output)
+
             # Admission and atomic publication fail before data execution.
             # An existing output remains untouched and no per-process
             # temporary is left behind.
@@ -863,6 +876,7 @@ def main():
                     "memory_budget_bytes": schedule["memory_budget_bytes"],
                     "output_sha256": sha256(candidate_output),
                     "direct_output_sha256": sha256(direct_output),
+                    "automatic_output_sha256": sha256(automatic_output),
                 }
             }, sort_keys=True))
 
