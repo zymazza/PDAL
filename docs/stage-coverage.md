@@ -506,7 +506,11 @@ evidence in this order:
    gain. B0054 then partitions 0.175985 seconds of
    validation/placement/preflight and finds 0.173186 seconds in necessary
    CUDA device/profile and initial memory-budget startup, not redundant PDAL
-   validation; no prototype or coverage/selection change follows;
+   validation; no prototype or coverage/selection change follows. B0055 then
+   removes a measured redundant complete-coordinate kNN envelope scan, reducing
+   the exact automatic median from 0.91103 to 0.82147 seconds; functional and
+   GPU-native coverage and automatic selection remain unchanged while the
+   existing endpoint's performance qualification improves;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

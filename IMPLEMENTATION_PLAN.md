@@ -237,14 +237,27 @@ into the first device allocation, so no production prototype or performance
 claim follows. Compatibility, placement, selection, and all four coverage
 categories are unchanged.
 
-The single next smallest task is B0055: split the measured
-0.120758605-second planner-owned index-configuration interval into adaptive
-configuration and exact-envelope validation using additive stats-only host
-spans. If a repeated coordinate scan is material, prototype one exact
-single-pass/precomputed-extrema path and measure the complete automatic
-pipeline before retaining it. Preserve malformed/nonfinite fallback, forced
-grid/BVH behavior, and planner ownership; do not trust unverified LAS header
-bounds, widen the endpoint, or resume stage ports.
+B0055 is complete at `aca65d75e`. The exact 4M partition attributes
+0.051803244 seconds to adaptive kNN configuration and 0.072138563 seconds to a
+second full host-envelope scan. The kNN builders already derive and validate
+their returned grid/BVH envelope from every coordinate, so the resident and
+standalone outlier callers now treat that proof as authoritative; radius
+indexes retain their independent check. A clean final capture reduces index
+configuration from 0.123943417 to 0.051821472 seconds. Five clean alternating
+samples measure 0.821465859 seconds versus 17.895370391 seconds pinned PDAL,
+or 21.784679x, with exact output. This is a further 9.831083% complete-process
+reduction from B0052. Functional support, GPU-native coverage, and automatic
+selection are unchanged; the existing endpoint's performance qualification
+improves.
+
+The single next smallest task is B0056: remove the remaining repeated extrema
+scan inside the measured 0.051820422-second adaptive kNN configuration path.
+Prototype a builder that computes finite extrema once and constructs the
+uniform-grid envelope from that proven summary, while preserving the
+deterministic 8,192-point backend probe and forced grid/BVH semantics. Retain
+it only if the complete automatic pipeline improves materially and every
+builder still rejects malformed/nonfinite inputs exactly; do not use LAS
+header bounds, widen selection, or resume stage ports.
 
 ## Execution status — 2026-08-09
 

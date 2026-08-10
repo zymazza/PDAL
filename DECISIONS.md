@@ -5711,3 +5711,34 @@ their historical text.
   validation. A one-pass/precomputed-extrema prototype proceeds only if a
   repeated scan is measured material, without trusting unvalidated LAS header
   bounds or weakening generic/forced-backend fallback.
+
+## D0118 — Make complete-coordinate kNN configuration proof authoritative
+
+- Date: 2026-08-10
+- Status: accepted exact reusable optimization; functional support,
+  GPU-native coverage, and automatic selection are unchanged. The already
+  qualified NND endpoint's performance qualification improves.
+- Measured cause: B0055's pre-change exact stats capture splits a
+  0.123943417-second planner-owned index-configuration interval into
+  0.051803244 seconds selecting the adaptive config, 0.072138563 seconds
+  rescanning the complete host envelope, and 0.000001610 seconds timer/control
+  residual. Every kNN builder has already scanned every host coordinate for
+  finiteness and extrema before returning its grid or Morton-BVH config; the
+  second scan proves the same generated envelope again.
+- Decision: document the kNN selector's complete-coordinate proof and remove
+  the redundant post-selection scan from resident kNN construction and the
+  standalone statistical-outlier caller. Radius-index construction still
+  performs its independent envelope validation. No LAS-header bound is
+  trusted, the deterministic adaptive probe and forced grid/BVH switches are
+  unchanged, and malformed/nonfinite inputs still fail at configuration.
+- Result: clean commit `aca65d75e` reports 0.051821472 seconds final index
+  configuration with zero second-scan time. Five alternating exact automatic
+  samples measure 0.821465859 seconds candidate versus 17.895370391 seconds
+  pinned PDAL, or 21.784679x. This removes 9.831083% of B0052 candidate wall.
+  Complete output remains 144,000,375 bytes at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- Proof: grid/BVH/adaptive host-envelope tests, focused physical CUDA NND and
+  mixed resident differentials, the hash-pinned 16M direct process lane, and
+  Compute Sanitizer memcheck, initcheck, synccheck, and racecheck all pass.
+  B0056 may prototype one shared extrema pass inside the remaining measured
+  0.051820422-second configuration path; ports remain paused.

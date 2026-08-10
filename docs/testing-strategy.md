@@ -1326,12 +1326,22 @@ The exact 4M proof must retain its established output hash while recording the
 fresh partition. Device/profile discovery and initial memory-budget placement
 are process startup; their measured wall is not an optimization claim.
 
-B0055 may further partition planner-owned index configuration, but only in
-stats-enabled execution. Any prototype that reuses extrema or validation must
-retain forced-grid/BVH behavior, reject nonfinite/malformed coordinates at the
-same boundary, and compare the complete automatic artifact. LAS header bounds
-alone are not proof because the accepted reader envelope does not validate
-them against point records.
+B0055 partitions planner-owned index configuration only in stats-enabled
+execution. The nested configuration/validation spans must fit within and
+reconcile to the existing index-configuration interval. Core tests require
+the kNN grid, Morton BVH, and adaptive builders to return exact host envelopes
+in both two and three dimensions and to reject nonfinite coordinates. The
+direct process lane requires zero second-scan time for kNN while radius-index
+validation remains unchanged. Forced grid/BVH NND differentials, the 16M
+direct-resident process lane, and all four focused CUDA sanitizers must pass.
+The clean automatic qualification requires direct source and bounded repair,
+compares complete diagnostics and LAS bytes, and alternates five samples with
+pinned PDAL.
+
+B0056 may reuse a finite extrema summary within kNN configuration only if it
+preserves those builder contracts, the deterministic adaptive probe, and
+forced-backend semantics. LAS header bounds alone remain insufficient because
+the accepted reader envelope does not validate them against point records.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

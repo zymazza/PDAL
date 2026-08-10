@@ -496,12 +496,18 @@ partition contains only 0.002231646 seconds of plan/original validation and
 seconds for executor selection. This is necessary process-level CUDA startup,
 not removable validation work, so no prototype is retained.
 
-The single next task is B0055: split the measured 0.120758605-second
-planner-owned index-configuration interval into adaptive configuration and
-exact-envelope validation. Prototype one exact reusable single-pass/precomputed
-extrema path only if a repeated scan is material. Do not trust LAS header
-bounds, weaken malformed/nonfinite fallback, widen the envelope, or resume
-stage ports.
+B0055 is complete at `aca65d75e`. It finds 0.051803244 seconds in adaptive
+configuration and 0.072138563 seconds in a redundant second host-envelope
+scan. Treating the kNN builders' existing complete-coordinate proof as
+authoritative reduces final index configuration to 0.051821472 seconds. The
+clean exact automatic median is 0.821465859 seconds versus 17.895370391 seconds
+pinned PDAL (21.784679x), 9.831083% below B0052 candidate wall.
+
+The single next task is B0056: prototype one finite-extrema pass inside the
+remaining measured 0.051820422-second adaptive builder. Preserve its
+deterministic backend probe, forced grid/BVH behavior, malformed/nonfinite
+rejection, and exact output. Do not use LAS header bounds, widen the envelope,
+or resume stage ports.
 
 ## Rules that bite
 
@@ -658,8 +664,9 @@ the cheap direct-LAS hydration gate, and B0052's bounded production source
 reduces exact complete-process wall another 35.54%. B0053 resolves the device
 timeline and rejects launch-size tuning. B0054 finds that the remaining
 validation/placement/preflight aggregate is CUDA/process startup rather than
-removable validation. B0055 now partitions the measured planner-owned
-index-configuration scan before one bounded reusable prototype.
+removable validation. B0055 removes the measured redundant kNN envelope scan
+and improves the exact automatic endpoint another 9.83%. B0056 now tests one
+finite-extrema pass inside the remaining adaptive configuration scan.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

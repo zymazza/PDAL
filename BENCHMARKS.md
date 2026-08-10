@@ -3742,3 +3742,64 @@ because deferral would move rather than remove this process cost. B0055 next
 partitions the measured 0.120758605-second planner-owned index-configuration
 interval before one bounded reusable scan prototype. Stage ports remain
 paused.
+
+## B0055 — Authoritative kNN configuration envelope
+
+- Recorded: 2026-08-10.
+- Source state: clean production commit
+  `aca65d75e6bf551936ae1f1d513c2e93e026aa7a`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: AMD Ryzen 9 7900, RTX 4090/SM 89 with driver 610.43.03,
+  CUDA 13.3 Release exact build, and the 4,000,000-point ALS prefix at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Question: does planner-owned index configuration materially rescan an
+  already-proven coordinate envelope, and does removing only that duplicate
+  work improve the complete exact automatic pipeline?
+- Protocol: first add non-synchronizing call-wall spans around config
+  selection and post-selection envelope validation. After the split names a
+  duplicate complete-coordinate scan, make the kNN builders' existing proof
+  authoritative while leaving radius validation intact. Run one warmup plus
+  five alternating pinned-PDAL/candidate processes with automatic resident
+  output, direct source, and bounded device repair positively required.
+
+| Exact 4M index configuration | Before | After |
+| --- | ---: | ---: |
+| Config selection | 0.051803244 s | 0.051820422 s |
+| Second exact-envelope scan | 0.072138563 s | 0.000000000 s |
+| Total | 0.123943417 s | 0.051821472 s |
+
+The duplicate-scan removal saves 0.072121945 seconds, or 58.189% of the
+measured index-configuration interval. The final complete-process result is:
+
+| Exact automatic 4M pipeline | Median seconds | Relative to pinned PDAL |
+| --- | ---: | ---: |
+| Pinned PDAL | 17.895370391 | 1.000000x |
+| PDG B0055 | 0.821465859 | 21.784679x |
+
+Candidate samples are 0.863734260, 0.766545204, 0.821465859, 0.779918362,
+and 0.837948214 seconds. Pinned samples are 18.259245187, 17.790173780,
+17.837169742, 18.112423065, and 17.895370391 seconds. Compared with B0052's
+0.911029970-second candidate median, B0055 is 1.109030x faster and removes
+9.831083% of candidate wall. All status, stdout, stderr, and artifacts match;
+the output is 144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+
+Retained reports:
+
+- `build/benchmarks/b0055-knn-envelope-scan.json`, 15,935 bytes at SHA-256
+  `ee022b4f3f297d9e6b287e597d87fc408988c7329a6a117fa28dddb504026b6b`;
+- `build/benchmarks/b0055-knn-envelope-scan-before.json`, 11,273 bytes at
+  SHA-256
+  `22b3272e8ff6a794d6be8234b1ccb9935e4e5ae8584a6db72a2eafc41c79ccdf`;
+- `build/benchmarks/b0055-knn-envelope-scan-stats.json`, 11,267 bytes at
+  SHA-256
+  `8619b004f6cb5269de20e1f4084c7eb9f68c00d39a733526e0f1791da2fbc8d3`.
+
+Validation: Host Debug and CUDA Release builds/process tests pass. Core
+grid/BVH/adaptive builders prove exact two-/three-dimensional envelopes and
+nonfinite rejection; focused physical CUDA NND and resident differentials
+pass; the hash-pinned 16M direct process lane passes; and memcheck, initcheck,
+synccheck, and racecheck report zero issues. The optimization changes no
+public envelope or automatic-selection boundary. B0056 next tests one finite
+extrema pass inside the remaining 0.051820422-second adaptive configuration
+path; stage ports remain paused.
