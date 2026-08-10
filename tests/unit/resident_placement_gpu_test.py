@@ -756,6 +756,18 @@ def main():
             kinds = [event["kind"] for event in execution["events"]]
             assert "device_region_begin" in kinds, execution["events"]
             assert "device_region_end" in kinds, execution["events"]
+            exact_repair = execution["exact_host_repair"]
+            assert exact_repair["seconds"] >= 0.0, exact_repair
+            assert 0 <= exact_repair["ambiguous_rows"] <= point_count, (
+                exact_repair)
+            assert 0 <= exact_repair["incomplete_rows"] <= point_count, (
+                exact_repair)
+            assert 0 <= exact_repair["repaired_rows"] <= point_count, (
+                exact_repair)
+            assert exact_repair["repaired_rows"] >= exact_repair[
+                "ambiguous_rows"], exact_repair
+            assert exact_repair["repaired_rows"] >= exact_repair[
+                "incomplete_rows"], exact_repair
 
             reference = run([
                 str(args.oracle), "pipeline", str(oracle_pipeline),

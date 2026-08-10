@@ -465,18 +465,21 @@ D0099 pauses the former port-first queue. Work now follows complete-process
 evidence in this order:
 
 1. profile representative mixed pipelines; B0037 rejected the first
-   terrain-to-feature sharing hypothesis, and B0038 now measures the
-   already-positive resident LOF endpoint/attach budget;
-2. fuse resident reader/writer endpoints and remove measured host attach,
-   packing, and publication boundaries;
-3. fold lightweight point operations into surrounding resident producers and
+   terrain-to-feature sharing hypothesis, while B0038 finds exact host closure
+   repair—not the resident endpoint—as the largest measured LOF cost;
+2. prototype planner-owned selective device repair for measured
+   ambiguous/incomplete neighborhood closures, retaining exact host repair
+   unless complete-process evidence is positive;
+3. fuse resident reader/writer endpoints and remove measured host attach,
+   packing, and publication boundaries after larger repair cliffs;
+4. fold lightweight point operations into surrounding resident producers and
    consumers;
-4. extend planner-owned index, eigensystem, Grid, and output-column reuse only
+5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
-5. qualify ordinary-data placement for already-positive forced/resident lanes;
-6. retain negative standalone stages on host unless composition changes their
+6. qualify ordinary-data placement for already-positive forced/resident lanes;
+7. retain negative standalone stages on host unless composition changes their
    complete-pipeline result; and
-7. resume point, feature, terrain, clustering, geometry, raster, and I/O ports
+8. resume point, feature, terrain, clustering, geometry, raster, and I/O ports
    for required catalog coverage after the higher-value measured surfaces are
    exhausted.
 

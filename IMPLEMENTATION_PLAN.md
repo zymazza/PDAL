@@ -57,48 +57,60 @@ The measured priority order is:
    closes the first terrain-to-feature gate: an exact all-native
    `PMF -> HAG-NN(count=4) -> normal` prototype is only 0.846x pinned PDAL.
    Its 3.77-second masked HAG gather, not a product boundary, dominates the
-   4.69-second candidate. Cross-kind Grid/2D/3D reuse is therefore deferred;
-   the next profile targets an already-positive resident lane whose endpoint
-   and attach costs are known to matter.
-2. **Fuse resident endpoints and remove host attach/I/O boundaries.** B0017's
-   exact 21.97M shared-index lanes already reach 3.962x and 8.459x after the kNN
-   tail fix; their remaining wall is reader/writer, index-build, and host-attach
-   work. B0005 likewise profiles positioned output and first pinned allocation,
-   not the point VM, as the remaining direct-path limit.
-3. **Extend reusable point-operation fusion around resident producers and
+   4.69-second candidate. B0038 then measures an already-positive resident
+   `LOF -> assign` lane and attributes 2.340 seconds of a 4.410-second
+   instrumented run to exact host closure repair. Cross-kind Grid/2D/3D reuse
+   and endpoint-first work are therefore deferred behind their actual
+   limiters.
+2. **Remove data-dependent exact-repair cliffs while retaining planner-owned
+   indexes.** On the 4M B0038 fixture, 12,716 ambiguous rows plus one
+   incomplete row expand to a 40,982-row exact closure. The resulting full
+   host KD3 build, ordered recomputation, and full-column device refresh consume
+   2.340 seconds, versus about 0.145 seconds for all profiled device kernels.
+   Prototype selective device repair cheaply and retain host repair unless the
+   device proof remains exact and materially lowers complete-process wall.
+3. **Fuse resident endpoints and remove host attach/I/O boundaries after the
+   dominant repair cost.** B0038 measures upload packing, spill wait, and spill
+   publication at 0.232 seconds total; an I/O-only pinned-PDAL control takes
+   about 1.10 seconds. Those costs are real secondary surfaces, not the first
+   optimization while exact repair alone consumes 2.340 seconds. B0005 still
+   profiles positioned output and first pinned allocation, not the point VM,
+   as the remaining direct-path limit.
+4. **Extend reusable point-operation fusion around resident producers and
    consumers.** B0014 lifts the same expression class from 1.448x to 18.038x
    by reaching the fused endpoint. Prefer one exact pass for adjacent
    assignment, ferry, predicate, packing, projection, and publication work over
    one launch or one round trip per stage.
-4. **Reuse planner-owned products only where the mixed profile proves value.**
+5. **Reuse planner-owned products only where the mixed profile proves value.**
    The shared neighborhood index/eigensystem is already the strongest measured
    family. **Hypothesis:** eliminating unnecessary 2D-to-3D rebuilds or
    Grid-to-index materialization may help more pipelines; exact dimension,
    source-generation, and invalidation semantics decide whether it is legal.
-5. **Calibrate and enable existing positive lanes before adding similar
+6. **Calibrate and enable existing positive lanes before adding similar
    kernels.** Ordinary-data ladders and option-free selection proofs take
    precedence for resident neighborhood/HAG candidates that already beat
    pinned PDAL under force, while data-dependent or unsupported rows remain
    host-owned.
-6. **Keep GPU-negative terrain and global stages host-selected unless
+7. **Keep GPU-negative terrain and global stages host-selected unless
    composition changes the complete pipeline.** SMRF, PMF, CSF, ELM, duplicate
    labeling, and several global maps/partitions have negative complete-process
    diagnostics. Their dirty snapshots are not D0099 performance
    qualifications. PMF's final adjacent-pair diagnostic is only 1.039838x;
    further semantic reuse is a hypothesis, not the next assumed optimization.
-7. **Resume new catalog ports for required coverage after the higher-value
+8. **Resume new catalog ports for required coverage after the higher-value
    pipeline surfaces above are measured or exhausted.** Exact-but-slower native
    implementations may remain force-only and must not be presented as a
    speedup or automatically selected.
 
-The single next smallest task is the profile-only B0038 gate: use the bounded
-4M prefix of the hash-pinned ALS fixture to decompose exact resident
-`LOF(minpts=10) -> assign -> LAS` into reader/writer, PointView attach,
-packing/publication, transfer, index-build, and query walls. **Hypothesis:** a
-reusable resident LAS endpoint can remove a material part of the already
-positive B0017 lane. Prototype that endpoint only if the measured non-kernel
-budget is large enough; B0038 itself changes no selector and admits no speed
-claim.
+The single next smallest task is B0039, a cheap selective-repair viability
+prototype for exact resident LOF. Reuse planner-owned spatial-index data and
+submit only the B0038 ambiguous/incomplete closure to a bounded device repair;
+do not build a private index or replace the pinned host repair until ordered
+kth-neighbor and tie semantics are proven. Compare its build, repair, refresh,
+and complete-process wall against B0038's 2.340-second repair and 4.410-second
+instrumented candidate. Stop and record a deferral if the prototype is not
+materially better. B0039 changes no automatic selector and starts no new stage
+port.
 
 ## Execution status — 2026-08-09
 

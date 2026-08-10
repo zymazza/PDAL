@@ -2700,3 +2700,88 @@ the candidate's loss. Grid-to-HAG or HAG-to-normal product work is deferred:
 the PMF raster, ground-masked 2D index, and normal all-point 3D index are not
 interchangeable or reusable. B0037 admits no performance qualification,
 automatic selector, ordinary-data speedup, or stage-coverage claim (D0100).
+
+## B0038 — Resident LOF endpoint and exact-repair viability gate
+
+- Recorded: 2026-08-10 17:12:18 UTC.
+- Source state: clean branch `p3-skewness-resident` at
+  `dcdffcea770998a3d8457b8990735eddd89757bd`; pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. The later phase-timer run is
+  explicitly a dirty instrumentation diagnostic and is not a timing sample in
+  the clean comparison.
+- Machine/build: AMD Ryzen 9 7900, 24 logical/allowed CPUs, 64 GB RAM,
+  NVMe/ext4, Linux 7.1.3, `powersave` governor; NVIDIA GeForce RTX 4090
+  (24,564 MiB), driver 610.43.03, CUDA 13.3.73, SM 89; Release GCC/nvcc,
+  `-O3 -DNDEBUG`, exact mode.
+- Input: the bounded 4,000,000-point ALS LAS 1.4 point-format-7 prefix at
+  `build/bench-data/download-3101-prefix-4m.las`, 144,000,375 bytes, SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Pipeline: LAS reader -> `filters.lof,minpts=10` -> conditional assign -> LAS
+  writer. The maintained `bench/pipelines/resident-lof.json` template SHA-256
+  is `8d5872491fe93c1a9522f1cd350bd9421c78bda54b111d2a6339272885a51704`;
+  the materialized pipeline SHA-256 is
+  `34d6d794430e519d62c26aa82482e957a4bee2e41cf04f1a3c4222ac7f3ee044`.
+- Protocol: cheap viability prototype only—zero warmups and one measured
+  sample per executable, oracle then candidate, warm page cache, frozen epoch
+  1700000000. Candidate mode is `resident` and requires
+  `planner_resident_shared_index`. This is not a certified timing lane.
+
+```sh
+python3 scripts/pdg/benchmark_translate.py \
+  --oracle build/pdal-upstream-tests/bin/pdal \
+  --candidate build/pdg-cuda-release/bin/pdg \
+  --input build/bench-data/download-3101-prefix-4m.las \
+  --pipeline bench/pipelines/resident-lof.json \
+  --input-label download-3101-prefix-4m \
+  --work-dir build/benchmarks/b0038-lof-endpoint-probe-work \
+  --report build/benchmarks/b0038-lof-endpoint-probe.json \
+  --candidate-mode resident \
+  --require-resident-executor planner_resident_shared_index \
+  --runs 1 --warmups 0 \
+  --frozen-time-library \
+    build/pdg-cuda-release/lib/libpdg_frozen_time.so \
+  --freeze-epoch 1700000000
+```
+
+| Executable | Wall | M points/s |
+| --- | ---: | ---: |
+| Pinned PDAL | 36.566725005 s | 0.109389 |
+| Planner-resident PDG | 4.437390012 s | 0.901431 |
+
+The diagnostic ratio is **8.240593x**. Both processes produce an identical
+144,000,375-byte artifact with SHA-256
+`e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3a`;
+the output-manifest SHA-256 is
+`4d7a4d357a1d94f6e5e61038fc1eb1e5b763f1696983e6da45aecb5dd5890701`.
+The raw report SHA-256 is
+`511c9227d4b496efb767d075ac044f6ff3072785a28bfe597129f44b37e90d1d`.
+
+The resident execution selects one region and builds one planner-owned index.
+Its boundary upload is 96,000,000 bytes and spill is 100,000,000 bytes;
+internal traffic totals 292,000,000 H2D bytes across ten calls and 112,000,000
+D2H bytes across seven calls. Upload packing takes 0.1369 seconds, spill wait
+0.0093 seconds, and spill publication 0.0861 seconds. A separate equivalent
+pinned-PDAL LAS reader/writer-only control takes about 1.10 seconds.
+
+Nsight Compute records 22 launches and about 145 milliseconds of device-kernel
+time. `knnGatherKernel` takes 141.37 milliseconds; LOF reachability and factor
+take 1.60 and 1.49 milliseconds. The report is
+`build/profiles/b0038-resident-lof-4m.ncu-rep`, SHA-256
+`1b124cfd35ae5345a28ed157bf721bb42bdbbddf5d3cdc03db7de6b98e7eab5d`.
+
+The remaining wall is exact compatibility repair. A later timer-only build
+produces the same frozen output hash in 4.410 seconds and attributes
+2.339810726 seconds to the full host KD3 build, fixed-order repair, and device
+refresh. It sees 12,716 ambiguous rows, one incomplete row, and a 40,982-row
+repair closure. The diagnostic stats SHA-256 is
+`1b8659142c1dcadbf46caa3b8d41037db6b045ad8bee72158ee5d592be80bff8`.
+Shell-budget probes remain exact but take 4.391, 4.413, 4.639, 5.279, and
+5.294 seconds for 16, 32, 64, 128, and 256 shells; a forced full Morton-BVH
+query takes 7.331 seconds. Enlarging the primary query therefore adds work
+without removing the fixed host repair cliff.
+
+Classification: exact, GPU-native resident diagnostic with an exact host
+finale; the clean one-shot confirms the positive lane but is not a new
+performance qualification or speed claim. The measured first target is
+selective planner-owned device repair, not endpoint fusion. B0038 changes no
+calibration or automatic selector (D0101).

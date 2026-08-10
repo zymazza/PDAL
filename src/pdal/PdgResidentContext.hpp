@@ -40,6 +40,13 @@ struct ResidentPhaseSeconds
     // Publishing written columns, survivor appends, and attach result
     // columns into the PointView.
     double spillPublish = 0.0;
+    // Exact compatibility repair after a bounded device proof declines rows.
+    // This includes any compatibility-index build, ordered host recomputation,
+    // and refresh of repaired columns back to a retained device product.
+    double exactHostRepair = 0.0;
+    std::size_t ambiguousRepairRows = 0U;
+    std::size_t incompleteRepairRows = 0U;
+    std::size_t repairedRows = 0U;
 };
 
 // Planner-scoped execution state shared by private resident boundary filters

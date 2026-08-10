@@ -3173,6 +3173,14 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
                 "required resident neighborhood tie repair did not occur");
         if (repairRows != 0U)
         {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto repairStarted = std::chrono::steady_clock::now();
+            if (phases)
+            {
+                phases->ambiguousRepairRows += ambiguousRows;
+                phases->incompleteRepairRows += incompleteRows;
+                phases->repairedRows += repairRows;
+            }
             double* hostDensities = resident->host->data<double>(reachability);
             double* hostFactors = resident->host->data<double>(outlierFactor);
             double* hostKDistances = resident->host->data<double>(nnDistance);
@@ -3247,6 +3255,8 @@ bool tryCudaLofColumns(PointView& view, std::uint32_t neighbors,
                                 resident->pointCount * sizeof(double));
             }
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            accumulatePhaseSeconds(phases ? &phases->exactHostRepair : nullptr,
+                                   repairStarted);
         }
         publishOutputColumns(*resident, view, LofColumns);
         closeRegion();

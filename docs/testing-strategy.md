@@ -1354,6 +1354,13 @@ aggregate `host_boundary_phase_seconds` (upload_pack, spill_wait,
 spill_publish); these are diagnostic observability, never compared against
 oracle output, and they are how the B0012 mixed-class deficit was attributed
 to host packing before B0013 re-measured the same byte-identical lanes.
+Resident stats also report `exact_host_repair` with elapsed seconds and
+ambiguous, incomplete, and repaired row counts. This measures compatibility
+repair after a bounded device proof declines rows; it is diagnostic only and
+does not weaken the full-output oracle comparison. Host execution reports the
+field as null. The resident LOF process gate bounds every count by the input
+point count and requires the repair closure to contain its ambiguous and
+incomplete seeds.
 
 ## Bounded grid-stage qualification
 

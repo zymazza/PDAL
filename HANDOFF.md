@@ -304,25 +304,24 @@ entry.
 
 ## Active next task
 
-B0037 is complete as a negative diagnostic, not a speed claim. The corrected
-1,003,520-point all-native `PMF -> HAG-NN(count=4) -> normal -> LAS` prototype
-is byte-exact but only 0.846x pinned PDAL. Nsight Compute attributes 3.77
-seconds of the 4.69-second candidate to the masked HAG Morton-BVH gather;
-normal's gather is 72.5 milliseconds. The semantic product boundaries are not
-the limiter, so cross-kind Grid/2D/3D sharing is deferred.
+B0037 and B0038 are complete as diagnostic gates, not speed claims. B0037
+rejects cross-kind terrain/feature product work because a 3.77-second sparse
+masked HAG traversal dominates its 0.846x candidate. B0038's byte-exact 4M
+`LOF(minpts=10) -> assign -> LAS` one-shot reaches 8.241x pinned PDAL, but its
+instrumented candidate spends 2.340 of 4.410 seconds building the compatibility
+host KD3 tree, recomputing a 40,982-row exact closure from 12,716 ambiguous and
+one incomplete row, and refreshing the retained device columns. Upload pack,
+spill wait, and publication total 0.232 seconds; all profiled device kernels
+total about 0.145 seconds. The endpoint hypothesis is therefore secondary.
 
-The single next task is the profile-only B0038 endpoint gate:
-
-1. use the bounded 4M ALS prefix and the maintained resident
-   `LOF(minpts=10) -> assign -> LAS` pipeline;
-2. measure pinned PDAL and current planner-resident execution;
-3. separate reader/writer, PointView attach, pack/publish, transfer,
-   index-build, and query walls; and
-4. prototype a reusable resident LAS endpoint only if that non-kernel budget
-   is material.
-
-B0038 changes no selector and is not a certified performance lane. Do not
-start another stage port while this higher-value endpoint hypothesis is open.
+The single next task is B0039: cheaply prototype selective exact LOF repair on
+device using planner-owned spatial-index data. Submit only the repair closure,
+preserve ordered kth-neighbor and tie semantics, and compare the combined
+index/repair/refresh and complete-process walls against B0038. Do not build a
+private index, change automatic selection, run a calibration ladder, or begin
+another stage port. If exact selective repair cannot materially beat the
+2.340-second host path, record the deferral and move to the next measured
+surface.
 
 ## Rules that bite
 

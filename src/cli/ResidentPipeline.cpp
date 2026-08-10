@@ -739,6 +739,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
               {"memory_budget_bytes", runtime.request.deviceMemoryBudgetBytes},
               {"memory_limited", schedule.memoryLimited},
               {"serial_dependency", schedule.serialDependency}}},
+            {"exact_host_repair", Json(nullptr)},
             {"observed_crossings", Json::array()},
             {"events", std::move(events)},
             {"totals", std::move(totals)}};
@@ -821,6 +822,15 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                         {"spill_wait", residentPhases->spillWait},
                         {"spill_publish", residentPhases->spillPublish}}
                  : Json(nullptr)},
+            {"exact_host_repair",
+             residentPhases
+                 ? Json{{"seconds", residentPhases->exactHostRepair},
+                        {"ambiguous_rows",
+                         residentPhases->ambiguousRepairRows},
+                        {"incomplete_rows",
+                         residentPhases->incompleteRepairRows},
+                        {"repaired_rows", residentPhases->repairedRows}}
+                 : Json(nullptr)},
             {"index_builds",
              {{"predicted", selectedIndexBuildCount(plan, runtime.estimate)},
               {"observed", actual
@@ -868,6 +878,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
               {"reason", rewrite.preflightReason}}},
             {"selected_regions", rewrite.selectedRegions},
             {"selected_stage_ids", rewrite.selectedStageIds},
+            {"exact_host_repair", Json(nullptr)},
             {"observed_crossings", std::move(observedCrossings)},
             {"events", std::move(events)},
             {"totals", std::move(totals)}};

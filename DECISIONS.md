@@ -4968,3 +4968,45 @@ their historical text.
   intended: correct the envelope, prove exactness cheaply, name the limiter,
   and defer an attractive but unsupported residency idea before spending a
   certification ladder.
+
+## D0101 — Target LOF exact-repair cliffs before resident endpoint fusion
+
+- Date: 2026-08-10
+- Status: accepted; closes the B0038 endpoint gate without changing exact
+  execution, placement, or automatic selection.
+- Context: D0100 chose the existing positive resident
+  `LOF(minpts=10) -> assign -> LAS` lane to test whether reader/writer or
+  PointView boundaries should be fused next. The maintained 4M ALS prefix is
+  large enough to exercise the shared neighborhood index and ordinary exact
+  tie/incomplete repair while keeping this a cheap one-shot viability gate.
+- Evidence: on the clean `dcdffcea7` checkpoint, pinned PDAL took
+  36.566725005 seconds and planner-resident PDG took 4.437390012 seconds. The
+  complete 144,000,375-byte outputs are identical with SHA-256
+  `e68b4dded6f5571d8eb45afad9fa5698b4a034d56f7083d39b3ab8002fa80a3`.
+  This single-sample 8.240593x result reconfirms viability but is not a
+  performance qualification.
+- Profile: Nsight Compute records 22 launches and about 145 milliseconds of
+  total device-kernel time. The kNN gather takes 141.37 milliseconds; the two
+  LOF kernels take 1.60 and 1.49 milliseconds. Resident upload packing, spill
+  wait, and spill publication measure 0.1369, 0.0093, and 0.0861 seconds, while
+  a pinned-PDAL LAS read/write-only control takes about 1.10 seconds. Those
+  endpoint costs are material but do not explain the candidate wall.
+- Attribution: a diagnostic-only instrumentation snapshot preserves the
+  frozen output hash and measures exact host repair at 2.339810726 seconds of
+  a 4.410-second run. Twelve thousand seven hundred sixteen ambiguous rows and
+  one incomplete row expand to a 40,982-row compatibility closure. The path
+  builds the full host KD3 tree, performs fixed-order upstream recomputation,
+  and refreshes all three 4M LOF columns on device. Shell-budget sweeps from 16
+  through 256 do not remove that fixed host build; the 16-shell run is fastest,
+  while a forced full Morton-BVH query is worse at 7.331 seconds.
+- Decision: do not build a resident LAS endpoint first. B0039 will cheaply
+  test selective exact device repair using planner-owned index data and only
+  the declined closure. It must preserve ordered kth-neighbor, tie, and
+  incomplete semantics, and it may not introduce a private index. The existing
+  host repair remains authoritative unless the prototype materially lowers
+  both the 2.340-second repair and complete-process wall.
+- Consequences: the new `exact_host_repair` stats object reports diagnostic
+  seconds plus ambiguous, incomplete, and repaired row counts for resident
+  execution; host execution reports null. B0038 adds no new speed claim,
+  calibration, performance qualification, or automatic selector. New stage
+  ports remain paused.
