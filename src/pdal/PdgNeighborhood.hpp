@@ -7,8 +7,10 @@
 
 #include <pdal/PointView.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include <pdal/KDIndex.hpp>
@@ -95,6 +97,29 @@ public:
     [[nodiscard]] static std::shared_ptr<void> get(const PointView& view);
     static void set(PointView& view, std::shared_ptr<void> product);
     static void clear(PointView& view);
+};
+
+// Bounded CLI-owned source scope for the exact direct-LAS resident endpoint.
+// The mapped bytes outlive the scope; neighborhood construction consumes them
+// only on the calling thread and retains ordinary owned host/device columns.
+class CudaNeighborhoodLasSourceScope
+{
+public:
+    explicit CudaNeighborhoodLasSourceScope(
+        std::span<const std::byte> mappedLasBytes);
+    ~CudaNeighborhoodLasSourceScope();
+
+    CudaNeighborhoodLasSourceScope(
+        const CudaNeighborhoodLasSourceScope&) = delete;
+    CudaNeighborhoodLasSourceScope& operator=(
+        const CudaNeighborhoodLasSourceScope&) = delete;
+
+    [[nodiscard]] bool used() const noexcept;
+
+private:
+    std::span<const std::byte> m_previous;
+    bool* m_previousUsed = nullptr;
+    bool m_used = false;
 };
 
 // Reproduces pdal::math::computeCovariance and the fixed-size

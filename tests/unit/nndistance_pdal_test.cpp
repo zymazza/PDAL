@@ -1,7 +1,9 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Hybrid.hpp>
 #include <pdg/Plan.hpp>
+#include <pdg/io/Las.hpp>
 
+#include "src/pdal/PdgNeighborhood.hpp"
 #include "src/pdal/PdgResidentContext.hpp"
 
 #include <io/BufferReader.hpp>
@@ -18,6 +20,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <optional>
 #include <stdexcept>
@@ -119,12 +123,14 @@ struct ResidentNnDistanceOutcome
     std::vector<double> values;
     pdal::pdg_detail::ResidentPhaseSeconds phases;
     pdal::pdg_detail::ResidentManagerPhaseSeconds manager;
+    bool directLasSourceUsed = false;
 };
 
 ResidentNnDistanceOutcome
 runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
                       std::size_t k = 3U,
-                      const std::string& mode = "kth")
+                      const std::string& mode = "kth",
+                      std::span<const std::byte> directLasSource = {})
 {
     pdg::DimensionRegistry dimensions;
     const std::string pipeline =
@@ -187,6 +193,10 @@ runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
     filter->setOptions(options);
     filter->setInput(reader);
     filter->prepare(table);
+    std::optional<pdal::pdg_detail::CudaNeighborhoodLasSourceScope>
+        sourceScope;
+    if (!directLasSource.empty())
+        sourceScope.emplace(directLasSource);
     static_cast<void>(filter->execute(table));
     context.enterBoundary(
         *view, spill, pdal::pdg_detail::ResidentBoundaryDirection::Spill,
@@ -194,6 +204,7 @@ runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
         plan.summary().residencyBoundaries.at(spill).requiresFullPointRecord);
 
     ResidentNnDistanceOutcome outcome;
+    outcome.directLasSourceUsed = sourceScope && sourceScope->used();
     outcome.phases = context.phaseSeconds();
     if (enableStats)
         outcome.manager =
@@ -203,6 +214,42 @@ runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
         outcome.values.push_back(
             view->getFieldAs<double>(Id::NNDistance, point));
     return outcome;
+}
+
+TEST(PdgNnDistanceFilter, DirectLasSourceHydratesPlannerNeighborhood)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    const std::filesystem::path path =
+        std::filesystem::path(PDG_TEST_DATA_DIR) / "las/simple.las";
+    std::ifstream input(path, std::ios::binary);
+    ASSERT_TRUE(input);
+    const std::vector<char> characters((std::istreambuf_iterator<char>(input)),
+                                       std::istreambuf_iterator<char>());
+    std::vector<std::byte> bytes(characters.size());
+    std::transform(characters.begin(), characters.end(), bytes.begin(),
+                   [](char value)
+                   { return static_cast<std::byte>(value); });
+    const pdg::las::FileView file(bytes);
+    const pdg::CoordinateEncoding encoding =
+        file.header().coordinateEncoding();
+    std::vector<Point> sourcePoints(
+        static_cast<std::size_t>(file.header().pointCount));
+    for (std::size_t point = 0; point < sourcePoints.size(); ++point)
+        for (std::size_t axis = 0; axis < 3U; ++axis)
+            sourcePoints[point][axis] = encoding.decode(
+                axis, file.rawCoordinate(point, axis));
+    const std::vector<double> expected =
+        runNnDistanceOracle(sourcePoints, 3U);
+    std::vector<Point> deliberatelyWrong(sourcePoints.size(),
+                                         Point{0.0, 0.0, 0.0});
+    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", "1");
+    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", nullptr);
+    const ResidentNnDistanceOutcome observed = runResidentNnDistance(
+        deliberatelyWrong, true, 3U, "kth", bytes);
+    EXPECT_TRUE(observed.directLasSourceUsed);
+    EXPECT_EQ(observed.values, expected);
 }
 } // unnamed namespace
 

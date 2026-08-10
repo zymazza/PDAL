@@ -426,6 +426,28 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
         nndistance_required.stderr), nndistance_required.stderr
     assert not nndistance_required_output.exists()
 
+    direct_source_required_output = (
+        experimental_dir / "required-direct-source.las")
+    direct_source_required_environment = os.environ.copy()
+    direct_source_required_environment[
+        "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+    direct_source_required_environment[
+        "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+    direct_source_required = subprocess.run(
+        [str(PDG), "pipeline",
+         str(nndistance_pipeline(
+             experimental_dir / "required-direct-source.json",
+             direct_source_required_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=direct_source_required_environment,
+    )
+    assert direct_source_required.returncode == 124, direct_source_required
+    assert "required direct LAS resident source path was not used" in (
+        direct_source_required.stderr), direct_source_required.stderr
+    assert not direct_source_required_output.exists()
+
     average_output = experimental_dir / "nndistance-average.las"
     average_oracle = oracle_dir / "nndistance-average.las"
     average = subprocess.run(

@@ -11,6 +11,11 @@
 #include <pdg/PointBatch.hpp>
 #include <pdg/Scheduler.hpp>
 #include <pdg/index/SpatialTile.hpp>
+#include <pdg/io/Las.hpp>
+#include <pdg/io/LasTranslate.hpp>
+#if PDG_HAS_CUDA
+#include <pdg/io/LasCuda.hpp>
+#endif
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/SVD>
@@ -191,6 +196,9 @@ namespace
 constexpr pdg::DimensionId X(pdg::StandardDimension::X);
 constexpr pdg::DimensionId Y(pdg::StandardDimension::Y);
 constexpr pdg::DimensionId Z(pdg::StandardDimension::Z);
+
+thread_local std::span<const std::byte> ActiveLasSource;
+thread_local bool* ActiveLasSourceUsed = nullptr;
 
 class NeighborhoodProofFailure final : public std::runtime_error
 {
@@ -476,6 +484,28 @@ double automaticTileEdge(const pdg::PointBatch& batch, double radius,
 }
 } // unnamed namespace
 
+CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
+    std::span<const std::byte> mappedLasBytes)
+    : m_previous(ActiveLasSource), m_previousUsed(ActiveLasSourceUsed)
+{
+    if (mappedLasBytes.empty())
+        throw std::invalid_argument(
+            "direct resident LAS source requires mapped input bytes");
+    ActiveLasSource = mappedLasBytes;
+    ActiveLasSourceUsed = &m_used;
+}
+
+CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
+{
+    ActiveLasSource = m_previous;
+    ActiveLasSourceUsed = m_previousUsed;
+}
+
+bool CudaNeighborhoodLasSourceScope::used() const noexcept
+{
+    return m_used;
+}
+
 std::shared_ptr<void> ResidentPointViewAccess::get(const PointView& view)
 {
     return view.m_pdgResidentProduct;
@@ -756,6 +786,82 @@ struct ResidentNeighborhood
         eigenSystems;
 };
 
+bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
+                                       const PointView& view)
+{
+    if (ActiveLasSource.empty())
+        return false;
+    const pdg::las::FileView input(ActiveLasSource);
+    if (!pdg::las::supportsDefaultTranslation(input) ||
+        input.header().pointCount != view.size())
+        throw NeighborhoodProofFailure(
+            "direct resident LAS source differs from the accepted view");
+
+    const pdg::las::Header& header = input.header();
+    if (header.pointCount >
+        std::numeric_limits<std::size_t>::max() / header.pointRecordLength)
+        throw std::overflow_error(
+            "direct resident LAS record extent overflows size_t");
+    const std::size_t recordBytes =
+        static_cast<std::size_t>(header.pointCount) *
+        header.pointRecordLength;
+    const std::span<const std::byte> mapped = input.bytes();
+    if (header.pointDataOffset > mapped.size() ||
+        recordBytes > mapped.size() - header.pointDataOffset)
+        throw pdg::las::Error(
+            "direct resident LAS point records exceed the mapped input");
+
+    for (pdg::DimensionId dimension : {X, Y, Z})
+    {
+        resident.host->materialize(dimension, pdg::DimensionType::Double);
+        resident.device->materialize(dimension, pdg::DimensionType::Double);
+    }
+    const std::size_t rawBytes =
+        resident.pointCount * sizeof(std::int32_t);
+    std::unique_ptr<pdg::Allocation> deviceRecords =
+        resident.deviceMemory->allocate(recordBytes, alignof(std::max_align_t));
+    std::unique_ptr<pdg::Allocation> rawX =
+        resident.deviceMemory->allocate(rawBytes, alignof(std::int32_t));
+    std::unique_ptr<pdg::Allocation> rawY =
+        resident.deviceMemory->allocate(rawBytes, alignof(std::int32_t));
+    std::unique_ptr<pdg::Allocation> rawZ =
+        resident.deviceMemory->allocate(rawBytes, alignof(std::int32_t));
+    const cudaStream_t stream = static_cast<cudaStream_t>(
+        resident.device->nativeStreamHandle());
+    const std::byte* records = mapped.data() + header.pointDataOffset;
+    PDG_CUDA_CHECK(cudaMemcpyAsync(deviceRecords->data(), records, recordBytes,
+                                   cudaMemcpyHostToDevice, stream));
+    observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident.region,
+                    recordBytes);
+    pdg::las::decodeCoordinatesAsync(
+        deviceRecords->data(), header.pointRecordLength, resident.pointCount,
+        static_cast<std::int32_t*>(rawX->data()),
+        static_cast<std::int32_t*>(rawY->data()),
+        static_cast<std::int32_t*>(rawZ->data()), stream);
+    pdg::las::expandCoordinatesAsync(
+        static_cast<const std::int32_t*>(rawX->data()),
+        static_cast<const std::int32_t*>(rawY->data()),
+        static_cast<const std::int32_t*>(rawZ->data()), resident.pointCount,
+        header.coordinateEncoding(), resident.device->data<double>(X),
+        resident.device->data<double>(Y), resident.device->data<double>(Z),
+        stream);
+    for (pdg::DimensionId dimension : {X, Y, Z})
+    {
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            resident.host->rawData(dimension),
+            resident.device->rawData(dimension),
+            resident.pointCount * sizeof(double), cudaMemcpyDeviceToHost,
+            stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                        resident.region,
+                        resident.pointCount * sizeof(double));
+    }
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (ActiveLasSourceUsed)
+        *ActiveLasSourceUsed = true;
+    return true;
+}
+
 thread_local std::optional<std::uint64_t> RequiredBridgeRebuildRegion;
 
 std::optional<std::uint32_t> requiredEigenSystemReuseNeighbors()
@@ -899,7 +1005,13 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     }
     resident->pointCount = static_cast<std::size_t>(view.size());
     resident->pinnedMemory = pdg::makeCudaPinnedMemoryResource();
-    if (resident->indexRequired)
+    const bool directLasSource = !ActiveLasSource.empty();
+    if (directLasSource &&
+        (!resident->indexRequired || resident->radiusIndex ||
+         resident->spatialDimensions != 3U))
+        throw NeighborhoodProofFailure(
+            "direct resident LAS source reached an incompatible region");
+    if (resident->indexRequired && !directLasSource)
         resident->host = std::make_unique<pdg::PointBatch>(
             gather(view, resident->dimensions, *resident->pinnedMemory));
     else
@@ -917,6 +1029,8 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     resident->device->setSize(resident->host->size());
     if (!resident->indexRequired)
         return resident;
+    const bool deviceCoordinatesReady =
+        directLasSource && hydrateResidentCoordinatesFromLas(*resident, view);
 
     pdg::UniformGridConfig config;
     {
@@ -942,15 +1056,19 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
                                           pdg::DimensionType::Double);
         const cudaStream_t stream = static_cast<cudaStream_t>(
             resident->device->nativeStreamHandle());
-        for (pdg::DimensionId dimension : {X, Y, Z})
+        if (!deviceCoordinatesReady)
         {
-            PDG_CUDA_CHECK(
-                cudaMemcpyAsync(resident->device->rawData(dimension),
-                                resident->host->rawData(dimension),
-                                resident->host->size() * sizeof(double),
-                                cudaMemcpyHostToDevice, stream));
-            observeTransfer(pdg::ExecutionEventKind::HostToDevice, region.id,
-                            resident->host->size() * sizeof(double));
+            for (pdg::DimensionId dimension : {X, Y, Z})
+            {
+                PDG_CUDA_CHECK(
+                    cudaMemcpyAsync(resident->device->rawData(dimension),
+                                    resident->host->rawData(dimension),
+                                    resident->host->size() * sizeof(double),
+                                    cudaMemcpyHostToDevice, stream));
+                observeTransfer(pdg::ExecutionEventKind::HostToDevice,
+                                region.id,
+                                resident->host->size() * sizeof(double));
+            }
         }
 
         resident->index =

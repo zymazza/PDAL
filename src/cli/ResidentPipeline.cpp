@@ -1,14 +1,19 @@
 #include "ResidentPipeline.hpp"
 
 #include "../pdal/PdgResidentContext.hpp"
+#include "../pdal/PdgNeighborhood.hpp"
 #include "DirectResidentLas.hpp"
+#include "MappedFile.hpp"
 
 #include <pdg/ExecutionStats.hpp>
+#include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/ResidentPipeline.hpp>
 #include <pdg/RuntimePlacement.hpp>
 #include <pdg/Scheduler.hpp>
+#include <pdg/io/Las.hpp>
+#include <pdg/io/LasTranslate.hpp>
 
 #include <pdal/Log.hpp>
 #include <pdal/PDALUtils.hpp>
@@ -63,6 +68,121 @@ struct ResidentCommandPhaseSeconds
     double otherControl = 0.0;
 };
 
+class DirectResidentPointTable final : public pdal::BasePointTable
+{
+public:
+    explicit DirectResidentPointTable(const pdg::las::FileView& input)
+        : pdal::BasePointTable(m_layout), m_input(input),
+          m_encoding(input.header().coordinateEncoding()),
+          m_userData(static_cast<std::size_t>(input.header().pointCount)),
+          m_nnDistance(static_cast<std::size_t>(input.header().pointCount))
+    {
+        const pdg::las::Header& header = input.header();
+        const std::span<const std::byte> bytes = input.bytes();
+        const std::size_t count = m_userData.size();
+        if (count >
+            std::numeric_limits<std::size_t>::max() /
+                header.pointRecordLength)
+            throw std::overflow_error(
+                "direct resident LAS record extent overflows size_t");
+        const std::size_t recordsBytes = count * header.pointRecordLength;
+        if (header.pointDataOffset > bytes.size() ||
+            recordsBytes > bytes.size() - header.pointDataOffset ||
+            header.pointRecordLength <= 17U)
+            throw pdg::las::Error(
+                "direct resident LAS UserData lies outside the input");
+        const std::byte* records = bytes.data() + header.pointDataOffset;
+        for (std::size_t point = 0; point < count; ++point)
+            m_userData[point] = static_cast<std::uint8_t>(
+                records[point * header.pointRecordLength + 17U]);
+    }
+
+    bool supportsView() const override
+    {
+        return true;
+    }
+
+private:
+    pdal::PointId addPoint() override
+    {
+        if (m_pointCount >= m_userData.size())
+            throw pdal::pdal_error(
+                "direct resident LAS reader exceeded its point count");
+        return m_pointCount++;
+    }
+
+    char* getPoint(pdal::PointId) override
+    {
+        return nullptr;
+    }
+
+    void setFieldInternal(pdal::Dimension::Id id, pdal::PointId point,
+                          const void* value) override
+    {
+        if (point >= m_userData.size())
+            throw pdal::pdal_error(
+                "direct resident LAS field write exceeds its point count");
+        if (id == pdal::Dimension::Id::UserData)
+        {
+            std::memcpy(m_userData.data() + point, value,
+                        sizeof(std::uint8_t));
+            return;
+        }
+        if (id == pdal::Dimension::Id::NNDistance)
+        {
+            std::memcpy(m_nnDistance.data() + point, value, sizeof(double));
+            return;
+        }
+        throw pdal::pdal_error(
+            "direct resident LAS source received an unsupported field write");
+    }
+
+    void getFieldInternal(pdal::Dimension::Id id, pdal::PointId point,
+                          void* value) const override
+    {
+        if (point >= m_userData.size())
+            throw pdal::pdal_error(
+                "direct resident LAS field read exceeds its point count");
+        if (id == pdal::Dimension::Id::UserData)
+        {
+            std::memcpy(value, m_userData.data() + point,
+                        sizeof(std::uint8_t));
+            return;
+        }
+        if (id == pdal::Dimension::Id::NNDistance)
+        {
+            std::memcpy(value, m_nnDistance.data() + point, sizeof(double));
+            return;
+        }
+        std::size_t axis = 0U;
+        if (id == pdal::Dimension::Id::X)
+            axis = 0U;
+        else if (id == pdal::Dimension::Id::Y)
+            axis = 1U;
+        else if (id == pdal::Dimension::Id::Z)
+            axis = 2U;
+        else
+            throw pdal::pdal_error(
+                "direct resident LAS source received an unsupported field read");
+        const double coordinate = m_encoding.decode(
+            axis, m_input.rawCoordinate(point, axis));
+        std::memcpy(value, &coordinate, sizeof(coordinate));
+    }
+
+    char* getDimension(const pdal::Dimension::Detail*,
+                       pdal::PointId) override
+    {
+        return nullptr;
+    }
+
+    pdal::PointLayout m_layout;
+    const pdg::las::FileView& m_input;
+    pdg::CoordinateEncoding m_encoding;
+    std::vector<std::uint8_t> m_userData;
+    std::vector<double> m_nnDistance;
+    pdal::PointId m_pointCount = 0;
+};
+
 double elapsedSeconds(ResidentCommandClock::time_point started)
 {
     return std::chrono::duration<double>(ResidentCommandClock::now() - started)
@@ -97,6 +217,30 @@ withoutTerminalLasWriter(std::string_view pipelineJson)
         type->get<std::string>() != "writers.las")
         return std::nullopt;
     stages->erase(stages->end() - 1);
+    return document.dump();
+}
+
+std::optional<std::string> withDirectResidentLasSourceReader(
+    std::string_view pipelineJson, std::size_t pointCount)
+{
+    Json document = Json::parse(pipelineJson, nullptr, false);
+    if (document.is_discarded())
+        return std::nullopt;
+    Json* stages = nullptr;
+    if (document.is_array())
+        stages = &document;
+    else if (document.is_object())
+    {
+        const auto pipeline = document.find("pipeline");
+        if (pipeline != document.end() && pipeline->is_array())
+            stages = &*pipeline;
+    }
+    if (!stages || stages->empty() || !stages->front().is_object() ||
+        stages->front().value("type", "") != "readers.las")
+        return std::nullopt;
+    stages->front() = Json{
+        {"type", std::string(pdg::HybridResidentLasSourceStage)},
+        {"count", pointCount}};
     return document.dump();
 }
 
@@ -145,6 +289,23 @@ bool automaticResidentLasOutputEnvelope(std::string_view pipelineJson) noexcept
             producer.at("k").get<std::int64_t>() == 10 &&
             assignment == "UserData = 1 WHERE NNDistance >= 0.4";
         return lofEnvelope || nnDistanceEnvelope;
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool automaticResidentNnDistanceEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        if (!automaticResidentLasOutputEnvelope(pipelineJson))
+            return false;
+        const Json document = Json::parse(pipelineJson);
+        const Json& producer = document.at("pipeline").at(1U);
+        return producer.value("type", "") == "filters.nndistance";
     }
     catch (const std::exception&)
     {
@@ -552,7 +713,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const ResidentCommandPhaseSeconds* commandPhases,
                const pdal::pdg_detail::ResidentManagerPhaseSeconds*
                    managerPhases,
-               bool directResidentLasOutput,
+               bool directResidentLasOutput, bool directResidentLasSource,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -1005,6 +1166,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"totals", std::move(totals)}};
     }
 
+    execution["direct_las_resident_source"] = directResidentLasSource;
     execution["pipeline_phase_seconds"] =
         commandPhases
             ? Json{{"command_before_stats", commandPhases->commandBeforeStats},
@@ -1351,6 +1513,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             managerPhases;
         std::optional<ResidentCommandPhaseSeconds> commandPhases;
         bool directResidentLasOutput = false;
+        bool directResidentLasSource = false;
+        std::unique_ptr<MappedInput> directSourceMapping;
+        std::unique_ptr<pdg::las::FileView> directSourceFile;
         if (direct)
         {
             rewrite.executable = true;
@@ -1401,6 +1566,58 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             }
             if (!directResidentLasOutput && automaticAdmission)
                 return std::nullopt;
+
+            const bool requireDirectResidentLasSource =
+                std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") !=
+                nullptr;
+            const bool tryDirectResidentLasSource =
+                !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
+                (requireDirectResidentLasSource ||
+                 std::getenv(
+                     "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE") !=
+                     nullptr);
+            if (tryDirectResidentLasSource && directResidentLasOutput && las &&
+                automaticResidentNnDistanceEnvelope(*pipelineText))
+            {
+                try
+                {
+                    const auto* reader = std::get_if<FileStagePlan>(
+                        &plan.stages().front().payload);
+                    if (!reader)
+                        throw pdal::pdal_error(
+                            "direct resident LAS source has no input plan");
+                    directSourceMapping = std::make_unique<MappedInput>(
+                        std::filesystem::path(reader->filename));
+                    directSourceFile =
+                        std::make_unique<pdg::las::FileView>(
+                            directSourceMapping->bytes());
+                    if (!pdg::las::supportsDefaultTranslation(
+                            *directSourceFile) ||
+                        directSourceFile->header().pointCount !=
+                            las->pointCount)
+                        throw pdal::pdal_error(
+                            "direct resident LAS source is outside the exact "
+                            "translation envelope");
+                    const std::optional<std::string> withSource =
+                        withDirectResidentLasSourceReader(rewrite.json,
+                                                          las->pointCount);
+                    if (!withSource)
+                        throw pdal::pdal_error(
+                            "direct resident LAS source rewrite failed");
+                    rewrite.json = *withSource;
+                    directResidentLasSource = true;
+                }
+                catch (const std::exception&)
+                {
+                    directSourceFile.reset();
+                    directSourceMapping.reset();
+                    if (requireDirectResidentLasSource)
+                        throw;
+                }
+            }
+            if (requireDirectResidentLasSource && !directResidentLasSource)
+                throw pdal::pdal_error(
+                    "required direct LAS resident source path was not used");
 
             std::optional<pdal::pdg_detail::ResidentExecutionScope>
                 residentScope;
@@ -1490,17 +1707,27 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             committed = true;
             if (residentScope)
             {
-                // The resident boundary contract packs complete physical
-                // rows, so execution must use a row-backed table whose
-                // dimension offsets are byte offsets. The manager's default
-                // column table rewrites those offsets into per-dimension
-                // column ordinals when it finalizes.
+                // Ordinary resident execution uses physical rows. The bounded
+                // direct-LAS source instead supplies stable point identity,
+                // original UserData, and on-demand XYZ while its mapped bytes
+                // hydrate the planner-owned neighborhood product.
                 manager.validateStageOptions();
                 pdal::Stage* terminal = manager.getStage();
                 if (!terminal)
                     throw pdal::pdal_error("Couldn't run resident pipeline.");
-                pdal::PointTable rowTable;
-                terminal->prepare(rowTable);
+                std::unique_ptr<pdal::BasePointTable> executionTable;
+                if (directResidentLasSource)
+                {
+                    if (!directSourceFile)
+                        throw pdal::pdal_error(
+                            "direct resident LAS source lost its mapping");
+                    executionTable =
+                        std::make_unique<DirectResidentPointTable>(
+                            *directSourceFile);
+                }
+                else
+                    executionTable = std::make_unique<pdal::PointTable>();
+                terminal->prepare(*executionTable);
                 const bool collectManagerPhases =
                     commandPhases && directResidentLasOutput &&
                     rewrite.selectedRegions.size() == 1U &&
@@ -1513,8 +1740,18 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     residentScope->context().beginManagerPhaseTiming(
                         *managerStarted, *executeStarted);
                 }
+                std::optional<
+                    pdal::pdg_detail::CudaNeighborhoodLasSourceScope>
+                    directSourceScope;
+                if (directResidentLasSource)
+                    directSourceScope.emplace(directSourceFile->bytes());
                 const pdal::PointViewSet outputViews =
-                    terminal->execute(rowTable);
+                    terminal->execute(*executionTable);
+                if (directResidentLasSource &&
+                    (!directSourceScope || !directSourceScope->used()))
+                    throw pdal::pdal_error(
+                        "required direct LAS resident source path was not "
+                        "used");
                 if (managerStarted)
                 {
                     const auto managerEnded = ResidentCommandClock::now();
@@ -1585,7 +1822,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           residentPhases ? &*residentPhases : nullptr,
                           commandPhases ? &*commandPhases : nullptr,
                           managerPhases ? &*managerPhases : nullptr,
-                          directResidentLasOutput,
+                          directResidentLasOutput, directResidentLasSource,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;

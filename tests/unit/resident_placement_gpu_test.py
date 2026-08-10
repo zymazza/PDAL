@@ -5,6 +5,7 @@ import argparse
 import filecmp
 import hashlib
 import json
+import mmap
 import os
 import pathlib
 import shutil
@@ -483,6 +484,31 @@ def las_record_length(path):
         header = stream.read(107)
     assert len(header) == 107 and header[:4] == b"LASF", path
     return struct.unpack_from("<H", header, 105)[0]
+
+
+def las_user_data_differs(left, right):
+    def layout(path):
+        with path.open("rb") as stream:
+            header = stream.read(375)
+        assert len(header) >= 227 and header[:4] == b"LASF", path
+        count = (struct.unpack_from("<Q", header, 247)[0]
+                 if header[25] >= 4
+                 else struct.unpack_from("<I", header, 107)[0])
+        return (struct.unpack_from("<I", header, 96)[0],
+                struct.unpack_from("<H", header, 105)[0], count)
+
+    left_offset, left_stride, left_count = layout(left)
+    right_offset, right_stride, right_count = layout(right)
+    assert left_count == right_count, (left_count, right_count)
+    with left.open("rb") as left_stream, right.open("rb") as right_stream:
+        with mmap.mmap(left_stream.fileno(), 0, access=mmap.ACCESS_READ) as a:
+            with mmap.mmap(right_stream.fileno(), 0,
+                           access=mmap.ACCESS_READ) as b:
+                return any(
+                    a[left_offset + point * left_stride + 17] !=
+                    b[right_offset + point * right_stride + 17]
+                    for point in range(left_count)
+                )
 
 
 def linux_memory_bytes():
@@ -1108,6 +1134,8 @@ def main():
             automatic_environment = environment.copy()
             automatic_environment[
                 "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
+            automatic_environment[
+                "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
             nndistance = run([
                 str(args.pdg), "pipeline", str(nndistance_pipeline),
             ], automatic_environment)
@@ -1117,6 +1145,26 @@ def main():
             ])
             assert_exact(nndistance, nndistance_reference,
                          nndistance_output, nndistance_oracle_output)
+            assert las_user_data_differs(large_input, nndistance_output), (
+                "nndistance threshold fixture changed no UserData values")
+
+            nndistance_source_disabled_output = resident / (
+                "nndistance-source-disabled.las")
+            nndistance_source_disabled_pipeline = write_nndistance_pipeline(
+                resident / "nndistance-source-disabled.json", large_input,
+                nndistance_source_disabled_output)
+            source_disabled_environment = environment.copy()
+            source_disabled_environment[
+                "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
+            source_disabled_environment[
+                "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+            nndistance_source_disabled = run([
+                str(args.pdg), "pipeline",
+                str(nndistance_source_disabled_pipeline),
+            ], source_disabled_environment)
+            assert_exact(nndistance_source_disabled, nndistance_reference,
+                         nndistance_source_disabled_output,
+                         nndistance_oracle_output)
 
             nndistance_direct_output = resident / "nndistance-direct.las"
             nndistance_direct_stats_path = resident / (
@@ -1127,6 +1175,8 @@ def main():
             direct_environment = environment.copy()
             direct_environment[
                 "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
+            direct_environment[
+                "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
             direct_environment["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
             nndistance_direct = run([
                 str(args.pdg), "resident", str(nndistance_direct_pipeline),
@@ -1143,6 +1193,9 @@ def main():
                     nndistance_direct_execution)
             assert nndistance_direct_execution["direct_las_output"] is True, (
                 nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "direct_las_resident_source"] is True, (
+                    nndistance_direct_execution)
             assert nndistance_direct_execution["selected_regions"] == [0], (
                 nndistance_direct_execution)
             assert nndistance_direct_execution[
@@ -1180,6 +1233,8 @@ def main():
                     "output_sha256": sha256(candidate_output),
                     "nndistance_automatic_output_sha256": sha256(
                         nndistance_output),
+                    "nndistance_source_disabled_output_sha256": sha256(
+                        nndistance_source_disabled_output),
                     "nndistance_direct_output_sha256": sha256(
                         nndistance_direct_output),
                     "nndistance_direct_repair_rows": nndistance_repair[

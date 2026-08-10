@@ -202,6 +202,7 @@ add_executable(pdg_engine
     pdal/PdgRadiusAssignFilter.cpp
     pdal/PdgResidentBoundaryFilter.cpp
     pdal/PdgResidentContext.cpp
+    pdal/PdgResidentLasSourceReader.cpp
     pdal/PdgPmfFilter.cpp
     pdal/PdgReturnsFilter.cpp
     pdal/PdgRobustFilter.cpp

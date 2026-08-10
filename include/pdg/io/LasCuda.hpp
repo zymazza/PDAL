@@ -1,6 +1,7 @@
 #pragma once
 
 #include <pdg/Cuda.hpp>
+#include <pdg/Coordinate.hpp>
 #include <pdg/Dimension.hpp>
 
 #include <cstddef>
@@ -24,6 +25,14 @@ void packCoordinatesAsync(const std::int32_t* x, const std::int32_t* y,
                           const std::int32_t* z, std::size_t count,
                           void* interleavedRecords, std::size_t recordStride,
                           cudaStream_t stream);
+// Expand raw LAS coordinates into the logical binary64 columns consumed by
+// the resident spatial-index path. Multiply and add remain separate under the
+// product target's exact CUDA flags, matching CoordinateEncoding::decode.
+void expandCoordinatesAsync(const std::int32_t* rawX,
+                            const std::int32_t* rawY,
+                            const std::int32_t* rawZ, std::size_t count,
+                            const CoordinateEncoding& encoding, double* x,
+                            double* y, double* z, cudaStream_t stream);
 
 // Transpose the canonical 36-byte LAS 1.4 format-7 representation used by the
 // exact default writer. Only standard dimensions are transferred; custom

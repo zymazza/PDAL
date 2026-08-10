@@ -105,6 +105,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-direct-las-resident-source",
+        action="store_true",
+        help=(
+            "fail unless the candidate hydrates the resident neighborhood "
+            "product directly from the mapped LAS input"
+        ),
+    )
+    parser.add_argument(
         "--scheduler-lanes",
         type=int,
         choices=range(2, 7),
@@ -394,6 +402,9 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
+        "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE",
+        "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
+        "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE",
     ):
         result.pop(name, None)
     return result
@@ -466,7 +477,9 @@ def output_manifest_sha256(artifacts: list[dict[str, Any]]) -> str:
 
 
 def validate_resident_stats(stats_path: Path,
-                            required_executor: str | None) -> dict[str, Any]:
+                            required_executor: str | None,
+                            require_direct_las_resident_source: bool,
+                            ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -518,9 +531,16 @@ def validate_resident_stats(stats_path: Path,
                     "resident schedule class was "
                     + str(schedule.get("pipeline_class"))
                 )
+    if (require_direct_las_resident_source
+            and execution.get("direct_las_resident_source") is not True):
+        raise BenchmarkError(
+            "required direct LAS resident source was not observed"
+        )
     return {
         "executor": execution.get("executor"),
         "direct_las_output": execution.get("direct_las_output"),
+        "direct_las_resident_source": execution.get(
+            "direct_las_resident_source"),
         "selected_device_calibration_matches_executor": execution.get(
             "selected_device_calibration_matches_executor"),
         "placement_choice": placement.get("choice"),
@@ -539,6 +559,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_resident_executor: str | None = None,
              require_automatic_resident_las_output: bool = False,
              require_nnd_device_repair: bool = False,
+             require_direct_las_resident_source: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -573,6 +594,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
+        if require_direct_las_resident_source:
+            env["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
     invocation = None
     stats_path = None
     target = output_path
@@ -619,7 +642,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
     resident_stats = None
     if stats_path is not None:
         resident_stats = validate_resident_stats(
-            stats_path, require_resident_executor
+            stats_path, require_resident_executor,
+            require_direct_las_resident_source,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -703,6 +727,13 @@ def validate_paths(args: argparse.Namespace) -> None:
         raise BenchmarkError(
             "--require-nnd-device-repair requires a pipeline"
         )
+    if (args.require_direct_las_resident_source
+            and (args.candidate_mode not in ("default", "resident")
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-direct-las-resident-source requires a pipeline and "
+            "default or resident candidate mode"
+        )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
             raise BenchmarkError(f"{label} is not executable: {path}")
@@ -773,6 +804,7 @@ def main() -> int:
                             args.require_resident_executor,
                             args.require_automatic_resident_las_output,
                             args.require_nnd_device_repair,
+                            args.require_direct_las_resident_source,
                         )
                         result.update(
                             {
@@ -893,6 +925,8 @@ def main() -> int:
                     args.require_automatic_resident_las_output,
                 "nnd_device_repair_required":
                     args.require_nnd_device_repair,
+                "direct_las_resident_source_required":
+                    args.require_direct_las_resident_source,
                 "resident": next(
                     (
                         run["resident"]

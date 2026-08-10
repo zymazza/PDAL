@@ -301,6 +301,25 @@ __global__ void packCoordinatesKernel(const std::int32_t* x,
     }
 }
 
+__global__ void expandCoordinatesKernel(
+    const std::int32_t* rawX, const std::int32_t* rawY,
+    const std::int32_t* rawZ, std::size_t count, double scaleX,
+    double scaleY, double scaleZ, double offsetX, double offsetY,
+    double offsetZ, double* x, double* y, double* z)
+{
+    const std::size_t thread = static_cast<std::size_t>(blockIdx.x) *
+                                   static_cast<std::size_t>(blockDim.x) +
+                               static_cast<std::size_t>(threadIdx.x);
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) *
+                             static_cast<std::size_t>(gridDim.x);
+    for (std::size_t index = thread; index < count; index += grid)
+    {
+        x[index] = static_cast<double>(rawX[index]) * scaleX + offsetX;
+        y[index] = static_cast<double>(rawY[index]) * scaleY + offsetY;
+        z[index] = static_cast<double>(rawZ[index]) * scaleZ + offsetZ;
+    }
+}
+
 __global__ void decodeCanonicalColumnsKernel(const std::uint8_t* records,
                                              std::size_t count,
                                              DeviceColumnSet columns)
@@ -461,6 +480,26 @@ void packCoordinatesAsync(const std::int32_t* x, const std::int32_t* y,
     packCoordinatesKernel<<<gridSize(count), BlockSize, 0, stream>>>(
         x, y, z, count, static_cast<std::uint8_t*>(interleavedRecords),
         recordStride);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void expandCoordinatesAsync(const std::int32_t* rawX,
+                            const std::int32_t* rawY,
+                            const std::int32_t* rawZ, std::size_t count,
+                            const CoordinateEncoding& encoding, double* x,
+                            double* y, double* z, cudaStream_t stream)
+{
+    if (count && (!rawX || !rawY || !rawZ || !x || !y || !z))
+        throw std::invalid_argument(
+            "LAS CUDA coordinate expansion received a null pointer");
+    if (!count)
+        return;
+    NvtxRange range("pdg::las::expandCoordinates");
+    const std::array<double, 3>& scale = encoding.scale();
+    const std::array<double, 3>& offset = encoding.offset();
+    expandCoordinatesKernel<<<gridSize(count), BlockSize, 0, stream>>>(
+        rawX, rawY, rawZ, count, scale[0], scale[1], scale[2], offset[0],
+        offset[1], offset[2], x, y, z);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

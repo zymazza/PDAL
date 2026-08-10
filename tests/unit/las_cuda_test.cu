@@ -210,6 +210,15 @@ TEST(CudaLasPointIo, RejectsInvalidLaunchArgumentsWithoutADriver)
                  std::invalid_argument);
     EXPECT_NO_THROW(pdg::las::decodeCoordinatesAsync(
         nullptr, 12, 0, nullptr, nullptr, nullptr, nullptr));
+    const pdg::CoordinateEncoding encoding({1.0, 1.0, 1.0},
+                                           {0.0, 0.0, 0.0});
+    EXPECT_THROW(pdg::las::expandCoordinatesAsync(
+                     nullptr, nullptr, nullptr, 1, encoding, nullptr, nullptr,
+                     nullptr, nullptr),
+                 std::invalid_argument);
+    EXPECT_NO_THROW(pdg::las::expandCoordinatesAsync(
+        nullptr, nullptr, nullptr, 0, encoding, nullptr, nullptr, nullptr,
+        nullptr));
 }
 
 TEST(CudaMemoryResource, ValidatesPinnedAllocationsWithoutADriver)
@@ -281,6 +290,15 @@ TEST(CudaLasPointIo, CoordinateRoundTripIsByteExact)
         memory->allocate(count * sizeof(std::int32_t), alignof(std::int32_t));
     auto z =
         memory->allocate(count * sizeof(std::int32_t), alignof(std::int32_t));
+    auto decodedX =
+        memory->allocate(count * sizeof(double), alignof(double));
+    auto decodedY =
+        memory->allocate(count * sizeof(double), alignof(double));
+    auto decodedZ =
+        memory->allocate(count * sizeof(double), alignof(double));
+    std::vector<double> logicalX(count);
+    std::vector<double> logicalY(count);
+    std::vector<double> logicalZ(count);
     const auto stream = static_cast<cudaStream_t>(memory->nativeStreamHandle());
 
     PDG_CUDA_CHECK(cudaMemcpyAsync(records->data(), expected.data(),
@@ -290,15 +308,43 @@ TEST(CudaLasPointIo, CoordinateRoundTripIsByteExact)
         records->data(), stride, count, static_cast<std::int32_t*>(x->data()),
         static_cast<std::int32_t*>(y->data()),
         static_cast<std::int32_t*>(z->data()), stream);
+    pdg::las::expandCoordinatesAsync(
+        static_cast<const std::int32_t*>(x->data()),
+        static_cast<const std::int32_t*>(y->data()),
+        static_cast<const std::int32_t*>(z->data()), count,
+        file.header().coordinateEncoding(),
+        static_cast<double*>(decodedX->data()),
+        static_cast<double*>(decodedY->data()),
+        static_cast<double*>(decodedZ->data()), stream);
     pdg::las::packCoordinatesAsync(static_cast<const std::int32_t*>(x->data()),
                                    static_cast<const std::int32_t*>(y->data()),
                                    static_cast<const std::int32_t*>(z->data()),
                                    count, records->data(), stride, stream);
     PDG_CUDA_CHECK(cudaMemcpyAsync(actual.data(), records->data(), recordBytes,
                                    cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(logicalX.data(), decodedX->data(),
+                                   count * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(logicalY.data(), decodedY->data(),
+                                   count * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
+    PDG_CUDA_CHECK(cudaMemcpyAsync(logicalZ.data(), decodedZ->data(),
+                                   count * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     EXPECT_EQ(actual, expected);
+    const pdg::CoordinateEncoding encoding =
+        file.header().coordinateEncoding();
+    for (std::size_t point = 0; point < count; ++point)
+    {
+        EXPECT_EQ(logicalX[point],
+                  encoding.decode(0, file.rawCoordinate(point, 0)));
+        EXPECT_EQ(logicalY[point],
+                  encoding.decode(1, file.rawCoordinate(point, 1)));
+        EXPECT_EQ(logicalZ[point],
+                  encoding.decode(2, file.rawCoordinate(point, 2)));
+    }
 }
 
 TEST(CudaLasTranslation, CompleteOutputMatchesExactHostPath)

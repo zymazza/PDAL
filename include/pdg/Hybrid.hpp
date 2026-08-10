@@ -13,6 +13,8 @@ inline constexpr std::string_view HybridPointProgramStage =
     "filters.pdg_pointprogram";
 inline constexpr std::string_view HybridResidentBoundaryStage =
     "filters.pdg_resident_boundary";
+inline constexpr std::string_view HybridResidentLasSourceStage =
+    "readers.pdg_resident_las_source";
 inline constexpr std::string_view HybridLocateStage = "filters.pdg_locate";
 inline constexpr std::string_view HybridRobustStage = "filters.pdg_robust";
 inline constexpr std::string_view HybridOrderStage = "filters.pdg_order";
