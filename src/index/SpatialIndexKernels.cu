@@ -27,6 +27,7 @@ namespace
 {
 constexpr int BlockSize = 256;
 constexpr int KnnBlockSize = 64;
+constexpr std::uint32_t MaximumSelectiveRepairNeighbors = 16U;
 constexpr std::uint32_t MaximumCell = (1U << 21U) - 1U;
 constexpr std::uint32_t MaximumKnnNeighbors = 64U;
 constexpr std::uint32_t MaximumKnnShell = 4096U;
@@ -1076,6 +1077,74 @@ __global__ void knnGatherKernel(
     }
 }
 
+// Bounded selective fallback for distance-valued consumers. A full scan is
+// planner-composable because it reads the resident coordinate columns and
+// allocates no index state. The kth distance is independent of tie ordering.
+__global__ void repairIncompleteKthDistanceKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, std::uint32_t neighbors, double* values,
+    const std::uint32_t* queryIds)
+{
+    const std::uint32_t query = queryIds[blockIdx.x];
+    const double queryX = x[query];
+    const double queryY = y[query];
+    const double queryZ = dimensions == 3 ? z[query] : 0.0;
+    std::uint32_t bestPoints[MaximumSelectiveRepairNeighbors];
+    double bestDistances[MaximumSelectiveRepairNeighbors];
+    std::uint32_t retained = 0U;
+    for (std::uint32_t candidate = threadIdx.x;
+         candidate < static_cast<std::uint32_t>(size);
+         candidate += blockDim.x)
+    {
+        const double dx = __dsub_rn(queryX, x[candidate]);
+        const double dy = __dsub_rn(queryY, y[candidate]);
+        double distance =
+            __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+        if (dimensions == 3)
+        {
+            const double dz = __dsub_rn(queryZ, z[candidate]);
+            distance = __dadd_rn(distance, __dmul_rn(dz, dz));
+        }
+        retainNeighbor(candidate, distance, neighbors, retained, bestPoints,
+                       bestDistances);
+    }
+
+    extern __shared__ unsigned char shared[];
+    std::uint32_t* sharedPoints =
+        reinterpret_cast<std::uint32_t*>(shared);
+    double* sharedDistances = reinterpret_cast<double*>(
+        sharedPoints + blockDim.x * neighbors);
+    const std::size_t row =
+        static_cast<std::size_t>(threadIdx.x) * neighbors;
+    for (std::uint32_t item = 0U; item < neighbors; ++item)
+    {
+        sharedPoints[row + item] =
+            item < retained ? bestPoints[item] : 0xffffffffU;
+        sharedDistances[row + item] =
+            item < retained ? bestDistances[item] : CUDART_INF;
+    }
+    __syncthreads();
+
+    if (threadIdx.x == 0U)
+    {
+        std::uint32_t mergedPoints[MaximumSelectiveRepairNeighbors];
+        double mergedDistances[MaximumSelectiveRepairNeighbors];
+        std::uint32_t merged = 0U;
+        const std::size_t candidates =
+            static_cast<std::size_t>(blockDim.x) * neighbors;
+        for (std::size_t item = 0U; item < candidates; ++item)
+        {
+            if (sharedPoints[item] == 0xffffffffU)
+                continue;
+            retainNeighbor(sharedPoints[item], sharedDistances[item], neighbors,
+                           merged, mergedPoints, mergedDistances);
+        }
+        // Every input row contains at least `neighbors` points. The union of
+        // each thread's local top-k contains the global top-k.
+        values[query] = __dsqrt_rn(mergedDistances[neighbors - 1U]);
+    }
+}
+
 __global__ void bvhKnnGatherKernel(
     const double* x, const double* y, const double* z, std::size_t size,
     std::uint8_t dimensions, double originX, double originY, double originZ,
@@ -2048,6 +2117,40 @@ void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
         nullptr, nullptr, nullptr, values, mode, nullptr, status, nullptr,
         nullptr, static_cast<std::uint32_t>(batch.size()));
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
+                                             std::uint32_t neighbors,
+                                             double* values,
+                                             const std::uint32_t* queryIds,
+                                             std::size_t queryCount)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA selective k-distance repair requires a device spatial index");
+    if (batch.size() == 0 || queryCount == 0U)
+        return;
+    if (neighbors < 2U || neighbors > MaximumSelectiveRepairNeighbors ||
+        queryCount > MaximumSelectiveRepairNeighbors ||
+        batch.size() < static_cast<std::size_t>(neighbors) || !values ||
+        !queryIds)
+        throw std::invalid_argument(
+            "invalid CUDA selective k-distance repair request");
+
+    NvtxRange range("pdg::index.knn_distance.selective_full_scan_repair");
+    const UniformGridConfig& config = index.m_config;
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    const std::size_t sharedBytes =
+        static_cast<std::size_t>(KnnBlockSize) * neighbors *
+        (sizeof(std::uint32_t) + sizeof(double));
+    repairIncompleteKthDistanceKernel<<<static_cast<unsigned int>(queryCount),
+                                        KnnBlockSize, sharedBytes, stream>>>(
+        batch.data<double>(X), batch.data<double>(Y),
+        config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
+        config.dimensions, neighbors, values, queryIds);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

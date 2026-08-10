@@ -878,7 +878,13 @@ def main():
             assert "device_region_begin" in kinds, execution["events"]
             assert "device_region_end" in kinds, execution["events"]
             exact_repair = execution["exact_host_repair"]
+            device_repair = execution["exact_device_repair"]
             assert exact_repair["seconds"] >= 0.0, exact_repair
+            assert device_repair["seconds"] >= 0.0, device_repair
+            assert 0 <= device_repair["incomplete_rows"] <= point_count, (
+                device_repair)
+            assert 0 <= device_repair["repaired_rows"] <= point_count, (
+                device_repair)
             assert 0 <= exact_repair["ambiguous_rows"] <= point_count, (
                 exact_repair)
             assert 0 <= exact_repair["incomplete_rows"] <= point_count, (
@@ -1121,6 +1127,7 @@ def main():
             direct_environment = environment.copy()
             direct_environment[
                 "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
+            direct_environment["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
             nndistance_direct = run([
                 str(args.pdg), "resident", str(nndistance_direct_pipeline),
                 "--stats", str(nndistance_direct_stats_path),
@@ -1145,13 +1152,23 @@ def main():
                 nndistance_direct_execution, expect_nndistance=True)
             nndistance_repair = nndistance_direct_execution[
                 "exact_host_repair"]
+            nndistance_device_repair = nndistance_direct_execution[
+                "exact_device_repair"]
             assert nndistance_repair["ambiguous_rows"] == 0, (
                 nndistance_repair)
-            assert nndistance_repair["repaired_rows"] == (
-                nndistance_repair["incomplete_rows"]), nndistance_repair
-            if nndistance_repair["repaired_rows"]:
-                assert nndistance_repair["seconds"] > 0.0, (
+            assert nndistance_repair["incomplete_rows"] == 0, (
+                nndistance_repair)
+            assert nndistance_repair["repaired_rows"] == 0, (
+                nndistance_repair)
+            assert nndistance_repair["seconds"] == 0.0, nndistance_repair
+            assert nndistance_device_repair["repaired_rows"] == (
+                nndistance_device_repair["incomplete_rows"]), (
+                    nndistance_device_repair)
+            if nndistance_device_repair["repaired_rows"]:
+                assert nndistance_repair["seconds"] == 0.0, (
                     nndistance_repair)
+                assert nndistance_device_repair["seconds"] > 0.0, (
+                    nndistance_device_repair)
 
             print(json.dumps({
                 "v2": {

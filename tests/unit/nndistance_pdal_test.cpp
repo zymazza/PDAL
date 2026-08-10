@@ -122,13 +122,15 @@ struct ResidentNnDistanceOutcome
 };
 
 ResidentNnDistanceOutcome
-runResidentNnDistance(const std::vector<Point>& points, bool enableStats)
+runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
+                      std::size_t k = 3U,
+                      const std::string& mode = "kth")
 {
-    constexpr std::size_t K = 3U;
     pdg::DimensionRegistry dimensions;
-    const pdg::Plan plan = pdg::compilePipeline(
-        R"(["in.las",{"type":"filters.nndistance","k":3},"out.las"])",
-        dimensions);
+    const std::string pipeline =
+        "[\"in.las\",{\"type\":\"filters.nndistance\",\"mode\":\"" +
+        mode + "\",\"k\":" + std::to_string(k) + "},\"out.las\"]";
+    const pdg::Plan plan = pdg::compilePipeline(pipeline, dimensions);
     const std::size_t region = plan.stages().at(1U).residentRegion;
     if (region == pdg::NoResidentRegion)
         throw std::runtime_error("nndistance resident region is unavailable");
@@ -174,9 +176,11 @@ runResidentNnDistance(const std::vector<Point>& points, bool enableStats)
     if (!filter)
         throw std::runtime_error("resident nndistance stage is unavailable");
     pdal::Options options;
-    options.add("k", K);
+    options.add("k", k);
+    options.add("mode", mode);
     options.add("pdg_region_id", static_cast<std::uint64_t>(region + 1U));
-    options.add("pdg_region_neighbors", static_cast<std::uint32_t>(K + 1U));
+    options.add("pdg_region_neighbors",
+                static_cast<std::uint32_t>(k + 1U));
     options.add("pdg_region_last", true);
     options.add("pdg_resident_context", true);
     options.add("pdg_execution_region", static_cast<std::uint64_t>(region));
@@ -225,8 +229,12 @@ TEST(PdgNnDistanceFilter, ForcedIncompleteRowsRepairExactlyAndOnlyWithStats)
     EXPECT_EQ(ordinary.phases.repairedRows, 0U);
     EXPECT_EQ(ordinary.phases.exactHostRepair, 0.0);
 
-    const ResidentNnDistanceOutcome observed =
-        runResidentNnDistance(points, true);
+    ResidentNnDistanceOutcome observed;
+    {
+        ScopedEnvironment disableDeviceRepair(
+            "PDG_DISABLE_NND_DEVICE_REPAIR", "1");
+        observed = runResidentNnDistance(points, true);
+    }
     EXPECT_EQ(observed.values, expected);
     EXPECT_GT(observed.phases.incompleteRepairRows, 0U);
     EXPECT_EQ(observed.phases.repairedRows,
@@ -236,4 +244,155 @@ TEST(PdgNnDistanceFilter, ForcedIncompleteRowsRepairExactlyAndOnlyWithStats)
     EXPECT_GT(observed.manager.detail.nnDistance.statusScanAndRepair, 0.0);
     EXPECT_GE(observed.manager.detail.nnDistance.statusScanAndRepair,
               observed.phases.exactHostRepair);
+
+    ScopedEnvironment requireDeviceRepair("PDG_REQUIRE_NND_DEVICE_REPAIR",
+                                          "1");
+    const ResidentNnDistanceOutcome deviceWithoutStats =
+        runResidentNnDistance(points, false);
+    EXPECT_EQ(deviceWithoutStats.values, expected);
+    EXPECT_EQ(deviceWithoutStats.phases.deviceIncompleteRepairRows, 0U);
+    EXPECT_EQ(deviceWithoutStats.phases.deviceRepairRows, 0U);
+    EXPECT_EQ(deviceWithoutStats.phases.exactDeviceRepair, 0.0);
+
+    const ResidentNnDistanceOutcome device =
+        runResidentNnDistance(points, true);
+    EXPECT_EQ(device.values, expected);
+    EXPECT_EQ(device.phases.incompleteRepairRows, 0U);
+    EXPECT_EQ(device.phases.repairedRows, 0U);
+    EXPECT_EQ(device.phases.exactHostRepair, 0.0);
+    EXPECT_EQ(device.phases.deviceRepairRows,
+              device.phases.deviceIncompleteRepairRows);
+    EXPECT_GT(device.phases.deviceIncompleteRepairRows, 0U);
+    EXPECT_GT(device.phases.exactDeviceRepair, 0.0);
+}
+
+TEST(PdgNnDistanceFilter, SelectiveDeviceRepairMatchesExactBoundaries)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
+    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+    ScopedEnvironment requireDeviceRepair("PDG_REQUIRE_NND_DEVICE_REPAIR",
+                                          "1");
+    ScopedEnvironment enableDeviceRepair("PDG_DISABLE_NND_DEVICE_REPAIR",
+                                         nullptr);
+
+    const auto expectExactDeviceRepair = [](const std::vector<Point>& points,
+                                            std::size_t k)
+    {
+        const std::vector<double> expected = runNnDistanceOracle(points, k);
+        const ResidentNnDistanceOutcome observed =
+            runResidentNnDistance(points, true, k);
+        EXPECT_EQ(observed.values, expected);
+        EXPECT_EQ(observed.phases.incompleteRepairRows, 0U);
+        EXPECT_EQ(observed.phases.repairedRows, 0U);
+        EXPECT_EQ(observed.phases.exactHostRepair, 0.0);
+        EXPECT_GT(observed.phases.deviceIncompleteRepairRows, 0U);
+        EXPECT_EQ(observed.phases.deviceRepairRows,
+                  observed.phases.deviceIncompleteRepairRows);
+        EXPECT_GT(observed.phases.exactDeviceRepair, 0.0);
+    };
+
+    expectExactDeviceRepair({{0.125, -0.375, 30.1},
+                             {5001.0625, 0.2, 10.3},
+                             {5002.1875, -0.4, 11.7}},
+                            1U);
+
+    const double offset = 1000000000000.0;
+    expectExactDeviceRepair({{offset + 0.125, -offset + 0.375, 30.1},
+                             {offset + 5001.0625, -offset + 0.2, 10.3},
+                             {offset + 5002.1875, -offset - 0.4, 11.7},
+                             {offset + 5000.0, -offset + 1.1, 12.9},
+                             {offset + 5000.0, -offset - 1.1, 12.9}},
+                            3U);
+
+    std::vector<Point> maximumK{{0.125, -0.375, 30.1}};
+    for (std::size_t point = 0U; point < 15U; ++point)
+        maximumK.push_back(
+            {5001.0 + static_cast<double>(point),
+             0.125 * static_cast<double>(point % 3U),
+             10.25 + 0.5 * static_cast<double>(point)});
+    expectExactDeviceRepair(maximumK, 15U);
+}
+
+TEST(PdgNnDistanceFilter, SelectiveDeviceRepairFailsClosedOutsideEnvelope)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    const std::vector<Point> points{{0.0, 0.0, 30.0},
+                                    {5001.0, 0.0, 10.0},
+                                    {5002.0, 0.0, 11.0},
+                                    {5003.0, 0.0, 12.0}};
+    ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
+    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+
+    {
+        ScopedEnvironment requireDeviceRepair(
+            "PDG_REQUIRE_NND_DEVICE_REPAIR", "1");
+        ScopedEnvironment disableDeviceRepair(
+            "PDG_DISABLE_NND_DEVICE_REPAIR", "1");
+        EXPECT_THROW(runResidentNnDistance(points, true),
+                     std::runtime_error);
+    }
+    {
+        ScopedEnvironment requireDeviceRepair(
+            "PDG_REQUIRE_NND_DEVICE_REPAIR", "1");
+        EXPECT_THROW(runResidentNnDistance(points, true, 3U, "avg"),
+                     std::runtime_error);
+    }
+
+    std::vector<Point> tooManyNeighbors{{0.0, 0.0, 30.0}};
+    for (std::size_t point = 0U; point < 16U; ++point)
+        tooManyNeighbors.push_back(
+            {5001.0 + static_cast<double>(point), 0.0,
+             10.0 + static_cast<double>(point)});
+    const std::vector<double> expected =
+        runNnDistanceOracle(tooManyNeighbors, 16U);
+    const ResidentNnDistanceOutcome host =
+        runResidentNnDistance(tooManyNeighbors, true, 16U);
+    EXPECT_EQ(host.values, expected);
+    EXPECT_GT(host.phases.incompleteRepairRows, 0U);
+    EXPECT_EQ(host.phases.repairedRows, host.phases.incompleteRepairRows);
+    EXPECT_EQ(host.phases.deviceRepairRows, 0U);
+    EXPECT_GT(host.phases.exactHostRepair, 0.0);
+    {
+        ScopedEnvironment requireDeviceRepair(
+            "PDG_REQUIRE_NND_DEVICE_REPAIR", "1");
+        EXPECT_THROW(runResidentNnDistance(tooManyNeighbors, true, 16U),
+                     std::runtime_error);
+    }
+
+    std::vector<Point> tooManyRows;
+    for (double z : {0.0, 10000.0})
+        for (double y : {0.0, 5000.0, 10000.0})
+            for (double x : {0.0, 5000.0, 10000.0})
+                tooManyRows.push_back({x, y, z});
+    const std::vector<double> rowExpected =
+        runNnDistanceOracle(tooManyRows, 1U);
+    const ResidentNnDistanceOutcome rowHost =
+        runResidentNnDistance(tooManyRows, true, 1U);
+    EXPECT_EQ(rowHost.values, rowExpected);
+    EXPECT_GT(rowHost.phases.incompleteRepairRows, 16U);
+    EXPECT_EQ(rowHost.phases.repairedRows,
+              rowHost.phases.incompleteRepairRows);
+    EXPECT_EQ(rowHost.phases.deviceRepairRows, 0U);
+    {
+        ScopedEnvironment requireDeviceRepair(
+            "PDG_REQUIRE_NND_DEVICE_REPAIR", "1");
+        EXPECT_THROW(runResidentNnDistance(tooManyRows, true, 1U),
+                     std::runtime_error);
+    }
+
+    {
+        ScopedEnvironment noGrid("PDG_FORCE_UNIFORM_GRID", nullptr);
+        ScopedEnvironment requireBvh("PDG_FORCE_MORTON_BVH", "1");
+        ScopedEnvironment requireDeviceRepair(
+            "PDG_REQUIRE_NND_DEVICE_REPAIR", "1");
+        EXPECT_THROW(runResidentNnDistance(points, true),
+                     std::runtime_error);
+    }
 }

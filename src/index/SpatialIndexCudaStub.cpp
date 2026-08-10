@@ -51,6 +51,13 @@ void knnDistanceValuesDevice(const SpatialIndex&, std::uint32_t,
     throw std::logic_error("CUDA spatial index support is not compiled");
 }
 
+void repairIncompleteKthDistanceValuesDevice(const SpatialIndex&,
+                                             std::uint32_t, double*,
+                                             const std::uint32_t*, std::size_t)
+{
+    throw std::logic_error("CUDA spatial index support is not compiled");
+}
+
 void knnCovariancesDevice(const SpatialIndex&, std::uint32_t, Covariance3d*,
                           std::uint8_t*)
 {

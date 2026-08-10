@@ -45,9 +45,15 @@ struct ResidentPhaseSeconds
     // This includes any compatibility-index build, ordered host recomputation,
     // and refresh of repaired columns back to a retained device product.
     double exactHostRepair = 0.0;
+    // Planner-composable exact repair performed from the already-resident
+    // coordinates without constructing another spatial index.
+    double exactDeviceRepair = 0.0;
     std::size_t ambiguousRepairRows = 0U;
+    // The following three counters belong exclusively to exact host repair.
     std::size_t incompleteRepairRows = 0U;
     std::size_t repairedRows = 0U;
+    std::size_t deviceIncompleteRepairRows = 0U;
+    std::size_t deviceRepairRows = 0U;
 };
 
 // Stats-only host-wall call spans nested inside one resident wrapper interval.
