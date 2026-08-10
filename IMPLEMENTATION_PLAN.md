@@ -267,13 +267,20 @@ unchanged. This confirms a material hydration surface, but does not yet
 distinguish fresh column/device allocation from H2D/decode/expand, the 96-MiB
 XYZ mirror calls, or their final synchronization.
 
-The single next smallest task is B0058: partition that measured
-0.058526544-second hydration interval into allocation/materialization,
-transfer/kernel submission, and final stream wait using nested stats-only host
-spans without adding synchronization. Prototype lazy host coordinates or a
-record-derived device summary only if the transfer/wait portion is material;
-otherwise retain the existing exact source. Exact host repair must still read
-the original mapped coordinates before KD3 use. Do not trust LAS header
+B0058 is complete at `0a943a359`. On the exact 4M source, the fresh
+0.055183624-second hydration span contains 0.042686939 seconds of
+validation/materialization/allocation, 0.008537849 seconds of transfer/kernel
+submission, and only 0.003948276 seconds in the final stream wait. D2H-only
+elision therefore has too small a complete-pipeline ceiling. Compatibility,
+qualification, selection, and all coverage categories are unchanged.
+
+The single next smallest task is B0059: build a disposable mapped-record
+summary probe that computes exact decoded extrema and the deterministic 8,192
+adaptive samples without allocating the 96-MiB host XYZ mirror. Compare its
+cost with the combined measured hydration/configuration surface before any
+production change. Proceed only if it can plausibly remove both host-column
+allocation/mirroring and the 0.062050020-second host config scan while leaving
+device XYZ and exact PointView/KD3 fallback intact. Do not use LAS header
 bounds, widen selection, or resume stage ports.
 
 ## Execution status — 2026-08-09

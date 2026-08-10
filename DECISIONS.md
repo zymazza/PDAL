@@ -5789,3 +5789,26 @@ their historical text.
   Only a material transfer/wait result may justify a record-derived device
   summary plus lazy host coordinates, and exact host repair must remain able to
   read the original mapped points.
+
+## D0121 — Reject D2H-only hydration tuning; test combined record summary
+
+- Date: 2026-08-10
+- Status: accepted measurement and negative narrow-path decision;
+  compatibility, performance qualification, automatic selection, and all
+  coverage categories are unchanged.
+- Evidence: nested stats-only commit `0a943a359` adds no synchronization. The
+  exact 4M direct-source hydration interval is 0.055183624 seconds:
+  0.042686939 seconds validation/materialization/allocation, 0.008537849
+  seconds transfer/kernel submission, 0.003948276 seconds final wait, and
+  0.000010560 seconds timer/control residual. The output remains 144,000,375
+  bytes at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+- Decision: reject a D2H-call/wait-only optimization; its measured ceiling is
+  about 12.49 milliseconds before complete-process noise and cannot justify a
+  new summary/fallback design. Allocation dominates hydration, and the same
+  path still spends 0.062050020 seconds scanning mirrored host XYZ for config.
+- Next gate: B0059 cheaply prototypes a point-record-derived extrema and
+  deterministic adaptive-sample summary without allocating the host XYZ
+  mirror. Production work proceeds only if the combined allocation/mirror and
+  config-scan removal is viable. Header bounds remain untrusted, device XYZ
+  stays planner-owned, and exact PointView/KD3 repair remains available.

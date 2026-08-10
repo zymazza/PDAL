@@ -1352,13 +1352,19 @@ source lane requires positive hydration while ordinary PointView-backed LOF
 requires zero. The exact 4M artifact and hash-pinned 16M direct process lane
 must pass unchanged.
 
-B0058 may nest allocation/materialization, transfer/kernel submission, and
-final-wait spans inside hydration, again without adding synchronization. Any
-later lazy-host prototype must positively prove that device-derived
-configuration matches the complete record-derived envelope and that every
-host-repair branch reads the exact original mapped coordinates before PDAL KD3
-use. LAS header bounds remain insufficient because the reader envelope does
-not validate them against point records.
+B0058 nests allocation/materialization, transfer/kernel submission, and
+final-wait spans inside hydration without adding synchronization. They must be
+nonnegative, fit within hydration, and reconcile with its total; the direct
+source requires all three positive while PointView-backed LOF reports zero.
+The exact 4M artifact and hash-pinned 16M process lane remain unchanged.
+
+B0059's disposable summary probe must derive extrema and every adaptive sample
+from point records, decode with the same coordinate operation, and compare the
+resulting grid/backend choice bit-for-bit with the established host-column
+builder. Any later lazy-host prototype must also prove that every host-repair
+branch reads the exact original mapped coordinates before PDAL KD3 use. LAS
+header bounds remain insufficient because the reader envelope does not
+validate them against point records.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

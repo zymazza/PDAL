@@ -513,10 +513,16 @@ B0057 is complete at `ff3a55044`. Direct-LAS coordinate hydration owns
 wrapper residual falls from 0.083464418 to 0.023428953 seconds. Output and the
 qualified B0055 implementation are unchanged.
 
-The single next task is B0058: split hydration into allocation/materialization,
-transfer/kernel submission, and final wait before any lazy-host/device-summary
-prototype. Preserve exact host repair and do not trust LAS header bounds,
-widen the envelope, or resume stage ports.
+B0058 is complete at `0a943a359`. Hydration contains 0.042686939 seconds of
+validation/materialization/allocation, 0.008537849 seconds of transfer/kernel
+submission, and only 0.003948276 seconds of final wait. A D2H-only change is
+too small.
+
+The single next task is B0059: cheaply time an exact mapped-record extrema and
+8,192-sample summary that needs no 96-MiB host XYZ mirror. Only proceed to
+production if it can plausibly remove both host-column hydration and the
+0.062050020-second config scan while preserving PointView/KD3 fallback. Do not
+trust LAS header bounds, widen the envelope, or resume stage ports.
 
 ## Rules that bite
 
@@ -676,8 +682,9 @@ validation/placement/preflight aggregate is CUDA/process startup rather than
 removable validation. B0055 removes the measured redundant kNN envelope scan
 and improves the exact automatic endpoint another 9.83%. B0056 rejects a
 smaller extrema-reuse scan because it does not improve complete wall. B0057
-finds 58.53 milliseconds in direct-source hydration; B0058 now separates its
-allocation, submission, and wait costs before a transfer-elision prototype.
+finds 58.53 milliseconds in direct-source hydration. B0058 shows allocation
+dominates while final wait is only 3.95 milliseconds; B0059 now tests a cheap
+record-derived summary before any host-mirror/config redesign.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

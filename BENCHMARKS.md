@@ -3875,3 +3875,39 @@ decode/expand submissions, XYZ mirror calls, and the final wait. B0058 must
 separate those costs before a lazy-host/device-summary prototype. Functional
 support, GPU-native coverage, performance qualification, and automatic
 selection are unchanged; stage ports remain paused.
+
+## B0058 — Direct-LAS hydration subphase partition
+
+- Recorded: 2026-08-10.
+- Source state: stats-only instrumentation commit `0a943a359`; the qualified
+  B0055 source and automatic envelope are unchanged.
+- Question: is the B0057 hydration span dominated by transfer/final wait, such
+  that a narrow XYZ D2H elision is worth prototyping?
+- Protocol: add three nested non-synchronizing host spans around validation
+  and allocation, H2D/decode/expand/D2H call submission, and the existing
+  final stream wait. Require the nested sum to fit and reconcile with the
+  outer hydration interval, then capture one exact proof-gated 4M run.
+
+| Exact 4M direct-source hydration | Seconds |
+| --- | ---: |
+| Validation/materialization/allocation | 0.042686939 |
+| Transfer and kernel submission | 0.008537849 |
+| Final stream wait | 0.003948276 |
+| Residual | 0.000010560 |
+| Total | 0.055183624 |
+
+The same capture reports 0.062050020 seconds index configuration and
+0.741983774 seconds pre-stats command wall. Output remains 144,000,375 bytes at
+SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The retained report is `build/benchmarks/b0058-hydration-breakdown.json`,
+11,760 bytes at SHA-256
+`3bab36645e4fe721b6b096f8e877ba65fb7b336f6a87a430394b439d0bc0759b`.
+
+Host Debug and CUDA Release focused process tests pass, as does the
+hash-pinned 16M direct lane. This is attribution, not a speedup claim. The
+combined submission/wait ceiling is only 0.012486125 seconds; therefore a
+D2H-only production change is rejected. B0059 next tests a disposable exact
+record summary that could avoid host XYZ allocation/mirroring and the config
+scan together. No coverage, qualification, or automatic-selection change is
+made; stage ports remain paused.
