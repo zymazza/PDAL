@@ -89,6 +89,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-automatic-resident-las-output",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the "
+            "qualified resident LAS output route"
+        ),
+    )
+    parser.add_argument(
         "--scheduler-lanes",
         type=int,
         choices=range(2, 7),
@@ -375,6 +383,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_CUDA_CHUNK_POINTS",
         "PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT",
+        "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT",
     ):
         result.pop(name, None)
     return result
@@ -517,7 +526,9 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_cuda_point_program: bool,
              require_spatial_tiling: bool,
              spatial_tile_edge: float | None,
-             require_resident_executor: str | None = None) -> dict[str, Any]:
+             require_resident_executor: str | None = None,
+             require_automatic_resident_las_output: bool = False
+             ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
         label == "candidate" and candidate_mode == "resident"
@@ -547,6 +558,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         if require_resident_executor == (
                 "planner_resident_shared_index_direct_las"):
             env["PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
+        if require_automatic_resident_las_output:
+            env["PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
     invocation = None
     stats_path = None
     target = output_path
@@ -667,6 +680,12 @@ def validate_paths(args: argparse.Namespace) -> None:
         raise BenchmarkError(
             "--require-resident-executor requires --candidate-mode resident"
         )
+    if (args.require_automatic_resident_las_output
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-resident-las-output requires a pipeline "
+            "and --candidate-mode default"
+        )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
             raise BenchmarkError(f"{label} is not executable: {path}")
@@ -735,6 +754,7 @@ def main() -> int:
                             args.require_spatial_tiling,
                             args.spatial_tile_edge,
                             args.require_resident_executor,
+                            args.require_automatic_resident_las_output,
                         )
                         result.update(
                             {
@@ -851,6 +871,8 @@ def main() -> int:
                 "spatial_tiling_required": args.require_spatial_tiling,
                 "spatial_tile_edge": args.spatial_tile_edge,
                 "resident_executor_required": args.require_resident_executor,
+                "automatic_resident_las_output_required":
+                    args.require_automatic_resident_las_output,
                 "resident": next(
                     (
                         run["resident"]
