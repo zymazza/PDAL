@@ -1444,6 +1444,18 @@ int main(int argc, char** argv)
                      "was not used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") ||
+        std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND"))
+    {
+        std::cerr << "pdg: required direct LAS record summary path was not "
+                     "used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"))
+    {
+        std::cerr << "pdg: required direct LAS no-host-XYZ path was not used\n";
+        return 124;
+    }
 
     if (tryNativeTranslate(argc, argv))
         return 0;

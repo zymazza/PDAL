@@ -19,7 +19,9 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -124,13 +126,16 @@ struct ResidentNnDistanceOutcome
     pdal::pdg_detail::ResidentPhaseSeconds phases;
     pdal::pdg_detail::ResidentManagerPhaseSeconds manager;
     bool directLasSourceUsed = false;
+    bool directLasRecordSummaryUsed = false;
+    bool directLasHostXyzMirrored = false;
 };
 
 ResidentNnDistanceOutcome
 runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
                       std::size_t k = 3U,
                       const std::string& mode = "kth",
-                      std::span<const std::byte> directLasSource = {})
+                      std::span<const std::byte> directLasSource = {},
+                      bool* failedSummaryUsed = nullptr)
 {
     pdg::DimensionRegistry dimensions;
     const std::string pipeline =
@@ -197,7 +202,16 @@ runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
         sourceScope;
     if (!directLasSource.empty())
         sourceScope.emplace(directLasSource);
-    static_cast<void>(filter->execute(table));
+    try
+    {
+        static_cast<void>(filter->execute(table));
+    }
+    catch (...)
+    {
+        if (failedSummaryUsed)
+            *failedSummaryUsed = sourceScope && sourceScope->recordSummaryUsed();
+        throw;
+    }
     context.enterBoundary(
         *view, spill, pdal::pdg_detail::ResidentBoundaryDirection::Spill,
         region,
@@ -205,6 +219,10 @@ runResidentNnDistance(const std::vector<Point>& points, bool enableStats,
 
     ResidentNnDistanceOutcome outcome;
     outcome.directLasSourceUsed = sourceScope && sourceScope->used();
+    outcome.directLasRecordSummaryUsed =
+        sourceScope && sourceScope->recordSummaryUsed();
+    outcome.directLasHostXyzMirrored =
+        sourceScope && sourceScope->hostXyzMirrored();
     outcome.phases = context.phaseSeconds();
     if (enableStats)
         outcome.manager =
@@ -244,12 +262,93 @@ TEST(PdgNnDistanceFilter, DirectLasSourceHydratesPlannerNeighborhood)
         runNnDistanceOracle(sourcePoints, 3U);
     std::vector<Point> deliberatelyWrong(sourcePoints.size(),
                                          Point{0.0, 0.0, 0.0});
-    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", "1");
-    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", nullptr);
-    const ResidentNnDistanceOutcome observed = runResidentNnDistance(
-        deliberatelyWrong, true, 3U, "kth", bytes);
-    EXPECT_TRUE(observed.directLasSourceUsed);
-    EXPECT_EQ(observed.values, expected);
+    {
+        ScopedEnvironment bvh("PDG_FORCE_MORTON_BVH", nullptr);
+        ScopedEnvironment grid("PDG_FORCE_UNIFORM_GRID", nullptr);
+        ScopedEnvironment requireBackend(
+            "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND", "uniform_grid");
+        const ResidentNnDistanceOutcome observed = runResidentNnDistance(
+            deliberatelyWrong, true, 3U, "kth", bytes);
+        EXPECT_TRUE(observed.directLasRecordSummaryUsed);
+        EXPECT_FALSE(observed.directLasHostXyzMirrored);
+        EXPECT_EQ(observed.values, expected);
+    }
+    for (const bool forceBvh : {false, true})
+    {
+        ScopedEnvironment bvh("PDG_FORCE_MORTON_BVH",
+                              forceBvh ? "1" : nullptr);
+        ScopedEnvironment grid("PDG_FORCE_UNIFORM_GRID",
+                               forceBvh ? nullptr : "1");
+        const ResidentNnDistanceOutcome observed = runResidentNnDistance(
+            deliberatelyWrong, true, 3U, "kth", bytes);
+        EXPECT_TRUE(observed.directLasSourceUsed);
+        EXPECT_TRUE(observed.directLasRecordSummaryUsed);
+        EXPECT_FALSE(observed.directLasHostXyzMirrored);
+        EXPECT_EQ(observed.values, expected);
+    }
+    {
+        ScopedEnvironment bvh("PDG_FORCE_MORTON_BVH", nullptr);
+        ScopedEnvironment grid("PDG_FORCE_UNIFORM_GRID", nullptr);
+        ScopedEnvironment requireBackend(
+            "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND", "invalid");
+        bool failedSummaryUsed = true;
+        EXPECT_THROW(static_cast<void>(runResidentNnDistance(
+                         deliberatelyWrong, true, 3U, "kth", bytes,
+                         &failedSummaryUsed)),
+                     std::runtime_error);
+        EXPECT_FALSE(failedSummaryUsed);
+    }
+
+    constexpr std::uint32_t ClusterCount = 3000U;
+    std::vector<std::byte> clustered(
+        file.header().pointDataOffset +
+        static_cast<std::size_t>(ClusterCount) *
+            file.header().pointRecordLength);
+    std::copy_n(bytes.begin(), file.header().pointDataOffset,
+                clustered.begin());
+    const std::span<const std::byte> sourceRecord = file.pointRecord(0U);
+    for (std::size_t point = 0U; point < ClusterCount; ++point)
+        std::copy(sourceRecord.begin(), sourceRecord.end(),
+                  clustered.begin() + file.header().pointDataOffset +
+                      point * file.header().pointRecordLength);
+    std::memcpy(clustered.data() + 107U, &ClusterCount,
+                sizeof(ClusterCount));
+    std::memcpy(clustered.data() + 111U, &ClusterCount,
+                sizeof(ClusterCount));
+    for (std::size_t point = ClusterCount - 12U; point < ClusterCount;
+         ++point)
+    {
+        const std::int32_t step =
+            static_cast<std::int32_t>(point - (ClusterCount - 13U));
+        const std::array<std::int32_t, 3> raw{
+            100000000 + step * 10000000, -100000000 - step * 7000000,
+            50000000 + step * 3000000};
+        std::byte* record =
+            clustered.data() + file.header().pointDataOffset +
+            point * file.header().pointRecordLength;
+        for (std::size_t axis = 0U; axis < raw.size(); ++axis)
+            std::memcpy(record + axis * sizeof(std::int32_t), &raw[axis],
+                        sizeof(std::int32_t));
+    }
+    const pdg::las::FileView clusteredFile(clustered);
+    std::vector<Point> clusteredPoints(ClusterCount);
+    for (std::size_t point = 0U; point < clusteredPoints.size(); ++point)
+        for (std::size_t axis = 0U; axis < 3U; ++axis)
+            clusteredPoints[point][axis] = encoding.decode(
+                axis, clusteredFile.rawCoordinate(point, axis));
+    const std::vector<double> clusteredExpected =
+        runNnDistanceOracle(clusteredPoints, 3U);
+    std::vector<Point> clusteredWrong(ClusterCount, Point{0.0, 0.0, 0.0});
+    ScopedEnvironment bvh("PDG_FORCE_MORTON_BVH", nullptr);
+    ScopedEnvironment grid("PDG_FORCE_UNIFORM_GRID", nullptr);
+    ScopedEnvironment requireBackend(
+        "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND", "morton_bvh");
+    const ResidentNnDistanceOutcome clusteredObserved = runResidentNnDistance(
+        clusteredWrong, true, 3U, "kth", clustered);
+    EXPECT_TRUE(clusteredObserved.directLasRecordSummaryUsed);
+    EXPECT_FALSE(clusteredObserved.directLasHostXyzMirrored);
+    EXPECT_EQ(clusteredObserved.values, clusteredExpected);
+
 }
 } // unnamed namespace
 

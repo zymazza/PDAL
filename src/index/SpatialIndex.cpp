@@ -238,6 +238,67 @@ void validateKnnNeighbors(std::uint32_t neighbors)
             "k-nearest spatial queries require between 1 and 64 neighbors");
 }
 
+void validateKnnSummary(const KnnConfigSummary& summary)
+{
+    if (!validDimensions(summary.dimensions))
+        throw std::invalid_argument(
+            "k-nearest summary dimensions must be 2 or 3");
+    if (summary.pointCount >
+        static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::invalid_argument(
+            "k-nearest summary currently supports at most INT_MAX points");
+    const std::size_t expectedProbes =
+        (std::min)(summary.pointCount, KnnConfigMaximumProbePoints);
+    if (summary.probes.size() != expectedProbes)
+        throw std::invalid_argument(
+            "k-nearest summary has an invalid adaptive probe count");
+    if (summary.pointCount == 0U)
+        return;
+    for (std::uint8_t axis = 0; axis < summary.dimensions; ++axis)
+    {
+        if (!std::isfinite(summary.minimum[axis]) ||
+            !std::isfinite(summary.maximum[axis]) ||
+            summary.maximum[axis] < summary.minimum[axis])
+            throw std::invalid_argument(
+                "k-nearest summary coordinates must form a finite envelope");
+    }
+    for (const std::array<double, 3>& probe : summary.probes)
+        for (std::uint8_t axis = 0; axis < summary.dimensions; ++axis)
+            if (!std::isfinite(probe[axis]))
+                throw std::invalid_argument(
+                    "k-nearest summary probe coordinates must be finite");
+}
+
+UniformGridConfig summaryGridConfig(const KnnConfigSummary& summary,
+                                    double cellSize)
+{
+    UniformGridConfig config;
+    config.dimensions = summary.dimensions;
+    config.cellSize = cellSize;
+    validateConfigShape(config);
+    if (summary.pointCount == 0U)
+        return config;
+    for (std::uint8_t axis = 0; axis < summary.dimensions; ++axis)
+    {
+        config.origin[axis] = summary.minimum[axis];
+        config.maximumCell[axis] =
+            cellCoordinate(summary.maximum[axis], summary.minimum[axis],
+                           cellSize);
+    }
+    return config;
+}
+
+std::array<std::uint32_t, 3>
+summaryPointCell(const std::array<double, 3>& point,
+                 const UniformGridConfig& config)
+{
+    return {cellCoordinate(point[0], config.origin[0], config.cellSize),
+            cellCoordinate(point[1], config.origin[1], config.cellSize),
+            config.dimensions == 3
+                ? cellCoordinate(point[2], config.origin[2], config.cellSize)
+                : 0U};
+}
+
 double conservativeFaceDistanceSquared(double query, double origin,
                                        double cellSize,
                                        std::uint32_t boundaryCell) noexcept
@@ -278,6 +339,20 @@ outsideShellDistanceSquared(const std::array<double, 3>& queryCoordinates,
     return lower;
 }
 } // unnamed namespace
+
+std::size_t knnConfigProbePoint(std::size_t pointCount, std::size_t probe)
+{
+    const std::size_t probeCount =
+        (std::min)(pointCount, KnnConfigMaximumProbePoints);
+    if (probe >= probeCount)
+        throw std::out_of_range(
+            "k-nearest adaptive probe index is outside the summary");
+    return probeCount == pointCount
+               ? probe
+               : static_cast<std::size_t>(
+                     deterministicProbe(static_cast<std::uint64_t>(probe)) %
+                     static_cast<std::uint64_t>(pointCount));
+}
 
 UniformGridConfig makeUniformGridConfig(const PointBatch& hostBatch,
                                         std::uint8_t dimensions,
@@ -477,9 +552,8 @@ UniformGridConfig makeAdaptiveKnnConfig(const PointBatch& hostBatch,
 {
     UniformGridConfig grid =
         makeKnnGridConfig(hostBatch, dimensions, neighbors);
-    constexpr std::size_t MaximumProbePoints = 8192U;
     const std::size_t probeCount =
-        (std::min)(hostBatch.size(), MaximumProbePoints);
+        (std::min)(hostBatch.size(), KnnConfigMaximumProbePoints);
     if (probeCount < 64U)
         return grid;
 
@@ -491,11 +565,7 @@ UniformGridConfig makeAdaptiveKnnConfig(const PointBatch& hostBatch,
         // hash is still reproducible but samples those periodic layouts
         // without making input order itself a density signal.
         const std::size_t point =
-            probeCount == hostBatch.size()
-                ? probe
-                : static_cast<std::size_t>(
-                      deterministicProbe(static_cast<std::uint64_t>(probe)) %
-                      static_cast<std::uint64_t>(hostBatch.size()));
+            knnConfigProbePoint(hostBatch.size(), probe);
         const auto cell = pointCell(hostBatch, grid, point);
         keys[probe] = cellKey(cell[0], cell[1], cell[2]);
     }
@@ -526,6 +596,120 @@ UniformGridConfig makeAdaptiveKnnConfig(const PointBatch& hostBatch,
     if (broadlyClustered &&
         estimatedMaximumPopulation >= BvhEstimatedCellPopulation)
         return makeMortonBvhConfig(hostBatch, dimensions);
+    return grid;
+}
+
+UniformGridConfig makeKnnGridConfig(const KnnConfigSummary& summary,
+                                    std::uint32_t neighbors)
+{
+    validateKnnNeighbors(neighbors);
+    validateKnnSummary(summary);
+    if (summary.pointCount == 0U)
+    {
+        UniformGridConfig config = summaryGridConfig(summary, 1.0);
+        config.knnCandidateArrays = true;
+        return config;
+    }
+
+    double maximumSpan = 0.0;
+    for (std::uint8_t axis = 0; axis < summary.dimensions; ++axis)
+    {
+        const double span = summary.maximum[axis] - summary.minimum[axis];
+        if (!std::isfinite(span))
+            throw std::invalid_argument(
+                "uniform spatial index coordinate span must be finite");
+        maximumSpan = (std::max)(maximumSpan, span);
+    }
+
+    double cellSize = 1.0;
+    if (maximumSpan > 0.0)
+    {
+        const double neighboringCells = summary.dimensions == 3 ? 27.0 : 9.0;
+        const double ratio = neighboringCells *
+                             static_cast<double>(summary.pointCount) /
+                             static_cast<double>(neighbors);
+        const double inverseDimensions =
+            1.0 / static_cast<double>(summary.dimensions);
+        const double cellsAcross =
+            (std::max)(1.0, std::pow(ratio, inverseDimensions));
+        cellSize = maximumSpan / cellsAcross;
+        if (!std::isfinite(cellSize) || cellSize <= 0.0)
+            cellSize = maximumSpan;
+    }
+    UniformGridConfig config = summaryGridConfig(summary, cellSize);
+    config.knnCandidateArrays = true;
+    return config;
+}
+
+UniformGridConfig makeMortonBvhConfig(const KnnConfigSummary& summary)
+{
+    validateKnnSummary(summary);
+    double maximumSpan = 0.0;
+    for (std::uint8_t axis = 0; axis < summary.dimensions; ++axis)
+    {
+        const double span = summary.maximum[axis] - summary.minimum[axis];
+        if (!std::isfinite(span) ||
+            span > static_cast<double>((std::numeric_limits<float>::max)()))
+            throw std::invalid_argument(
+                "Morton BVH local coordinate span exceeds binary32 bounds");
+        maximumSpan = (std::max)(maximumSpan, span);
+    }
+
+    double cellSize = 1.0;
+    if (maximumSpan > 0.0)
+    {
+        cellSize =
+            std::nextafter(maximumSpan / static_cast<double>(MaximumCell),
+                           (std::numeric_limits<double>::infinity)());
+        if (!std::isfinite(cellSize) || cellSize <= 0.0)
+            cellSize = maximumSpan;
+    }
+    UniformGridConfig config = summaryGridConfig(summary, cellSize);
+    config.backend = SpatialIndexBackend::MortonBvh;
+    return config;
+}
+
+UniformGridConfig makeAdaptiveKnnConfig(const KnnConfigSummary& summary,
+                                        std::uint32_t neighbors)
+{
+    UniformGridConfig grid = makeKnnGridConfig(summary, neighbors);
+    const std::size_t probeCount = summary.probes.size();
+    if (probeCount < 64U)
+        return grid;
+
+    std::vector<std::uint64_t> keys(probeCount);
+    for (std::size_t probe = 0; probe < probeCount; ++probe)
+    {
+        const auto cell = summaryPointCell(summary.probes[probe], grid);
+        keys[probe] = cellKey(cell[0], cell[1], cell[2]);
+    }
+    std::sort(keys.begin(), keys.end());
+    std::size_t maximumRun = 1U;
+    std::size_t run = 1U;
+    std::size_t unique = 1U;
+    for (std::size_t point = 1U; point < keys.size(); ++point)
+    {
+        if (keys[point] == keys[point - 1U])
+        {
+            ++run;
+            maximumRun = (std::max)(maximumRun, run);
+        }
+        else
+        {
+            ++unique;
+            run = 1U;
+        }
+    }
+
+    const std::uint64_t estimatedMaximumPopulation =
+        (static_cast<std::uint64_t>(maximumRun) *
+             static_cast<std::uint64_t>(summary.pointCount) +
+         static_cast<std::uint64_t>(probeCount - 1U)) /
+        static_cast<std::uint64_t>(probeCount);
+    const bool broadlyClustered = unique * 8U < probeCount;
+    if (broadlyClustered &&
+        estimatedMaximumPopulation >= BvhEstimatedCellPopulation)
+        return makeMortonBvhConfig(summary);
     return grid;
 }
 

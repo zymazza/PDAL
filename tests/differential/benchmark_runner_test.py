@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -79,6 +80,30 @@ class BenchmarkOutputTest(unittest.TestCase):
             with self.assertRaisesRegex(RUNNER.BenchmarkError,
                                         "produced no output artifacts"):
                 RUNNER.collect_output_artifacts(target, numbered)
+
+    def test_direct_las_summary_proofs_are_observed_not_inferred(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            stats = Path(root) / "stats.json"
+            payload = {
+                "placement": {"choice": "device"},
+                "execution": {
+                    "direct_las_resident_source": True,
+                    "direct_las_record_summary": True,
+                    "direct_las_host_xyz_mirror": False,
+                },
+            }
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            observed = RUNNER.validate_resident_stats(
+                stats, None, True, True, True)
+            self.assertTrue(observed["direct_las_record_summary"])
+            self.assertFalse(observed["direct_las_host_xyz_mirror"])
+
+            payload["execution"]["direct_las_host_xyz_mirror"] = True
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RUNNER.BenchmarkError,
+                                        "host XYZ mirror was observed"):
+                RUNNER.validate_resident_stats(
+                    stats, None, True, True, True)
 
 
 if __name__ == "__main__":

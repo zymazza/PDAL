@@ -484,6 +484,61 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
         direct_source_required.stderr), direct_source_required.stderr
     assert not direct_source_required_output.exists()
 
+    for proof_name, proof_environment, proof_value, proof_message in (
+        (
+            "record-summary",
+            "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY",
+            "1",
+            "required direct LAS record summary path was not used",
+        ),
+        (
+            "no-host-xyz",
+            "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
+            "1",
+            "required direct LAS no-host-XYZ path was not used",
+        ),
+        (
+            "record-summary-backend",
+            "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND",
+            "uniform_grid",
+            "required direct LAS record summary path was not used",
+        ),
+    ):
+        proof_output = experimental_dir / f"required-{proof_name}.las"
+        proof_env = os.environ.copy()
+        proof_env[proof_environment] = proof_value
+        proof_env["PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+        proof = subprocess.run(
+            [str(PDG), "pipeline",
+             str(nndistance_pipeline(
+                 experimental_dir / f"required-{proof_name}.json",
+                 proof_output))],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=proof_env,
+        )
+        assert proof.returncode == 124, proof
+        assert proof_message in proof.stderr, proof.stderr
+        assert not proof_output.exists()
+
+        resident_proof_output = (
+            experimental_dir / f"required-{proof_name}-resident.las")
+        resident_proof_pipeline = nndistance_pipeline(
+            experimental_dir / f"required-{proof_name}-resident.json",
+            resident_proof_output)
+        resident_proof = subprocess.run(
+            [str(PDG), "resident", str(resident_proof_pipeline)],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=proof_env,
+        )
+        assert resident_proof.returncode != 0, resident_proof
+        assert "required direct LAS resident source path was not used" in (
+            resident_proof.stderr), resident_proof.stderr
+        assert not resident_proof_output.exists()
+
     average_output = experimental_dir / "nndistance-average.las"
     average_oracle = oracle_dir / "nndistance-average.las"
     average = subprocess.run(

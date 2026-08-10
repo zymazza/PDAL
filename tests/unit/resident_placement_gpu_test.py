@@ -1285,6 +1285,10 @@ def main():
                 "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
             direct_environment[
                 "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+            direct_environment[
+                "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
+            direct_environment[
+                "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
             direct_environment["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
             nndistance_direct = run([
                 str(args.pdg), "resident", str(nndistance_direct_pipeline),
@@ -1303,6 +1307,12 @@ def main():
                 nndistance_direct_execution)
             assert nndistance_direct_execution[
                 "direct_las_resident_source"] is True, (
+                    nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "direct_las_record_summary"] is True, (
+                    nndistance_direct_execution)
+            assert nndistance_direct_execution[
+                "direct_las_host_xyz_mirror"] is False, (
                     nndistance_direct_execution)
             assert nndistance_direct_execution["selected_regions"] == [0], (
                 nndistance_direct_execution)
@@ -1331,6 +1341,39 @@ def main():
                 assert nndistance_device_repair["seconds"] > 0.0, (
                     nndistance_device_repair)
 
+            nndistance_host_repair_output = resident / (
+                "nndistance-direct-host-repair.las")
+            nndistance_host_repair_stats_path = resident / (
+                "nndistance-direct-host-repair-stats.json")
+            nndistance_host_repair_pipeline = write_nndistance_pipeline(
+                resident / "nndistance-direct-host-repair.json",
+                large_input, nndistance_host_repair_output)
+            host_repair_environment = direct_environment.copy()
+            host_repair_environment.pop("PDG_REQUIRE_NND_DEVICE_REPAIR")
+            host_repair_environment["PDG_DISABLE_NND_DEVICE_REPAIR"] = "1"
+            nndistance_host_repair = run([
+                str(args.pdg), "resident",
+                str(nndistance_host_repair_pipeline), "--stats",
+                str(nndistance_host_repair_stats_path),
+            ], host_repair_environment)
+            assert_exact(nndistance_host_repair, nndistance_reference,
+                         nndistance_host_repair_output,
+                         nndistance_oracle_output)
+            host_repair_execution = json.loads(
+                nndistance_host_repair_stats_path.read_text(
+                    encoding="utf-8"))["execution"]
+            assert host_repair_execution[
+                "direct_las_record_summary"] is True, host_repair_execution
+            assert host_repair_execution[
+                "direct_las_host_xyz_mirror"] is False, host_repair_execution
+            host_repair = host_repair_execution["exact_host_repair"]
+            assert host_repair["incomplete_rows"] > 0, host_repair
+            assert host_repair["repaired_rows"] == host_repair[
+                "incomplete_rows"], host_repair
+            assert host_repair["seconds"] > 0.0, host_repair
+            assert host_repair_execution["exact_device_repair"][
+                "repaired_rows"] == 0, host_repair_execution
+
             print(json.dumps({
                 "v2": {
                     "point_count": point_count,
@@ -1346,6 +1389,8 @@ def main():
                     "nndistance_direct_output_sha256": sha256(
                         nndistance_direct_output),
                     "nndistance_direct_repair_rows": nndistance_repair[
+                        "repaired_rows"],
+                    "nndistance_direct_host_repair_rows": host_repair[
                         "repaired_rows"],
                 }
             }, sort_keys=True))

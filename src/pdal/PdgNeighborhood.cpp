@@ -199,6 +199,8 @@ constexpr pdg::DimensionId Z(pdg::StandardDimension::Z);
 
 thread_local std::span<const std::byte> ActiveLasSource;
 thread_local bool* ActiveLasSourceUsed = nullptr;
+thread_local bool* ActiveLasRecordSummaryUsed = nullptr;
+thread_local bool* ActiveLasHostXyzMirrored = nullptr;
 
 class NeighborhoodProofFailure final : public std::runtime_error
 {
@@ -492,24 +494,40 @@ double automaticTileEdge(const pdg::PointBatch& batch, double radius,
 
 CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
     std::span<const std::byte> mappedLasBytes)
-    : m_previous(ActiveLasSource), m_previousUsed(ActiveLasSourceUsed)
+    : m_previous(ActiveLasSource), m_previousUsed(ActiveLasSourceUsed),
+      m_previousRecordSummaryUsed(ActiveLasRecordSummaryUsed),
+      m_previousHostXyzMirrored(ActiveLasHostXyzMirrored)
 {
     if (mappedLasBytes.empty())
         throw std::invalid_argument(
             "direct resident LAS source requires mapped input bytes");
     ActiveLasSource = mappedLasBytes;
     ActiveLasSourceUsed = &m_used;
+    ActiveLasRecordSummaryUsed = &m_recordSummaryUsed;
+    ActiveLasHostXyzMirrored = &m_hostXyzMirrored;
 }
 
 CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
 {
     ActiveLasSource = m_previous;
     ActiveLasSourceUsed = m_previousUsed;
+    ActiveLasRecordSummaryUsed = m_previousRecordSummaryUsed;
+    ActiveLasHostXyzMirrored = m_previousHostXyzMirrored;
 }
 
 bool CudaNeighborhoodLasSourceScope::used() const noexcept
 {
     return m_used;
+}
+
+bool CudaNeighborhoodLasSourceScope::recordSummaryUsed() const noexcept
+{
+    return m_recordSummaryUsed;
+}
+
+bool CudaNeighborhoodLasSourceScope::hostXyzMirrored() const noexcept
+{
+    return m_hostXyzMirrored;
 }
 
 std::shared_ptr<void> ResidentPointViewAccess::get(const PointView& view)
@@ -547,6 +565,22 @@ pdg::UniformGridConfig selectCudaKnnConfig(const pdg::PointBatch& hostBatch,
     if (forceGrid)
         return pdg::makeKnnGridConfig(hostBatch, dimensions, neighbors);
     return pdg::makeAdaptiveKnnConfig(hostBatch, dimensions, neighbors);
+}
+
+pdg::UniformGridConfig
+selectCudaKnnConfig(const pdg::KnnConfigSummary& summary,
+                    std::uint32_t neighbors)
+{
+    const bool forceBvh = std::getenv("PDG_FORCE_MORTON_BVH") != nullptr;
+    const bool forceGrid = std::getenv("PDG_FORCE_UNIFORM_GRID") != nullptr;
+    if (forceBvh && forceGrid)
+        throw std::invalid_argument(
+            "conflicting forced CUDA spatial-index backends");
+    if (forceBvh)
+        return pdg::makeMortonBvhConfig(summary);
+    if (forceGrid)
+        return pdg::makeKnnGridConfig(summary, neighbors);
+    return pdg::makeAdaptiveKnnConfig(summary, neighbors);
 }
 
 EigenResult computeEigenSystem(const PointView& view,
@@ -792,13 +826,66 @@ struct ResidentNeighborhood
         eigenSystems;
 };
 
-bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
-                                       const PointView& view)
+std::int32_t directLasRawCoordinate(const std::byte* record,
+                                    std::size_t axis) noexcept
+{
+    std::int32_t value = 0;
+    std::memcpy(&value, record + axis * sizeof(value), sizeof(value));
+    return value;
+}
+
+pdg::KnnConfigSummary
+summarizeDirectLasCoordinates(const pdg::las::Header& header,
+                              const std::byte* records,
+                              std::uint8_t dimensions)
+{
+    pdg::KnnConfigSummary summary;
+    summary.pointCount = static_cast<std::size_t>(header.pointCount);
+    summary.dimensions = dimensions;
+    if (summary.pointCount == 0U)
+        return summary;
+
+    const pdg::CoordinateEncoding encoding = header.coordinateEncoding();
+    const auto coordinate = [&](std::size_t point, std::size_t axis)
+    {
+        const std::byte* record =
+            records + point * header.pointRecordLength;
+        return encoding.decode(axis, directLasRawCoordinate(record, axis));
+    };
+    for (std::uint8_t axis = 0; axis < dimensions; ++axis)
+        summary.minimum[axis] = summary.maximum[axis] = coordinate(0U, axis);
+    for (std::size_t point = 1U; point < summary.pointCount; ++point)
+        for (std::uint8_t axis = 0; axis < dimensions; ++axis)
+        {
+            const double value = coordinate(point, axis);
+            summary.minimum[axis] =
+                (std::min)(summary.minimum[axis], value);
+            summary.maximum[axis] =
+                (std::max)(summary.maximum[axis], value);
+        }
+
+    const std::size_t probeCount =
+        (std::min)(summary.pointCount, pdg::KnnConfigMaximumProbePoints);
+    summary.probes.resize(probeCount);
+    for (std::size_t probe = 0U; probe < probeCount; ++probe)
+    {
+        const std::size_t point =
+            pdg::knnConfigProbePoint(summary.pointCount, probe);
+        for (std::uint8_t axis = 0; axis < dimensions; ++axis)
+            summary.probes[probe][axis] = coordinate(point, axis);
+    }
+    return summary;
+}
+
+pdg::KnnConfigSummary
+hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
+                                  const PointView& view)
 {
     ResidentManagerDetailTimer allocationTimer(
         &ResidentManagerDetailSeconds::directLasHydrationAllocation);
     if (ActiveLasSource.empty())
-        return false;
+        throw NeighborhoodProofFailure(
+            "direct resident LAS source mapping is unavailable");
     const pdg::las::FileView input(ActiveLasSource);
     if (!pdg::las::supportsDefaultTranslation(input) ||
         input.header().pointCount != view.size())
@@ -820,10 +907,7 @@ bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
             "direct resident LAS point records exceed the mapped input");
 
     for (pdg::DimensionId dimension : {X, Y, Z})
-    {
-        resident.host->materialize(dimension, pdg::DimensionType::Double);
         resident.device->materialize(dimension, pdg::DimensionType::Double);
-    }
     const std::size_t rawBytes =
         resident.pointCount * sizeof(std::int32_t);
     std::unique_ptr<pdg::Allocation> deviceRecords =
@@ -837,6 +921,8 @@ bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
     const cudaStream_t stream = static_cast<cudaStream_t>(
         resident.device->nativeStreamHandle());
     const std::byte* records = mapped.data() + header.pointDataOffset;
+    pdg::KnnConfigSummary summary = summarizeDirectLasCoordinates(
+        header, records, resident.spatialDimensions);
     allocationTimer.finish();
     ResidentManagerDetailTimer submissionTimer(
         &ResidentManagerDetailSeconds::directLasHydrationSubmission);
@@ -856,17 +942,6 @@ bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
         header.coordinateEncoding(), resident.device->data<double>(X),
         resident.device->data<double>(Y), resident.device->data<double>(Z),
         stream);
-    for (pdg::DimensionId dimension : {X, Y, Z})
-    {
-        PDG_CUDA_CHECK(cudaMemcpyAsync(
-            resident.host->rawData(dimension),
-            resident.device->rawData(dimension),
-            resident.pointCount * sizeof(double), cudaMemcpyDeviceToHost,
-            stream));
-        observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
-                        resident.region,
-                        resident.pointCount * sizeof(double));
-    }
     submissionTimer.finish();
     {
         ResidentManagerDetailTimer waitTimer(
@@ -875,7 +950,11 @@ bool hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
     }
     if (ActiveLasSourceUsed)
         *ActiveLasSourceUsed = true;
-    return true;
+    if (ActiveLasHostXyzMirrored)
+        *ActiveLasHostXyzMirrored = resident.host->has(X) ||
+                                    resident.host->has(Y) ||
+                                    resident.host->has(Z);
+    return summary;
 }
 
 thread_local std::optional<std::uint64_t> RequiredBridgeRebuildRegion;
@@ -1049,12 +1128,14 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     if (!resident->indexRequired)
         return resident;
     bool deviceCoordinatesReady = false;
+    std::optional<pdg::KnnConfigSummary> directLasSummary;
     if (directLasSource)
     {
         ResidentManagerDetailTimer hydrationTimer(
             &ResidentManagerDetailSeconds::directLasCoordinateHydration);
-        deviceCoordinatesReady =
+        directLasSummary =
             hydrateResidentCoordinatesFromLas(*resident, view);
+        deviceCoordinatesReady = true;
     }
 
     pdg::UniformGridConfig config;
@@ -1064,14 +1145,40 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
         {
             ResidentManagerDetailTimer selectionTimer(
                 &ResidentManagerDetailSeconds::indexConfigSelection);
-            config =
-                resident->radiusIndex
-                    ? pdg::makeUniformGridConfig(*resident->host,
-                                                 resident->spatialDimensions,
-                                                 resident->maximumRadius)
-                    : selectCudaKnnConfig(*resident->host,
-                                          resident->spatialDimensions,
-                                          resident->maximumNeighbors);
+            if (directLasSummary)
+                config = selectCudaKnnConfig(*directLasSummary,
+                                             resident->maximumNeighbors);
+            else
+                config =
+                    resident->radiusIndex
+                        ? pdg::makeUniformGridConfig(
+                              *resident->host, resident->spatialDimensions,
+                              resident->maximumRadius)
+                        : selectCudaKnnConfig(*resident->host,
+                                              resident->spatialDimensions,
+                                              resident->maximumNeighbors);
+            if (directLasSummary)
+            {
+                const char* required = std::getenv(
+                    "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND");
+                if (required)
+                {
+                    const bool uniform =
+                        std::string_view(required) == "uniform_grid";
+                    const bool morton =
+                        std::string_view(required) == "morton_bvh";
+                    if ((!uniform && !morton) ||
+                        (uniform &&
+                         config.backend !=
+                             pdg::SpatialIndexBackend::UniformGrid) ||
+                        (morton &&
+                         config.backend !=
+                             pdg::SpatialIndexBackend::MortonBvh))
+                        throw NeighborhoodProofFailure(
+                            "required direct LAS record-summary backend was "
+                            "not selected");
+                }
+            }
         }
         if (resident->radiusIndex)
         {
@@ -1109,6 +1216,8 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
         resident->index =
             std::make_unique<pdg::SpatialIndex>(*resident->device, config);
         resident->index->build();
+        if (directLasSummary && ActiveLasRecordSummaryUsed)
+            *ActiveLasRecordSummaryUsed = true;
         // Observed physical build of the shared spatial index.
         // Planner-selected regions carry their resident-region identifier;
         // an unplanned one-stage invocation reports region zero. record() is

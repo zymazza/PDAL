@@ -720,6 +720,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const pdal::pdg_detail::ResidentManagerPhaseSeconds*
                    managerPhases,
                bool directResidentLasOutput, bool directResidentLasSource,
+               bool directLasRecordSummary, bool directLasHostXyzMirror,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -1173,6 +1174,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     }
 
     execution["direct_las_resident_source"] = directResidentLasSource;
+    execution["direct_las_record_summary"] = directLasRecordSummary;
+    execution["direct_las_host_xyz_mirror"] = directLasHostXyzMirror;
     execution["pipeline_phase_seconds"] =
         commandPhases
             ? Json{{"command_before_stats", commandPhases->commandBeforeStats},
@@ -1608,6 +1611,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::optional<ResidentCommandPhaseSeconds> commandPhases;
         bool directResidentLasOutput = false;
         bool directResidentLasSource = false;
+        bool directLasRecordSummary = false;
+        bool directLasHostXyzMirror = false;
         std::unique_ptr<MappedInput> directSourceMapping;
         std::unique_ptr<pdg::las::FileView> directSourceFile;
         if (direct)
@@ -1663,7 +1668,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
 
             const bool requireDirectResidentLasSource =
                 std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") !=
-                nullptr;
+                    nullptr ||
+                std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") !=
+                    nullptr ||
+                std::getenv(
+                    "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND") !=
+                    nullptr ||
+                std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr;
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
                 (automaticAdmission || requireDirectResidentLasSource ||
@@ -1855,11 +1866,27 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     directSourceScope.emplace(directSourceFile->bytes());
                 const pdal::PointViewSet outputViews =
                     terminal->execute(*executionTable);
+                if (directSourceScope)
+                {
+                    directLasRecordSummary =
+                        directSourceScope->recordSummaryUsed();
+                    directLasHostXyzMirror =
+                        directSourceScope->hostXyzMirrored();
+                }
                 if (directResidentLasSource &&
                     (!directSourceScope || !directSourceScope->used()))
                     throw pdal::pdal_error(
                         "required direct LAS resident source path was not "
                         "used");
+                if (std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") &&
+                    !directLasRecordSummary)
+                    throw pdal::pdal_error(
+                        "required direct LAS record summary was not used");
+                if (std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") &&
+                    (!directResidentLasSource || !directLasRecordSummary ||
+                     directLasHostXyzMirror))
+                    throw pdal::pdal_error(
+                        "required direct LAS no-host-XYZ path was not used");
                 if (managerStarted)
                 {
                     const auto managerEnded = ResidentCommandClock::now();
@@ -1931,6 +1958,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           commandPhases ? &*commandPhases : nullptr,
                           managerPhases ? &*managerPhases : nullptr,
                           directResidentLasOutput, directResidentLasSource,
+                          directLasRecordSummary, directLasHostXyzMirror,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;

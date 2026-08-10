@@ -113,6 +113,22 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-direct-las-record-summary",
+        action="store_true",
+        help=(
+            "fail unless the direct LAS source configures the shared index "
+            "from its exact mapped-record summary"
+        ),
+    )
+    parser.add_argument(
+        "--require-no-direct-las-host-xyz",
+        action="store_true",
+        help=(
+            "fail unless the direct LAS source avoids a complete resident "
+            "host XYZ mirror"
+        ),
+    )
+    parser.add_argument(
         "--scheduler-lanes",
         type=int,
         choices=range(2, 7),
@@ -405,6 +421,9 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE",
+        "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY",
+        "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
+        "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND",
     ):
         result.pop(name, None)
     return result
@@ -479,6 +498,8 @@ def output_manifest_sha256(artifacts: list[dict[str, Any]]) -> str:
 def validate_resident_stats(stats_path: Path,
                             required_executor: str | None,
                             require_direct_las_resident_source: bool,
+                            require_direct_las_record_summary: bool,
+                            require_no_direct_las_host_xyz: bool,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -536,11 +557,25 @@ def validate_resident_stats(stats_path: Path,
         raise BenchmarkError(
             "required direct LAS resident source was not observed"
         )
+    if (require_direct_las_record_summary
+            and execution.get("direct_las_record_summary") is not True):
+        raise BenchmarkError(
+            "required direct LAS record summary was not observed"
+        )
+    if (require_no_direct_las_host_xyz
+            and execution.get("direct_las_host_xyz_mirror") is not False):
+        raise BenchmarkError(
+            "direct LAS resident host XYZ mirror was observed"
+        )
     return {
         "executor": execution.get("executor"),
         "direct_las_output": execution.get("direct_las_output"),
         "direct_las_resident_source": execution.get(
             "direct_las_resident_source"),
+        "direct_las_record_summary": execution.get(
+            "direct_las_record_summary"),
+        "direct_las_host_xyz_mirror": execution.get(
+            "direct_las_host_xyz_mirror"),
         "selected_device_calibration_matches_executor": execution.get(
             "selected_device_calibration_matches_executor"),
         "placement_choice": placement.get("choice"),
@@ -560,6 +595,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_automatic_resident_las_output: bool = False,
              require_nnd_device_repair: bool = False,
              require_direct_las_resident_source: bool = False,
+             require_direct_las_record_summary: bool = False,
+             require_no_direct_las_host_xyz: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -596,6 +633,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_direct_las_resident_source:
             env["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+        if require_direct_las_record_summary:
+            env["PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
+        if require_no_direct_las_host_xyz:
+            env["PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
     invocation = None
     stats_path = None
     target = output_path
@@ -644,6 +685,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         resident_stats = validate_resident_stats(
             stats_path, require_resident_executor,
             require_direct_las_resident_source,
+            require_direct_las_record_summary,
+            require_no_direct_las_host_xyz,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -734,6 +777,21 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-direct-las-resident-source requires a pipeline and "
             "default or resident candidate mode"
         )
+    if ((args.require_direct_las_record_summary
+         or args.require_no_direct_las_host_xyz)
+            and (args.candidate_mode not in ("default", "resident")
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "direct LAS summary proofs require a pipeline and default or "
+            "resident candidate mode"
+        )
+    if ((args.require_direct_las_record_summary
+         or args.require_no_direct_las_host_xyz)
+            and not args.require_direct_las_resident_source):
+        raise BenchmarkError(
+            "direct LAS summary proofs require "
+            "--require-direct-las-resident-source"
+        )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
             raise BenchmarkError(f"{label} is not executable: {path}")
@@ -805,6 +863,8 @@ def main() -> int:
                             args.require_automatic_resident_las_output,
                             args.require_nnd_device_repair,
                             args.require_direct_las_resident_source,
+                            args.require_direct_las_record_summary,
+                            args.require_no_direct_las_host_xyz,
                         )
                         result.update(
                             {
@@ -927,6 +987,10 @@ def main() -> int:
                     args.require_nnd_device_repair,
                 "direct_las_resident_source_required":
                     args.require_direct_las_resident_source,
+                "direct_las_record_summary_required":
+                    args.require_direct_las_record_summary,
+                "no_direct_las_host_xyz_required":
+                    args.require_no_direct_las_host_xyz,
                 "resident": next(
                     (
                         run["resident"]

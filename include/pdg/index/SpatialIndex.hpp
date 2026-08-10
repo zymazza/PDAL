@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace pdg
 {
@@ -114,6 +115,14 @@ enum class SpatialIndexBackend : std::uint8_t
     MortonBvh
 };
 
+inline constexpr std::size_t KnnConfigMaximumProbePoints = 8192U;
+
+// Returns the source point used by one established deterministic adaptive
+// probe. Exposing the mapping keeps compact point-record summaries and the
+// PointBatch selector on one exact sampling contract.
+[[nodiscard]] std::size_t knnConfigProbePoint(std::size_t pointCount,
+                                              std::size_t probe);
+
 struct UniformGridConfig
 {
     std::uint8_t dimensions = 3;
@@ -126,6 +135,20 @@ struct UniformGridConfig
     // plus three prefilter floats per point) that the exact kNN kernels
     // require. Radius-only indexes never pay for them.
     bool knnCandidateArrays = false;
+};
+
+// Complete finite coordinate envelope plus the deterministic adaptive-probe
+// coordinates needed to choose a planner-owned kNN index. Sources that already
+// own a compact point-record representation can construct this summary without
+// allocating full host XYZ columns. Probe order is the established
+// deterministicProbe order used by makeAdaptiveKnnConfig(PointBatch, ...).
+struct KnnConfigSummary
+{
+    std::size_t pointCount = 0;
+    std::uint8_t dimensions = 3;
+    std::array<double, 3> minimum{0.0, 0.0, 0.0};
+    std::array<double, 3> maximum{0.0, 0.0, 0.0};
+    std::vector<std::array<double, 3>> probes;
 };
 
 // Builds the exact grid frame from finite logical-double coordinates. The
@@ -143,12 +166,19 @@ makeUniformGridConfig(const PointBatch& hostBatch, std::uint8_t dimensions,
                                                   std::uint8_t dimensions,
                                                   std::uint32_t neighbors);
 
+// Summary overloads preserve the PointBatch builders' arithmetic and backend
+// choice without requiring complete host coordinate columns.
+[[nodiscard]] UniformGridConfig
+makeKnnGridConfig(const KnnConfigSummary& summary, std::uint32_t neighbors);
+
 // Builds the same 63-bit Morton frame at maximum useful resolution and marks
 // it for an implicit linear BVH over the stable Morton point order. Unlike the
 // bounded grid-shell traversal, this backend proves exact completion across
 // sparse gaps and mixed-density point sets.
 [[nodiscard]] UniformGridConfig makeMortonBvhConfig(const PointBatch& hostBatch,
                                                     std::uint8_t dimensions);
+[[nodiscard]] UniformGridConfig
+makeMortonBvhConfig(const KnnConfigSummary& summary);
 
 // Selects the compact uniform grid for ordinary density and the Morton BVH
 // when a bounded deterministic occupancy probe finds broad clustering and an
@@ -157,6 +187,9 @@ makeUniformGridConfig(const PointBatch& hostBatch, std::uint8_t dimensions,
 // contracts are shared.
 [[nodiscard]] UniformGridConfig
 makeAdaptiveKnnConfig(const PointBatch& hostBatch, std::uint8_t dimensions,
+                      std::uint32_t neighbors);
+[[nodiscard]] UniformGridConfig
+makeAdaptiveKnnConfig(const KnnConfigSummary& summary,
                       std::uint32_t neighbors);
 
 // The current exact device envelope is finite logical-double XYZ (XY for a

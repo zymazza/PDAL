@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +43,51 @@ struct SpatialFixture
         return batch;
     }
 };
+
+pdg::KnnConfigSummary summarizeBatch(const pdg::PointBatch& batch,
+                                     std::uint8_t dimensions)
+{
+    pdg::KnnConfigSummary summary;
+    summary.pointCount = batch.size();
+    summary.dimensions = dimensions;
+    if (batch.size() == 0U)
+        return summary;
+    const std::array<const double*, 3> values{
+        batch.data<double>(X), batch.data<double>(Y), batch.data<double>(Z)};
+    for (std::uint8_t axis = 0; axis < dimensions; ++axis)
+        summary.minimum[axis] = summary.maximum[axis] = values[axis][0];
+    for (std::size_t point = 1U; point < batch.size(); ++point)
+        for (std::uint8_t axis = 0; axis < dimensions; ++axis)
+        {
+            summary.minimum[axis] =
+                (std::min)(summary.minimum[axis], values[axis][point]);
+            summary.maximum[axis] =
+                (std::max)(summary.maximum[axis], values[axis][point]);
+        }
+    const std::size_t probeCount =
+        (std::min)(batch.size(), pdg::KnnConfigMaximumProbePoints);
+    summary.probes.resize(probeCount);
+    for (std::size_t probe = 0U; probe < probeCount; ++probe)
+    {
+        const std::size_t point =
+            pdg::knnConfigProbePoint(batch.size(), probe);
+        for (std::uint8_t axis = 0; axis < dimensions; ++axis)
+            summary.probes[probe][axis] = values[axis][point];
+    }
+    return summary;
+}
+
+void expectSameConfig(const pdg::UniformGridConfig& left,
+                      const pdg::UniformGridConfig& right)
+{
+    EXPECT_EQ(left.dimensions, right.dimensions);
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(left.cellSize),
+              std::bit_cast<std::uint64_t>(right.cellSize));
+    EXPECT_EQ(left.origin, right.origin);
+    EXPECT_EQ(left.maximumCell, right.maximumCell);
+    EXPECT_EQ(left.backend, right.backend);
+    EXPECT_EQ(left.knnCandidateArrays, right.knnCandidateArrays);
+}
 
 std::vector<std::uint32_t> bruteCounts(const pdg::PointBatch& batch,
                                        std::uint8_t dimensions, double radius)
@@ -840,5 +886,62 @@ TEST(SpatialIndex, KnnConfigurationBuildersReturnExactHostEnvelopes)
                  std::invalid_argument);
     EXPECT_THROW(static_cast<void>(pdg::makeAdaptiveKnnConfig(batch, 3, 3)),
                  std::invalid_argument);
+}
+
+TEST(SpatialIndex, KnnCoordinateSummaryMatchesEveryPointBatchBuilder)
+{
+    SpatialFixture fixture;
+    std::vector<std::array<double, 3>> points;
+    constexpr std::size_t Count = 20000U;
+    points.reserve(Count);
+    for (std::size_t point = 0U; point < Count; ++point)
+    {
+        if (point < Count - 12U)
+            points.push_back(
+                {500000.0 +
+                     static_cast<double>((point * 11U) % Count) * 0.00000009,
+                 4800000.0 +
+                     static_cast<double>((point * 17U) % Count) * 0.00000011,
+                 100.0 +
+                     static_cast<double>((point * 29U) % Count) * 0.00000013});
+        else
+        {
+            const double outlier = static_cast<double>(point + 13U - Count);
+            points.push_back({500000.0 + outlier * 1000.0,
+                              4800000.0 - outlier * 700.0,
+                              100.0 + outlier * 300.0});
+        }
+    }
+    pdg::PointBatch batch = fixture.makeBatch(points);
+
+    for (const std::uint8_t dimensions : {std::uint8_t{2}, std::uint8_t{3}})
+    {
+        const pdg::KnnConfigSummary summary =
+            summarizeBatch(batch, dimensions);
+        expectSameConfig(pdg::makeKnnGridConfig(summary, 16U),
+                         pdg::makeKnnGridConfig(batch, dimensions, 16U));
+        expectSameConfig(pdg::makeMortonBvhConfig(summary),
+                         pdg::makeMortonBvhConfig(batch, dimensions));
+        expectSameConfig(pdg::makeAdaptiveKnnConfig(summary, 16U),
+                         pdg::makeAdaptiveKnnConfig(batch, dimensions, 16U));
+    }
+
+    pdg::KnnConfigSummary invalid = summarizeBatch(batch, 3U);
+    invalid.probes.pop_back();
+    EXPECT_THROW(static_cast<void>(pdg::makeAdaptiveKnnConfig(invalid, 16U)),
+                 std::invalid_argument);
+
+    invalid = summarizeBatch(batch, 3U);
+    invalid.minimum[0] =
+        (std::numeric_limits<double>::quiet_NaN)();
+    EXPECT_THROW(static_cast<void>(pdg::makeKnnGridConfig(invalid, 16U)),
+                 std::invalid_argument);
+    invalid = summarizeBatch(batch, 3U);
+    invalid.probes[0][2] =
+        (std::numeric_limits<double>::infinity)();
+    EXPECT_THROW(static_cast<void>(pdg::makeMortonBvhConfig(invalid)),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pdg::knnConfigProbePoint(0U, 0U)),
+                 std::out_of_range);
 }
 } // unnamed namespace

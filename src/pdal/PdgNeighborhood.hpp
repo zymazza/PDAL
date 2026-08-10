@@ -117,11 +117,17 @@ public:
         const CudaNeighborhoodLasSourceScope&) = delete;
 
     [[nodiscard]] bool used() const noexcept;
+    [[nodiscard]] bool recordSummaryUsed() const noexcept;
+    [[nodiscard]] bool hostXyzMirrored() const noexcept;
 
 private:
     std::span<const std::byte> m_previous;
     bool* m_previousUsed = nullptr;
+    bool* m_previousRecordSummaryUsed = nullptr;
+    bool* m_previousHostXyzMirrored = nullptr;
     bool m_used = false;
+    bool m_recordSummaryUsed = false;
+    bool m_hostXyzMirrored = false;
 };
 
 // Reproduces pdal::math::computeCovariance and the fixed-size
