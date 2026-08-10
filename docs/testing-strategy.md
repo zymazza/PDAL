@@ -1152,6 +1152,23 @@ identifies the 138.57-millisecond `knnGatherKernel` as dominant device work.
 B0045 must use the maintained template, repeat the complete-process comparison,
 and add public-boundary differentials before any automatic admission change.
 
+B0045 qualifies only the exact explicit
+`readers.las -> nndistance(k=10) -> UserData = 1 WHERE NNDistance >= 0.4 ->
+writers.las` shape. The clean explicit-direct and option-free lanes each use
+one warmup and five alternating frozen-time samples and compare complete
+status, stdout, stderr, and LAS bytes against pinned PDAL. Their exact medians
+are 5.302170x and 5.228585x pinned PDAL. Automatic selection must remain
+side-effect-free through admission: the host process matrix proves exact
+below-placement fallback, required-proof refusal without an output, and
+unsupported `mode=avg` fallback. Once rewritten execution commits, errors are
+terminal and cannot retry through PDAL. The expanded 21.97M physical v2 gate
+must additionally prove the option-free path byte-identical to pinned PDAL;
+it passes in 236.60 seconds. This changes only the named public envelope and
+makes nndistance the ninth automatically selected filter. B0046 must add
+stats-only phase attribution before any optimization is proposed, because the
+retained device profile places only 138.57 milliseconds in the dominant
+kernel.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

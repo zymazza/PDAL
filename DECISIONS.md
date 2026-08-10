@@ -5262,3 +5262,55 @@ their historical text.
 - Consequences: the sweep satisfies the prototype-first rule and rejects a
   kernel optimization as the next action. Automatic count remains eight,
   catalog ports remain paused, and no coplanar/normal coverage label changes.
+
+## D0108 — Select the qualified exact nndistance resident LAS endpoint
+
+- Date: 2026-08-10
+- Status: accepted for one explicit public shape and the already-measured
+  runtime placement envelope; no other nndistance option or B0044 candidate is
+  promoted.
+- Context: D0107 selects only
+  `nndistance(k=10) -> UserData = 1 WHERE NNDistance >= 0.4 -> default LAS`
+  for repeated qualification. Its device profile measures the dominant
+  `knnGatherKernel` at only 138.57 milliseconds and the existing upload/spill
+  timers at 0.125 seconds, so qualification and public integration precede any
+  optimization proposal.
+- Qualification evidence: on clean `d69e37da0`, one warmup and five
+  alternating frozen-time samples of the maintained explicit-direct template
+  take a 3.339251347-second PDG median (3.329857166–3.487751068) versus
+  17.705276847 seconds pinned PDAL, or 5.302170x. All samples produce the exact
+  144,000,375-byte SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+  The report SHA-256 is
+  `9b90ab1b384a1b0d59254465d29e1a2d43f90ddc702cd77cb6491e7bc617e609`.
+- Decision: extend D0106's side-effect-free automatic admission with only a
+  second exact four-stage JSON shape: explicit default `readers.las`, explicit
+  `filters.nndistance,k=10`, the exact conditional assignment above, and an
+  explicit default `writers.las`. The same input/output, device/profile,
+  measured placement, nonempty rewrite, direct-publication, and resident
+  preflight gates must accept before execution commits. Static or preflight
+  refusal delegates the untouched command; an error after commit is terminal
+  and is never retried.
+- Exactness evidence: the focused host suite passes 50 C++ tests plus process
+  comparisons for below-placement fallback, required-proof refusal with no
+  output, and unsupported `mode=avg` fallback. The expanded hash-pinned 21.97M
+  physical v2 differential passes in 236.60 seconds and compares the new
+  option-free public path byte-for-byte with pinned PDAL.
+- Public performance evidence: on clean `fba6b16ba`, one warmup and five
+  alternating option-free samples take 3.390338813 seconds
+  (3.323764771–3.517354436) versus 17.726674770 seconds pinned PDAL, or
+  5.228585x. No selection proof variable is present. The exact output hash is
+  unchanged; the report SHA-256 is
+  `f424aa5f7227cc43cba7e054f1fb563b0e1673984b1db9cdb69c273f37661a36`.
+- Consequences: nndistance becomes the ninth filter with an accepted automatic
+  CUDA envelope. It is functionally supported generally through exact CUDA or
+  pinned fallback, GPU-native only in its bounded shared-kNN work,
+  performance-qualified only for this named 4M complete pipeline, and
+  automatically selected only for the exact public shape above. Canonical LAS
+  publication remains host work. Coplanar, normal, other nndistance options,
+  and other graph shapes remain explicit or host-selected.
+- Next task: B0046 adds stats-only attribution around validation/placement,
+  rewritten manager execution, and canonical LAS publication for exact 4M
+  nndistance and LOF runs. Proceed only if it identifies a reusable material
+  component; do not optimize the 138.57-millisecond kernel or resume stage
+  ports first.

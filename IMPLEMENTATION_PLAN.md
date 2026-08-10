@@ -129,14 +129,24 @@ seconds. Its profile names the remaining surface: `knnGatherKernel` is only
 seconds, so roughly 3.10 seconds remains in host-side reader/control/index
 preparation and canonical publication rather than a kernel bottleneck.
 
-The single next smallest task is B0045: qualify the maintained explicit
-`LAS -> nndistance(k=10) -> UserData assign -> default LAS` direct resident
-endpoint with a clean repeated stock-PDAL comparison, retain the B0044 profile,
-and add the same no-side-effect public admission/fallback boundary used by
-B0043 only if that repeated lane stays exact and positive. Add host
-option/error/output-state differentials and a positive physical automatic-path
-proof. Do not optimize `knnGatherKernel`, widen to other nndistance options, or
-begin another stage port: the profile does not support any of those actions.
+B0045 is complete. Clean explicit-direct qualification at `d69e37da0` measures
+3.339251347 seconds versus 17.705276847 seconds pinned PDAL, or 5.302170x.
+Commit `fba6b16ba` adds only the exact explicit
+`LAS -> nndistance(k=10) -> UserData assign -> default LAS` shape to B0043's
+no-side-effect selector. Its host fallback/option matrix is exact, the expanded
+21.97M v2 physical gate passes in 236.60 seconds, and five clean option-free
+samples measure 3.390338813 seconds versus 17.726674770 seconds pinned PDAL,
+or 5.228585x. The public handoff adds no material penalty.
+
+The single next smallest task is B0046: attribute the remaining host-side wall
+inside the already-qualified direct resident path before changing it. Add
+stats-only phase accounting around validation/placement, rewritten manager
+execution (including reader and resident wrappers), and canonical LAS
+publication; capture exact 4M nndistance and LOF runs and reconcile those phases
+with B0041/B0044's existing upload/spill/kernel evidence. Proceed only on a
+reusable component with a material ceiling. Do not optimize the 138.57 ms
+nndistance kernel, widen another automatic shape, or resume stage ports before
+that attribution.
 
 ## Execution status — 2026-08-09
 
@@ -168,10 +178,11 @@ begin another stage port: the profile does not support any of those actions.
   Functional availability therefore no longer depends on native CUDA stage
   count. `docs/stage-coverage.md` reports functionally supported, GPU-native,
   performance-qualified, and automatically selected envelopes separately, as
-  required by D0011/D0099. Eight filters have accepted automatic CUDA
+  required by D0011/D0099. Nine filters have accepted automatic CUDA
   selection: the five fused point-program filters, Morton ordering, expression
-  statistics, and the exact resident LOF/default-LAS pipeline admitted by
-  B0043. Every other implemented envelope is reported individually rather
+  statistics, and the exact resident LOF/default-LAS and
+  nndistance/default-LAS pipelines admitted by B0043/B0045. Every other
+  implemented envelope is reported individually rather
   than collapsed into a misleading qualification count. Neither is catalog
   completion. The public `pdg` launcher is now a dependency-light dispatcher:
   commands and pipelines with no current PDG candidate go directly to sibling

@@ -320,6 +320,14 @@ entry.
   upload/spill phases total 0.125 seconds. The remaining roughly 3.10 seconds
   is host-side process work, so B0045 qualifies/integrates the existing path
   and does not start a kernel optimization.
+- **D0108 — the exact nndistance endpoint is automatically selected.** Clean
+  explicit-direct B0045 is 5.302170x pinned PDAL; commit `fba6b16ba` adds only
+  the explicit `k=10`/exact `UserData` assign/default-LAS shape to the
+  no-side-effect selector. The host fallback matrix and 236.60-second expanded
+  v2 physical differential are exact. Five clean option-free samples remain
+  exact at 3.390338813 seconds versus 17.726674770 seconds pinned PDAL, or
+  5.228585x. Nndistance becomes the ninth automatically selected filter; no
+  other option or B0044 shape is promoted.
 
 ## Active next task
 
@@ -367,12 +375,17 @@ Only nndistance advances. Its device profile measures the dominant GPU kernel
 at just 138.57 milliseconds and the host boundary timers total 0.125 seconds;
 the remaining roughly 3.10 seconds is host-side process work.
 
-The single next task is B0045: run a clean repeated qualification for the
-maintained explicit `nndistance(k=10) -> UserData assign -> default LAS`
-direct endpoint, then add B0043-style no-side-effect automatic admission only
-if it remains exact and positive. Cover option/error/output-state fallback and
-positive physical selection. Do not optimize the kernel, generalize options,
-promote coplanar/normal, or begin another stage port first.
+B0045 is complete. Explicit-direct and option-free five-sample medians are
+3.339251347 and 3.390338813 seconds versus 17.705276847 and 17.726674770
+seconds pinned PDAL (5.302170x and 5.228585x). Host fallback/options and the
+expanded full-fixture v2 gate are exact.
+
+The single next task is B0046: add stats-only phase attribution around
+validation/placement, rewritten manager execution, and canonical LAS
+publication, then capture exact 4M nndistance and LOF runs. Use it to name the
+reusable source of the remaining ~3.1 seconds before proposing an optimization.
+Do not optimize nndistance's 138.57 ms kernel, widen another automatic shape,
+or resume stage ports first.
 
 ## Rules that bite
 

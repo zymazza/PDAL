@@ -3143,3 +3143,67 @@ normal are recorded and deferred. The maintained nndistance template added for
 that next lane is `bench/pipelines/resident-nndistance.json`, SHA-256
 `99d46835c21e8426569ed129e9618811a47035f33ec585d1c3be3dc9cf2c956a`
 (D0107).
+
+## B0045 — Qualified and automatically selected nndistance LAS endpoint
+
+- Recorded: 2026-08-10.
+- Source states: the explicit-direct qualification uses clean
+  `d69e37da01b0069a4770d8c7b5468bb0786ee226`; the option-free public
+  qualification uses clean `fba6b16bafd79e3a370cdd660fd406b22d6381f8`.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release exact
+  build, and the same 4,000,000-point ALS prefix as B0041–B0044. The input
+  SHA-256 is
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Shape: default LAS reader, `filters.nndistance,k=10`, exact
+  `UserData = 1 WHERE NNDistance >= 0.4` assignment, and default LAS writer.
+  The maintained template SHA-256 is
+  `99d46835c21e8426569ed129e9618811a47035f33ec585d1c3be3dc9cf2c956a`;
+  its materialized qualification input SHA-256 is
+  `33745cba83e3461ad72359f94628e21ee14270f52e7508951e891a3fa2a9b1d6`.
+- Protocol: one warmup and five alternating frozen-time samples per
+  executable, warm page cache, complete status/stdout/stderr/artifact equality.
+  The direct lane requires
+  `planner_resident_shared_index_direct_las`; the public lane is option-free
+  and has `automatic_resident_las_output_required=false`.
+
+| Execution | Pinned PDAL median (range) | PDG median (range) | Ratio |
+| --- | ---: | ---: | ---: |
+| Explicit direct resident | 17.705276847 s (17.681136082–18.593543551) | 3.339251347 s (3.329857166–3.487751068) | **5.302170x** |
+| Option-free public automatic | 17.726674770 s (17.632785451–17.820170505) | 3.390338813 s (3.323764771–3.517354436) | **5.228585x** |
+
+Every sample produces one exact 144,000,375-byte artifact with SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`
+and manifest SHA-256
+`a89b61ccd2e7b15c0dcfd8e3a5e7c06b9fa9ef948b50da8dcc735c9411a87980`.
+The explicit and option-free report SHA-256 values are respectively
+`9b90ab1b384a1b0d59254465d29e1a2d43f90ddc702cd77cb6491e7bc617e609`
+and
+`f424aa5f7227cc43cba7e054f1fb563b0e1673984b1db9cdb69c273f37661a36`.
+The public handoff is about 1.5% above the explicit-direct median and is not a
+material regression.
+
+B0044's retained stats/profile evidence explains why this qualification adds
+selection rather than a kernel optimization. There are zero repaired rows;
+upload pack plus spill wait/publication total about 0.125 seconds. The basic
+Nsight Compute report
+`build/profiles/b0045-nndistance-direct-4m.ncu-rep` (SHA-256
+`4a607564ca935a6d063ad62f8e3d1abb16ff27b92b4219ab6dcda99d5796fd16`)
+measures the dominant `knnGatherKernel` at 138.57 milliseconds, 28.80% SM and
+0.52% DRAM throughput. Roughly 3.10 seconds therefore remains in aggregate
+host reader/control/index preparation and canonical publication.
+
+The focused host suite passes 50 C++ tests and its process comparisons cover
+below-placement exact fallback, positive selection, no-output required-proof
+refusal, and unmeasured `mode=avg` exact fallback. The expanded hash-pinned
+21.97M physical v2 differential passes in 236.60 seconds and proves the public
+automatic output byte-identical to pinned PDAL.
+
+Classification: functionally supported for every nndistance graph through the
+exact CUDA or pinned fallback chain; GPU-native only for the documented
+shared-kNN work; performance-qualified only for this named 4M complete
+pipeline; automatically selected only for the exact explicit JSON shape after
+input/output, device/profile, runtime placement, and preflight acceptance.
+Canonical LAS publication remains host work. D0108 records the boundary and
+B0046 owns stats-only attribution of the remaining host wall before any
+optimization proposal.
