@@ -81,7 +81,8 @@ def parse_args() -> argparse.Namespace:
         "--require-resident-executor",
         choices=("planner_resident_boundary_batch",
                  "planner_resident_shared_index", "direct_fused_las",
-                 "direct_ordered_las"),
+                 "direct_ordered_las",
+                 "planner_resident_shared_index_direct_las"),
         help=(
             "fail unless every resident candidate run reports this executor "
             "with device placement and an accepted preflight"
@@ -372,6 +373,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_SPATIAL_TILE_EDGE",
         "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES",
         "PDG_CUDA_CHUNK_POINTS",
+        "PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT",
+        "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT",
     ):
         result.pop(name, None)
     return result
@@ -470,8 +473,10 @@ def validate_resident_stats(stats_path: Path,
                 + str(execution.get("executor"))
                 + f", required {required_executor}"
             )
-        if required_executor in ("planner_resident_boundary_batch",
-                                 "planner_resident_shared_index"):
+        if required_executor in (
+                "planner_resident_boundary_batch",
+                "planner_resident_shared_index",
+                "planner_resident_shared_index_direct_las"):
             preflight = execution.get("resident_preflight", {})
             if (execution.get("rewrite_executable") is not True
                     or preflight.get("accepted") is not True):
@@ -485,7 +490,9 @@ def validate_resident_stats(stats_path: Path,
                 raise BenchmarkError(
                     "resident boundary accounting did not match prediction"
                 )
-        if required_executor == "planner_resident_shared_index":
+        if required_executor in (
+                "planner_resident_shared_index",
+                "planner_resident_shared_index_direct_las"):
             schedule = execution.get("schedule", {})
             if schedule.get("pipeline_class") != "whole_view_neighborhood":
                 raise BenchmarkError(
@@ -494,6 +501,9 @@ def validate_resident_stats(stats_path: Path,
                 )
     return {
         "executor": execution.get("executor"),
+        "direct_las_output": execution.get("direct_las_output"),
+        "selected_device_calibration_matches_executor": execution.get(
+            "selected_device_calibration_matches_executor"),
         "placement_choice": placement.get("choice"),
         "schedule": execution.get("schedule"),
     }
@@ -534,6 +544,9 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_SPATIAL_TILING"] = "1"
         if spatial_tile_edge is not None:
             env["PDG_SPATIAL_TILE_EDGE"] = str(spatial_tile_edge)
+        if require_resident_executor == (
+                "planner_resident_shared_index_direct_las"):
+            env["PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
     invocation = None
     stats_path = None
     target = output_path
