@@ -74,6 +74,17 @@ struct ResidentPhaseSeconds
     std::size_t outlierHostRepairRows = 0U;
     std::size_t outlierDeviceRepairRows = 0U;
     std::size_t outlierParallelDeviceRepairRows = 0U;
+    // Approximate-coplanar attribution is explicit because its exact
+    // eigensystem repair can otherwise hide a host KD3 build and a complete
+    // eigensystem round trip behind the aggregate counters.
+    double approximateCoplanarExactHostRepair = 0.0;
+    std::size_t approximateCoplanarRepairTriggers = 0U;
+    std::size_t approximateCoplanarAmbiguousRepairRows = 0U;
+    std::size_t approximateCoplanarIncompleteRepairRows = 0U;
+    std::size_t approximateCoplanarRepairRows = 0U;
+    std::size_t approximateCoplanarKd3Uses = 0U;
+    std::size_t approximateCoplanarDeviceToHostRepairBytes = 0U;
+    std::size_t approximateCoplanarHostToDeviceRepairBytes = 0U;
 };
 
 // Stats-only host-wall call spans nested inside one resident wrapper interval.

@@ -1,6 +1,9 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/Plan.hpp>
+
+#include "src/pdal/PdgResidentContext.hpp"
 
 #include <io/BufferReader.hpp>
 #include <pdal/Dimension.hpp>
@@ -16,6 +19,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -53,10 +57,12 @@ struct FilterOutcome
 {
     std::string error;
     std::vector<std::uint8_t> coplanar;
+    pdal::pdg_detail::ResidentPhaseSeconds phases;
 };
 
 FilterOutcome runApproximateCoplanar(std::string stageName, int knn = 3,
-                                     bool automaticCuda = false)
+                                     bool automaticCuda = false,
+                                     bool observeRepair = false)
 {
     using pdal::Dimension::Id;
     constexpr std::uint8_t Sentinel = 0xa5U;
@@ -101,6 +107,19 @@ FilterOutcome runApproximateCoplanar(std::string stageName, int knn = 3,
     filter->setInput(reader);
     filter->prepare(table);
 
+    pdg::DimensionRegistry planDimensions;
+    std::unique_ptr<pdal::pdg_detail::ResidentExecutionScope> residentScope;
+    if (observeRepair)
+    {
+        const pdg::Plan plan = pdg::compilePipeline(
+            "[\"in.las\",{\"type\":\"filters.approximatecoplanar\","
+            "\"knn\":8},\"out.las\"]",
+            planDimensions);
+        residentScope =
+            std::make_unique<pdal::pdg_detail::ResidentExecutionScope>(
+                plan, planDimensions, 64U * 1024U * 1024U, Points.size());
+    }
+
     FilterOutcome outcome;
     try
     {
@@ -110,6 +129,8 @@ FilterOutcome runApproximateCoplanar(std::string stageName, int knn = 3,
     {
         outcome.error = error.what();
     }
+    if (residentScope)
+        outcome.phases = residentScope->context().phaseSeconds();
     outcome.coplanar.reserve(Points.size());
     for (pdal::PointId point = 0; point < Points.size(); ++point)
         outcome.coplanar.push_back(
@@ -169,10 +190,20 @@ TEST(PdgApproximateCoplanarFilter,
     // exactly.
     ScopedEnvironment budget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
     const FilterOutcome candidate = runApproximateCoplanar(
-        std::string(pdg::HybridApproximateCoplanarStage), 8);
+        std::string(pdg::HybridApproximateCoplanarStage), 8, false, true);
     ASSERT_TRUE(oracle.error.empty()) << oracle.error;
     ASSERT_TRUE(candidate.error.empty()) << candidate.error;
     EXPECT_EQ(candidate.coplanar, oracle.coplanar);
+    EXPECT_EQ(candidate.phases.approximateCoplanarRepairTriggers, 1U);
+    EXPECT_GT(candidate.phases.approximateCoplanarIncompleteRepairRows, 0U);
+    EXPECT_GT(candidate.phases.approximateCoplanarRepairRows, 0U);
+    EXPECT_EQ(candidate.phases.approximateCoplanarKd3Uses, 1U);
+    EXPECT_EQ(candidate.phases.approximateCoplanarDeviceToHostRepairBytes,
+              12U * (sizeof(std::uint8_t) + sizeof(pdg::EigenSystem3d)));
+    EXPECT_EQ(candidate.phases.approximateCoplanarHostToDeviceRepairBytes,
+              12U * (sizeof(pdg::EigenSystem3d) + sizeof(std::uint8_t)));
+    EXPECT_GT(candidate.phases.approximateCoplanarExactHostRepair, 0.0);
+    EXPECT_GT(candidate.phases.exactHostRepair, 0.0);
 }
 
 TEST(PdgApproximateCoplanarFilter,

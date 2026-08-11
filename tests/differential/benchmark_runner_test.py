@@ -115,6 +115,18 @@ stats.write_text(json.dumps({
                 "incomplete_rows": 0,
                 "repaired_rows": 0,
             },
+            "approximate_coplanar": {
+                "seconds": 0.002,
+                "triggered": True,
+                "trigger_count": 1,
+                "ambiguous_rows": 2,
+                "incomplete_rows": 0,
+                "repaired_rows": 2,
+                "kd3_used": True,
+                "kd3_uses": 1,
+                "device_to_host_bytes": 194,
+                "host_to_device_bytes": 194,
+            },
         },
         "exact_device_repair": {
             "nndistance": {
@@ -157,6 +169,7 @@ stats.write_text(json.dumps({
                 require_nnd_parallel_repair=True,
                 require_outlier_device_repair=True,
                 require_outlier_parallel_repair=True,
+                require_approximate_coplanar_host_repair=True,
                 require_automatic_eigen_family_resident=True,
                 require_automatic_rank_optimal_resident=True,
                 require_automatic_outlier_nndistance_resident=True,
@@ -179,10 +192,62 @@ stats.write_text(json.dumps({
                              1)
             self.assertEqual(result["resident"]["outlier_device_repair"][
                 "repaired_rows"], 1)
+            self.assertEqual(result["resident"][
+                "approximate_coplanar_host_repair"]["trigger_count"], 1)
+            self.assertTrue(result["resident"][
+                "approximate_coplanar_host_repair"]["kd3_used"])
             self.assertEqual(result["resident"]["nndistance_device_repair"][
                 "parallel_repaired_rows"], 1)
             self.assertEqual(result["resident"]["index_builds"]["observed"],
                              1)
+
+    def test_approximate_coplanar_repair_proof_fails_closed(self) -> None:
+        valid = {
+            "seconds": 0.002,
+            "triggered": True,
+            "trigger_count": 1,
+            "ambiguous_rows": 2,
+            "incomplete_rows": 0,
+            "repaired_rows": 2,
+            "kd3_used": True,
+            "kd3_uses": 1,
+            "device_to_host_bytes": 194,
+            "host_to_device_bytes": 194,
+        }
+        invalid = [
+            None,
+            {**valid, "seconds": float("nan")},
+            {**valid, "trigger_count": 2},
+            {**valid, "ambiguous_rows": 0, "repaired_rows": 1},
+            {**valid, "host_to_device_bytes": 193},
+            {
+                **valid,
+                "seconds": 0.0,
+                "triggered": False,
+                "trigger_count": 0,
+                "kd3_used": False,
+                "kd3_uses": 0,
+            },
+        ]
+        with tempfile.TemporaryDirectory(
+                prefix="pdg-benchmark-unit-") as root:
+            stats = Path(root) / "stats.json"
+            for repair in invalid:
+                execution = {}
+                if repair is not None:
+                    execution["exact_host_repair"] = {
+                        "approximate_coplanar": repair,
+                    }
+                stats.write_text(json.dumps({
+                    "placement": {},
+                    "execution": execution,
+                }), encoding="utf-8")
+                with self.assertRaises(RUNNER.BenchmarkError):
+                    RUNNER.validate_resident_stats(
+                        stats, None, False, False, False, False, False,
+                        False,
+                        require_approximate_coplanar_host_repair=True,
+                    )
 
     def test_automatic_outlier_proof_is_default_mode_candidate_only(self) -> None:
         proof_names = (

@@ -1527,7 +1527,35 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                           {"incomplete_rows",
                            residentPhases->outlierHostIncompleteRepairRows},
                           {"repaired_rows",
-                           residentPhases->outlierHostRepairRows}}}}
+                           residentPhases->outlierHostRepairRows}}},
+                        {"approximate_coplanar",
+                         {{"seconds",
+                           residentPhases
+                               ->approximateCoplanarExactHostRepair},
+                          {"triggered",
+                           residentPhases
+                                   ->approximateCoplanarRepairTriggers != 0U},
+                          {"trigger_count",
+                           residentPhases
+                               ->approximateCoplanarRepairTriggers},
+                          {"ambiguous_rows",
+                           residentPhases
+                               ->approximateCoplanarAmbiguousRepairRows},
+                          {"incomplete_rows",
+                           residentPhases
+                               ->approximateCoplanarIncompleteRepairRows},
+                          {"repaired_rows",
+                           residentPhases->approximateCoplanarRepairRows},
+                          {"kd3_used",
+                           residentPhases->approximateCoplanarKd3Uses != 0U},
+                          {"kd3_uses",
+                           residentPhases->approximateCoplanarKd3Uses},
+                          {"device_to_host_bytes",
+                           residentPhases
+                               ->approximateCoplanarDeviceToHostRepairBytes},
+                          {"host_to_device_bytes",
+                           residentPhases
+                               ->approximateCoplanarHostToDeviceRepairBytes}}}}
                  : Json(nullptr)},
             {"exact_device_repair",
              residentPhases

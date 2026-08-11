@@ -1061,10 +1061,17 @@ bool requireBridgeRebuild(CudaNeighborhoodRegion region,
     return true;
 }
 
+enum class EigenRepairAttribution
+{
+    Other,
+    ApproximateCoplanar
+};
+
 void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
                                  PointView& view,
                                  CachedCudaEigenSystems& cached,
-                                 std::uint32_t neighbors)
+                                 std::uint32_t neighbors,
+                                 EigenRepairAttribution attribution)
 {
     const cudaStream_t stream =
         static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
@@ -1075,23 +1082,49 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
     observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
                     status.size());
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    std::size_t ambiguousCount = 0;
+    std::size_t incompleteCount = 0;
     std::size_t repairCount = 0;
     for (std::uint8_t value : status)
+    {
+        ambiguousCount += static_cast<std::size_t>(
+            (value & pdg::KnnDistanceTie) != 0U);
+        incompleteCount += static_cast<std::size_t>(
+            (value & pdg::KnnSearchIncomplete) != 0U);
         repairCount += static_cast<std::size_t>(
             (value & (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) != 0U);
+    }
     if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") && repairCount == 0U)
         throw NeighborhoodProofFailure(
             "required resident neighborhood tie repair did not occur");
     if (repairCount == 0U)
         return;
+    ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+    const bool attributeApproximateCoplanar =
+        attribution == EigenRepairAttribution::ApproximateCoplanar;
+    const auto repairStarted = std::chrono::steady_clock::now();
+    if (attributeApproximateCoplanar && phases)
+    {
+        ++phases->approximateCoplanarRepairTriggers;
+        phases->approximateCoplanarAmbiguousRepairRows += ambiguousCount;
+        phases->approximateCoplanarIncompleteRepairRows += incompleteCount;
+        phases->approximateCoplanarRepairRows += repairCount;
+        phases->approximateCoplanarDeviceToHostRepairBytes += status.size();
+    }
     std::vector<pdg::EigenSystem3d> systems(resident.pointCount);
+    const std::size_t systemBytes =
+        systems.size() * sizeof(pdg::EigenSystem3d);
     PDG_CUDA_CHECK(cudaMemcpyAsync(systems.data(), cached.deviceSystems->data(),
-                                   systems.size() * sizeof(pdg::EigenSystem3d),
+                                   systemBytes,
                                    cudaMemcpyDeviceToHost, stream));
     observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
-                    systems.size() * sizeof(pdg::EigenSystem3d));
+                    systemBytes);
+    if (attributeApproximateCoplanar && phases)
+        phases->approximateCoplanarDeviceToHostRepairBytes += systemBytes;
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
     KD3Index& index = view.build3dIndex();
+    if (attributeApproximateCoplanar && phases)
+        ++phases->approximateCoplanarKd3Uses;
     for (PointId point = 0; point < view.size(); ++point)
     {
         const std::size_t offset = static_cast<std::size_t>(point);
@@ -1109,16 +1142,33 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
                              : pdg::KnnExact;
     }
     PDG_CUDA_CHECK(cudaMemcpyAsync(cached.deviceSystems->data(), systems.data(),
-                                   systems.size() * sizeof(pdg::EigenSystem3d),
+                                   systemBytes,
                                    cudaMemcpyHostToDevice, stream));
     observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident.region,
-                    systems.size() * sizeof(pdg::EigenSystem3d));
+                    systemBytes);
     PDG_CUDA_CHECK(cudaMemcpyAsync(cached.deviceStatus->data(), status.data(),
                                    status.size(), cudaMemcpyHostToDevice,
                                    stream));
     observeTransfer(pdg::ExecutionEventKind::HostToDevice, resident.region,
                     status.size());
+    if (attributeApproximateCoplanar && phases)
+    {
+        phases->approximateCoplanarHostToDeviceRepairBytes +=
+            systemBytes + status.size();
+    }
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (attributeApproximateCoplanar && phases)
+    {
+        phases->ambiguousRepairRows += ambiguousCount;
+        phases->incompleteRepairRows += incompleteCount;
+        phases->repairedRows += repairCount;
+        const double repairSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          repairStarted)
+                .count();
+        phases->exactHostRepair += repairSeconds;
+        phases->approximateCoplanarExactHostRepair += repairSeconds;
+    }
 }
 
 class UnsupportedResidentAssignments final : public std::runtime_error
@@ -1636,6 +1686,7 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
                         std::span<const OutputColumn> columns,
                         Projection&& projection, pdg::EigenvalueMode hostMode,
                         std::uint32_t hostFeatures,
+                        EigenRepairAttribution repairAttribution,
                         std::shared_ptr<const CudaNeighborhoodResults>& result,
                         bool requireCuda)
 {
@@ -1748,7 +1799,8 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
                 *resident->index, neighbors,
                 static_cast<pdg::EigenSystem3d*>(entry->deviceSystems->data()),
                 static_cast<std::uint8_t*>(entry->deviceStatus->data()));
-            repairAmbiguousEigenSystems(*resident, view, *entry, neighbors);
+            repairAmbiguousEigenSystems(*resident, view, *entry, neighbors,
+                                        repairAttribution);
             cached = resident->eigenSystems.emplace(neighbors, std::move(entry))
                          .first;
         }
@@ -2130,7 +2182,8 @@ bool tryCudaNormalColumns(
         [&program](pdg::PointBatch& batch, const pdg::EigenSystem3d* systems,
                    std::uint8_t* status)
         { pdg::projectNormalColumns(batch, systems, status, program); },
-        pdg::EigenvalueMode::Raw, 0U, result, requireCuda);
+        pdg::EigenvalueMode::Raw, 0U, EigenRepairAttribution::Other, result,
+        requireCuda);
 }
 
 bool tryCudaEigenvalueColumns(
@@ -2145,7 +2198,8 @@ bool tryCudaEigenvalueColumns(
         [&program](pdg::PointBatch& batch, const pdg::EigenSystem3d* systems,
                    std::uint8_t* status)
         { pdg::projectEigenvalueColumns(batch, systems, status, program); },
-        pdg::EigenvalueMode::Raw, 0U, result, requireCuda);
+        pdg::EigenvalueMode::Raw, 0U, EigenRepairAttribution::Other, result,
+        requireCuda);
 }
 
 bool tryCudaApproximateCoplanarColumn(
@@ -2163,7 +2217,8 @@ bool tryCudaApproximateCoplanarColumn(
             pdg::projectApproximateCoplanarColumn(batch, systems, status,
                                                   program);
         },
-        pdg::EigenvalueMode::Raw, 0U, result, requireCuda);
+        pdg::EigenvalueMode::Raw, 0U,
+        EigenRepairAttribution::ApproximateCoplanar, result, requireCuda);
 }
 
 bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
@@ -4353,7 +4408,8 @@ bool tryCudaCovarianceFeatureColumns(
             pdg::projectCovarianceFeatureColumns(batch, systems, status,
                                                  program);
         },
-        mode, hostFeatures, result, requireCuda);
+        mode, hostFeatures, EigenRepairAttribution::Other, result,
+        requireCuda);
 }
 
 bool tryCudaLabelDuplicatesColumn(PointView& view,

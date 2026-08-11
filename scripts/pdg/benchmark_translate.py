@@ -185,6 +185,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-approximate-coplanar-host-repair",
+        action="store_true",
+        help=(
+            "fail unless approximate-coplanar triggers its exact host KD3 "
+            "repair with a symmetric eigensystem round trip"
+        ),
+    )
+    parser.add_argument(
         "--require-direct-las-resident-source",
         action="store_true",
         help=(
@@ -640,6 +648,7 @@ def validate_resident_stats(stats_path: Path,
                             require_nnd_parallel_repair: bool = False,
                             require_outlier_device_repair: bool = False,
                             require_outlier_parallel_repair: bool = False,
+                            require_approximate_coplanar_host_repair: bool = False,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -764,6 +773,61 @@ def validate_resident_stats(stats_path: Path,
         exact_device_repair.get("nndistance")
         if isinstance(exact_device_repair, dict) else None
     )
+    approximate_coplanar_host_repair = (
+        exact_host_repair.get("approximate_coplanar")
+        if isinstance(exact_host_repair, dict) else None
+    )
+    if approximate_coplanar_host_repair is not None:
+        if not isinstance(approximate_coplanar_host_repair, dict):
+            raise BenchmarkError(
+                "approximate-coplanar host repair telemetry is malformed"
+            )
+        repair = approximate_coplanar_host_repair
+        seconds = repair.get("seconds")
+        integer_fields = (
+            "trigger_count", "ambiguous_rows", "incomplete_rows",
+            "repaired_rows", "kd3_uses", "device_to_host_bytes",
+            "host_to_device_bytes",
+        )
+        if (type(seconds) not in (int, float)
+                or not math.isfinite(seconds) or seconds < 0.0
+                or type(repair.get("triggered")) is not bool
+                or type(repair.get("kd3_used")) is not bool
+                or any(type(repair.get(name)) is not int
+                       or repair.get(name) < 0 for name in integer_fields)):
+            raise BenchmarkError(
+                "approximate-coplanar host repair telemetry is malformed"
+            )
+        triggered = repair["trigger_count"] > 0
+        kd3_used = repair["kd3_uses"] > 0
+        repaired_rows = repair["repaired_rows"]
+        ambiguous_rows = repair["ambiguous_rows"]
+        incomplete_rows = repair["incomplete_rows"]
+        repair_bytes = repair["device_to_host_bytes"]
+        if (repair["triggered"] != triggered
+                or repair["kd3_used"] != kd3_used
+                or triggered != kd3_used
+                or repair["trigger_count"] != repair["kd3_uses"]
+                or repair_bytes != repair["host_to_device_bytes"]
+                or (triggered and
+                    (repaired_rows < max(ambiguous_rows, incomplete_rows)
+                     or repaired_rows > ambiguous_rows + incomplete_rows
+                     or repair_bytes <= 0))
+                or (not triggered and
+                    (seconds != 0.0 or ambiguous_rows != 0
+                     or incomplete_rows != 0 or repaired_rows != 0
+                     or repair_bytes != 0))):
+            raise BenchmarkError(
+                "approximate-coplanar host repair telemetry is inconsistent"
+            )
+    if (require_approximate_coplanar_host_repair
+            and (not isinstance(approximate_coplanar_host_repair, dict)
+                 or approximate_coplanar_host_repair.get("triggered") is not
+                    True)):
+        raise BenchmarkError(
+            "required approximate-coplanar exact host repair was not "
+            "observed"
+        )
     if require_nnd_device_repair:
         device_incomplete = (
             nnd_device_repair.get("incomplete_rows")
@@ -856,6 +920,8 @@ def validate_resident_stats(stats_path: Path,
         "nndistance_device_repair": nnd_device_repair,
         "outlier_host_repair": outlier_host_repair,
         "outlier_device_repair": outlier_device_repair,
+        "approximate_coplanar_host_repair":
+            approximate_coplanar_host_repair,
         "placement_choice": placement.get("choice"),
         "schedule": execution.get("schedule"),
     }
@@ -881,6 +947,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_nnd_parallel_repair: bool = False,
              require_outlier_device_repair: bool = False,
              require_outlier_parallel_repair: bool = False,
+             require_approximate_coplanar_host_repair: bool = False,
              require_direct_las_resident_source: bool = False,
              require_direct_las_record_summary: bool = False,
              require_no_direct_las_host_xyz: bool = False,
@@ -1010,6 +1077,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_nnd_parallel_repair,
             require_outlier_device_repair,
             require_outlier_parallel_repair,
+            require_approximate_coplanar_host_repair,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -1164,6 +1232,13 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-outlier-device-repair and "
             "--require-direct-las-resident-source"
         )
+    if (args.require_approximate_coplanar_host_repair
+            and (args.candidate_mode != "resident"
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-approximate-coplanar-host-repair requires a pipeline "
+            "and --candidate-mode resident"
+        )
     if (args.require_direct_las_resident_source
             and (args.candidate_mode not in ("default", "resident")
                  or args.pipeline is None)):
@@ -1276,6 +1351,7 @@ def main() -> int:
                             args.require_nnd_parallel_repair,
                             args.require_outlier_device_repair,
                             args.require_outlier_parallel_repair,
+                            args.require_approximate_coplanar_host_repair,
                             args.require_direct_las_resident_source,
                             args.require_direct_las_record_summary,
                             args.require_no_direct_las_host_xyz,
@@ -1327,6 +1403,7 @@ def main() -> int:
                     args.require_nnd_parallel_repair,
                     args.require_outlier_device_repair,
                     args.require_outlier_parallel_repair,
+                    args.require_approximate_coplanar_host_repair,
                     args.require_direct_las_resident_source,
                     args.require_direct_las_record_summary,
                     args.require_no_direct_las_host_xyz,
@@ -1469,6 +1546,8 @@ def main() -> int:
                     args.require_outlier_device_repair,
                 "outlier_parallel_repair_required":
                     args.require_outlier_parallel_repair,
+                "approximate_coplanar_host_repair_required":
+                    args.require_approximate_coplanar_host_repair,
                 "direct_las_resident_source_required":
                     args.require_direct_las_resident_source,
                 "direct_las_record_summary_required":
