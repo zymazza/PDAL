@@ -2391,6 +2391,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         const bool experimentalDirectExtraDoubleOutput =
             experimentalDirectExtraDoubleOutputRequested &&
             supportsDirectExtraDoubleOutput;
+        const bool experimentalDirectExtraDoubleNnDistance =
+            experimentalDirectExtraDoubleOutput &&
+            plan.stages().size() == 3U &&
+            std::holds_alternative<NnDistanceProgram>(
+                plan.stages()[1U].payload);
         if (requireDirectExtraDoubleOutput &&
             !supportsDirectExtraDoubleOutput)
             throw pdal::pdal_error(
@@ -2809,7 +2814,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 (automaticResidentNnDistanceEnvelope(*pipelineText) ||
                  directClassificationOutput ||
                  directRadiusAssign ||
-                 experimentalDirectRadialDensityAssign))
+                 experimentalDirectRadialDensityAssign ||
+                 experimentalDirectExtraDoubleNnDistance))
             {
                 try
                 {
@@ -2823,8 +2829,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     directSourceFile =
                         std::make_unique<pdg::las::FileView>(
                             directSourceMapping->bytes());
-                    if (!pdg::las::supportsDefaultTranslation(
-                            *directSourceFile) ||
+                    const bool supportedSource =
+                        experimentalDirectExtraDoubleNnDistance
+                            ? pdg::las::supportsExtraDoubleTranslation(
+                                  *directSourceFile)
+                            : pdg::las::supportsDefaultTranslation(
+                                  *directSourceFile);
+                    if (!supportedSource ||
                         directSourceFile->header().pointCount !=
                             las->pointCount)
                         throw pdal::pdal_error(

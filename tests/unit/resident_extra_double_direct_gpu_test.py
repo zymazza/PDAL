@@ -83,6 +83,15 @@ def experimental_environment():
     return environment
 
 
+def nndistance_source_environment():
+    environment = exact_environment()
+    environment["PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+    environment["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+    environment["PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
+    environment["PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
+    return environment
+
+
 def las_layout(path):
     data = path.read_bytes()
     assert data[:4] == b"LASF" and len(data) >= 375, path
@@ -289,6 +298,53 @@ def main():
             "predicted": 1, "observed": 1, "matches_prediction": True,
         }
         assert nnd_execution["totals"]["boundary_spill"]["count"] == 0
+
+        nnd_source_output = root / "nnd-source.las"
+        nnd_source_stats = root / "nnd-source-stats.json"
+        nnd_source_pipeline = write_nndistance_pipeline(
+            root / "nnd-source.json", source, nnd_source_output)
+        nnd_source = run([
+            str(pdg), "resident", str(nnd_source_pipeline), "--stats",
+            str(nnd_source_stats),
+        ], nndistance_source_environment())
+        assert nnd_source.returncode == 0, nnd_source.stderr
+        assert nnd_source.stdout == nnd_oracle.stdout
+        assert nnd_source.stderr == nnd_oracle.stderr
+        assert nnd_source_output.read_bytes() == (
+            nnd_oracle_output.read_bytes())
+        nnd_source_report = json.loads(
+            nnd_source_stats.read_text(encoding="utf-8"))
+        nnd_source_execution = nnd_source_report["execution"]
+        assert nnd_source_execution["direct_las_resident_source"] is True
+        assert nnd_source_execution["direct_las_record_summary"] is True
+        assert nnd_source_execution["direct_las_host_xyz_mirror"] is False
+        assert nnd_source_execution["direct_extra_double_output"] is True
+        assert nnd_source_execution["index_builds"] == {
+            "predicted": 1, "observed": 1, "matches_prediction": True,
+        }
+
+        nnd_disabled_output = root / "nnd-source-disabled.las"
+        nnd_disabled_pipeline = write_nndistance_pipeline(
+            root / "nnd-source-disabled.json", source, nnd_disabled_output)
+        nnd_disabled_environment = nndistance_source_environment()
+        nnd_disabled_environment[
+            "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+        nnd_disabled = run([
+            str(pdg), "resident", str(nnd_disabled_pipeline),
+        ], nnd_disabled_environment)
+        assert nnd_disabled.returncode != 0, nnd_disabled
+        assert not nnd_disabled_output.exists()
+
+        nnd_unsupported_source_output = root / "nnd-source-unsupported.las"
+        nnd_unsupported_source_pipeline = write_nndistance_pipeline(
+            root / "nnd-source-unsupported.json", unsupported_source,
+            nnd_unsupported_source_output)
+        nnd_unsupported_source = run([
+            str(pdg), "resident", str(nnd_unsupported_source_pipeline),
+        ], nndistance_source_environment())
+        assert nnd_unsupported_source.returncode != 0, (
+            nnd_unsupported_source)
+        assert not nnd_unsupported_source_output.exists()
 
         for name, options in (
                 ("nnd-average", {"mode": "avg"}),

@@ -957,7 +957,8 @@ hydrateResidentCoordinatesFromLas(ResidentNeighborhood& resident,
         throw NeighborhoodProofFailure(
             "direct resident LAS source mapping is unavailable");
     const pdg::las::FileView input(ActiveLasSource);
-    if (!pdg::las::supportsDefaultTranslation(input) ||
+    if ((!pdg::las::supportsDefaultTranslation(input) &&
+         !pdg::las::supportsExtraDoubleTranslation(input)) ||
         input.header().pointCount != view.size())
         throw NeighborhoodProofFailure(
             "direct resident LAS source differs from the accepted view");
