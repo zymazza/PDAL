@@ -8096,3 +8096,60 @@ their historical text.
   `94948a95fcf0597e93e73c129de139656b91b7deeb8ce548bdef2aadd1a3e8de`;
   manifest 12,581 bytes at SHA-256
   `6c10f0c69abae77a7353fbbb4600c5f86c94ea0031e2d0b56e9281e2d7673410`.
+
+## D0185 — Qualify direct standalone statistical outlier and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact explicit standalone statistical-outlier mapped-source/
+  direct-Classification composition and named performance qualification;
+  rejected automatic selection and further bounded tuning.
+- Measure first: clean commit `b4419528f` measures five exact forced-hybrid
+  pairs at 3.999382550 seconds pinned PDAL and 0.613261395 seconds candidate,
+  or 6.521497x. A fresh output-bound profile totals 21.501856 milliseconds/
+  3.506149% of candidate wall and attributes 21.209696 milliseconds to the
+  existing shared gather. That names the source/publication boundary, not a
+  new query kernel, as the only credible prototype.
+- Decision and proof: extend the existing explicit direct Classification
+  publisher only to the exact three-stage statistical graph with `mean_k=8`,
+  `multiplier=2`, and `class=7`. Require accepted whole-view-neighborhood
+  preflight, exactly one planned/observed index, mapped source/record summary,
+  no host XYZ mirror, the exact nine-byte-per-point mean-distance/status
+  download for the host-order finale, one Classification boundary spill of one
+  byte per point, matching boundaries, atomic canonical LAS publication, and
+  zero fallback. Changed
+  options decline before output; required disabled source fails closed. A
+  forced-grid incomplete search retains exact pinned host repair.
+- Performance: clean implementation commit `796e8af58` measures five direct
+  pairs at 4.016261748 seconds pinned PDAL and 0.373965127 seconds candidate,
+  or 10.739669x. Direct wall is 39.020273% below the clean hybrid median. Every
+  route produces 36,000,375 bytes at SHA-256
+  `c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+- Stop: 19 fresh-profile kernels total 21.450304 milliseconds/5.735910% of
+  median; the required gather is 21.093440 milliseconds/5.640483%, while all
+  other kernels total 0.095427%. Publication, hydration, row materialization,
+  and the residual wrapper ceiling after the gather are 3.123725%, 2.526728%,
+  2.638052%, and 3.522585%. B0053 already rejected bounded gather launch
+  tuning; a different algorithm would be required. The endpoint is
+  sufficiently optimized.
+- Validation: the focused physical formats 3/6/7/8 matrix, positive mutation,
+  incomplete host repair, strict rejection, and atomic cleanup pass. Host
+  ASan/UBSan and all four Compute Sanitizer tools are clean.
+- Coverage: functionally supported yes; GPU-native inside the bounded
+  statistical envelope with exact host repair for incomplete rows;
+  performance-qualified only for the named explicit 1M forced-hybrid/direct
+  routes; automatically selected no because repair remains data-dependent and
+  there is no standalone placement model.
+- Next: B0125 measures a current-clean exact standalone radius-outlier gate and
+  fresh profile before any reuse of this strict mapped source/Classification
+  publisher. The older dirty 250K 2.072x row is only the hypothesis. No new
+  stage port or selector is authorized.
+- Evidence: hybrid report 16,868 bytes at SHA-256
+  `f827f2a2b879ae09d101784711e367fe867b2906bcfebd0f1f7f019546094b77`;
+  direct report 33,036 bytes at SHA-256
+  `12aa3bb0dcfd78233bcc4e8e13b7f7110d6657d42b1f7af58907372403bea786`;
+  hybrid NCU report 1,331,161 bytes at SHA-256
+  `251543e1c95768ce310b3edd4c92334bbe5dc746242c11de5e9b300cfefe1fc8`;
+  direct NCU report 1,442,362 bytes at SHA-256
+  `66dff00477f189db9884a223a6758a82c6d0dd9a1950e8f5cc0e335261d3b8c6`;
+  manifest 14,799 bytes at SHA-256
+  `c836d6040007673c3c09985985ebe067fb539fad4b444d7bf7b93797698d1337`.

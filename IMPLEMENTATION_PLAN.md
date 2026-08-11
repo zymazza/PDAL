@@ -999,14 +999,35 @@ milliseconds/0.573503% of wall; publication is 4.553248%, and all measured
 boundary subphases together are 3.797665%. No reusable 5--10% surface remains,
 so stop the explicit, uncalibrated endpoint.
 
-The single next smallest high-value task is B0124: run a current-clean exact
-1M five-pair standalone `filters.outlier(method=statistical,mean_k=8,
-multiplier=2,class=7)` gate and fresh profile before any product edit. This is
-an already-native shared-index consumer whose accepted standalone performance
-is still explicitly unmeasured. The earlier 6.45x directional row supplies a
-hypothesis that mapped-source/classification publication may matter; only the
-new complete-pipeline evidence may authorize a prototype. No new stage port is
-authorized.
+B0124 current-clean qualifies the already-native standalone
+`filters.outlier(method=statistical,mean_k=8,multiplier=2,class=7)` 1M lane at
+6.521497x pinned PDAL in forced hybrid and 10.739669x through the strict mapped
+source and direct Classification publisher. Direct median is 0.373965127
+seconds, 39.020273% below the clean 0.613261395-second hybrid median. The
+explicit route proves one region/index, mapped record summary, no host XYZ
+mirror, the exact nine-byte-per-point mean-distance/status download for the
+host-order finale, a one-byte-per-point Classification boundary spill,
+boundary accounting, atomic publication, strict option rejection, and exact
+forced-grid incomplete host repair. All four Compute Sanitizer tools and
+focused host ASan/UBSan are clean.
+
+The fresh direct profile totals 21.450304 milliseconds/5.735910% of wall;
+the required shared kNN gather accounts for 21.093440 milliseconds/5.640483%,
+while every other kernel totals 0.095427% of wall. Canonical publication is
+3.123725%, coordinate hydration 2.526728%, row materialization 2.638052%, and
+the residual resident-wrapper ceiling after subtracting the gather is
+3.522585%. The remaining device surface above 5% is the indispensable gather
+whose bounded launch tuning B0053 already rejected; changing it now would
+require a new algorithm. Stop this explicit, uncalibrated endpoint as
+sufficiently optimized.
+
+The single next smallest high-value task is B0125: run a current-clean exact
+radius-outlier standalone gate and fresh profile before any product edit. This
+is another already-native shared-radius consumer, and an older dirty 250K row
+supplies only a 2.072x hypothesis. Measure whether the strict B0124 mapped
+source/Classification publisher can remove a reusable boundary; do not extend
+it, fit a selector, or start a new stage port unless the clean complete-process
+gate justifies the work.
 
 ## Execution status — 2026-08-09
 

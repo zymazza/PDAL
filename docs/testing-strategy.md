@@ -1841,14 +1841,36 @@ profile totals 2.067488 milliseconds/0.573503% of wall. Publication is
 4.553248% and the measured host-boundary sum is 3.797665%, so the explicit
 endpoint stops.
 
-B0124 next measures the already-native standalone statistical-outlier graph
-before any selector or direct-output change. Run five alternating exact 1M
-pairs and a fresh output-bound profile for
-`method=statistical,mean_k=8,multiplier=2,class=7`. The prior 6.45x
-directional result is only the hypothesis. A prototype may follow only if the
-current complete-process measurement names a reusable 5--10% mapped-source,
-resident-index, or classification-publication surface; otherwise record the
-negative and move on without a new stage port.
+B0124 measures the already-native standalone statistical-outlier graph before
+the direct-output change. Five alternating exact 1M pairs for
+`method=statistical,mean_k=8,multiplier=2,class=7` establish 6.521497x pinned
+PDAL in forced hybrid. The pre-change output-bound profile totals only
+21.501856 milliseconds/3.506149% of wall, so the retained prototype targets
+the mapped-source/Classification-publication boundary, not a new query kernel.
+Five clean direct pairs then reach 10.739669x pinned PDAL and reduce wall
+39.020273% from hybrid. Require strict stage/options matching, accepted
+whole-view-neighborhood preflight, one planned/observed index, mapped record
+summary, no host XYZ mirror, the exact nine-byte-per-point mean-distance/status
+download required by the host-order finale, exactly one one-byte-per-point
+Classification boundary spill, matching boundaries, exact atomic LAS bytes,
+and zero fallback. Forced-grid incomplete search must reproduce pinned host
+repair; changed `mean_k`, multiplier, class, added options, or disabled mapped
+source must reject before output or publisher temporary creation.
+
+Run the focused physical matrix, host ASan/UBSan, and all four Compute
+Sanitizer tools. Bind the paired reports and both fresh profiles to the exact
+output and unprofiled phase record. B0124's direct profile totals 21.450304
+milliseconds/5.735910%; its required gather alone is 21.093440
+milliseconds/5.640483%, while all other kernels total 0.095427%. Publication,
+hydration, row materialization, and the residual wrapper ceiling after the
+gather are each below 5%. Stop the explicit endpoint and add no standalone
+selector.
+
+B0125 next applies the measure-first protocol to the already-native
+radius-outlier standalone graph. The older dirty 250K 2.072x row is only a
+hypothesis that B0124's strict source/Classification publisher may be reusable.
+Run a current-clean exact gate and profile before extending that envelope; do
+not start a new stage port or placement fit.
 
 ## NVIDIA architecture qualification
 
