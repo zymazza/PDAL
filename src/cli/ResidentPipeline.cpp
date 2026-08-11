@@ -763,16 +763,26 @@ bool experimentalResidentExtraDoubleOutputEnvelope(
             position->size() != 3U)
             return false;
         const Json& reader = position->at(0U);
-        const Json& hag = position->at(1U);
+        const Json& producer = position->at(1U);
         const Json& writer = position->at(2U);
+        const bool hagCountFour =
+            producer.is_object() && producer.size() == 2U &&
+            producer.value("type", "") == "filters.hag_nn" &&
+            producer.contains("count") &&
+            producer.at("count").is_number_unsigned() &&
+            producer.at("count").get<std::uint64_t>() == 4U;
+        const bool nnDistanceKthTen =
+            producer.is_object() && producer.size() == 3U &&
+            producer.value("type", "") == "filters.nndistance" &&
+            producer.contains("mode") && producer.at("mode").is_string() &&
+            producer.at("mode").get_ref<const std::string&>() == "kth" &&
+            producer.contains("k") && producer.at("k").is_number_unsigned() &&
+            producer.at("k").get<std::uint64_t>() == 10U;
         if (!reader.is_object() || reader.size() != 2U ||
             reader.value("type", "") != "readers.las" ||
             !reader.contains("filename") ||
-            !reader.at("filename").is_string() || !hag.is_object() ||
-            hag.size() != 2U ||
-            hag.value("type", "") != "filters.hag_nn" ||
-            !hag.contains("count") || !hag.at("count").is_number_unsigned() ||
-            hag.at("count").get<std::uint64_t>() != 4U ||
+            !reader.at("filename").is_string() ||
+            (!hagCountFour && !nnDistanceKthTen) ||
             !writer.is_object() || writer.size() != 3U ||
             writer.value("type", "") != "writers.las" ||
             !writer.contains("filename") ||

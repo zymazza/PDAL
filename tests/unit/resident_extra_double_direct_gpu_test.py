@@ -57,6 +57,18 @@ def write_hag_pipeline(path, source, destination, count=4,
     ]})
 
 
+def write_nndistance_pipeline(path, source, destination, k=10, mode="kth",
+                              extra_dims="all"):
+    writer = {"type": "writers.las", "filename": str(destination)}
+    if extra_dims is not None:
+        writer["extra_dims"] = extra_dims
+    return write_json(path, {"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        {"type": "filters.nndistance", "mode": mode, "k": k},
+        writer,
+    ]})
+
+
 def exact_environment():
     environment = os.environ.copy()
     environment["PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
@@ -234,6 +246,82 @@ def main():
         assert unsupported_candidate.stderr == unsupported_oracle.stderr
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
+
+        nnd_candidate_output = root / "nnd-candidate.las"
+        nnd_oracle_output = root / "nnd-oracle.las"
+        nnd_stats = root / "nnd-candidate-stats.json"
+        nnd_candidate_pipeline = write_nndistance_pipeline(
+            root / "nnd-candidate.json", source, nnd_candidate_output)
+        nnd_oracle_pipeline = write_nndistance_pipeline(
+            root / "nnd-oracle.json", source, nnd_oracle_output)
+        nnd_candidate = run([
+            str(pdg), "resident", str(nnd_candidate_pipeline), "--stats",
+            str(nnd_stats),
+        ], exact_environment())
+        nnd_oracle = run([
+            str(oracle), "pipeline", str(nnd_oracle_pipeline),
+        ])
+        assert nnd_candidate.returncode == nnd_oracle.returncode == 0, (
+            nnd_candidate.stderr, nnd_oracle.stderr)
+        assert nnd_candidate.stdout == nnd_oracle.stdout
+        assert nnd_candidate.stderr == nnd_oracle.stderr
+        assert nnd_candidate_output.read_bytes() == (
+            nnd_oracle_output.read_bytes())
+        nnd_bytes, nnd_offset, nnd_stride, nnd_count = las_layout(
+            nnd_candidate_output)
+        assert (nnd_offset, nnd_stride, nnd_count) == (813, 48, source_count)
+        nnd_descriptor = nnd_bytes[621:813]
+        assert nnd_descriptor[2] == 10
+        assert nnd_descriptor[4:14] == b"NNDistance"
+        assert nnd_descriptor[160:192] == (
+            b"Distance metric related to a poi")
+        nnd_values = [struct.unpack_from(
+            "<Q", nnd_bytes, nnd_offset + point * nnd_stride + 40)[0]
+                      for point in range(nnd_count)]
+        assert any(value != 0 for value in nnd_values)
+        nnd_report = json.loads(nnd_stats.read_text(encoding="utf-8"))
+        nnd_execution = nnd_report["execution"]
+        assert nnd_execution["executor"] == (
+            "planner_resident_shared_index_direct_las"), nnd_execution
+        assert nnd_execution["direct_extra_double_output"] is True
+        assert nnd_execution["terminal_spill_elided"] is True
+        assert nnd_execution["index_builds"] == {
+            "predicted": 1, "observed": 1, "matches_prediction": True,
+        }
+        assert nnd_execution["totals"]["boundary_spill"]["count"] == 0
+
+        for name, options in (
+                ("nnd-average", {"mode": "avg"}),
+                ("nnd-k9", {"k": 9}),
+                ("nnd-no-extra", {"extra_dims": None})):
+            output = root / f"{name}.las"
+            pipeline = write_nndistance_pipeline(
+                root / f"{name}.json", source, output, **options)
+            rejected = run([
+                str(pdg), "resident", str(pipeline),
+            ], exact_environment())
+            assert rejected.returncode != 0, (name, rejected)
+            assert not output.exists(), (name, output)
+
+        nnd_fallback_output = root / "nnd-fallback.las"
+        nnd_fallback_oracle_output = root / "nnd-fallback-oracle.las"
+        nnd_fallback_pipeline = write_nndistance_pipeline(
+            root / "nnd-fallback.json", source, nnd_fallback_output,
+            mode="avg")
+        nnd_fallback_oracle_pipeline = write_nndistance_pipeline(
+            root / "nnd-fallback-oracle.json", source,
+            nnd_fallback_oracle_output, mode="avg")
+        nnd_fallback = run([
+            str(pdg), "resident", str(nnd_fallback_pipeline),
+        ], experimental_environment())
+        nnd_fallback_oracle = run([
+            str(oracle), "pipeline", str(nnd_fallback_oracle_pipeline),
+        ])
+        assert nnd_fallback.returncode == nnd_fallback_oracle.returncode == 0
+        assert nnd_fallback.stdout == nnd_fallback_oracle.stdout
+        assert nnd_fallback.stderr == nnd_fallback_oracle.stderr
+        assert nnd_fallback_output.read_bytes() == (
+            nnd_fallback_oracle_output.read_bytes())
 
         rejected_case(root, "changed-count", pdg, source, count=3)
         rejected_case(root, "missing-extra-dims", pdg, source,

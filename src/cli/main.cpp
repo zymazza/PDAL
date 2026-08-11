@@ -1319,7 +1319,8 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
         .dimension = extraWrites.front(),
         .pdalDimension = pdalDimension,
         .name = pdal::Dimension::name(pdalDimension),
-        .description = pdal::Dimension::description(pdalDimension)};
+        .description =
+            pdal::Dimension::description(pdalDimension).substr(0U, 32U)};
 }
 
 void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
