@@ -444,6 +444,81 @@ bool selectedAutomaticEigenFamilyPlacement(
         runtime.regionCalibrations.front().model == "eigen-family-compose";
 }
 
+bool automaticResidentRankOptimalEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 5U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& estimate = position->at(1U);
+        const Json& optimal = position->at(2U);
+        const Json& assign = position->at(3U);
+        const Json& writer = position->at(4U);
+        if (!reader.is_object() || reader.size() != 2U ||
+            reader.value("type", "") != "readers.las" ||
+            !reader.contains("filename") ||
+            !reader.at("filename").is_string() || !estimate.is_object() ||
+            estimate.size() != 3U ||
+            estimate.value("type", "") != "filters.estimaterank" ||
+            !estimate.contains("knn") ||
+            !estimate.at("knn").is_number_integer() ||
+            estimate.at("knn").get<std::int64_t>() != 14 ||
+            !estimate.contains("thresh") ||
+            !estimate.at("thresh").is_number() ||
+            estimate.at("thresh").get<double>() != 0.01 ||
+            !optimal.is_object() || optimal.size() != 3U ||
+            optimal.value("type", "") != "filters.optimalneighborhood" ||
+            !optimal.contains("min_k") ||
+            !optimal.at("min_k").is_number_integer() ||
+            optimal.at("min_k").get<std::int64_t>() != 10 ||
+            !optimal.contains("max_k") ||
+            !optimal.at("max_k").is_number_integer() ||
+            optimal.at("max_k").get<std::int64_t>() != 14 ||
+            !assign.is_object() || assign.size() != 2U ||
+            assign.value("type", "") != "filters.assign" ||
+            !assign.contains("value") || !assign.at("value").is_array() ||
+            assign.at("value").size() != 3U ||
+            !std::all_of(assign.at("value").begin(),
+                         assign.at("value").end(),
+                         [](const Json& value) { return value.is_string(); }) ||
+            !writer.is_object() || writer.size() != 2U ||
+            writer.value("type", "") != "writers.las" ||
+            !writer.contains("filename") ||
+            !writer.at("filename").is_string())
+            return false;
+        std::string extension = std::filesystem::path(
+            writer.at("filename").get_ref<const std::string&>())
+                                    .extension()
+                                    .string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char value)
+                       { return static_cast<char>(std::tolower(value)); });
+        return extension == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool selectedAutomaticRankOptimalPlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+        runtime.estimate.choice == PlacementChoice::Device &&
+        runtime.estimate.selectedRegionCount == 1U &&
+        runtime.regionCalibrations.size() == 1U &&
+        runtime.regionCalibrations.front().model == "rank-optimal-compose";
+}
+
 bool experimentalResidentOutlierNnDistanceEnvelope(
     std::string_view pipelineJson) noexcept
 {
@@ -1645,12 +1720,20 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     const bool automaticEigenFamily =
         automaticAdmission &&
         automaticResidentEigenFamilyEnvelope(*pipelineText);
+    const bool requireAutomaticRankOptimal =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT") != nullptr;
+    const bool automaticRankOptimal =
+        automaticAdmission &&
+        automaticResidentRankOptimalEnvelope(*pipelineText);
     if (automaticAdmission && requireAutomaticEigenFamily &&
         !automaticEigenFamily)
         return std::nullopt;
+    if (automaticAdmission && requireAutomaticRankOptimal &&
+        !automaticRankOptimal)
+        return std::nullopt;
     if (automaticAdmission &&
         !automaticResidentLasOutputEnvelope(*pipelineText) &&
-        !automaticEigenFamily)
+        !automaticEigenFamily && !automaticRankOptimal)
         return std::nullopt;
     const bool experimentalDirectClassificationOutput =
         std::getenv("PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT") !=
@@ -1669,6 +1752,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         DimensionRegistry dimensions;
         const Plan plan = compilePipeline(*pipelineText, dimensions);
         if (automaticAdmission && !automaticEigenFamily &&
+            !automaticRankOptimal &&
             !supportsDirectResidentLasOutput(plan))
             return std::nullopt;
         if (!statsDestination.empty())
@@ -1801,6 +1885,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         }
         if (automaticEigenFamily &&
             !selectedAutomaticEigenFamilyPlacement(runtime))
+            return std::nullopt;
+        if (automaticRankOptimal &&
+            !selectedAutomaticRankOptimalPlacement(runtime))
             return std::nullopt;
         // B0068's exact-shape opt-in deliberately bypasses the uncalibrated
         // placement result so its reusable source/output boundary can be
@@ -1947,7 +2034,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") !=
                     nullptr;
             const bool tryDirectResidentLasOutput =
-                (automaticAdmission && !automaticEigenFamily) ||
+                (automaticAdmission && !automaticEigenFamily &&
+                 !automaticRankOptimal) ||
                 requireDirectResidentLasOutput ||
                 std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=
                     nullptr;
@@ -1964,7 +2052,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 }
             }
             if (!directResidentLasOutput && automaticAdmission &&
-                !automaticEigenFamily)
+                !automaticEigenFamily && !automaticRankOptimal)
                 return std::nullopt;
 
             const bool requireDirectResidentLasSource =
@@ -2091,6 +2179,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             }
             if (requireAutomaticEigenFamily &&
                 (!automaticEigenFamily || directResidentLasOutput ||
+                 !residentScope))
+                return std::nullopt;
+            if (requireAutomaticRankOptimal &&
+                (!automaticRankOptimal || directResidentLasOutput ||
                  !residentScope))
                 return std::nullopt;
 

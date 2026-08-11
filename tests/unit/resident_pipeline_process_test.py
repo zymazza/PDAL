@@ -95,6 +95,26 @@ def eigen_family_pipeline(path: pathlib.Path, output: pathlib.Path,
     return path
 
 
+def rank_optimal_pipeline(path: pathlib.Path, output: pathlib.Path,
+                          source: pathlib.Path = INPUT) -> pathlib.Path:
+    document = {
+        "pipeline": [
+            {"type": "readers.las", "filename": str(source)},
+            {"type": "filters.estimaterank", "knn": 14, "thresh": 0.01},
+            {"type": "filters.optimalneighborhood",
+             "min_k": 10, "max_k": 14},
+            {"type": "filters.assign", "value": [
+                "Classification = Rank",
+                "Intensity = OptimalKNN",
+                "PointSourceId = OptimalRadius",
+            ]},
+            {"type": "writers.las", "filename": str(output)},
+        ]
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
 with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     root = pathlib.Path(temp)
     candidate_dir = root / "candidate"
@@ -332,6 +352,25 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert "required automatic eigen-family resident path was not used" in (
         required_eigen.stderr), required_eigen.stderr
     assert not required_eigen_output.exists()
+
+    required_rank_output = experimental_dir / "required-rank-optimal.las"
+    required_rank_environment = os.environ.copy()
+    required_rank_environment[
+        "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT"] = "1"
+    required_rank = subprocess.run(
+        [str(PDG), "pipeline",
+         str(rank_optimal_pipeline(
+             experimental_dir / "required-rank-optimal.json",
+             required_rank_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=required_rank_environment,
+    )
+    assert required_rank.returncode == 124, required_rank
+    assert "required automatic rank/optimal resident path was not used" in (
+        required_rank.stderr), required_rank.stderr
+    assert not required_rank_output.exists()
 
     # The exact automatic JSON shape still delegates when placement declines.
     # Its ordinary and explicit-standard public CLI behavior stays upstream.

@@ -105,6 +105,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-automatic-rank-optimal-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated rank/optimal resident route"
+        ),
+    )
+    parser.add_argument(
         "--require-neighborhood-reuse",
         action="store_true",
         help=(
@@ -449,6 +457,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
         "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
@@ -651,6 +660,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_resident_executor: str | None = None,
              require_automatic_resident_las_output: bool = False,
              require_automatic_eigen_family_resident: bool = False,
+             require_automatic_rank_optimal_resident: bool = False,
              require_neighborhood_reuse: bool = False,
              require_nnd_device_repair: bool = False,
              require_nnd_parallel_repair: bool = False,
@@ -692,6 +702,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
         if require_automatic_eigen_family_resident:
             env["PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT"] = "1"
+        if require_automatic_rank_optimal_resident:
+            env["PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT"] = "1"
         if require_neighborhood_reuse:
             env["PDG_REQUIRE_NEIGHBORHOOD_REUSE"] = "1"
         if require_nnd_device_repair:
@@ -842,6 +854,12 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-automatic-eigen-family-resident requires a pipeline "
             "and --candidate-mode default"
         )
+    if (args.require_automatic_rank_optimal_resident
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-rank-optimal-resident requires a pipeline "
+            "and --candidate-mode default"
+        )
     if args.require_neighborhood_reuse and args.pipeline is None:
         raise BenchmarkError("--require-neighborhood-reuse requires a pipeline")
     if args.require_nnd_device_repair and args.pipeline is None:
@@ -958,6 +976,7 @@ def main() -> int:
                             args.require_resident_executor,
                             args.require_automatic_resident_las_output,
                             args.require_automatic_eigen_family_resident,
+                            args.require_automatic_rank_optimal_resident,
                             args.require_neighborhood_reuse,
                             args.require_nnd_device_repair,
                             args.require_nnd_parallel_repair,
@@ -1000,6 +1019,7 @@ def main() -> int:
                     "planner_resident_shared_index_direct_las",
                     args.require_automatic_resident_las_output,
                     args.require_automatic_eigen_family_resident,
+                    args.require_automatic_rank_optimal_resident,
                     args.require_neighborhood_reuse,
                     args.require_nnd_device_repair,
                     args.require_nnd_parallel_repair,
@@ -1120,6 +1140,8 @@ def main() -> int:
                     args.require_automatic_resident_las_output,
                 "automatic_eigen_family_resident_required":
                     args.require_automatic_eigen_family_resident,
+                "automatic_rank_optimal_resident_required":
+                    args.require_automatic_rank_optimal_resident,
                 "neighborhood_reuse_required":
                     args.require_neighborhood_reuse,
                 "nnd_device_repair_required":
