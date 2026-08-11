@@ -6566,3 +6566,76 @@ the same exact 5--10% gate.
 Retained evidence: prototype command/binary/output/stats manifest, 5,052 bytes
 at SHA-256
 `f97b7530645ce9cbc7cf69156ac3fe159d48dd852854c2ea8008bfd83db722fa`.
+
+## B0107 — Exact one-binary64 direct Extra Bytes boundary
+
+B0107 starts from the pinned bytes rather than a writer shortcut. The input is
+B0105's deterministic 1,000,002-point LAS 1.4 format-7 fixture: 40,000,701
+bytes at SHA-256
+`14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`,
+with 40-byte records and one canonical unsigned-32 `OffsetTime` Extra Bytes
+descriptor. Pinned `writers.las(extra_dims=all)` produces one combined
+384-byte descriptor VLR, point-data offset 813, 48-byte records, and a
+48,000,909-byte artifact at SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+
+Clean commit `6cb42de3e` retains a dimension-generic exact publisher for one
+standard binary64 result. It preserves all 40 source record bytes, appends raw
+IEEE-754 bits, recomputes PDAL's bounds and return histogram, combines the
+descriptors, and atomically publishes. The explicit resident HAG envelope uses
+one planner-owned masked 2D index and elides the 33,000,066-byte terminal spill.
+Telemetry proves one predicted/observed index, 25,000,050 boundary-upload
+bytes, 34,000,068 observed H2D bytes, 9,000,018 D2H bytes, and zero terminal or
+fallback spill. Unsupported layouts/options and ordinary unforced execution
+retain pinned PDAL.
+
+The directional gate uses the reference Ryzen 9 7900/RTX 4090, SM 89, driver
+610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG`, warm ext4 cache, frozen epoch
+1704067200, one warmup per route, then one shell-timed trio. Pinned PDAL takes
+0.98 seconds, the same clean binary's forced-hybrid control takes 0.64 seconds,
+and direct PDG takes 0.59 seconds. Direct is 1.084746x/7.8125% below its stated
+retention control and 1.661017x/39.7959% below pinned PDAL. All outputs have the
+exact hash above. This clears the cheap retention gate, but one sample per route
+is not a performance qualification and supplies no model or automatic-selection
+evidence.
+
+The clean output-bound Nsight Compute 2026.2.1 `basic` capture reproduces that
+hash. Eighteen kernels total 3.43344 milliseconds, 0.581939% of directional
+candidate wall: `knnGatherKernel` owns 3.087392 milliseconds, the exact HAG
+projection 0.071072 milliseconds, and all other index kernels 0.274976
+milliseconds. Kernel tuning cannot supply another 5--10%. Direct publication
+is likewise only 0.015886878 seconds/2.83694% of the separate 0.56-second
+stats-enabled run.
+
+That unprofiled stats run identifies the next reusable limiter instead of a
+stopping point: validation/placement/preflight is 0.176617650 seconds/31.5389%
+of wall. It includes 0.077977859 seconds of device/profile work and a
+0.095280021-second initial placement calculation later superseded by the
+explicit strict force; the remaining 0.003359770 seconds is plan/original
+validation (0.002152125), rewrite/resident preflight (0.001204635), and
+executor selection (0.000003010). Rewritten manager execution is 0.224708920 seconds.
+B0108 will cheaply test whether an exact shared explicit-force fast path can
+avoid the superseded placement work; retain only for a current-binary 5--10%
+complete-process win, without changing calibrated or automatic admission.
+
+Focused CUDA Release units and the physical full-byte process differential
+pass. The shared direct-output regression matrix passes where fixtures are
+present; fixture-gated lanes skip. ASan/UBSan passes with leak detection
+disabled for the documented ptrace limitation. The bounded 32-point process
+reports zero errors under memcheck, initcheck, and synccheck, and zero
+errors/warnings under racecheck.
+
+Four-category record: functionally supported yes; GPU-native yes only for the
+existing proved HAG count-four envelope; no new B0107 performance
+qualification (B0105's named fixture qualification remains); automatically
+selected no.
+
+Retained evidence:
+
+- command/input/binary/output/profile manifest: 10,395 bytes at SHA-256
+  `e42502e078d8c288e011184d658e54b91a4df208f5fb6ee1be181e3d8546e0eb`;
+- direction/profile stats: 10,073/10,067 bytes at SHA-256
+  `8067e94921f99cdc9e7b49dcd73243a152dfbeb2973eda60818dc12c7e1b73b1` /
+  `75e4b12d5632802165318769e02bd49ddebaf067daa466eca83308bb0c99460c`;
+- NCU report: 1,431,054 bytes at SHA-256
+  `6d7e8b10b17f3e266b1584121ffafeccb3cd59f3a77daeae5a85294823c80481`.

@@ -797,16 +797,28 @@ artifact. Proof telemetry records one planner-owned index, but also a
 33,000,066-byte fallback-writer spill and 0.377666605 seconds in rewritten
 manager execution. No runtime, model, or selector change survives.
 
-The single next smallest high-value task is B0107. Prototype a reusable exact
-direct LAS publisher for one resident-produced standard binary64 extra
-dimension, beginning with B0105's format-7 HAG fixture whose existing Extra
-Bytes VLR describes one `OffsetTime` unsigned-32 field. The endpoint
-must be dimension-generic rather than HAG-specific so NNDistance,
-RadialDensity, eigen-family, and other standard double results can use the same
-boundary later. First capture the pinned Extra Bytes VLR/header/record bytes,
-then retain the strict prototype only if one exact current-binary pair removes
-roughly 5--10% versus the 0.657-second hybrid control. No placement model or
-automatic selection belongs in this feasibility slice.
+B0107 retains a reusable exact direct LAS publisher for one resident-produced
+standard binary64 extra dimension. Its first strict envelope is LAS 1.4,
+format 7, 40-byte input records, and one canonical `OffsetTime` unsigned-32
+Extra Bytes descriptor; it appends the standard double descriptor and raw
+IEEE-754 bits, rewrites PDAL's summary/header, widens records to 48 bytes, and
+atomically publishes without the terminal spill. The HAG fixture remains exact
+at 48,000,909 bytes/SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+One warmup per route plus one directional trio measures 0.98 seconds pinned
+PDAL, 0.64 seconds for the same clean binary's forced-hybrid control, and 0.59
+seconds direct. The direct boundary is 7.8125% below its same-binary control,
+so the reusable boundary survives. This is not a five-pair performance
+qualification and adds no model or automatic selector.
+
+The single next smallest high-value task is B0108. The fresh B0107 profile
+records only 3.43344 milliseconds across all 18 kernels. A separate unprofiled
+stats run records 15.886878 milliseconds in direct publication but
+0.176617650 seconds/31.54% of wall in validation, placement, and preflight,
+including a 0.095280021-second initial placement result superseded by the
+strict explicit force. Prototype one reusable exact explicit-force
+placement/preflight fast path. Retain it only for a current-binary 5--10%
+complete-process win; do not alter calibrated or automatic admission.
 
 ## Execution status — 2026-08-09
 

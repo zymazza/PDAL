@@ -7404,3 +7404,54 @@ their historical text.
 - Evidence: prototype command/binary/output/stats manifest, 5,052 bytes at
   SHA-256
   `f97b7530645ce9cbc7cf69156ac3fe159d48dd852854c2ea8008bfd83db722fa`.
+
+## D0168 — Retain the strict binary64 Extra Bytes publisher and measure placement next
+
+- Date: 2026-08-11
+- Status: accepted as an explicit exact reusable output boundary; no new
+  performance qualification, placement model, or automatic admission.
+- Envelope: B0107 accepts only uncompressed LAS 1.4 point format 7 with a
+  375-byte header, 40-byte records, one canonical 192-byte unsigned-32
+  `OffsetTime` Extra Bytes descriptor, no gap/EVLR/waveform/trailing data, and
+  terminal `writers.las(extra_dims=all)`. The planner records that exact writer
+  option without calling the upstream writer native. The publisher preserves
+  the original 40 record bytes, appends one standard binary64 dimension as raw
+  IEEE-754 bits, combines both descriptors in one VLR, recomputes bounds and
+  return counts, widens records to 48 bytes, and atomically publishes. Every
+  unsupported layout or option retains pinned PDAL before output side effects.
+- Exactness and safety: focused units cover empty/one/multirow summaries,
+  caller-buffer parity, undersized/cardinality rejection, VLR padding and
+  descriptor drift, extent overflow, signed zero, infinity, and two NaN
+  payloads. The physical process gate matches pinned-PDAL bytes, streams, and
+  status; proves one planner-owned index, zero terminal/fallback spill,
+  experimental-only activation, unforced fallback, and sentinel preservation.
+  ASan/UBSan and memcheck/initcheck/racecheck/synccheck pass.
+- Directional result: on clean commit `6cb42de3e`, one warmup per route and one
+  warm trio on the B0105 1,000,002-point fixture measure pinned PDAL at 0.98
+  seconds, the same binary's forced-hybrid control at 0.64 seconds, and direct
+  PDG at 0.59 seconds. Direct is 1.084746x/7.8125% below its retention control
+  and 1.661017x/39.7959% below pinned PDAL.
+  Both and the fresh profile write the exact 48,000,909-byte artifact at
+  SHA-256 `6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+  This clears the cheap retention gate but is not the five-pair performance
+  qualification protocol.
+- Profile and next decision: 18 kernels total 3.43344 milliseconds/0.581939%
+  of the 0.59-second directional candidate; `knnGatherKernel` is 3.087392
+  milliseconds and publication is only 0.015886878 seconds in the unprofiled
+  stats run. That same run spends 0.176617650 seconds/31.5389% of wall in
+  validation, placement, and preflight, including a 0.095280021-second initial
+  placement result later superseded by the strict force. A clear reusable
+  5--10% hypothesis remains, so the endpoint is not declared sufficiently
+  optimized. B0108 may prototype an exact explicit-force placement/preflight
+  fast path, but must not alter calibrated or automatic admission.
+- Coverage: functionally supported yes; HAG count four remains GPU-native in
+  D0098's envelope; performance-qualified only for B0105's named forced
+  fixture, not for B0107's one-pair endpoint; automatically selected no.
+- Evidence: command/input/binary/output/profile manifest, 10,395 bytes at
+  SHA-256
+  `e42502e078d8c288e011184d658e54b91a4df208f5fb6ee1be181e3d8546e0eb`;
+  NCU report, 1,431,054 bytes at SHA-256
+  `6d7e8b10b17f3e266b1584121ffafeccb3cd59f3a77daeae5a85294823c80481`;
+  direction/profile stats, 10,073/10,067 bytes at SHA-256
+  `8067e94921f99cdc9e7b49dcd73243a152dfbeb2973eda60818dc12c7e1b73b1` /
+  `75e4b12d5632802165318769e02bd49ddebaf067daa466eca83308bb0c99460c`.

@@ -1607,15 +1607,30 @@ or option-free selection follows.
 
 B0106's accepted stopping record requires the prototype to be fully reverted
 when that pair misses the gate. Preserve the exact output hash and execution
-proof, but label the one-pair timings directional and unqualified. B0107 may
-then test a dimension-generic direct publisher for exactly one standard
-binary64 extra dimension on the format-7 input with one existing `OffsetTime`
-Extra Bytes descriptor. Capture pinned PDAL's
-header, Extra Bytes VLR, widened records, point order, diagnostics, and atomic
-publication before implementation. The first timing remains a cheap exact
-pair against the same-binary hybrid control; broaden tests or retain code only
-after a 5--10% complete-process win. Automatic admission and a placement model
-remain out of scope.
+proof, but label the one-pair timings directional and unqualified.
+
+B0107's retained dimension-generic publisher accepts exactly one canonical
+unsigned-32 `OffsetTime` Extra Bytes descriptor on LAS 1.4/format 7, preserves
+the original 40 record bytes, appends raw binary64 bits, regenerates header
+bounds/return counts, and publishes atomically. Unit coverage includes empty,
+one-row, descriptor/padding/layout/cardinality/overflow rejection,
+caller-buffer parity, signed zero, infinity, and distinct NaN payloads. The
+physical process gate compares full pinned-PDAL bytes, streams, and status;
+proves one index, zero terminal/fallback spill, experimental-only activation,
+unforced fallback, and no partial output; and passes all four Compute
+Sanitizer tools. The retained 0.98-second PDAL, 0.64-second same-binary hybrid,
+and 0.59-second direct trio proves the 7.8125% retention gate but remains
+directional rather than a five-pair qualification. The output-bound profile
+must reproduce SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`
+and bind its command, binaries, pipeline, stats, and report.
+
+B0108 may optimize only the measured explicit-force placement/preflight
+interval. The baseline is the same B0107 graph and current binary. The
+prototype must preserve strict envelope checks, device-memory feasibility,
+planner boundary accounting, fail-closed proof, and ordinary calibrated and
+automatic behavior. Retain only after an exact current-binary 5--10%
+complete-process win; otherwise revert and record the stopping decision.
 
 ## NVIDIA architecture qualification
 

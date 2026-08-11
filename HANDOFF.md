@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0106/D0167 rejected HAG-resident prototype
-  checkpoint. D0098 is still the last new stage port; B0050 through B0106 are
+- Branch: `p3-skewness-resident`, B0107/D0168 direct Extra Bytes publisher
+  checkpoint. D0098 is still the last new stage port; B0050 through B0107 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -42,6 +42,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   Sanitizer lanes pass; its five-pair named fixture is exact at 1.562755x.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
+- B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
+  ASan/UBSan, all four Compute Sanitizer tools, and the physical exact process
+  gate. Its directional 0.98-second PDAL, 0.64-second same-binary hybrid, and
+  0.59-second direct trio retains the reusable boundary at 7.8125% below the
+  control; no model, automatic selector, or new qualification follows.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1148,12 +1153,15 @@ through one ordinary shared-index region and remains byte-exact, but takes
 33,000,066-byte fallback-writer spill and 0.377666605-second rewritten manager
 interval explain why ordinary residency does not remove the B0105 endpoint.
 
-The single next task is B0107: capture pinned PDAL's exact one-double Extra
-Bytes output and cheaply prototype a dimension-generic direct LAS publisher
-on the format-7 HAG fixture with one existing `OffsetTime` Extra Bytes
-descriptor. Retain it only for an exact 5--10% win
-over the same-binary hybrid control. Do not add a HAG-specific writer,
-placement model, or automatic selector.
+The retained B0107 publisher appends one standard binary64 Extra Bytes column,
+elides the terminal spill, and keeps full HAG output exact. Its fresh profile
+has 3.43344 milliseconds of kernels; the separate unprofiled stats run records
+about 15.9 milliseconds of direct publication but 176.6 milliseconds/31.54%
+of wall in validation/placement/preflight. The single next task is B0108: cheaply
+prototype a reusable explicit-force fast path that avoids the superseded
+95.28-millisecond initial placement calculation while preserving device-memory
+feasibility and every proof. Retain it only for an exact current-binary 5--10%
+complete-process win. Do not change calibrated or automatic admission.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
