@@ -2049,6 +2049,18 @@ B0136 must start with pinned-PDAL count-six and output-control measurements on
 a fixture with a distinct sixth retained ground candidate; no count-six code
 or selection change precedes that profile.
 
+B0136 uses the existing deterministic offset-grid fixture, whose sixth/seventh
+candidate boundary is distinct, for five alternating exact count-six pairs and
+a fresh output-shaped control. The optimized-oracle GDB phase capture must
+reproduce the paired output hash and separately time the filter, 2D-index
+build, and post-index query/projection tail. The measured
+0.723439348-second/70.931468% stock stage surface and 90.010190%-of-filter tail
+clear only B0137's cheap prototype gate. B0137 must add count-six native,
+seventh-candidate, cutoff, arithmetic, backend, tie/incomplete/insufficient/
+nonfinite repair, count-seven fallback, lifecycle, direct-source/publication,
+atomic rejection, sanitizer, and option-free fallback proofs before widening
+the explicit envelope. Automatic selection remains out of scope.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

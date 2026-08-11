@@ -1206,12 +1206,22 @@ B0108 already rejects the apparent placement shortcut below 5%. The explicit
 count-five endpoint is therefore performance-qualified only for the named 1M
 SM89 fixture and sufficiently optimized; no model or automatic selector follows.
 
-The single next smallest high-value task is B0136: measure pinned PDAL
-`hag_nn(count=6)` and an output-shaped control on a deterministic fixture with
-six uniquely ordered grounds before changing code. This is an explicit
-hypothesis that another bounded width can reuse the same planner-owned 2D
-index and direct publication boundary; no implementation, kernel, model,
-selector, or calibration ladder precedes that evidence.
+B0136 changes no product code. Five exact current-clean pairs measure pinned
+PDAL `hag_nn(count=6)` at 1.019913125 seconds; the current default exact
+delegate is 1.041636052 seconds. A fresh pinned output-shaped control is
+0.296473777 seconds, leaving 0.723439348 seconds/70.931468% of stock wall in
+the stage. The exact-output CPU phase capture measures 0.768510391 seconds in
+the filter: only 0.063233061 seconds/8.228003% builds the 2D index, while the
+post-index query/projection tail owns 0.691737660 seconds/90.010190%. This
+clears only a cheap bounded reuse prototype; count six remains host-delegated,
+unqualified, and unselected.
+
+The single next smallest high-value task is B0137: write the count-six proof
+matrix first, then cheaply extend only the strict explicit HAG-NN envelope by
+reusing the existing mapped source, planner-owned masked 2D query, exact repair
+semantics, ordered projection, and one-binary64 publisher. Retain it only if a
+current-binary exact complete-process prototype clears 5--10%. No private
+index, new kernel family, model, automatic selector, or calibration ladder.
 
 ## Execution status — 2026-08-09
 

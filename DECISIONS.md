@@ -8665,3 +8665,39 @@ their historical text.
   `4e66f701bab5812fb63f82beebd7bcb16cfab59e144c8430b8bcd327d20b6e19`;
   complete manifest 11,857 bytes/
   `c8b9e38c694eafc4987064213e79233ab042f326e745e0041e7ea383abaf9e7b`.
+
+## D0197 — Measure HAG-NN count six before extending the envelope
+
+- Date: 2026-08-11.
+- Status: accepted a cheap explicit prototype direction; changed no product
+  code, coverage, model, or automatic selection.
+- Measure: from clean commit
+  `6c5fca157c47a8280d15725307a36cf3ad80f62c`, five alternating exact pairs
+  measure pinned PDAL `hag_nn(count=6)` at 1.019913125 seconds. The current
+  `pdg` default correctly delegates at 1.041636052 seconds. Both produce the
+  same 48,000,909-byte artifact at SHA-256
+  `675b88f1902a37a659fe6ba837a4e0f6985f3cf54fd676a80df66c757205272c`.
+- Control/profile: the fresh pinned output-shaped control is 0.296473777
+  seconds, leaving 0.723439348 seconds/70.931468% of stock wall attributable
+  to the stage. The exact-output optimized-oracle phase capture measures the
+  filter at 0.768510391 seconds: 2D-index construction is only 0.063233061
+  seconds/8.228003%, while post-index query/projection is 0.691737660
+  seconds/90.010190%.
+- Path: test a bounded extension of the existing mapped source, planner-owned
+  masked 2D query, ordered projection, exact repair semantics, and generic
+  one-binary64 publisher. A private index, new kernel family, model, selector,
+  and calibration ladder are rejected at this decision point.
+- Coverage: count six remains functionally supported through unchanged
+  pinned-PDAL fallback; GPU-native no; performance-qualified no; automatically
+  selected no. The evidence clears only a cheap-prototype gate.
+- Next: B0137 writes the count-six proof matrix first, then extends only the
+  strict explicit envelope. Retain it only for an exact current-binary
+  complete-process improvement of at least 5--10%.
+- Evidence: count-six/control reports 17,068/17,081 bytes at SHA-256
+  `3b3c5c9b49aa0812a54fa1429a48016fcc1cd7fff4c9b4915011ad396c1b8b22` /
+  `1e6500d8e26bd900ca991928fb4a4f3992d170fa01c64ce09b0a9bc6a5fdd3a2`;
+  phase script/log 2,417/1,706 bytes at
+  `2eb1d6113243bf8b2d221adbe354650804bb21e41766b5189ec90687f647b98d` /
+  `cdc41e38409cfa7997adb1d52c190abcda36f7d8273d3699960544c7313862f5`;
+  complete manifest 8,670 bytes/
+  `78261f5852bb2cfb358ab205214638eca61f88cac578ed57818926d55a45b69a`.

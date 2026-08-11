@@ -138,6 +138,10 @@ the count-four forced fixture. B0135 records 2.930506x for the explicit
 count-five direct composition. These explicit proofs do not establish
 automatic selection or complete the broader HAG family.
 
+B0136 measures count six before implementation: it remains exact through the
+pinned host fallback and is not GPU-native, performance-qualified, or
+automatically selected.
+
 ## Options
 
 count

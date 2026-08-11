@@ -8500,3 +8500,68 @@ SM89 machine; automatically selected no. B0136 next measures pinned PDAL
 `hag_nn(count=6)` plus an output-shaped control before implementation, testing
 reuse of the same shared-index/direct-publication architecture without a new
 kernel family, model, selector, or calibration ladder.
+
+## B0136 — HAG-NN count six has the same measured shared-query opportunity
+
+- Recorded: 2026-08-11.
+- Source state: clean commit
+  `6c5fca157c47a8280d15725307a36cf3ad80f62c`; no product code changes.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Linux 7.1.3, NVMe/ext4, `powersave`, Release GCC/nvcc `-O3 -DNDEBUG`.
+  Dispatcher/engine/oracle are 1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `a6875e2abfd92cfae9ee1060d23f5080d967f9aa969741ac00f464d65ed0160c`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained deterministic 1,000,002-point LAS 1.4 format-7/
+  40-byte offset-grid fixture, 40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  Its 619-byte recipe is SHA-256
+  `838d0b3971f79162ddd51e18dcb667bc57bcff7a981a189a0b7407b52ccf7fa2`;
+  the `Y / 5` X offset keeps the sixth/seventh candidate boundary distinct.
+  The measured graph is `readers.las -> filters.hag_nn(count=6) ->
+  writers.las(extra_dims=all)`; the control omits the filter.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable for each graph. All return codes
+  are zero and stdout/stderr are empty and identical.
+
+| Graph/route | Median (p5--p95), s | Result |
+| --- | ---: | ---: |
+| Count six, pinned PDAL | 1.019913125 (1.013785861--1.030898919) | stock baseline |
+| Count six, current default delegate | 1.041636052 (1.037597680--1.044769591) | exact fallback, 0.979145x |
+| Output control, pinned PDAL | 0.296473777 (0.289374102--0.308491479) | output-shaped baseline |
+| Output control, current default delegate | 0.310959938 (0.306525622--0.343591888) | exact fallback, 0.953415x |
+
+The count-six pairs and CPU profile reproduce one 48,000,909-byte LAS at
+SHA-256
+`675b88f1902a37a659fe6ba837a4e0f6985f3cf54fd676a80df66c757205272c`.
+Subtracting the pinned output-control median leaves 0.723439348 seconds,
+70.931468% of complete stock wall, attributable to the stage.
+
+The bounded optimized-oracle GDB phase capture measures 0.768510391 seconds
+inside `HagNnFilter::filter`: 0.063233061 seconds/8.228003% builds the 2D index,
+while 0.691737660 seconds/90.010190% remains after index construction through
+the query, ordered projection, and filter return. The dominant opportunity is
+therefore reuse of the existing masked query/projection architecture, not a
+private index or new kernel family. This is a prototype-direction record, not
+a GPU performance qualification.
+
+Retained evidence:
+
+- count-six/control paired reports: 17,068/17,081 bytes at SHA-256
+  `3b3c5c9b49aa0812a54fa1429a48016fcc1cd7fff4c9b4915011ad396c1b8b22` /
+  `1e6500d8e26bd900ca991928fb4a4f3992d170fa01c64ce09b0a9bc6a5fdd3a2`;
+- phase script/log: 2,417/1,706 bytes at SHA-256
+  `2eb1d6113243bf8b2d221adbe354650804bb21e41766b5189ec90687f647b98d` /
+  `cdc41e38409cfa7997adb1d52c190abcda36f7d8273d3699960544c7313862f5`;
+- complete command/input/binary/output/profile/decision manifest:
+  `build/benchmarks/b0136-hag-nn-count6-measurement-profile-manifest.json`,
+  8,670 bytes/SHA-256
+  `78261f5852bb2cfb358ab205214638eca61f88cac578ed57818926d55a45b69a`.
+
+Four-category record: functionally supported yes through exact pinned-PDAL
+fallback; GPU-native no; performance-qualified no; automatically selected no.
+B0136 clears only B0137's cheap bounded-reuse prototype gate. B0137 writes the
+count-six proof matrix first and reuses the existing mapped source,
+planner-owned 2D query, ordered projection, repair semantics, and direct
+publisher only if its exact complete-process prototype clears 5--10%.
