@@ -670,14 +670,30 @@ then (5) resume catalog ports when coverage, rather than assumed speed, is the
 explicit value. This order is based on B0043/B0045/B0075/B0080/B0092/B0093 automatic
 wins and the B0037/B0053/B0061/B0070 rejected hypotheses.
 
-The single next smallest high-value task is B0095: add exact, composition-
-specific approximate-coplanar repair telemetry (trigger, ambiguous/incomplete
-rows, KD3 use, and transfer bytes), prove it on the existing repair-triggering
-fixture, and capture a fresh exact hash-bound profile of the B0094 endpoint.
-Only if that current profile still rejects further roughly 5--10% reusable
-optimization should the next slice measure and fit a separately named direct-
-composition ladder. Do not borrow the ordinary resident model, enable an
-automatic selector, or add a new stage kernel in B0095.
+B0095 completes that proof on clean implementation commit `f69fe3204`. The
+repair-triggering unit remains exact and now positively observes its trigger,
+ambiguous/incomplete/repaired rows, KD3 use, and symmetric transfer bytes. The
+real 1M B0094 fixture records 2,145 ambiguous rows, zero incomplete rows, one
+KD3 use, and 97 MB in each transfer direction; the output remains byte-
+identical at SHA-256 `0c52732a847e4427955a1b22525d58d3b4638d7fa35e2afebde7e437786b3245`.
+The fresh output-bound profile records 21.403776 milliseconds across 20
+kernels, only 2.460417% of the 0.869924635-second unprofiled command interval.
+Exact host KD3 repair is the limiter at 0.461688645 seconds, but B0070 already
+removed 99.377286% of its transfer for only a 0.491159% shell-wall reduction;
+no exact-proved reusable replacement clears the roughly 5--10% gate. The
+endpoint is sufficiently optimized for now.
+
+The single next smallest high-value task is B0096: measure current-binary
+paired pinned-PDAL/direct
+`approximatecoplanar(knn=8) -> Coplanar=>UserData` processes across a bounded
+50K--16M ladder, retain an explicit host control below any fitted floor, and
+establish qualification or fit a separately named direct-composition model
+only if every selected paired row is exact and materially positive. This is a
+measured integration hypothesis:
+B0094's 4.148518x 1M result suggests truthful placement can expose existing
+value, while B0095 rejects more endpoint kernel work. Do not borrow the
+ordinary resident model or enable an automatic selector in B0096; public
+admission requires its own later option/topology/fail-closed gate.
 
 ## Execution status — 2026-08-09
 

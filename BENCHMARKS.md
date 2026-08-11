@@ -5806,3 +5806,80 @@ Retained benchmark report: 29,763 bytes at SHA-256
 `b0f8c017d70567c6b706a65671192e197ff993b6b951fe4115b3a7cd95f799f4`.
 Fresh stats: 12,050 bytes at SHA-256
 `d7ea3b1d83722fe91f08a4447d14016a4f82ab3749c47a5033555576481edf23`.
+
+## B0095 — Current exact approximate-coplanar repair profile
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean implementation commit `f69fe3204`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3.73, Nsight Compute 2026.2.1.0, Release `-O3 -DNDEBUG`, frozen UTC
+  epoch 1704067200.
+- Input/pipeline: B0094's 1,000,000-point format-7 LAS at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`
+  and the exact explicit resident
+  `approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` materialization at
+  SHA-256
+  `481386d9db5772a4af29fdec19d66ce2ffa54ff993ca8063161e0f1576aff3e9`.
+
+B0095 changes no stage arithmetic, CUDA kernel, placement coefficient, or
+selector. Commit `f69fe3204` adds stage-specific exact-repair telemetry, and
+`efea44760` hardens its fail-closed
+runner proof for the trigger, ambiguous/incomplete/repaired rows, KD3 use, and
+both transfer directions. The existing forced-incomplete unit remains byte-
+exact and positively observes the new counters. The focused three-test CUDA
+suite passes; its repair test is also clean under Compute Sanitizer memcheck
+and racecheck. The nine runner-contract tests include absent, non-finite,
+asymmetric, impossible-row, and contradictory-untriggered rejection cases.
+
+The real 1M route observes one repair trigger, 2,145 ambiguous rows, zero
+incomplete rows, 2,145 repaired rows, and one KD3 use. Device-to-host and
+host-to-device repair movement are each exactly 97,000,000 bytes. The clean
+unprofiled trace attributes 0.461688645 seconds to that repair inside a
+0.556860936-second resident wrapper and a 0.869924635-second command-before-
+stats interval: 82.909146% of the wrapper and 53.072258% of command wall.
+Both the profiled and unprofiled executions use device placement, direct LAS
+output, accepted resident preflight, and exactly one predicted/observed shared
+index. They truthfully report direct source, record-summary use, executor-
+calibration match, and boundary-accounting match false.
+
+The fresh Nsight Compute `basic` capture records 20 launches and 21.403776
+milliseconds total:
+
+| Device work | Time | Share of kernel time |
+| --- | ---: | ---: |
+| `knnGatherKernel` | 18.621408 ms | 87.000574% |
+| `eigenSystemsKernel` | 2.424064 ms | 11.325404% |
+| All other kernels | 0.358304 ms | 1.674022% |
+
+All device kernels together have only a 2.460417% perfect-removal ceiling
+against the unprofiled command interval. The exact host KD3 repair is the real
+limiter, but B0070 already reduced its transfer by 99.377286% and improved
+shell wall only 0.491159%; the remaining pinned index construction and ordered
+row recomputation have no exact-proved device replacement. No reusable
+optimization clears the requested roughly 5--10% gate, so this endpoint is
+sufficiently optimized for now. B0094's clean repeated 4.148518x result binds
+the older `da93c91d6`/`7732c...` engine; B0095's current profile binds
+`f69fe3204`/`3b465c...`. Because the new host-path telemetry can affect wall
+time, those artifacts are not combined into a current performance
+qualification. The exact explicit composition remains current-binary
+performance-unqualified, uncalibrated, and not automatically selected.
+
+Every profiled output byte matches B0094: 36,000,375 bytes at SHA-256
+`0c52732a847e4427955a1b22525d58d3b4638d7fa35e2afebde7e437786b3245`.
+The retained profile at
+`build/profiles/b0095-coplanar-1m-exact.ncu-rep` is 1,557,989 bytes at SHA-256
+`4897f3d0aec3e775edbbd3550d3579b93589275286b03f601dc3dd448060b37f`;
+profile stats are 12,426 bytes at SHA-256
+`bd091963f40848e44f3aede0b468f0b83d1a4deca8a5e52607173ee4812aa693`;
+unprofiled stats are 12,405 bytes at SHA-256
+`c6de929058694b0d3500673a960151c6bd7a4679314313f17dc15d49c4b5467e`.
+The command/environment/output manifest at
+`build/benchmarks/b0095-coplanar-profile-manifest.json` is 5,184 bytes at SHA-256
+`7afc749d1894830fe83010366b28c1d61fee9a312a609678a25449788aebf5b8`.
+
+B0096 next measures a current-binary paired PDAL/direct 50K--16M composition
+ladder. It may establish current performance qualification and fit a truthful
+separately named model if selected rows remain exact and positive, but it does
+not reopen endpoint kernels, borrow the ordinary resident model, or enable
+public admission.

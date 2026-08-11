@@ -6913,3 +6913,48 @@ their historical text.
   `b0f8c017d70567c6b706a65671192e197ff993b6b951fe4115b3a7cd95f799f4`;
   fresh stats, 12,050 bytes at SHA-256
   `d7ea3b1d83722fe91f08a4447d14016a4f82ab3749c47a5033555576481edf23`.
+
+## D0156 — Close coplanar endpoint tuning and proceed to a separate composition fit
+
+- Date: 2026-08-11
+- Status: accepted exact repair observability and current profile/stopping
+  evidence; current-binary performance qualification, calibration, and
+  automatic selection remain false.
+- Telemetry contract: clean commit `f69fe3204` attributes the shared
+  eigensystem repair specifically when `filters.approximatecoplanar` triggers
+  it. Stats report trigger count, ambiguous/incomplete/repaired row counts,
+  KD3 use, symmetric repair-transfer bytes, and nested/aggregate host-repair
+  time. The benchmark runner's optional parser rejects malformed or
+  inconsistent telemetry, while
+  `--require-approximate-coplanar-host-repair` fails closed unless a positive
+  repair is observed in explicit resident mode.
+- Exact proof: the forced-incomplete unit remains byte-identical and observes
+  the new values. The real 1M B0094 shape reports one trigger, 2,145 ambiguous
+  rows, zero incomplete rows, 2,145 repaired rows, one KD3 use, and exactly
+  97,000,000 bytes in each direction. Profiled output reproduces B0094's
+  36,000,375-byte SHA-256
+  `0c52732a847e4427955a1b22525d58d3b4638d7fa35e2afebde7e437786b3245`.
+- Profile/stopping decision: the clean output-bound profile records 20 kernels
+  totaling 21.403776 milliseconds. That is only 2.460417% of the
+  0.869924635-second unprofiled command interval. Exact host KD3 repair owns
+  0.461688645 seconds (53.072258% of command wall), but B0070 already removed
+  99.377286% of its transfer for only 0.491159% shell-wall improvement; the
+  remaining pinned ordered repair has no exact-proved device replacement.
+  Therefore no reusable optimization clears the roughly 5--10% gate and the
+  endpoint is sufficiently optimized for now.
+- Coverage/next: B0094's 4.148518x paired result binds its older engine, while
+  B0095's profile binds the telemetry-enabled current engine. Do not combine
+  them into a current qualification. GPU-native work remains bounded and tied/
+  incomplete rows still repair on host. No selector or ordinary-stage model
+  changes. B0096 must measure current paired PDAL/direct rows before it may
+  establish performance qualification or fit a separately named 50K--16M
+  direct-composition model; it may not borrow the ordinary resident model or
+  add public admission.
+- Evidence: B0095 manifest, 5,184 bytes at SHA-256
+  `7afc749d1894830fe83010366b28c1d61fee9a312a609678a25449788aebf5b8`;
+  Nsight report, 1,557,989 bytes at SHA-256
+  `4897f3d0aec3e775edbbd3550d3579b93589275286b03f601dc3dd448060b37f`;
+  profiled stats, 12,426 bytes at SHA-256
+  `bd091963f40848e44f3aede0b468f0b83d1a4deca8a5e52607173ee4812aa693`;
+  unprofiled stats, 12,405 bytes at SHA-256
+  `c6de929058694b0d3500673a960151c6bd7a4679314313f17dc15d49c4b5467e`.

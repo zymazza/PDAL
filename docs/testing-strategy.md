@@ -1412,13 +1412,27 @@ remains unchanged until the current output-bound profile exists.
 A prior profile cannot support a current stopping or automatic-admission
 decision unless a hash-bound manifest ties it to the current input,
 materialized pipeline, dispatcher/engine/oracle/frozen-time binaries, stats,
-and exact output. B0069 does not meet that current binding. B0095 must add
+and exact output. B0069 does not meet that current binding. B0095 adds
 approximate-coplanar-specific repair telemetry for trigger, ambiguous and
 incomplete rows, KD3 use, and repair transfer bytes. The repair-triggering
-fixture must positively observe those fields, and a fresh exact profile must
-reproduce the current output hash before it informs the roughly 5--10%
-stopping gate. Calibration and automatic selection remain prohibited until
-that evidence is complete.
+fixture positively observes those fields; the runner's required proof rejects
+absent, malformed, non-finite, asymmetric, impossible-row, and contradictory
+untriggered telemetry. The focused repair test is clean under memcheck and
+racecheck.
+
+B0095's fresh profile must reproduce B0094's output hash and bind the clean
+implementation commit, materialized pipeline, dispatcher, resolved engine,
+oracle, frozen-time library, profile/stats artifacts, and literal capture
+command. The accepted trace observes 2,145 ambiguous rows, zero incomplete
+rows, one KD3 use, and 97 MB in both transfer directions. Its 20 kernels total
+21.403776 milliseconds, while exact host repair is 0.461688645 seconds of the
+0.869924635-second unprofiled command interval. Together with B0070's failed
+selective-transfer prototype this closes the roughly 5--10% optimization gate.
+B0096 must measure current-binary paired pinned-PDAL/direct rows before either
+performance qualification or a separately named direct-composition fit.
+Calibration must remain isolated from the ordinary resident model, and
+automatic selection still requires a later option/topology/fail-closed public
+process gate.
 
 ## NVIDIA architecture qualification
 

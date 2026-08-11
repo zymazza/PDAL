@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0094/D0155 explicit coplanar-composition
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0094 are
+- Branch: `p3-skewness-resident`, B0095/D0156 coplanar-profile checkpoint.
+  D0098 is still the last code/stage port; B0050 through B0095 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -80,6 +80,17 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   the 194 MB repair round trip; current stats do not identify coplanar repair
   rows/KD3 use, and B0069's profile hashes do not match the current endpoint.
   No automatic claim follows.
+- B0095 adds fail-closed repair telemetry and a fresh exact profile on clean
+  commit `f69fe3204`. The 1M route observes 2,145 ambiguous rows, zero
+  incomplete rows, one KD3 use, and 97 MB transferred in each direction while
+  reproducing B0094's output hash. Its 20 kernels total 21.403776 milliseconds,
+  only 2.460417% of the 0.869924635-second unprofiled command interval. Exact
+  KD3 repair remains dominant at 0.461688645 seconds, but B0070's 99.377286%
+  repair-transfer reduction improved shell wall only 0.491159%. The endpoint
+  is sufficiently optimized; no kernel work reopens. B0094's 4.148518x result
+  remains older-binary routing evidence, not a current B0095 qualification.
+  The explicit route remains uncalibrated, performance-unqualified on the
+  current binary, and not automatic until B0096's paired ladder.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -824,11 +835,11 @@ model. Five option-free 1M pairs are exact at 5.366005x pinned PDAL; the exact
 250K--16M direct-radiusassign envelope is now automatic, while broader shapes
 remain explicit/host fallback.
 
-Next, B0095 should add exact approximate-coplanar composition repair telemetry:
-trigger, ambiguous/incomplete row counts, KD3 use, and transfer bytes. Prove it
-on the existing repair-triggering fixture, then capture a fresh hash-bound exact
-profile of the B0094 endpoint. Do not fit a model or enable a selector until
-that current profile closes the roughly 5--10% optimization question.
+Next, B0096 should measure the separately named direct
+`approximatecoplanar(knn=8) -> Coplanar=>UserData` composition from a bounded
+50K through 16M, retaining a below-floor host control and fitting a model only
+when every selected row is exact and materially positive. Do not borrow the
+ordinary resident model or enable an automatic selector in this slice.
 
 ## Rules that bite
 
@@ -1039,8 +1050,10 @@ exact measured composition through an option-free 20.300698x public gate.
 B0093 promotes the unchanged direct-radiusassign endpoint through an exact
 option-free 5.366005x public gate. B0094 revalidates the already-native
 approximate-coplanar/ferry composition at 4.148518x but finds its current
-profile and repair provenance insufficient for calibration. B0095 next adds
-that telemetry and captures a fresh exact profile before any model or selector.
+profile and repair provenance insufficient for calibration. B0095 supplies
+that telemetry and a fresh exact profile, closes further endpoint tuning below
+the 5--10% gate, and leaves B0096's separate direct-composition calibration
+ladder as the next measured integration task.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
