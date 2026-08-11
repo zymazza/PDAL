@@ -6662,3 +6662,52 @@ their historical text.
   `ad8fc0ef5fa29f9c8ff5eb7e87e65ee3254d2fb6c9bbeb0b164375699c9699c4`;
   uninstrumented stats, 11,058 bytes at SHA-256
   `c58e9d4f260ba1ff232f6b7f1501e215261e204f641d7facb29e2f2c0cc035ed`.
+
+## D0150 — Retain planner-owned max-k reuse and stop endpoint tuning
+
+- Date: 2026-08-11
+- Status: accepted exact reusable optimization; performance qualification,
+  calibration, and automatic selection remain unchanged.
+- Direction gate: B0087's cheap same-binary prototype measures five
+  interleaved complete-process samples per route. Median wall falls from
+  0.383653 to 0.340241 seconds, a **1.127592x** ratio and **11.315433%**
+  reduction. Every process has identical status, empty diagnostics, artifact
+  count, and 36,000,375 output bytes at SHA-256
+  `c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+  This dirty-worktree same-binary comparison answers viability only; it is not
+  a pinned-PDAL performance qualification.
+- Exact contract: the planner annotates only an adjacent, single-consumer
+  statistical-outlier -> NNDistance pair in one compatible 3D kNN region.
+  The resident executor gathers the explicit maximum self-inclusive width
+  once, preserves the ordered squared distances and status, and projects each
+  stage's original binary64 arithmetic. Branches, bridges, incompatible
+  dimensions/regions, and wider consumers receive no product. Runtime
+  cardinality that cannot materialize the superset uses the prior exact query
+  unless the proof switch requires reuse. Incomplete max-k rows conservatively
+  take each consumer's pinned exact repair. Allocation products are checked,
+  budgeted at `12*k + 1` bytes per point, and released at the declared
+  consumer.
+- Clean proof: commit `21836fa4d` passes the 24-test neighborhood regression,
+  the positive one-gather and bridge/producer negatives, asymmetric-k exact
+  fallback, and focused memcheck/racecheck. The final direct process records
+  one index, `knn_gather_reuse=true`, no repair, and exact output.
+- Profile/stopping decision: the fresh exact capture reduces B0086's profiled
+  kernel work from 52.001290 to 29.350784 milliseconds, or 43.557585%. One
+  28.689120-millisecond gather now owns 97.745668% of device time; the two
+  exact projections total 0.311200 milliseconds. B0053 already rejected the
+  available gather launch-shape tuning, and no duplicate endpoint work remains
+  near the 5--10% bar. Treat this endpoint as sufficiently optimized for now.
+  A different shared-index gather algorithm is a new generic measured
+  candidate, not more endpoint fusion.
+- Coverage/next: B0087 changes no functional, GPU-native, performance-
+  qualified, or automatically-selected category. B0088 resumes measured
+  catalog progress with a repeated clean pinned-PDAL/direct qualification of
+  the improved outlier composition before any calibration or public selector.
+- Evidence: prototype report, 4,313 bytes at SHA-256
+  `acec2a57b89e9dfd900bc4b307e7dbc469e118742f67040a01b319399dab25af`;
+  final profile manifest, 5,986 bytes at SHA-256
+  `d892f13ec63ffd909c80208a4c4565d70670a50d4345ec6876f6a7d34349f1ce`;
+  Nsight Compute report, 1,520,260 bytes at SHA-256
+  `361354e005b780311ccb84d90515c4cdae39402f0384e16b3dbecb5d57c4c5f8`;
+  uninstrumented stats, 11,086 bytes at SHA-256
+  `7b34a9961b252fa36e33df3e5b0a2bec5f1dc5746c05f5a01d7f310bbde065eb`.

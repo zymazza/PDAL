@@ -579,15 +579,30 @@ still the explicit uncalibrated B0068 lane. The fresh exact profile records
 wall, eliminating the smaller repeated gather has a 5.533608% ceiling. The
 remaining 0.351290 milliseconds of device work is immaterial.
 
-The single next smallest task is B0087: cheaply prototype one planner-owned
-max-k neighbor gather for only this compatible region, then derive outlier's
-self-inclusive 9-neighbor mean and NNDistance's self-inclusive 11-neighbor kth
-value from that exact ordered superset. Preserve stage order, per-stage
-tie/incomplete status and host repair, Classification semantics, and
-NNDistance publication. Add a positive one-gather proof and option/k/tie/
-incomplete negatives. Retain the cache/fused projection only if pinned output
-stays exact and complete wall improves roughly 5%; otherwise revert it and
-advance directly to bounded calibration of the unchanged B0086 executor.
+B0087 is complete at `21836fa4d`. One planner-owned ordered max-k rowset now
+serves only an adjacent, single-consumer statistical-outlier -> NNDistance pair
+inside an already-selected compatible resident region. The query product has
+an explicit width and `12*k + 1` bytes-per-point budget, checked allocation,
+fail-closed proof, bridge/branch/dimension invalidation, exact per-consumer
+projection, conservative incomplete repair, and immediate release after the
+declared consumer. The cheap five-sample same-binary gate lowers median wall
+from 0.383653 to 0.340241 seconds (11.315433%) with exact output. This is
+direction evidence, not performance qualification.
+
+The clean exact profile records one gather and 29.350784 milliseconds of
+kernel work, 43.557585% below B0086's two-gather profile. The remaining gather
+is 97.745668% of device work; both projections total 0.311200 milliseconds and
+no endpoint-specific reusable operation remains near 5--10%. This endpoint is
+sufficiently optimized for now. B0087 does not change automatic admission,
+calibration, or any four-category coverage result.
+
+The single next smallest task is B0088: resume catalog progress with one warmup
+and five alternating clean pinned-PDAL/direct samples of the improved exact
+outlier composition, retaining the B0087 reuse/source/output proof and complete
+byte/diagnostic comparison. This is qualification, not more endpoint tuning.
+If the repeated route is positive, fit a separately named composition model in
+a later bounded ladder; do not borrow another executor's coefficients or add a
+new stage port first.
 
 ## Execution status — 2026-08-09
 

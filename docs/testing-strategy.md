@@ -1280,14 +1280,32 @@ Because the lane remains explicitly uncalibrated, its executor-calibration and
 boundary-accounting proof values must remain false. The fresh Nsight capture is
 bound to the exact output by a separate hash-pinned manifest, as in B0085.
 
-B0087 may test only a region-owned ordered max-k neighbor superset. For the
+B0087 admits only a planner-owned ordered max-k neighbor superset. For the
 named shape, outlier `mean_k=8` requests nine self-inclusive entries and kth
-NNDistance `k=10` requests eleven. Positive proof must observe one gather while
+NNDistance `k=10` requests eleven. Positive proof observes one gather while
 preserving the outlier mean's exclusion of self and NNDistance's eleventh
-value. Fixed tie and incomplete rows must exercise each stage's existing
-status/host-repair semantics; changed k, mode, dimensionality, region, or
-coordinate generation must decline cache reuse. A complete exact same-binary
-comparison, not the 5.533608% theoretical ceiling, decides retention.
+value. Fixed incomplete rows exercise each stage's existing host-repair
+semantics; an asymmetric small-view case proves the producer uses its prior
+exact query when the wider rowset cannot be materialized. An intervening
+bridge, branch, incompatible dimension/region, missing producer, or wider
+consumer receives no cache. The proof environment variable must fail closed
+without nonzero planner provenance.
+
+Host/device projection tests compare the exact bit patterns for online mean,
+kth, and average modes on both uniform-grid and Morton-BVH rowsets. Allocation
+size products are checked before launch; schedule tests pin `12*k + 1`
+bytes/point and rewrite width; the product is released after the consumer's
+projection/status copy. The focused neighborhood matrix, memcheck, and
+racecheck cover ordinary reuse, incomplete repair, and the asymmetric fallback.
+
+B0087's five-sample same-binary prototype decides retention but remains a dirty
+direction gate. A clean-commit Nsight capture may support the stopping decision
+only when a hash-pinned manifest binds the literal command, frozen environment,
+input/pipeline/binaries, observed `knn_gather_reuse=true`, exact output hash,
+report, and stats. B0088 owns repeated clean pinned-PDAL/direct qualification:
+one warmup and five alternating samples must require every B0086 direct proof
+plus max-k reuse and compare status, diagnostics, artifact count, and complete
+LAS bytes. Do not infer qualification or automatic admission from B0087.
 
 ## NVIDIA architecture qualification
 

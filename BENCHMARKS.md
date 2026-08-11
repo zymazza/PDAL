@@ -5339,3 +5339,94 @@ and NNDistance `k=10` requests eleven; a cached/fused ordered eleven-neighbor
 superset can serve both only if per-stage tie/incomplete status and repair
 semantics remain independently exact. Retain it only after a complete-process
 same-binary improvement around 5%; otherwise revert and calibrate B0086 as-is.
+
+## B0087 — Planner-owned max-k gather reuse and stopping profile
+
+- Recorded: 2026-08-11.
+- Source state: implementation commit `21836fa4d`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. The rough viability samples
+  were collected from one pre-planner dirty worktree binary based on B0086;
+  they are a same-binary direction gate, not a pinned-PDAL qualification.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  Nsight Compute 2026.2.1.0, Release `-O3 -DNDEBUG`, warm cache with output
+  under `/dev/shm`, frozen UTC epoch 1704067200. The final dispatcher, engine,
+  and pinned-oracle SHA-256s
+  are `6dad2a0f4ca5734984a3d01e048e748f7320111a8b223eff781450282e1c5058`,
+  `fa0e924da2633f331205219cc32a91923eda43d37d200118d716f23c430335b8`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/shape: B0086's 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact `outlier(statistical,mean_k=8,multiplier=2,class=7) ->
+  nndistance(kth,k=10)` materialized pipeline at SHA-256
+  `e5458ec180917e071aa10962d3f78744a001237ba7136e80d5056c5dcadbebf3`.
+
+The cheap gate used one warmup, then five interleaved complete-process samples
+per route through the same worktree binary. Control performed both exact
+queries; reuse retained one ordered eleven-neighbor rowset and projected the
+nine-neighbor outlier mean plus eleventh NNDistance value.
+
+| Route | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Two gathers | 0.368083, 0.366305, 0.383653, 0.394439, 0.407208 | 0.383653 s | 0.3666606 / 0.4046542 s |
+| One max-k gather | 0.337245, 0.367906, 0.340241, 0.376394, 0.327020 | 0.340241 s | 0.3290650 / 0.3746964 s |
+
+The exact same-binary median improves **1.127592x**, or **11.315433%**;
+means improve 8.901551%. Every process exits zero with empty stdout/stderr and
+the same 36,000,375-byte LAS at SHA-256
+`c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+The retained 4,313-byte prototype report is SHA-256
+`acec2a57b89e9dfd900bc4b307e7dbc469e118742f67040a01b319399dab25af`.
+Because that gate used a dirty development worktree, it authorizes the
+direction only and does not change performance qualification or automatic
+selection.
+
+The production slice makes the rowset planner-owned and explicit. Only an
+adjacent, single-consumer statistical-outlier -> NNDistance pair in one
+compatible 3D kNN resident region receives a shared width. The product costs
+`12*k + 1` bytes per point (133 bytes for the named self-inclusive width 11),
+is included in schedule/placement memory, is released immediately after the
+NNDistance projection/status copy, and never crosses a branch, bridge,
+dimension change, coordinate generation, or incompatible width. Missing
+runtime cardinality declines to the previous exact independent query unless a
+proof requirement is set. Max-k incompleteness may conservatively repair an
+extra smaller-k row, but both consumers retain their pinned KD3 exact outputs.
+Checked allocation arithmetic rejects size overflow before launch.
+
+The clean-commit exact trace positively records one index,
+`knn_gather_reuse=true`, 287,000,000 planned peak-lane bytes, no repair, and
+the same LAS hash. The fresh exact Nsight capture records 21 launches and
+29.350784 milliseconds total, versus B0086's 52.001290 milliseconds:
+**1.771717x** less profiled GPU work, or **43.557585%**. It contains one
+28.689120-millisecond `knnGatherKernel`, a 0.271360-millisecond exact outlier
+projection, a 0.039840-millisecond exact NNDistance projection, and 0.350464
+milliseconds of all other kernels. The remaining gather is 97.745668% of
+device work; its basic profile reports 83.888024% compute-memory throughput,
+1.337684% DRAM throughput, 52.954706% SM throughput, and 59.649404% active
+warps. The two projections together are only 1.060278% of GPU work and have a
+0.091465% perfect-removal ceiling against the prototype median.
+
+No duplicate query or material projection remains. B0053 already rejected
+bounded launch-shape tuning of this shared gather, and the new profile exposes
+no additional endpoint-specific reusable operation near 5--10%. Treat this
+endpoint as sufficiently optimized for now. A new gather algorithm would be a
+separate generic shared-index candidate and must earn its own complete-process
+prototype. B0088 resumes catalog progress by running repeated clean
+pinned-PDAL/direct qualification for the improved exact outlier composition;
+it may not infer qualification from B0087's dirty same-binary gate.
+
+Validation: the 24-test neighborhood regression set and focused planner/
+dispatcher proofs pass; Compute Sanitizer memcheck and racecheck report zero
+errors/hazards over the projection, reuse, incomplete-repair, and asymmetric-k
+fallback cases.
+
+Retained final profile evidence:
+
+- profile/output/source manifest: 5,986 bytes, SHA-256
+  `d892f13ec63ffd909c80208a4c4565d70670a50d4345ec6876f6a7d34349f1ce`;
+- Nsight Compute report: 1,520,260 bytes, SHA-256
+  `361354e005b780311ccb84d90515c4cdae39402f0384e16b3dbecb5d57c4c5f8`;
+- exact profiled stats: 11,083 bytes, SHA-256
+  `4876668ad771eb717f10b4b871e4ad08af62b13724cea50ca085faf9dfd91c83`;
+- exact uninstrumented stats: 11,086 bytes, SHA-256
+  `7b34a9961b252fa36e33df3e5b0a2bec5f1dc5746c05f5a01d7f310bbde065eb`.

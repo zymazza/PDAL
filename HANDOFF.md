@@ -9,11 +9,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0084/D0147 direct radiusassign integration
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0080 are
-  measured optimizations, calibration, composition, or admission work on
-  already-implemented paths. Nothing from this branch has been merged, and the
-  repository is clean at this stopping point.
+- Branch: `p3-skewness-resident`, B0087/D0150 planner-owned max-k gather-reuse
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0087 are
+  measured optimizations, calibration, composition, admission, or stopping
+  work on already-implemented paths. Nothing from this branch has been merged,
+  and the repository is clean at this stopping point.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
 - Suites at the D0099 checkpoint (not rerun as an aggregate for B0050):
@@ -48,6 +48,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   format-7 path now proves executor and boundary provenance; format 3 proves
   boundary provenance without borrowing the format-7 timing row. Repeated
   qualification and automatic admission remain pending.
+- B0085 qualifies the exact explicit direct-radiusassign endpoint at 5.588494x
+  pinned PDAL and stops tuning it after the final profile finds no reusable
+  5--10% surface. B0086 reopens the exact direct outlier/NNDistance composition
+  because two gathers account for 52.001290 milliseconds. B0087 retains one
+  planner-owned max-k rowset after an exact 11.315433% same-binary direction
+  gate; the clean profile records one gather and 29.350784 milliseconds total.
+  The route is still uncalibrated, unrepeated against pinned PDAL, and not
+  automatically selected. B0088 owns that clean repeated qualification.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -756,13 +764,23 @@ prototype threshold only because the reusable LAS boundary removed the larger
 host endpoint cost. Calibration and boundary provenance remain false and no
 performance qualification or automatic selection follows from one pair.
 
-B0087 is next. Prototype one exact planner-owned max-k gather for this region:
-outlier mean_k=8 consumes the first nine self-inclusive results, while kth
-NNDistance k=10 consumes the eleventh. Preserve source order, per-stage tie/
-incomplete repair, Classification, and NNDistance publication. Prove one
-gather plus changed-k/tie/incomplete negatives. Retain only if exact complete
-wall improves roughly 5%; otherwise revert and calibrate the unchanged B0086
-direct executor. Do not add a stage or a private index.
+B0087 is complete at `21836fa4d`. The planner now retains one exact ordered
+max-k rowset only for the adjacent statistical-outlier -> NNDistance pair,
+budgets its 133 bytes/point on the named width, and declines reuse across a
+bridge, branch, incompatible region/dimension, or unmaterializable runtime
+shape. The dirty-worktree same-binary direction gate improves exact median wall
+11.315433%; the clean profile reduces total GPU work 43.557585% and proves one
+gather plus two negligible projections. The remaining gather owns 97.745668%
+of device work and has no new endpoint-specific 5--10% target, so stop tuning
+this endpoint. Qualification, calibration, and automatic selection are still
+unchanged.
+
+B0088 is next: run one warmup and five alternating clean pinned-PDAL/direct
+samples of the improved exact outlier composition, requiring the direct source,
+output, record-summary, no-host-XYZ, one-index, and max-k-reuse proofs. Compare
+status, diagnostics, artifact count, and every output byte. A positive repeated
+gate may advance to its own composition calibration later; it must not inherit
+another model. Do not add a stage or reopen gather launch tuning.
 
 ## Rules that bite
 
