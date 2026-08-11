@@ -1126,8 +1126,18 @@ pipeline. B0074 then replaces B0072's forced rows with a clean resident ladder:
 250K-through-16M row must require the shared-index executor and both reuse
 proofs. Refit from only those six selected rows, pin every report hash, rerun
 the source/JSON matrix audit, and prove the physical executor-match diagnostic
-before setting it true. B0075 keeps automatic public admission as a separate
-fallback/side-effect and complete-process gate.
+before setting it true.
+
+B0075 admits only the exact six-stage public JSON candidate, then independently
+requires the compiled runtime placement to select the one
+`eigen-family-compose` region. The host process gate proves a below-floor
+required request returns 124 without output. The physical lane compares
+explicit resident, required public, and genuinely option-free public execution
+with pinned PDAL, and rejects changed k, assignment order, extra topology, and
+injected preflight before output. The performance gate alternates one warmup
+and five measured public-command pairs; the proof environment variable fails
+closed but does not opt the pipeline into admission. The B0071 profile applies
+unchanged because B0075 changes only admission and invokes the same executor.
 
 ## NVIDIA architecture qualification
 

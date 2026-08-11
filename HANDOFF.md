@@ -301,8 +301,9 @@ entry.
   independent labels: functionally supported, GPU-native,
   performance-qualified, and automatically selected. “Unmeasured” means no
   accepted end-to-end record; force/require/resident execution is not
-  automatic. The seven automatically selected filters remain the five fused
-  point-program stages, Morton ordering, and expression statistics. The audit
+  automatic. At that checkpoint the seven automatically selected filters were
+  the five fused point-program stages, Morton ordering, and expression
+  statistics. The audit
   retains complete-process terrain diagnostics: SMRF 0.599x, bounded PMF
   0.583x, adjacent PMF 1.039838x, and CSF 0.289x; their dirty snapshots are not
   performance qualifications. The plan now measures and profiles first,
@@ -649,11 +650,20 @@ row selects `planner_resident_shared_index` and wins by 6.406690x through
 `device=155.357778 ms + 1,234.745145 ns/point`. All seven raw pins now name
 resident reports, and the executor-calibration flag is truthfully true.
 
-B0075 is the single next task. Cheaply test option-free public `pdg pipeline`
-admission for only this exact shape, including negative option/topology and
-no-side-effect fallback probes. Retain it only if the automatic complete
-process preserves the measured win. Direct LAS output and any wider envelope
-remain separate hypotheses.
+B0075 is complete at `b39ef04c6`. Required and genuinely option-free public
+execution are byte- and diagnostic-exact; changed k, assignment order, extra
+topology, preflight failure, and below-floor placement decline before output.
+Five alternating 1M samples measure 14.452746005 seconds pinned PDAL versus
+1.409086026 seconds automatic PDG, or 10.256823x. Direct LAS output remains
+outside this exact three-field finale.
+
+B0076 is the single next task. Cheaply measure an ordinary-data
+`estimaterank(knn=14) -> optimalneighborhood(10..14) -> assign -> LAS`
+composition through one shared index, with pinned and two-private-stage
+controls plus a profile. Retain a distinct composition model/admission slice
+only if complete wall clears the material-value gate. The existing direct-
+output path rejected the eigen finale, and ordinary ALS rejected native HAG
+count four before timing; do not widen either path speculatively.
 
 ## Rules that bite
 
@@ -848,7 +858,9 @@ fits a separate composition model. B0073 now owns a narrow, exact 1M
 explicit-resident qualification at 10.383427x, while correctly retaining the
 model-wide calibration/executor mismatch diagnostic. B0074 now replaces the
 forced-hybrid ladder with exact resident rows, refits the model, and promotes
-the executor-match diagnostic. B0075 owns the separate public automatic gate.
+the executor-match diagnostic. B0075 now closes the separate public automatic
+gate at 10.256823x. B0076 measures the existing rank/optimal shared-index
+composition before any new stage port.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -449,13 +449,24 @@ representations and all seven raw-report pins now use resident provenance, so
 the exact model may report
 `selected_device_calibration_matches_executor=true`.
 
-The single next smallest task is B0075. Evaluate option-free public
-`pdg pipeline` admission for only the exact B0073/B0074 shape. **Hypothesis:**
-the automatic handoff preserves the already-qualified 10.383427x 1M value
-because it invokes the same placement, preflight, and resident executor. First
-run a cheap exact public-command timing and fallback/side-effect probe; proceed
-only if the complete process still wins materially. Do not combine direct LAS
-output or broaden any option/topology envelope in that gate.
+B0075 completes option-free public admission for only the exact B0073/B0074
+shape. Five clean alternating 1M samples remain byte- and diagnostic-exact at
+14.452746005 seconds pinned PDAL versus 1.409086026 seconds automatic PDG, or
+**10.256823x**. Required and genuinely option-free physical paths select the
+same resident executor; changed options/programs/topology, below-floor
+placement, and injected preflight failure decline before output. Normal,
+eigenvalues, and covariancefeatures are automatically selected only inside
+this measured composition. Direct LAS output remains separate.
+
+The single next smallest task is B0076. Measure and profile an exact ordinary-
+data `estimaterank(knn=14) -> optimalneighborhood(min_k=10,max_k=14) ->`
+three-field assignment/default-LAS composition through one shared 3D index.
+**Hypothesis:** the two already-positive resident stages can amortize one index
+and neighborhood product, while their exact host SVD/entropy finales may cap
+the gain. Start with a disposable 1M forced-resident/private-control/pinned
+prefix gate and retain nothing unless complete wall improves materially.
+Do not add HAG count five: the ordinary count-four probe failed its exact
+native envelope, and the controlled forced result does not justify widening.
 
 ## Execution status — 2026-08-09
 

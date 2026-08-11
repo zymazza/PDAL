@@ -4692,3 +4692,64 @@ No automatic public selection follows.
 
 The retained aggregate manifest is 6,198 bytes at SHA-256
 `0e0e788967a05fa58cb2177e98d0d68682a146028512dbc085be1d8cf8781595`.
+
+## B0075 — Automatic exact eigen-family resident pipeline
+
+- Recorded: 2026-08-11.
+- Source state: clean implementation commit
+  `b39ef04c6c81bfba25b8e70f2f3d686599303cc9`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, `powersave` governor, warm tmpfs,
+  and frozen epoch 1704067200. Candidate and oracle binary SHA-256s are
+  `f7f406a29c7bf3dc8d6a5a2a164a6d1c435aa352310c6d741846325ee1117dd8`
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/pipeline: the B0073/B0074 exact 1,000,000-point format-7 LAS at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  checked-in template SHA-256
+  `938c1d2b60577be9eff3f766412c885c7bc3b8e9446b5efaf95f3ca0f4ec946c`
+  and materialized pipeline SHA-256
+  `4ad05aec0408e931d8432f2f4751102554fcf753823d67e7ed49b62bce43f34b`.
+- Protocol: one warmup per executable followed by five alternating measured
+  pairs. The candidate uses the ordinary `pdg pipeline` command. The
+  fail-closed proof variable requires the automatic eigen-family route in
+  every timed candidate process but does not opt the shape into selection.
+  Status, stdout, warning stderr, artifact count, LAS bytes, and hashes must
+  match pinned PDAL.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 14.440822456, 14.443757836, 14.452746005, 14.493354208, 14.457617387 | 14.452746005 s | 14.441409532 / 14.486206844 s |
+| Automatic `pdg pipeline` | 1.435348538, 1.409086026, 1.462856565, 1.337710741, 1.376921817 | 1.409086026 s | 1.345552956 / 1.457354960 s |
+
+The exact complete-pipeline speedup is **10.256823032x**. Every measured
+artifact is 36,000,375 bytes at SHA-256
+`3ed8c2a9276efe4a7f2b29c95242e4752f1f3cf5c32cdeece1a01c054156a8d6`;
+stdout is empty and the 117-byte warning stderr hash is
+`2e6052e728cc242e3e05599b89e70f2d15e5ee1733d2115677cdbc4fd526ee3d`.
+
+The B0071 same-machine profile is the applicable limiter record because B0075
+changes admission only and invokes the identical resident executor: 22 kernels
+total 41.533930 milliseconds, 38.410000 milliseconds in the shared kNN gather,
+2.460000 milliseconds in the eigensystem, and only 0.372130 milliseconds in
+all projections plus assignment. Its retained report hash is
+`812ffb28a4ce8610154f4f96baf530eea20ad32187b4622d26a7118b5955504f`.
+No kernel optimization follows.
+
+The physical process gate separately proves both required and genuinely
+option-free public execution, byte-identical output, exact diagnostics, one
+index/eigensystem, and no repair. Changed k, reordered assignment, extra
+topology, and injected preflight failure return status 124 without creating an
+artifact; the small host-selected control does the same. Reader/writer options,
+compressed input, non-LAS output, unsupported CLI forms, unavailable profiles,
+and placement outside 250K--16M delegate unchanged before commitment.
+
+The retained report is 16,039 bytes at SHA-256
+`8ddb01a385f8293267629bcc082b20b3940e39254810da35faa0d3327d5c50f6`.
+Two subsequent cheap probes were rejected before timing and produced no
+report: the existing direct-output envelope cannot publish this three-field
+finale, and the ordinary 1M ALS prefix does not satisfy the exact native
+`hag_nn,count=4` envelope. Neither rejection authorizes new code. B0076 instead
+profiles an existing ordinary-data shared-index composition before any new
+stage port.

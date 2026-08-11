@@ -6293,3 +6293,37 @@ their historical text.
   separate hypotheses.
 - Evidence: the B0074 aggregate is 6,198 bytes at SHA-256
   `0e0e788967a05fa58cb2177e98d0d68682a146028512dbc085be1d8cf8781595`.
+
+## D0138 — Automatically admit only the measured eigen-family composition
+
+- Date: 2026-08-11
+- Status: accepted exact performance qualification and automatic selection
+  for one bounded public pipeline shape.
+- Implementation: commit `b39ef04c6` adds a no-side-effect admission probe for
+  the exact B0073/B0074 six-stage JSON shape, then requires the independently
+  compiled runtime placement to resolve to the selected
+  `eigen-family-compose` model. Only an uncompressed `.las` source, default
+  `.las` writer, exact normal/eigenvalues/covariance options and assignment
+  program, matching SM-89 profile, 250K--16M cardinality, accepted preflight,
+  and one selected resident region can commit. Direct LAS output remains off.
+- Exactness: the physical gate compares explicit resident, required public,
+  and genuinely option-free public artifacts with pinned PDAL. Changed k,
+  assignment order, extra topology, injected preflight failure, and a
+  below-floor host case fail closed without output. Unsupported CLI/options,
+  devices, profiles, and placements return to the unchanged public path before
+  side effects.
+- Performance: five clean alternating 1M samples measure 14.452746005 seconds
+  pinned PDAL versus 1.409086026 seconds automatic PDG, or
+  **10.256823032x**. B0071's profile remains authoritative because admission
+  invokes the same executor; kernels are only 41.533930 milliseconds and the
+  projections plus assignment total 0.372130 milliseconds.
+- Decision: mark normal, eigenvalues, and covariancefeatures automatically
+  selected only inside this exact measured composition. Do not generalize the
+  result to standalone stages, other options/assignments, LAZ, direct output,
+  or other devices. The proof variable is fail-closed evidence, not an opt-in.
+- Next: two cheap post-gate probes reject inherited direct-output support and
+  ordinary-data HAG count-four admission before timing. B0076 therefore tests
+  an exact ordinary-data `estimaterank -> optimalneighborhood -> assign`
+  composition for shared-index value before widening HAG or adding a stage.
+- Evidence: the B0075 report is 16,039 bytes at SHA-256
+  `8ddb01a385f8293267629bcc082b20b3940e39254810da35faa0d3327d5c50f6`.
