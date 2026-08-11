@@ -249,58 +249,62 @@ def main():
         }, execution["totals"]
         assert report["placement"]["reason"] == "uncalibrated_stage", report
 
-        count2_candidate_output = root / "count2-candidate.las"
-        count2_oracle_output = root / "count2-oracle.las"
-        count2_stats = root / "count2-candidate-stats.json"
-        count2_candidate_pipeline = write_hag_pipeline(
-            root / "count2-candidate.json", source,
-            count2_candidate_output, count=2)
-        count2_oracle_pipeline = write_hag_pipeline(
-            root / "count2-oracle.json", source,
-            count2_oracle_output, count=2)
-        count2_candidate = run([
-            str(pdg), "resident", str(count2_candidate_pipeline), "--stats",
-            str(count2_stats),
-        ], nndistance_source_environment())
-        count2_oracle = run([
-            str(oracle), "pipeline", str(count2_oracle_pipeline),
-        ])
-        assert (
-            count2_candidate.returncode == count2_oracle.returncode == 0
-        ), (count2_candidate.stderr, count2_oracle.stderr)
-        assert count2_candidate.stdout == count2_oracle.stdout
-        assert count2_candidate.stderr == count2_oracle.stderr
-        assert count2_candidate_output.read_bytes() == (
-            count2_oracle_output.read_bytes())
-        count2_bytes, count2_offset, count2_stride, count2_count = las_layout(
-            count2_candidate_output)
-        assert (count2_offset, count2_stride, count2_count) == (
-            813, 48, source_count)
-        assert count2_bytes[429:621] == source_bytes[429:621]
-        count2_descriptor = count2_bytes[621:813]
-        assert count2_descriptor[2] == 10
-        assert count2_descriptor[4:21] == b"HeightAboveGround"
-        assert count2_descriptor[160:179] == b"Height Above Ground"
-        count2_values = [struct.unpack_from(
-            "<Q", count2_bytes,
-            count2_offset + point * count2_stride + 40)[0]
-                         for point in range(count2_count)]
-        assert any(value not in (0, 1 << 63) for value in count2_values)
-        count2_report = json.loads(
-            count2_stats.read_text(encoding="utf-8"))
-        count2_execution = count2_report["execution"]
-        assert count2_execution["executor"] == (
-            "planner_resident_shared_index_direct_las")
-        assert count2_execution["direct_las_resident_source"] is True
-        assert count2_execution["direct_las_record_summary"] is True
-        assert count2_execution["direct_las_host_xyz_mirror"] is False
-        assert count2_execution["direct_extra_double_output"] is True
-        assert count2_execution["terminal_spill_elided"] is True
-        assert count2_execution["index_builds"] == {
-            "predicted": 1, "observed": 1, "matches_prediction": True,
-        }
-        assert count2_execution["totals"]["boundary_spill"]["count"] == 0
-        assert count2_execution["totals"]["fallback_boundary"]["count"] == 0
+        for count in (2, 3):
+            candidate_output = root / f"count{count}-candidate.las"
+            oracle_count_output = root / f"count{count}-oracle.las"
+            count_stats = root / f"count{count}-candidate-stats.json"
+            candidate_count_pipeline = write_hag_pipeline(
+                root / f"count{count}-candidate.json", source,
+                candidate_output, count=count)
+            oracle_count_pipeline = write_hag_pipeline(
+                root / f"count{count}-oracle.json", source,
+                oracle_count_output, count=count)
+            candidate_count = run([
+                str(pdg), "resident", str(candidate_count_pipeline),
+                "--stats", str(count_stats),
+            ], nndistance_source_environment())
+            oracle_count = run([
+                str(oracle), "pipeline", str(oracle_count_pipeline),
+            ])
+            assert (
+                candidate_count.returncode == oracle_count.returncode == 0
+            ), (count, candidate_count.stderr, oracle_count.stderr)
+            assert candidate_count.stdout == oracle_count.stdout, count
+            assert candidate_count.stderr == oracle_count.stderr, count
+            assert candidate_output.read_bytes() == (
+                oracle_count_output.read_bytes()), count
+            count_bytes, count_offset, count_stride, count_count = las_layout(
+                candidate_output)
+            assert (count_offset, count_stride, count_count) == (
+                813, 48, source_count), count
+            assert count_bytes[429:621] == source_bytes[429:621], count
+            count_descriptor = count_bytes[621:813]
+            assert count_descriptor[2] == 10, count
+            assert count_descriptor[4:21] == b"HeightAboveGround", count
+            assert count_descriptor[160:179] == b"Height Above Ground", count
+            count_values = [struct.unpack_from(
+                "<Q", count_bytes,
+                count_offset + point * count_stride + 40)[0]
+                            for point in range(count_count)]
+            assert any(value not in (0, 1 << 63) for value in count_values), (
+                count)
+            count_report = json.loads(
+                count_stats.read_text(encoding="utf-8"))
+            count_execution = count_report["execution"]
+            assert count_execution["executor"] == (
+                "planner_resident_shared_index_direct_las"), count
+            assert count_execution["direct_las_resident_source"] is True
+            assert count_execution["direct_las_record_summary"] is True
+            assert count_execution["direct_las_host_xyz_mirror"] is False
+            assert count_execution["direct_extra_double_output"] is True
+            assert count_execution["terminal_spill_elided"] is True
+            assert count_execution["index_builds"] == {
+                "predicted": 1, "observed": 1, "matches_prediction": True,
+            }, count
+            assert count_execution["totals"][
+                "boundary_spill"]["count"] == 0, count
+            assert count_execution["totals"][
+                "fallback_boundary"]["count"] == 0, count
 
         hag_repair_cases = (
             ("hag-tie-repair", (
@@ -342,6 +346,26 @@ def main():
                 "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
                 "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
             }, 2),
+            ("hag-count3-boundary-tie-repair", (
+                (1.0, 0.0, 10.0, 2, 0.0),
+                (2.0, 0.0, 14.0, 2, 1.0),
+                (3.0, 0.0, 18.0, 2, 2.0),
+                (-3.0, 0.0, 22.0, 2, 3.0),
+                (0.0, 0.0, 30.0, 1, 4.0),
+            ), {
+                "PDG_REQUIRE_HAG_NN_TIE_FALLBACK": "1",
+            }, 3),
+            ("hag-count3-incomplete-repair", (
+                (0.0, 0.0, 20.0, 1, 0.0),
+                (5001.0, 0.0, 10.0, 2, 1.0),
+                (5002.0, 0.0, 11.0, 2, 2.0),
+                (5003.0, 0.0, 12.0, 2, 3.0),
+                (5004.0, 0.0, 13.0, 2, 4.0),
+            ), {
+                "PDG_FORCE_UNIFORM_GRID": "1",
+                "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
+                "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
+            }, 3),
         )
         for name, rows, proof, count in hag_repair_cases:
             repair_source = root / f"{name}-source.las"
@@ -387,7 +411,7 @@ def main():
                 repair_oracle_output.read_bytes()), name
             assert not list(root.glob("*.pdg-resident-output-*")), name
 
-        for count in (2, 4):
+        for count in (2, 3, 4):
             source_disabled_output = root / f"source-disabled-{count}.las"
             source_disabled_pipeline = write_hag_pipeline(
                 root / f"source-disabled-{count}.json", source,
@@ -402,7 +426,7 @@ def main():
             assert not source_disabled_output.exists()
             assert not list(root.glob("*.pdg-resident-output-*"))
 
-        for count in (1, 3):
+        for count in (1,):
             rejected_case(root, f"hag-count{count}", pdg, source,
                           count=count)
 
@@ -461,7 +485,7 @@ def main():
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
 
-        for count in (2, 4):
+        for count in (2, 3, 4):
             unsupported_required_output = (
                 root / f"unsupported-required-{count}.las")
             unsupported_required_pipeline = write_hag_pipeline(
@@ -769,7 +793,7 @@ def main():
             assert rejected.returncode != 0, (name, rejected)
             assert not output.exists(), (name, output)
 
-        rejected_case(root, "changed-count", pdg, source, count=3)
+        rejected_case(root, "unsupported-count", pdg, source, count=5)
         rejected_case(root, "missing-extra-dims", pdg, source,
                       extra_dims=None)
         rejected_case(root, "named-extra-dims", pdg, source,

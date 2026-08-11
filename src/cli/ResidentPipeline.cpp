@@ -787,8 +787,8 @@ bool experimentalResidentExtraDoubleOutputEnvelope(
             producer.value("type", "") == "filters.hag_nn" &&
             producer.contains("count") &&
             producer.at("count").is_number_unsigned() &&
-            (producer.at("count").get<std::uint64_t>() == 2U ||
-             producer.at("count").get<std::uint64_t>() == 4U);
+            producer.at("count").get<std::uint64_t>() >= 2U &&
+            producer.at("count").get<std::uint64_t>() <= 4U;
         const bool hagDelaunayCountThree =
             producer.is_object() && producer.size() == 2U &&
             producer.value("type", "") == "filters.hag_delaunay" &&
