@@ -2743,31 +2743,125 @@ bool tryCudaStatisticalOutlier(
                         resident->pointCount * (sizeof(double) + 1U));
         PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
 
-        bool incomplete = false;
-        for (std::uint8_t pointStatus : status)
-            incomplete = incomplete ||
-                         (pointStatus & pdg::KnnSearchIncomplete) != 0U;
-        if (incomplete)
+        std::vector<std::uint32_t> incompletePointIds;
+        for (std::size_t point = 0U; point < status.size(); ++point)
+            if ((status[point] & pdg::KnnSearchIncomplete) != 0U)
+                incompletePointIds.push_back(
+                    static_cast<std::uint32_t>(point));
+        const std::size_t incompleteRows = incompletePointIds.size();
+        const bool requireDeviceRepair =
+            std::getenv("PDG_REQUIRE_OUTLIER_DEVICE_REPAIR") != nullptr;
+        const bool requireParallelRepair =
+            std::getenv("PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR") != nullptr;
+        const bool parallelRepair =
+            std::getenv("PDG_DISABLE_OUTLIER_PARALLEL_REPAIR") == nullptr;
+        constexpr std::size_t MaximumSelectiveDeviceRepairRows = 16U;
+        const bool deviceRepairEligible =
+            neighbors <= 16U &&
+            incompleteRows <= MaximumSelectiveDeviceRepairRows;
+        const bool useDeviceRepair =
+            !std::getenv("PDG_DISABLE_OUTLIER_DEVICE_REPAIR") &&
+            deviceRepairEligible;
+        if (requireDeviceRepair &&
+            (incompleteRows == 0U || !useDeviceRepair))
+            throw NeighborhoodProofFailure(
+                "required selective statistical-outlier device repair was "
+                "not used");
+        if (requireParallelRepair &&
+            (incompleteRows == 0U || !useDeviceRepair || !parallelRepair))
+            throw NeighborhoodProofFailure(
+                "required parallel statistical-outlier device repair was "
+                "not used");
+        if (incompleteRows != 0U)
         {
-            KD3Index& index = view.build3dIndex();
-            const point_count_t count =
-                static_cast<point_count_t>(neighbors);
-            for (PointId point = 0U; point < view.size(); ++point)
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto repairStarted = std::chrono::steady_clock::now();
+            if (useDeviceRepair)
             {
-                if ((status[static_cast<std::size_t>(point)] &
-                     pdg::KnnSearchIncomplete) == 0U)
-                    continue;
-                ++result.repairedRows;
-                PointIdList pointIds(count);
-                std::vector<double> squaredDistances(count);
-                index.knnSearch(point, count, &pointIds, &squaredDistances);
-                double& value = distances[static_cast<std::size_t>(point)];
-                value = 0.0;
-                for (std::size_t neighbor = 1U; neighbor < count; ++neighbor)
+                std::unique_ptr<pdg::Allocation> deviceIncomplete =
+                    resident->deviceMemory->allocate(
+                        checkedProduct(
+                            incompleteRows, sizeof(std::uint32_t),
+                            "statistical-outlier repair id bytes overflow"),
+                        alignof(std::uint32_t));
+                PDG_CUDA_CHECK(cudaMemcpyAsync(
+                    deviceIncomplete->data(), incompletePointIds.data(),
+                    incompleteRows * sizeof(std::uint32_t),
+                    cudaMemcpyHostToDevice, stream));
+                observeTransfer(pdg::ExecutionEventKind::HostToDevice,
+                                resident->region,
+                                incompleteRows * sizeof(std::uint32_t));
+                pdg::detail::repairIncompleteMeanDistancesDevice(
+                    *resident->index, neighbors,
+                    static_cast<double*>(deviceDistances->data()),
+                    static_cast<const std::uint32_t*>(
+                        deviceIncomplete->data()),
+                    incompleteRows, parallelRepair);
+                std::size_t repairedBytes = 0U;
+                for (std::uint32_t point : incompletePointIds)
                 {
-                    const double delta =
-                        std::sqrt(squaredDistances[neighbor]) - value;
-                    value += delta / static_cast<double>(neighbor);
+                    PDG_CUDA_CHECK(cudaMemcpyAsync(
+                        distances.data() + point,
+                        static_cast<const double*>(deviceDistances->data()) +
+                            point,
+                        sizeof(double), cudaMemcpyDeviceToHost, stream));
+                    repairedBytes += sizeof(double);
+                }
+                observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                                resident->region, repairedBytes);
+                PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+                result.repairedRows += incompleteRows;
+                result.deviceRepairedRows += incompleteRows;
+                if (phases)
+                {
+                    phases->deviceIncompleteRepairRows += incompleteRows;
+                    phases->deviceRepairRows += incompleteRows;
+                    phases->outlierDeviceIncompleteRepairRows +=
+                        incompleteRows;
+                    phases->outlierDeviceRepairRows += incompleteRows;
+                    if (parallelRepair)
+                        phases->outlierParallelDeviceRepairRows +=
+                            incompleteRows;
+                    accumulatePhaseSeconds(&phases->exactDeviceRepair,
+                                           repairStarted);
+                    accumulatePhaseSeconds(
+                        &phases->outlierExactDeviceRepair, repairStarted);
+                }
+            }
+            else
+            {
+                KD3Index& index = view.build3dIndex();
+                const point_count_t count =
+                    static_cast<point_count_t>(neighbors);
+                for (std::uint32_t point : incompletePointIds)
+                {
+                    ++result.repairedRows;
+                    ++result.hostRepairedRows;
+                    PointIdList pointIds(count);
+                    std::vector<double> squaredDistances(count);
+                    index.knnSearch(point, count, &pointIds,
+                                    &squaredDistances);
+                    double& value = distances[point];
+                    value = 0.0;
+                    for (std::size_t neighbor = 1U; neighbor < count;
+                         ++neighbor)
+                    {
+                        const double delta =
+                            std::sqrt(squaredDistances[neighbor]) - value;
+                        value += delta / static_cast<double>(neighbor);
+                    }
+                }
+                if (phases)
+                {
+                    phases->incompleteRepairRows += incompleteRows;
+                    phases->repairedRows += incompleteRows;
+                    phases->outlierHostIncompleteRepairRows +=
+                        incompleteRows;
+                    phases->outlierHostRepairRows += incompleteRows;
+                    accumulatePhaseSeconds(&phases->exactHostRepair,
+                                           repairStarted);
+                    accumulatePhaseSeconds(
+                        &phases->outlierExactHostRepair, repairStarted);
                 }
             }
         }

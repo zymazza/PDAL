@@ -153,6 +153,22 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-outlier-device-repair",
+        action="store_true",
+        help=(
+            "fail unless an incomplete statistical-outlier mean row uses "
+            "the bounded exact device-repair path"
+        ),
+    )
+    parser.add_argument(
+        "--require-outlier-parallel-repair",
+        action="store_true",
+        help=(
+            "fail unless the statistical-outlier selective device repair "
+            "uses its parallel exact selection path"
+        ),
+    )
+    parser.add_argument(
         "--require-direct-las-resident-source",
         action="store_true",
         help=(
@@ -508,6 +524,10 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
         "PDG_DISABLE_NND_PARALLEL_REPAIR",
         "PDG_REQUIRE_NND_PARALLEL_REPAIR",
+        "PDG_REQUIRE_OUTLIER_DEVICE_REPAIR",
+        "PDG_DISABLE_OUTLIER_DEVICE_REPAIR",
+        "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
+        "PDG_DISABLE_OUTLIER_PARALLEL_REPAIR",
         "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE",
@@ -596,6 +616,8 @@ def validate_resident_stats(stats_path: Path,
                             require_resident_calibration_provenance: bool,
                             require_resident_boundary_accounting: bool,
                             require_knn_gather_reuse: bool = False,
+                            require_outlier_device_repair: bool = False,
+                            require_outlier_parallel_repair: bool = False,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -702,6 +724,47 @@ def validate_resident_stats(stats_path: Path,
         raise BenchmarkError(
             "max-k kNN gather reuse did not use exactly one shared index"
         )
+    exact_host_repair = execution.get("exact_host_repair")
+    exact_device_repair = execution.get("exact_device_repair")
+    outlier_host_repair = (
+        exact_host_repair.get("statistical_outlier")
+        if isinstance(exact_host_repair, dict) else None
+    )
+    outlier_device_repair = (
+        exact_device_repair.get("statistical_outlier")
+        if isinstance(exact_device_repair, dict) else None
+    )
+    if require_outlier_device_repair:
+        device_incomplete = (
+            outlier_device_repair.get("incomplete_rows")
+            if isinstance(outlier_device_repair, dict) else None
+        )
+        device_repaired = (
+            outlier_device_repair.get("repaired_rows")
+            if isinstance(outlier_device_repair, dict) else None
+        )
+        host_repaired = (
+            outlier_host_repair.get("repaired_rows")
+            if isinstance(outlier_host_repair, dict) else None
+        )
+        if (type(device_incomplete) is not int or device_incomplete <= 0
+                or type(device_repaired) is not int
+                or device_repaired != device_incomplete
+                or type(host_repaired) is not int or host_repaired != 0):
+            raise BenchmarkError(
+                "required statistical-outlier device repair was not "
+                "observed without host repair"
+            )
+    if require_outlier_parallel_repair:
+        parallel_repaired = (
+            outlier_device_repair.get("parallel_repaired_rows")
+            if isinstance(outlier_device_repair, dict) else None
+        )
+        if type(parallel_repaired) is not int or parallel_repaired <= 0:
+            raise BenchmarkError(
+                "required parallel statistical-outlier device repair was "
+                "not observed"
+            )
     return {
         "executor": execution.get("executor"),
         "direct_las_output": execution.get("direct_las_output"),
@@ -723,6 +786,8 @@ def validate_resident_stats(stats_path: Path,
             "boundary_accounting_matches_prediction"),
         "knn_gather_reuse": execution.get("knn_gather_reuse"),
         "index_builds": index_builds,
+        "outlier_host_repair": outlier_host_repair,
+        "outlier_device_repair": outlier_device_repair,
         "placement_choice": placement.get("choice"),
         "schedule": execution.get("schedule"),
     }
@@ -744,6 +809,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_knn_gather_reuse: bool = False,
              require_nnd_device_repair: bool = False,
              require_nnd_parallel_repair: bool = False,
+             require_outlier_device_repair: bool = False,
+             require_outlier_parallel_repair: bool = False,
              require_direct_las_resident_source: bool = False,
              require_direct_las_record_summary: bool = False,
              require_no_direct_las_host_xyz: bool = False,
@@ -797,6 +864,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_nnd_parallel_repair:
             env["PDG_REQUIRE_NND_PARALLEL_REPAIR"] = "1"
+        if require_outlier_device_repair:
+            env["PDG_REQUIRE_OUTLIER_DEVICE_REPAIR"] = "1"
+        if require_outlier_parallel_repair:
+            env["PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR"] = "1"
         if require_direct_las_resident_source:
             env["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
         if require_direct_las_record_summary:
@@ -859,6 +930,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_resident_calibration_provenance,
             require_resident_boundary_accounting,
             require_knn_gather_reuse,
+            require_outlier_device_repair,
+            require_outlier_parallel_repair,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -986,6 +1059,21 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-nnd-device-repair and "
             "--require-direct-las-resident-source"
         )
+    if (args.require_outlier_device_repair
+            and (args.candidate_mode != "resident"
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-outlier-device-repair requires a pipeline and "
+            "--candidate-mode resident"
+        )
+    if (args.require_outlier_parallel_repair
+            and (not args.require_outlier_device_repair
+                 or not args.require_direct_las_resident_source)):
+        raise BenchmarkError(
+            "--require-outlier-parallel-repair requires "
+            "--require-outlier-device-repair and "
+            "--require-direct-las-resident-source"
+        )
     if (args.require_direct_las_resident_source
             and (args.candidate_mode not in ("default", "resident")
                  or args.pipeline is None)):
@@ -1094,6 +1182,8 @@ def main() -> int:
                             args.require_knn_gather_reuse,
                             args.require_nnd_device_repair,
                             args.require_nnd_parallel_repair,
+                            args.require_outlier_device_repair,
+                            args.require_outlier_parallel_repair,
                             args.require_direct_las_resident_source,
                             args.require_direct_las_record_summary,
                             args.require_no_direct_las_host_xyz,
@@ -1141,6 +1231,8 @@ def main() -> int:
                     args.require_knn_gather_reuse,
                     args.require_nnd_device_repair,
                     args.require_nnd_parallel_repair,
+                    args.require_outlier_device_repair,
+                    args.require_outlier_parallel_repair,
                     args.require_direct_las_resident_source,
                     args.require_direct_las_record_summary,
                     args.require_no_direct_las_host_xyz,
@@ -1275,6 +1367,10 @@ def main() -> int:
                     args.require_nnd_device_repair,
                 "nnd_parallel_repair_required":
                     args.require_nnd_parallel_repair,
+                "outlier_device_repair_required":
+                    args.require_outlier_device_repair,
+                "outlier_parallel_repair_required":
+                    args.require_outlier_parallel_repair,
                 "direct_las_resident_source_required":
                     args.require_direct_las_resident_source,
                 "direct_las_record_summary_required":

@@ -72,6 +72,8 @@ struct CudaStatisticalOutlierResult
     std::size_t inliers = 0;
     std::size_t outliers = 0;
     std::size_t repairedRows = 0;
+    std::size_t hostRepairedRows = 0;
+    std::size_t deviceRepairedRows = 0;
 };
 
 // Internal deterministic backend selector. Every returned kNN configuration

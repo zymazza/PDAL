@@ -54,6 +54,16 @@ struct ResidentPhaseSeconds
     std::size_t repairedRows = 0U;
     std::size_t deviceIncompleteRepairRows = 0U;
     std::size_t deviceRepairRows = 0U;
+    // Statistical-outlier attribution is explicit because a single
+    // incomplete mean row can otherwise hide a full compatibility-index
+    // build inside the aggregate repair totals.
+    double outlierExactHostRepair = 0.0;
+    double outlierExactDeviceRepair = 0.0;
+    std::size_t outlierHostIncompleteRepairRows = 0U;
+    std::size_t outlierDeviceIncompleteRepairRows = 0U;
+    std::size_t outlierHostRepairRows = 0U;
+    std::size_t outlierDeviceRepairRows = 0U;
+    std::size_t outlierParallelDeviceRepairRows = 0U;
 };
 
 // Stats-only host-wall call spans nested inside one resident wrapper interval.

@@ -537,10 +537,12 @@ TEST(PdgNnDistanceFilter,
     if (!cudaDeviceAvailable())
         GTEST_SKIP() << "no CUDA device is available";
 
-    const std::vector<Point> points{{0.0, 0.0, 30.0},
-                                    {5001.0, 0.0, 10.0},
-                                    {5002.0, 0.0, 11.0},
-                                    {5003.0, 0.0, 12.0}};
+    std::vector<Point> points{{0.0, 0.0, 30.0}};
+    for (std::size_t point = 0U; point < 128U; ++point)
+        points.push_back(
+            {5001.0 + 0.03125 * static_cast<double>(point),
+             0.0625 * static_cast<double>(point % 11U),
+             10.25 + 0.125 * static_cast<double>(point % 17U)});
     using pdal::Dimension::Id;
     const auto populate = [&](pdal::PointTable& table)
     {
@@ -595,9 +597,16 @@ TEST(PdgNnDistanceFilter,
     ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
     ScopedEnvironment requireGatherReuse("PDG_REQUIRE_KNN_GATHER_REUSE",
                                          "1");
-    ASSERT_TRUE(pdal::pdg_detail::tryCudaStatisticalOutlier(
-        *actual, 4U, 1.25, 18U, region, result, /*requireCuda=*/true));
+    {
+        ScopedEnvironment requireOutlierDeviceRepair(
+            "PDG_REQUIRE_OUTLIER_DEVICE_REPAIR", "1");
+        ScopedEnvironment requireOutlierParallelRepair(
+            "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR", "1");
+        ASSERT_TRUE(pdal::pdg_detail::tryCudaStatisticalOutlier(
+            *actual, 4U, 1.25, 18U, region, result, /*requireCuda=*/true));
+    }
     EXPECT_GT(result.repairedRows, 0U);
+    EXPECT_EQ(result.deviceRepairedRows, result.repairedRows);
     region.reuseExpected = true;
     region.last = true;
     ScopedEnvironment requireIndexReuse("PDG_REQUIRE_NEIGHBORHOOD_REUSE",
@@ -614,6 +623,48 @@ TEST(PdgNnDistanceFilter,
                                                      point));
         EXPECT_EQ(actual->getFieldAs<double>(Id::NNDistance, point),
                   expected->getFieldAs<double>(Id::NNDistance, point));
+    }
+
+    pdal::PointTable hostTable;
+    pdal::PointViewPtr hostActual = populate(hostTable);
+    pdal::pdg_detail::CudaNeighborhoodRegion hostRegion;
+    hostRegion.id = 2U;
+    hostRegion.maximumNeighbors = 4U;
+    hostRegion.last = true;
+    pdal::pdg_detail::CudaStatisticalOutlierResult hostResult;
+    {
+        ScopedEnvironment noGatherProof("PDG_REQUIRE_KNN_GATHER_REUSE",
+                                        nullptr);
+        ScopedEnvironment disableOutlierDeviceRepair(
+            "PDG_DISABLE_OUTLIER_DEVICE_REPAIR", "1");
+        ASSERT_TRUE(pdal::pdg_detail::tryCudaStatisticalOutlier(
+            *hostActual, 4U, 1.25, 18U, hostRegion, hostResult,
+            /*requireCuda=*/true));
+    }
+    EXPECT_GT(hostResult.hostRepairedRows, 0U);
+    EXPECT_EQ(hostResult.deviceRepairedRows, 0U);
+    EXPECT_EQ(hostResult.repairedRows, hostResult.hostRepairedRows);
+    for (pdal::PointId point = 0U; point < points.size(); ++point)
+        EXPECT_EQ(hostActual->getFieldAs<std::uint8_t>(
+                      Id::Classification, point),
+                  expected->getFieldAs<std::uint8_t>(Id::Classification,
+                                                     point));
+
+    pdal::PointTable rejectedTable;
+    pdal::PointViewPtr rejected = populate(rejectedTable);
+    hostRegion.id = 3U;
+    {
+        ScopedEnvironment noGatherProof("PDG_REQUIRE_KNN_GATHER_REUSE",
+                                        nullptr);
+        ScopedEnvironment requireOutlierDeviceRepair(
+            "PDG_REQUIRE_OUTLIER_DEVICE_REPAIR", "1");
+        ScopedEnvironment disableOutlierDeviceRepair(
+            "PDG_DISABLE_OUTLIER_DEVICE_REPAIR", "1");
+        EXPECT_THROW(static_cast<void>(
+                         pdal::pdg_detail::tryCudaStatisticalOutlier(
+                             *rejected, 4U, 1.25, 18U, hostRegion, hostResult,
+                             /*requireCuda=*/true)),
+                     std::runtime_error);
     }
 }
 

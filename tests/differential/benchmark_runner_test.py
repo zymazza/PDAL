@@ -71,7 +71,10 @@ required = (
     "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY",
     "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
     "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
+    "PDG_REQUIRE_NND_DEVICE_REPAIR",
     "PDG_REQUIRE_NND_PARALLEL_REPAIR",
+    "PDG_REQUIRE_OUTLIER_DEVICE_REPAIR",
+    "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
     "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
     "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
     "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
@@ -100,6 +103,21 @@ stats.write_text(json.dumps({
             "predicted": 1,
             "observed": 1,
         },
+        "exact_host_repair": {
+            "statistical_outlier": {
+                "seconds": 0.0,
+                "incomplete_rows": 0,
+                "repaired_rows": 0,
+            },
+        },
+        "exact_device_repair": {
+            "statistical_outlier": {
+                "seconds": 0.001,
+                "incomplete_rows": 1,
+                "repaired_rows": 1,
+                "parallel_repaired_rows": 1,
+            },
+        },
     },
 }), encoding="utf-8")
 """,
@@ -125,6 +143,8 @@ stats.write_text(json.dumps({
                 require_no_direct_las_host_xyz=True,
                 require_nnd_device_only_handoff=True,
                 require_nnd_parallel_repair=True,
+                require_outlier_device_repair=True,
+                require_outlier_parallel_repair=True,
                 require_automatic_eigen_family_resident=True,
                 require_automatic_rank_optimal_resident=True,
                 require_neighborhood_reuse=True,
@@ -144,6 +164,8 @@ stats.write_text(json.dumps({
             self.assertTrue(result["resident"]["knn_gather_reuse"])
             self.assertEqual(result["resident"]["index_builds"]["predicted"],
                              1)
+            self.assertEqual(result["resident"]["outlier_device_repair"][
+                "repaired_rows"], 1)
             self.assertEqual(result["resident"]["index_builds"]["observed"],
                              1)
 

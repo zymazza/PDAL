@@ -88,6 +88,12 @@ void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
                                              const std::uint32_t* queryIds,
                                              std::size_t queryCount,
                                              bool parallelRepair);
+void repairIncompleteMeanDistancesDevice(const SpatialIndex& index,
+                                         std::uint32_t neighbors,
+                                         double* values,
+                                         const std::uint32_t* queryIds,
+                                         std::size_t queryCount,
+                                         bool parallelRepair);
 void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                           Covariance3d* covariances, std::uint8_t* status);
 void knnEigenSystemsDevice(const SpatialIndex& index, std::uint32_t neighbors,
@@ -282,6 +288,10 @@ private:
         std::uint32_t distanceNeighbors, KnnDistanceMode mode,
         const double* squaredDistances, double* values);
     friend void detail::repairIncompleteKthDistanceValuesDevice(
+        const SpatialIndex& index, std::uint32_t neighbors, double* values,
+        const std::uint32_t* queryIds, std::size_t queryCount,
+        bool parallelRepair);
+    friend void detail::repairIncompleteMeanDistancesDevice(
         const SpatialIndex& index, std::uint32_t neighbors, double* values,
         const std::uint32_t* queryIds, std::size_t queryCount,
         bool parallelRepair);

@@ -1532,6 +1532,18 @@ int main(int argc, char** argv)
                      "repair path was not used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_OUTLIER_DEVICE_REPAIR"))
+    {
+        std::cerr << "pdg: required selective statistical-outlier device "
+                     "repair path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR"))
+    {
+        std::cerr << "pdg: required parallel statistical-outlier device "
+                     "repair path was not used\n";
+        return 124;
+    }
 
     if (tryNativeTranslate(argc, argv))
         return 0;

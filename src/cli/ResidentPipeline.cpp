@@ -1468,14 +1468,31 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                          residentPhases->ambiguousRepairRows},
                         {"incomplete_rows",
                          residentPhases->incompleteRepairRows},
-                        {"repaired_rows", residentPhases->repairedRows}}
+                        {"repaired_rows", residentPhases->repairedRows},
+                        {"statistical_outlier",
+                         {{"seconds",
+                           residentPhases->outlierExactHostRepair},
+                          {"incomplete_rows",
+                           residentPhases->outlierHostIncompleteRepairRows},
+                          {"repaired_rows",
+                           residentPhases->outlierHostRepairRows}}}}
                  : Json(nullptr)},
             {"exact_device_repair",
              residentPhases
                  ? Json{{"seconds", residentPhases->exactDeviceRepair},
                         {"incomplete_rows",
                          residentPhases->deviceIncompleteRepairRows},
-                        {"repaired_rows", residentPhases->deviceRepairRows}}
+                        {"repaired_rows", residentPhases->deviceRepairRows},
+                        {"statistical_outlier",
+                         {{"seconds",
+                           residentPhases->outlierExactDeviceRepair},
+                          {"incomplete_rows",
+                           residentPhases->outlierDeviceIncompleteRepairRows},
+                          {"repaired_rows",
+                           residentPhases->outlierDeviceRepairRows},
+                          {"parallel_repaired_rows",
+                           residentPhases
+                               ->outlierParallelDeviceRepairRows}}}}
                  : Json(nullptr)},
             {"index_builds",
              {{"predicted", selectedIndexBuildCount(plan, runtime.estimate)},
@@ -1839,6 +1856,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") != nullptr ||
         std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr ||
         std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
+    const bool requireOutlierDeviceRepair =
+        std::getenv("PDG_REQUIRE_OUTLIER_DEVICE_REPAIR") != nullptr;
+    const bool requireOutlierParallelRepair =
+        std::getenv("PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR") != nullptr;
     const bool requiredDirectRadiusAssignExecutor =
         !automaticAdmission && directRadiusAssign &&
         std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr &&
@@ -2290,6 +2311,25 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 (!directResidentLasOutput || !residentScope))
                 throw pdal::pdal_error(
                     "required direct resident LAS output path was not used");
+            const bool selectedStatisticalOutlier =
+                std::any_of(
+                    rewrite.selectedStageIds.begin(),
+                    rewrite.selectedStageIds.end(),
+                    [&](std::size_t stageId)
+                    {
+                        if (stageId >= plan.stages().size())
+                            return false;
+                        const auto* outlier = std::get_if<OutlierProgram>(
+                            &plan.stages()[stageId].payload);
+                        return outlier &&
+                               outlier->method == OutlierMethod::Statistical;
+                    });
+            if ((requireOutlierDeviceRepair ||
+                 requireOutlierParallelRepair) &&
+                (!residentScope || !selectedStatisticalOutlier))
+                throw pdal::pdal_error(
+                    "required statistical-outlier device repair path was "
+                    "not selected");
             if (!residentScope)
             {
                 if (automaticAdmission)

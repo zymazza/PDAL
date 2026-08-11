@@ -1130,13 +1130,33 @@ __global__ void projectKnnDistanceValuesKernel(
     }
 }
 
+__device__ double repairedDistanceValue(
+    const double* squaredDistances, std::uint32_t neighbors, bool meanValue)
+{
+    if (!meanValue)
+        return __dsqrt_rn(squaredDistances[neighbors - 1U]);
+
+    // Preserve PDAL's serial online-mean order exactly. The selection may be
+    // parallel, but finalization never is.
+    double mean = 0.0;
+    for (std::uint32_t neighbor = 1U; neighbor < neighbors; ++neighbor)
+    {
+        const double distance = __dsqrt_rn(squaredDistances[neighbor]);
+        const double delta = __dsub_rn(distance, mean);
+        mean = __dadd_rn(
+            mean, __ddiv_rn(delta, static_cast<double>(neighbor)));
+    }
+    return mean;
+}
+
 // Bounded selective fallback for distance-valued consumers. A full scan is
 // planner-composable because it reads the resident coordinate columns and
-// allocates no index state. The kth distance is independent of tie ordering.
-__global__ void repairIncompleteKthDistanceKernel(
+// allocates no index state. Both kth distance and mean distance are
+// independent of tie ordering.
+__global__ void repairIncompleteDistanceKernel(
     const double* x, const double* y, const double* z, std::size_t size,
     std::uint8_t dimensions, std::uint32_t neighbors, double* values,
-    const std::uint32_t* queryIds)
+    const std::uint32_t* queryIds, bool meanValue)
 {
     const std::uint32_t query = queryIds[blockIdx.x];
     const double queryX = x[query];
@@ -1194,11 +1214,12 @@ __global__ void repairIncompleteKthDistanceKernel(
         }
         // Every input row contains at least `neighbors` points. The union of
         // each thread's local top-k contains the global top-k.
-        values[query] = __dsqrt_rn(mergedDistances[neighbors - 1U]);
+        values[query] =
+            repairedDistanceValue(mergedDistances, neighbors, meanValue);
     }
 }
 
-__global__ void repairIncompleteKthDistancePartialsKernel(
+__global__ void repairIncompleteDistancePartialsKernel(
     const double* x, const double* y, const double* z, std::size_t size,
     std::uint8_t dimensions, std::uint32_t neighbors,
     const std::uint32_t* queryIds, std::uint32_t partitions,
@@ -1274,11 +1295,11 @@ __global__ void repairIncompleteKthDistancePartialsKernel(
     }
 }
 
-__global__ void mergeIncompleteKthDistancePartialsKernel(
+__global__ void mergeIncompleteDistancePartialsKernel(
     std::uint32_t neighbors, const std::uint32_t* queryIds,
     std::uint32_t queryCount, std::uint32_t partitions,
     const std::uint32_t* partialPoints, const double* partialDistances,
-    double* values)
+    double* values, bool meanValue)
 {
     const std::uint32_t queryRow = blockIdx.x;
     if (queryRow >= queryCount || threadIdx.x != 0U)
@@ -1298,7 +1319,7 @@ __global__ void mergeIncompleteKthDistancePartialsKernel(
                        merged, mergedPoints, mergedDistances);
     }
     values[queryIds[queryRow]] =
-        __dsqrt_rn(mergedDistances[neighbors - 1U]);
+        repairedDistanceValue(mergedDistances, neighbors, meanValue);
 }
 
 __global__ void bvhKnnGatherKernel(
@@ -2323,17 +2344,16 @@ void projectKnnDistanceValuesDevice(const SpatialIndex& index,
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 
-void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
-                                             std::uint32_t neighbors,
-                                             double* values,
-                                             const std::uint32_t* queryIds,
-                                             std::size_t queryCount,
-                                             bool parallelRepair)
+namespace
 {
-    const PointBatch& batch = *index.m_batch;
+void repairIncompleteDistanceValuesDevice(
+    const PointBatch& batch, const UniformGridConfig& config,
+    std::uint32_t neighbors, double* values, const std::uint32_t* queryIds,
+    std::size_t queryCount, bool parallelRepair, bool meanValue)
+{
     if (batch.memoryKind() != MemoryKind::Device)
         throw std::invalid_argument(
-            "CUDA selective k-distance repair requires a device spatial index");
+            "CUDA selective distance repair requires a device spatial index");
     if (batch.size() == 0 || queryCount == 0U)
         return;
     if (neighbors < 2U || neighbors > MaximumSelectiveRepairNeighbors ||
@@ -2341,10 +2361,11 @@ void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
         batch.size() < static_cast<std::size_t>(neighbors) || !values ||
         !queryIds)
         throw std::invalid_argument(
-            "invalid CUDA selective k-distance repair request");
+            "invalid CUDA selective distance repair request");
 
-    NvtxRange range("pdg::index.knn_distance.selective_full_scan_repair");
-    const UniformGridConfig& config = index.m_config;
+    NvtxRange range(meanValue
+                        ? "pdg::index.knn_mean.selective_full_scan_repair"
+                        : "pdg::index.knn_distance.selective_full_scan_repair");
     const cudaStream_t stream =
         static_cast<cudaStream_t>(batch.nativeStreamHandle());
     const std::size_t sharedBytes =
@@ -2364,7 +2385,7 @@ void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
             partialCount * sizeof(std::uint32_t), alignof(std::uint32_t));
         std::unique_ptr<Allocation> partialDistances = memory.allocate(
             partialCount * sizeof(double), alignof(double));
-        repairIncompleteKthDistancePartialsKernel<<<
+        repairIncompleteDistancePartialsKernel<<<
             static_cast<unsigned int>(queryCount * partitions), KnnBlockSize,
             sharedBytes, stream>>>(
             batch.data<double>(X), batch.data<double>(Y),
@@ -2373,21 +2394,47 @@ void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
             static_cast<std::uint32_t*>(partialPoints->data()),
             static_cast<double*>(partialDistances->data()));
         PDG_CUDA_CHECK(cudaGetLastError());
-        mergeIncompleteKthDistancePartialsKernel<<<
+        mergeIncompleteDistancePartialsKernel<<<
             static_cast<unsigned int>(queryCount), 1U, 0, stream>>>(
             neighbors, queryIds, static_cast<std::uint32_t>(queryCount),
             partitions,
             static_cast<const std::uint32_t*>(partialPoints->data()),
-            static_cast<const double*>(partialDistances->data()), values);
+            static_cast<const double*>(partialDistances->data()), values,
+            meanValue);
         PDG_CUDA_CHECK(cudaGetLastError());
         return;
     }
-    repairIncompleteKthDistanceKernel<<<static_cast<unsigned int>(queryCount),
-                                        KnnBlockSize, sharedBytes, stream>>>(
+    repairIncompleteDistanceKernel<<<static_cast<unsigned int>(queryCount),
+                                     KnnBlockSize, sharedBytes, stream>>>(
         batch.data<double>(X), batch.data<double>(Y),
         config.dimensions == 3 ? batch.data<double>(Z) : nullptr, batch.size(),
-        config.dimensions, neighbors, values, queryIds);
+        config.dimensions, neighbors, values, queryIds, meanValue);
     PDG_CUDA_CHECK(cudaGetLastError());
+}
+} // unnamed namespace
+
+void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
+                                             std::uint32_t neighbors,
+                                             double* values,
+                                             const std::uint32_t* queryIds,
+                                             std::size_t queryCount,
+                                             bool parallelRepair)
+{
+    repairIncompleteDistanceValuesDevice(
+        *index.m_batch, index.m_config, neighbors, values, queryIds,
+        queryCount, parallelRepair, false);
+}
+
+void repairIncompleteMeanDistancesDevice(const SpatialIndex& index,
+                                         std::uint32_t neighbors,
+                                         double* values,
+                                         const std::uint32_t* queryIds,
+                                         std::size_t queryCount,
+                                         bool parallelRepair)
+{
+    repairIncompleteDistanceValuesDevice(
+        *index.m_batch, index.m_config, neighbors, values, queryIds,
+        queryCount, parallelRepair, true);
 }
 
 void knnCovariancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
