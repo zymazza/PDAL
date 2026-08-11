@@ -281,11 +281,11 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
         pdg::placementStageCalibration(*profile, "rank-optimal-compose");
     ASSERT_NE(rankOptimal, nullptr);
     EXPECT_TRUE(rankOptimal->calibrated);
-    EXPECT_DOUBLE_EQ(rankOptimal->hostFixedNanoseconds, 117903407.89407083);
-    EXPECT_DOUBLE_EQ(rankOptimal->hostNanosecondsPerPoint, 11435.542524532335);
-    EXPECT_DOUBLE_EQ(rankOptimal->deviceFixedNanoseconds, 233890937.082784);
+    EXPECT_DOUBLE_EQ(rankOptimal->hostFixedNanoseconds, 133650155.04406099);
+    EXPECT_DOUBLE_EQ(rankOptimal->hostNanosecondsPerPoint, 11448.442351895543);
+    EXPECT_DOUBLE_EQ(rankOptimal->deviceFixedNanoseconds, 240029160.187007);
     EXPECT_DOUBLE_EQ(rankOptimal->deviceNanosecondsPerPoint,
-                     1050.2295849761058);
+                     1186.5275421400943);
     EXPECT_EQ(rankOptimal->minimumDevicePointCount, 250000U);
     EXPECT_EQ(rankOptimal->maximumDevicePointCount, 16000000U);
     EXPECT_EQ(pdg::placementStageCalibration(*profile, "unknown"), nullptr);

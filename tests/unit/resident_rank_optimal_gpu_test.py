@@ -153,10 +153,10 @@ def main():
         assert execution["executor"] == "planner_resident_shared_index", (
             execution)
         assert execution["direct_las_output"] is False, execution
-        # B0077 used forced hybrid composition. This must remain false until
-        # a complete resident-mode ladder replaces that provenance.
+        # B0079 replaces the forced rows with this executor's complete
+        # resident-mode ladder, so the provenance diagnostic must now match.
         assert execution[
-            "selected_device_calibration_matches_executor"] is False, execution
+            "selected_device_calibration_matches_executor"] is True, execution
         assert execution["rewrite_executable"] is True, execution
         assert execution["resident_preflight"]["accepted"] is True, execution
         assert execution["selected_regions"] == [0], execution

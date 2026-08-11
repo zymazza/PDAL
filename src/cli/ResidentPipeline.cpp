@@ -1223,6 +1223,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             "eigen-family-compose",
             "estimaterank",
             "optimalneighborhood",
+            "rank-optimal-compose",
             "neighborclassifier",
             "radiusassign"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);

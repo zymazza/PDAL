@@ -1181,6 +1181,20 @@ Refit from only those six selected rows, pin every resident report, rerun the
 source/JSON matrix audit, and require the physical executor-match diagnostic
 to become true before any public selector is considered.
 
+B0079 completes that replacement. The 50K host control and six selected
+resident rows are all exact; every selected row proves the executor and reuse.
+The source/JSON audit passes 126/126 decisions over 31 models, all 132 raw
+report hashes verify, and the physical executor-match diagnostic is now true.
+
+B0080 admits only the exact five-stage public JSON candidate, then independently
+requires compiled runtime placement to select one `rank-optimal-compose`
+region. The physical lane compares explicit resident, required public, and
+genuinely option-free public artifacts with pinned PDAL; changed k/range/
+threshold, assignment order, extra topology, and injected preflight must fail
+before output. The performance gate alternates one warmup and five public-
+command pairs. Its proof environment variable is fail-closed evidence, not an
+opt-in. Direct LAS output remains disabled for this composition.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

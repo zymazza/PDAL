@@ -206,10 +206,10 @@
    "minimum_device_points": 250000
   },
   "rank-optimal-compose": {
-   "host_fixed_ns": 117903407.89407083,
-   "device_fixed_ns": 233890937.082784,
-   "host_ns_per_point": 11435.542524532335,
-   "device_ns_per_point": 1050.2295849761058,
+   "host_fixed_ns": 133650155.04406099,
+   "device_fixed_ns": 240029160.187007,
+   "host_ns_per_point": 11448.442351895543,
+   "device_ns_per_point": 1186.5275421400943,
    "minimum_device_points": 250000,
    "maximum_device_points": 16000000
   },
@@ -2504,115 +2504,115 @@
    }
   },
   {
-   "id": "forced-rank-optimal-compose-50k",
+   "id": "resident-rank-optimal-compose-50k-host-control",
    "model": "rank-optimal-compose",
    "pipeline": "rank-optimal-compose",
    "input_points": 50000,
    "output_points": 50000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 0.563401663,
-   "device_seconds": 0.36513463,
+   "host_seconds": 0.587703366,
+   "device_seconds": 0.841822039,
    "report": {
-    "path": "build/benchmarks/b0077-rank-optimal-compose-50k.json",
-    "sha256": "8ac3212084a587b6b6eb3dce7105dfdb87f5ed10eaa5e68132f83a2699ebf2e9",
-    "status": "clean-forced-shared-index"
+    "path": "build/benchmarks/b0079-rank-optimal-resident-50k.json",
+    "sha256": "5181c3fe62cb700ca713bd5562002200a8097983e25039cd649c935c9c1031ae",
+    "status": "clean-resident-host-negative-control"
    }
   },
   {
-   "id": "forced-rank-optimal-compose-250k",
+   "id": "resident-rank-optimal-compose-250k",
    "model": "rank-optimal-compose",
    "pipeline": "rank-optimal-compose",
    "input_points": 250000,
    "output_points": 250000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 2.76181026,
-   "device_seconds": 0.587012391,
+   "host_seconds": 2.797981394,
+   "device_seconds": 0.574080308,
    "report": {
-    "path": "build/benchmarks/b0077-rank-optimal-compose-250k.json",
-    "sha256": "68afccb8622abb08bdbd3a544b36271cfa8b959e8bebc7fb1fb9969cca3046eb",
-    "status": "clean-forced-shared-index"
+    "path": "build/benchmarks/b0079-rank-optimal-resident-250k.json",
+    "sha256": "9097968eb413e4e65bc8a2bd8b23fa61b3cd686b4e5b843d5f2001e5be57be74",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-rank-optimal-compose-1m",
+   "id": "resident-rank-optimal-compose-1m",
    "model": "rank-optimal-compose",
    "pipeline": "rank-optimal-compose",
    "input_points": 1000000,
    "output_points": 1000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 11.437804505,
-   "device_seconds": 1.257632194,
+   "host_seconds": 11.319112954,
+   "device_seconds": 1.385002176,
    "report": {
-    "path": "build/benchmarks/b0077-rank-optimal-compose-1m.json",
-    "sha256": "0b8a031cc9d923cab55c74efbdf6412a26b0bfc1593dc4198cbe4c126b265f88",
-    "status": "clean-forced-shared-index"
+    "path": "build/benchmarks/b0079-rank-optimal-resident-1m.json",
+    "sha256": "1187a7f03400f34039ea33698e2579d6baa31d3cb81708e2d7a66982df5d6995",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-rank-optimal-compose-2m",
+   "id": "resident-rank-optimal-compose-2m",
    "model": "rank-optimal-compose",
    "pipeline": "rank-optimal-compose",
    "input_points": 2000000,
    "output_points": 2000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 22.897617142,
-   "device_seconds": 2.255555111,
+   "host_seconds": 23.032930067,
+   "device_seconds": 2.533902484,
    "report": {
-    "path": "build/benchmarks/b0077-rank-optimal-compose-2m.json",
-    "sha256": "e15af37b9c7af840758de87ff23413c928c621589bed3d756417db79b0da918e",
-    "status": "clean-forced-shared-index"
+    "path": "build/benchmarks/b0079-rank-optimal-resident-2m.json",
+    "sha256": "5687c632e7e90ab4f8f922fb56d5c4291bddb6eb334699223e97469666013a0b",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-rank-optimal-compose-4m",
+   "id": "resident-rank-optimal-compose-4m",
    "model": "rank-optimal-compose",
    "pipeline": "rank-optimal-compose",
    "input_points": 4000000,
    "output_points": 4000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 46.270795236,
-   "device_seconds": 4.362271062,
+   "host_seconds": 46.158491776,
+   "device_seconds": 4.915883561,
    "report": {
-    "path": "build/benchmarks/b0077-rank-optimal-compose-4m.json",
-    "sha256": "9372d72ae92df11c428fc684b03b2e128053e55a463a874c1005f4bb5663ae5f",
-    "status": "clean-forced-shared-index"
+    "path": "build/benchmarks/b0079-rank-optimal-resident-4m.json",
+    "sha256": "5fe5a5265a66cf48048feb23957e15056f9c99a49b3ff656a8e3466d23caa198",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-rank-optimal-compose-8m",
+   "id": "resident-rank-optimal-compose-8m",
    "model": "rank-optimal-compose",
    "pipeline": "rank-optimal-compose",
    "input_points": 8000000,
    "output_points": 8000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 91.786127958,
-   "device_seconds": 8.753793809,
+   "host_seconds": 92.252853791,
+   "device_seconds": 9.980446794,
    "report": {
-    "path": "build/benchmarks/b0077-rank-optimal-compose-8m.json",
-    "sha256": "71e37c8555cd82919aed39ec51aa5fc6d7e49291184f600bea1277d54dfe6566",
-    "status": "clean-forced-shared-index"
+    "path": "build/benchmarks/b0079-rank-optimal-resident-8m.json",
+    "sha256": "75610bc7e78b2a57eb8f2de1d867164a1ebb923a7569e34865be80462f3b27a0",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-rank-optimal-compose-16m",
+   "id": "resident-rank-optimal-compose-16m",
    "model": "rank-optimal-compose",
    "pipeline": "rank-optimal-compose",
    "input_points": 16000000,
    "output_points": 16000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 182.913969238,
-   "device_seconds": 17.006755586,
+   "host_seconds": 183.004354445,
+   "device_seconds": 19.12984533,
    "report": {
-    "path": "build/benchmarks/b0077-rank-optimal-compose-16m.json",
-    "sha256": "adb5bcd80d69356b9884691fdc2f385fb951136303aba98f96279dc97e4a0b9e",
-    "status": "clean-forced-shared-index"
+    "path": "build/benchmarks/b0079-rank-optimal-resident-16m.json",
+    "sha256": "0bff51dad43443ecc2ee75117803cb65194b95f661498f07ec546b6b8d4537d8",
+    "status": "clean-resident-shared-index"
    }
   }
  ]

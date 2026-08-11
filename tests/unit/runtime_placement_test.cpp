@@ -623,13 +623,13 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredRankOptimalCompositionModel)
     EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
     EXPECT_EQ(result.estimate.selectedRegionCount, 1U);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostFixedNanoseconds,
-                     117903407.89407083);
+                     133650155.04406099);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostNanosecondsPerPoint,
-                     11435.542524532335);
+                     11448.442351895543);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceFixedNanoseconds,
-                     233890937.082784);
+                     240029160.187007);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceNanosecondsPerPoint,
-                     1050.2295849761058);
+                     1186.5275421400943);
     for (std::size_t stage : {2U, 3U})
     {
         EXPECT_TRUE(result.request.stageCosts[stage].calibrated);

@@ -152,14 +152,14 @@ constexpr std::array<PlacementStageCalibration, 31> Sm89StageModels{{
       .deviceNanosecondsPerPoint = 1167.2887542536657,
       .minimumDevicePointCount = 250000U,
       .calibrated = true}},
-    // B0077 exact forced-composition ladder. RuntimePlacement admits this
+    // B0079 exact explicit-resident ladder. RuntimePlacement admits this
     // residual only for the measured estimate-rank/optimal-neighborhood and
     // three-assignment shape; the individual stage models remain unchanged.
     {"rank-optimal-compose",
-     {.hostFixedNanoseconds = 117903407.89407083,
-      .deviceFixedNanoseconds = 233890937.082784,
-      .hostNanosecondsPerPoint = 11435.542524532335,
-      .deviceNanosecondsPerPoint = 1050.2295849761058,
+     {.hostFixedNanoseconds = 133650155.04406099,
+      .deviceFixedNanoseconds = 240029160.187007,
+      .hostNanosecondsPerPoint = 11448.442351895543,
+      .deviceNanosecondsPerPoint = 1186.5275421400943,
       .minimumDevicePointCount = 250000U,
       .maximumDevicePointCount = 16000000U,
       .calibrated = true}},

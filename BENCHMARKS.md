@@ -4918,3 +4918,51 @@ seven calibration rows with resident-executor provenance before that flag or
 public automatic admission changes. The retained report is 23,337 bytes at
 SHA-256
 `134a958aa9b2e0beee699c97fe6398a6bca240392a92579c6876b41e1c87d728`.
+
+## B0079 — Resident-provenance rank/optimal calibration ladder
+
+- Recorded: 2026-08-11.
+- Source state: clean B0078 qualification commit `c84e264a0`; pinned upstream
+  remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/protocol: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73 Release `-O3 -DNDEBUG`, warm tmpfs, frozen epoch 1704067200,
+  zero warmups, and one measured pinned-PDAL/resident pair per row. Candidate
+  and oracle binary SHA-256s remain
+  `f7f406a29c7bf3dc8d6a5a2a164a6d1c435aa352310c6d741846325ee1117dd8`
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Shape/proof: the B0078 exact template is unchanged. Rows at or above 250K
+  require `planner_resident_shared_index`, accepted preflight, and
+  neighborhood reuse. Every row matches pinned status, stdout, stderr, and
+  complete LAS bytes. The 50K row deliberately omits the executor/reuse
+  requirement and proves host selection below the calibrated floor.
+
+| Points | Pinned PDAL | `pdg resident` | Choice/executor | Speedup |
+| ---: | ---: | ---: | --- | ---: |
+| 50,000 | 0.587703366 s | 0.841822039 s | host / `pdal_standard_host` | 0.698133x |
+| 250,000 | 2.797981394 s | 0.574080308 s | device / shared index | **4.873850x** |
+| 1,000,000 | 11.319112954 s | 1.385002176 s | device / shared index | **8.172632x** |
+| 2,000,000 | 23.032930067 s | 2.533902484 s | device / shared index | **9.089904x** |
+| 4,000,000 | 46.158491776 s | 4.915883561 s | device / shared index | **9.389663x** |
+| 8,000,000 | 92.252853791 s | 9.980446794 s | device / shared index | **9.243359x** |
+| 16,000,000 | 183.004354445 s | 19.129845330 s | device / shared index | **9.566431x** |
+
+Ordinary least squares over the six selected 250K-through-16M rows yields the
+replacement resident model:
+
+- `host_fixed_ns = 133650155.04406099`
+- `host_ns_per_point = 11448.442351895543`
+- `device_fixed_ns = 240029160.187007`
+- `device_ns_per_point = 1186.5275421400943`
+- `minimum_device_points = 250000`
+- `maximum_device_points = 16000000`
+
+The seven forced B0077 cases are replaced, not accumulated, in the calibration
+manifest. All seven resident reports are hash-pinned; the source/JSON model
+matrix passes 126/126 decisions over 31 models and all 132/132 unique raw
+reports verify. After the fit is integrated, the physical process gate
+observes `selected_device_calibration_matches_executor=true`. These one-sample
+rows are calibration provenance; B0078 remains the repeated 1M performance
+claim. No automatic public selection follows.
+
+The retained aggregate is 6,069 bytes at SHA-256
+`43f4fcd0e95ad8e90eaf40082bf522b77a0d1046a760d1828dcc72c60ed55098`.

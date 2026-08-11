@@ -6408,3 +6408,31 @@ their historical text.
   explicit resident mode. Public automatic admission remains a separate gate.
 - Evidence: the B0078 report is 23,337 bytes at SHA-256
   `134a958aa9b2e0beee699c97fe6398a6bca240392a92579c6876b41e1c87d728`.
+
+## D0142 — Replace forced rank/optimal provenance with resident measurements
+
+- Date: 2026-08-11
+- Status: accepted resident calibration provenance; explicit selection remains
+  bounded and automatic public admission remains off.
+- Evidence: B0079 reruns the exact B0077 cardinalities through `pdg resident`.
+  The 50K row is byte-exact and host-selected at 0.698133x. Every
+  250K-through-16M row requires `planner_resident_shared_index`, accepted
+  preflight, and neighborhood reuse; all remain byte-exact and win by
+  4.873850x through 9.566431x.
+- Fit: the selected resident rows yield
+  `host_fixed_ns=133650155.04406099`,
+  `host_ns_per_point=11448.442351895543`,
+  `device_fixed_ns=240029160.187007`, and
+  `device_ns_per_point=1186.5275421400943`, bounded to 250K--16M.
+- Decision: replace the seven forced-hybrid calibration cases with the seven
+  resident reports and update both coefficient representations bit-for-bit.
+  The selected executor now has full-envelope provenance, so
+  `rank-optimal-compose` joins `ResidentCalibratedModels` and the physical gate
+  must report `selected_device_calibration_matches_executor=true`. Preserve
+  the exact shape matcher and every mixed-model negative.
+- Next: B0080 cheaply evaluates automatic public `pdg pipeline` admission for
+  only this shape. It must preserve early fallback/no-side-effect behavior and
+  complete-process value. Direct LAS output and broader options remain
+  separate hypotheses.
+- Evidence: the B0079 aggregate is 6,069 bytes at SHA-256
+  `43f4fcd0e95ad8e90eaf40082bf522b77a0d1046a760d1828dcc72c60ed55098`.

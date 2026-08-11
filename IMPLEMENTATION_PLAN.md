@@ -483,13 +483,23 @@ reuse, exact diagnostics, and exact LAS. Five alternating 1M samples measure
 or **8.285332x**. This qualifies the exact explicit composition only; its
 executor-provenance flag remains truthfully false.
 
-The single next smallest task is B0079. Rerun the seven B0077 cardinalities
-through ordinary `pdg resident`: 50K must be an exact host-selected control,
-while every 250K-through-16M row must require the shared-index executor and
-neighborhood reuse. Replace, rather than accumulate, the forced cases; refit
-only the six selected rows, audit both representations and all raw pins, and
-then require the physical executor-match diagnostic to become true. Public
-automatic admission, HAG count five, and new stage ports remain deferred.
+B0079 replaces the forced cases with a clean explicit-resident ladder. The 50K
+control is exact and host-selected; every 250K-through-16M row requires the
+shared-index executor/reuse, remains exact, and wins by 4.873850x through
+9.566431x. The resident-only fit is
+`host = 133.650155 ms + 11,448.442352 ns/point` versus
+`device = 240.029160 ms + 1,186.527542 ns/point`. Both representations and all
+seven raw pins now use resident provenance, and the physical executor-match
+diagnostic is truthfully true.
+
+The single next smallest task is B0080. Admit only the exact B0078 public JSON
+shape after independently compiled runtime placement resolves to the selected
+`rank-optimal-compose` region. Require uncompressed `.las` input, default LAS
+output, exact options/assignment program, calibrated SM-89 profile,
+250K--16M cardinality, accepted preflight, and no source/output side effects
+before commitment. Add fail-closed required and genuinely option-free process
+gates plus one-warmup/five-pair 1M qualification. Direct LAS output, broader
+shapes, HAG count five, and new stage ports remain deferred.
 
 ## Execution status — 2026-08-09
 
@@ -1195,8 +1205,8 @@ completing the spec §7.5 flagship family; D0080 added
 ordered assignment-expression finale retained on the host; D0082 added exact
 adjacent-predecessor `filters.label_duplicates` as a non-index resident
 producer whose standalone CUDA gate is negative. Ten neighborhood stages still
-  execute resident with measured, resident-provenance models (audit 119/119 over
-   30 models), and label_duplicates can retain its output for downstream bridges
+  execute resident with measured, resident-provenance models (audit 126/126 over
+   31 models), and label_duplicates can retain its output for downstream bridges
    without claiming a measured selector. D0099 supersedes the former
    catalog-order queue: no additional grid/morphology or HAG stage starts until
    the active performance-first work order above chooses it from a complete

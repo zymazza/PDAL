@@ -24,7 +24,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
   under memcheck, initcheck, racecheck, and synccheck. At that checkpoint the
   frozen placement audit was 112/112 at winner accuracy 1.000 over 29 stage
-  models. B0074 advances the current audit to 119/119 over 30 models by adding
+  models. B0079 advances the current audit to 126/126 over 31 models by adding
   the separately measured eigen-family composition.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
@@ -680,11 +680,18 @@ proves preflight, one region/index, reuse, and exact output. Five alternating
 resident, or 8.285332x. The executor-provenance diagnostic remains false
 because B0077 was forced hybrid.
 
-B0079 is the single next task. Run the seven cardinalities through explicit
-resident mode, keep 50K as the exact host control, require shared-index
-execution/reuse for 250K--16M, replace the forced calibration rows, refit and
-audit, then promote only the executor-provenance diagnostic. Public admission,
-HAG count five, and new stage ports stay deferred.
+B0079 is complete. The exact 50K control selects host; every
+250K-through-16M row requires the shared-index executor/reuse and wins by
+4.873850x through 9.566431x. The replacement resident fit is
+`host=133.650155 ms + 11,448.442352 ns/point` versus
+`device=240.029160 ms + 1,186.527542 ns/point`. All seven raw pins now name
+resident reports, and the executor-calibration flag is truthfully true.
+
+B0080 is the single next task. Admit only this exact public pipeline after the
+independent compiled-placement check, add required and genuinely option-free
+physical gates plus no-side-effect negatives, and run the repeated 1M public
+qualification. Direct output, broader shapes, HAG count five, and new stage
+ports stay deferred.
 
 ## Rules that bite
 
