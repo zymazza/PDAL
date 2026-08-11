@@ -1884,13 +1884,26 @@ The matching unprofiled stats record publication, hydration, row
 materialization, and the residual wrapper ceiling separately. Each remains
 below 5%, so B0125 stops as sufficiently optimized and adds no selector.
 
-B0126 next measures the exact 1M same-radius composition
+B0126 accepts only the exact 1M same-radius composition
 `outlier(radius=1.01,min_k=2,class=7) -> radialdensity(radius=1.01) ->
-assign(UserData=1 where RadialDensity>=0.2)`. The hypothesis is shared-index
-and resident-lifetime reuse, not another radius kernel. Capture pinned PDAL,
-the existing exact routes, output/diagnostic equality, physical index counts,
-transfers, and a fresh profile before prototyping any dual-column direct
-publisher. Retain work only for a reusable 5--10% complete-process gain.
+assign(UserData=1 where RadialDensity>=0.2)` through an explicit strict gate.
+The physical proof must compare full LAS bytes, stdout, stderr, and status to
+the pinned oracle; positively mutate both Classification and UserData; observe
+one whole-view region and one planner-owned 3D index; retain RadialDensity on
+device; declare the four-byte radius-count result separately from the ten-byte
+logical terminal boundary; observe only count plus final UserData D2H; and
+reject shape/source drift before output or publisher temporary creation.
+Current B0126 passes that process, host ASan/UBSan, and all four Compute
+Sanitizer tools. Five paired rows and an output-bound profile qualify only the
+named explicit 1M hybrid/direct routes; automatic selection remains off.
+
+B0127 may measure 50K/250K/1M/4M current-binary hybrid/direct rows for this
+same exact graph. Do not fit or select from the 1M B0126 point alone. A model
+requires exact alternating rows, current clean binaries, stable break-even,
+the strict format/options/cardinality facts, default-command unsupported-case
+delegation, no-side-effect refusal, atomic output, and a profile-backed
+complete-process benefit. If the ladder does not support those conditions,
+record the result and retain explicit-only execution.
 
 ## NVIDIA architecture qualification
 

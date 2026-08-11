@@ -1360,13 +1360,26 @@ matching boundaries, zero fallback, and atomic output. The fresh profile totals
 materialization, and the residual wrapper ceiling are each below 5%. The
 endpoint is sufficiently optimized and remains explicit/unselected.
 
-The single next task is B0126: first measure and profile the exact 1M
-same-radius `outlier(radius=1.01,min_k=2,class=7) ->
-radialdensity(radius=1.01) -> assign(UserData=1 where RadialDensity>=0.2)`
-composition. The hypothesis is one shared planner-owned radius index and one
-resident source/publication lifetime across two already-native consumers.
-Prototype a dual-column direct endpoint only if the measured complete process
-shows reusable 5--10% value. Do not begin a new stage port or selector.
+B0126 current-clean qualifies the exact 1M same-radius
+`outlier(radius=1.01,min_k=2,class=7) -> radialdensity(radius=1.01) ->
+assign(UserData=1 where RadialDensity>=0.2)` graph at 9.156744x pinned PDAL in
+forced hybrid and 15.896697x through the strict explicit direct endpoint.
+Direct median is 0.372796165 seconds, 43.083688% below the 0.654990023-second
+hybrid median. It uses one resident region and one planner-owned 3D index;
+RadialDensity stays on device for assignment, the exact outlier finale stays
+host-owned, and Classification/UserData are published without a PointView
+writer round trip. The fresh profile totals 5.661312 milliseconds/1.518608%
+of wall. Required publication has only a 5.540217% full-elimination ceiling,
+and every reusable constituent is below 5%, so the endpoint is sufficiently
+optimized and remains explicit/unselected.
+
+The single next task is B0127: measure the same exact composition at 50K,
+250K, 1M, and 4M under alternating current-binary hybrid/direct gates. This
+is a calibration ladder for an already-positive shared-index route. Fit a
+conservative automatic-placement model only if the ladder establishes a stable
+break-even and the option-free decline/error/atomic-output contract can be
+proved; otherwise record the negative result and keep the route explicit.
+Do not begin a new stage port or another radius kernel.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

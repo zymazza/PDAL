@@ -8214,3 +8214,62 @@ their historical text.
   `11087fce05a381c76e6ced9e29d843612b8fb807cd29735a25deb7f33068282c`;
   manifest 16,354 bytes at SHA-256
   `630337e2d18a5bcfd08fef8494af7fdc4449627047ed0ba456b3dafcb16fc96b`.
+
+## D0187 — Qualify one-index same-radius composition and stop endpoint tuning
+
+- Date: 2026-08-11
+- Status: accepted exact explicit radius-outlier/radial-density mapped-source,
+  one-index, direct-publication composition and named performance
+  qualification; rejected automatic selection and further bounded endpoint
+  tuning.
+- Measure first: the clean preimplementation route at `b01e35209` is exact at
+  5.968314287 seconds pinned PDAL and 0.660095887 seconds forced hybrid. Its
+  40-launch profile shows two complete index-build chains and only 6.026080
+  milliseconds of total GPU work, so the selected direction is shared
+  source/index/publication lifetime rather than a kernel rewrite.
+- Decision and proof: commit `34aeb65d1` admits only the exact five-stage
+  `radius outlier(1.01,2,7) -> radialdensity(1.01) -> UserData assign` graph
+  through an explicit require gate. It uses one whole-view region and one
+  planner-owned 3D radius index, mapped record summary, no host XYZ mirror,
+  exact host-order outlier comparison/finale, device-resident RadialDensity,
+  direct Classification/UserData overlays, matching logical boundary
+  accounting with separately observed physical transfers, atomic LAS
+  publication, and zero fallback. Automatic admission remains excluded.
+- Performance: five current-clean pairs measure 5.997575882 seconds pinned
+  PDAL and 0.654990023 seconds hybrid, or 9.156744x. Five direct pairs measure
+  5.926227766 seconds pinned PDAL and 0.372796165 seconds candidate, or
+  15.896697x. Direct wall is 43.083688% below hybrid. Every route produces
+  36,000,375 bytes at SHA-256
+  `9b267e086afb28a09f9f7fabf869d16349ad4e314c4a7a96180f0e7788417878`.
+- Stop: the current direct profile has 20 launches totaling 5.661312
+  milliseconds/1.518608% of median. Its two required radius queries account
+  for 5.304512 milliseconds/1.422899%; all other kernels are 0.095709%.
+  Required canonical publication has only a 5.540217% full-elimination ceiling,
+  combined host-boundary subphases are 5.197451%, and every reusable
+  constituent is below 5%. The device/profile/initial-placement interval
+  includes required first CUDA context and memory-budget setup. No clear
+  bounded optimization can credibly deliver another 5--10%; the endpoint is
+  sufficiently optimized.
+- Validation: physical exact process, strict rejection/atomic cleanup, 92
+  planner/rewrite tests, resident/runner gates, host ASan/UBSan, and all four
+  Compute Sanitizer tools pass. Placement declares the intermediate four-byte
+  radius result once, separately from the ten-byte logical terminal boundary;
+  execution observes 4 MB count plus 1 MB final UserData D2H and no
+  RadialDensity download.
+- Coverage: functionally supported yes; GPU-native for the bounded queries and
+  assignment inside one shared-index region, while the outlier finale and LAS
+  publication remain host; performance-qualified only for the named explicit
+  1M hybrid/direct routes; automatically selected no because no cardinality
+  ladder or placement model exists.
+- Next: B0127 measures exact current-binary 50K/250K/1M/4M hybrid/direct rows
+  for this already-positive composition. A stable break-even ladder may
+  authorize a conservative automatic model; no new stage port or kernel change
+  precedes that evidence.
+- Evidence: hybrid report 16,953 bytes at SHA-256
+  `cee349c5a36c5bd25cb239cf1e4e16a641490091f667d02ae3c2e5898fdc4735`;
+  direct report 33,101 bytes at SHA-256
+  `9cad1dcc94b91880eaf88a15ae69d307d312a19f2a12c67e6ce072f01263071c`;
+  direct NCU report 1,529,604 bytes at SHA-256
+  `373c619cb2edbda601bcc7d9dedba639d2eba45e2c30cbd739de9285bcc97f3c`;
+  manifest 16,624 bytes at SHA-256
+  `7a5f2789e8dcb8bfc9141c57ce0b5edd64eef679cdaf8d2e7ad7d12a2a5dccdb`.

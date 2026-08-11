@@ -7758,3 +7758,84 @@ explicit 1M forced-hybrid and direct routes; automatically selected no. B0126
 next measures the exact same-radius `outlier -> radialdensity -> assign`
 composition to test one-index/one-lifetime reuse before any dual-column direct
 publisher. No new stage port or selector is authorized.
+
+## B0126 — Qualify the direct same-radius composition
+
+The exact 1M graph is `readers.las -> outlier(method=radius,radius=1.01,
+min_k=2,class=7) -> radialdensity(radius=1.01) -> assign(UserData = 1 WHERE
+RadialDensity >= 0.2) -> writers.las`. The LAS 1.4 format-7 input is
+36,000,375 bytes at SHA-256
+`e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+the 472-byte template is SHA-256
+`58e3635d3a12ca54d1216960dd14cb0d05b6c1c86b11ea286f4f35fb051255cb`.
+The reference machine is the Ryzen 9 7900/RTX 4090 SM89 workstation, driver
+610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG`, warm ext4 cache, powersave
+governor, and frozen UTC epoch 1704067200.
+
+The one-pair preimplementation gate was exact at 5.968314287 seconds pinned
+PDAL and 0.660095887 seconds forced hybrid. Its fresh 40-launch profile records
+two complete index-build chains and two radius queries; all kernels total only
+6.026080 milliseconds. This named the opportunity as one mapped-source and
+publication lifetime, not a new radius kernel. Clean implementation commit
+`34aeb65d1` retains one strict explicit region and no automatic selector.
+One warmup per route precedes five alternating timed pairs:
+
+| Route | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL, current-hybrid gate | 5.997575882, 6.022519087, 6.052344934, 5.939387039, 5.976164216 | 5.997575882 | 5.946742474 | 6.046379765 |
+| Required current forced hybrid | 0.655260312, 0.654733194, 0.663820136, 0.654990023, 0.651077953 | 0.654990023 | 0.651809001 | 0.662108171 |
+| Pinned PDAL, current-direct gate | 5.926198886, 5.917021471, 6.012986761, 6.070687095, 5.926227766 | 5.926227766 | 5.918856954 | 6.059147028 |
+| Required direct resident | 0.411138452, 0.346853835, 0.440252971, 0.350994843, 0.372796165 | 0.372796165 | 0.347682037 | 0.434430067 |
+
+The current hybrid route is 9.156744x pinned PDAL. The direct route is
+15.896697x pinned PDAL and 1.756966x/43.083688% below the current hybrid
+median. Every timed and profiled route produces the exact 36,000,375-byte LAS
+at SHA-256
+`9b267e086afb28a09f9f7fabf869d16349ad4e314c4a7a96180f0e7788417878`
+with empty stdout/stderr and status zero. The direct proof observes
+`planner_resident_shared_index_direct_las`, one whole-view region containing
+stage ids 1/2/3, exactly one planned/observed 3D index, mapped record-summary
+source, no full host XYZ mirror, matching boundary accounting, a declared
+4,000,000-byte intermediate radius-count result, a logical 10,000,000-byte
+terminal boundary, two actual D2H events totaling 5,000,000 bytes, and zero
+fallback boundary.
+
+The fresh current-direct Nsight Compute 2026.2.1 `basic` capture reproduces
+the exact output. Its 20 launches total 5.661312 milliseconds/1.518608% of
+direct median. The two required `radiusCountsKernel` launches total 5.304512
+milliseconds/1.422899%; `assignKernel` is 0.025344 milliseconds, and all
+non-radius device work is only 0.095709% of median. The shared planner-owned
+index is built once; query results are not reused across the two consumers.
+The 1,529,604-byte report is SHA-256
+`373c619cb2edbda601bcc7d9dedba639d2eba45e2c30cbd739de9285bcc97f3c`.
+
+Unprofiled stats record canonical LAS publication at 20.653717 milliseconds/
+5.540217% of median, host boundary subphases together at 19.375899
+milliseconds/5.197451%, the adjacent point-program bridge at 3.193283%,
+row-table materialization at 2.580213%, coordinate hydration at 2.462282%,
+and the residual wrapper bucket at 4.902667%. Canonical publication is
+required and only barely reaches the lower gate even under impossible full
+elimination; each reusable constituent remains below 5%. The 173.385971-
+millisecond device/profile plus initial-placement interval includes required
+first CUDA driver/context and memory-budget setup. No clear bounded
+optimization can credibly deliver another 5--10%, so this endpoint is
+sufficiently optimized for now.
+
+The 16,953-byte hybrid report is SHA-256
+`cee349c5a36c5bd25cb239cf1e4e16a641490091f667d02ae3c2e5898fdc4735`;
+the 33,101-byte direct report is SHA-256
+`9cad1dcc94b91880eaf88a15ae69d307d312a19f2a12c67e6ce072f01263071c`.
+The focused physical process, 92 planner/rewrite tests, resident process and
+runner gates pass. Host ASan/UBSan and Compute Sanitizer memcheck, initcheck,
+racecheck, and synccheck are clean. The complete 16,624-byte manifest is
+SHA-256
+`7a5f2789e8dcb8bfc9141c57ce0b5edd64eef679cdaf8d2e7ad7d12a2a5dccdb`.
+
+Four-category record: functionally supported yes; GPU-native for the bounded
+radius queries and assignment inside one planner-owned 3D-index region, with
+the radius-outlier comparison/finale and canonical LAS publication on the
+exact host path; performance-qualified only for the named explicit 1M
+forced-hybrid and direct-resident routes; automatically selected no. B0127
+next measures current-binary 50K/250K/1M/4M hybrid/direct rows for this
+already-positive composition. Only a stable break-even ladder may authorize
+a conservative selector; no new stage port or kernel work precedes it.

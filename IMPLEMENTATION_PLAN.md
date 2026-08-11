@@ -1040,14 +1040,31 @@ ceiling after the radius query is 4.383453%. No bounded reusable 5--10% surface
 remains, so stop this explicit, uncalibrated endpoint as sufficiently
 optimized.
 
-The single next smallest high-value task is B0126: measure and profile the
-exact 1M same-radius composition `outlier(radius=1.01,min_k=2,class=7) ->
-radialdensity(radius=1.01) -> assign(UserData=1 where RadialDensity>=0.2)`
-before any product edit. This is an explicit hypothesis that two already-native
-radius consumers can share one planner-owned 3D radius index and one resident
-source/publication lifetime. Prototype a dual-column direct endpoint only if
-the complete-process profile exposes reusable 5--10% value; do not fit a
-selector or begin a new stage port.
+B0126 current-clean qualifies the exact 1M same-radius composition
+`outlier(radius=1.01,min_k=2,class=7) -> radialdensity(radius=1.01) ->
+assign(UserData=1 where RadialDensity>=0.2)` at 9.156744x pinned PDAL in forced
+hybrid and 15.896697x through one strict mapped-source/direct-publication
+region. Direct median is 0.372796165 seconds, 43.083688% below the clean
+0.654990023-second hybrid median. The explicit route proves one planner-owned
+3D radius index, device-resident RadialDensity, exact host-order outlier
+comparison/finale, direct Classification/UserData publication, a separately
+declared four-byte count result, matching boundaries, and zero fallback.
+
+The fresh current-direct profile totals 5.661312 milliseconds/1.518608% of
+wall; the two required radius queries account for 1.422899%, and every other
+kernel totals 0.095709%. Canonical LAS publication is a required 5.540217%
+full-elimination ceiling, combined host-boundary subphases are 5.197451%, and
+each reusable constituent remains below 5%. No clear bounded optimization can
+credibly deliver another 5--10%, so stop this explicit endpoint as sufficiently
+optimized.
+
+The single next smallest high-value task is B0127: measure exact current-binary
+50K/250K/1M/4M hybrid and direct rows for the already-positive B0126
+composition. This is the priority-order calibration step for an existing
+resident shared-index route, not a new stage port. Proceed to a conservative
+automatic-placement model only if the ladder proves a stable break-even and
+the option-free fallback/side-effect contract; otherwise retain explicit-only
+execution with the negative result recorded.
 
 ## Execution status — 2026-08-09
 
