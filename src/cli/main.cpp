@@ -1297,7 +1297,8 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
              (!allowSingleStageCanonicalFilter ||
               (stages[1U].descriptor.type != "filters.radiusassign" &&
                stages[1U].descriptor.type !=
-                   "filters.neighborclassifier"))) ||
+                   "filters.neighborclassifier" &&
+               stages[1U].descriptor.type != "filters.outlier"))) ||
             !pdg::las::supportsDefaultTranslation(input))
             return std::nullopt;
         return DirectResidentLasOutputPlan{};

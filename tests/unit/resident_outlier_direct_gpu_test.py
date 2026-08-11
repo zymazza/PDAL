@@ -35,6 +35,27 @@ def write_pipeline(path, source, destination, mean_k=8):
     return path
 
 
+def write_standalone_pipeline(path, source, destination, mean_k=8,
+                              multiplier=2.0, classification=7,
+                              extra_options=None):
+    outlier = {"type": "filters.outlier", "method": "statistical",
+               "mean_k": mean_k, "multiplier": multiplier,
+               "class": classification}
+    if extra_options:
+        outlier.update(extra_options)
+    path.write_text(json.dumps({"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        outlier,
+        {"type": "writers.las", "filename": str(destination)},
+    ]}), encoding="utf-8")
+    return path
+
+
+def assert_no_direct_output_temp(output):
+    assert not list(output.parent.glob(
+        output.name + ".pdg-resident-output-*")), output
+
+
 def exact_environment():
     environment = os.environ.copy()
     environment["PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT"] = "1"
@@ -238,6 +259,97 @@ def run_exact_case(root, name, pdg, oracle, source,
     return report
 
 
+def run_standalone_exact_case(root, name, pdg, oracle, source):
+    candidate_output = root / f"{name}-standalone-candidate.las"
+    oracle_output = root / f"{name}-standalone-oracle.las"
+    candidate_stats = root / f"{name}-standalone-candidate-stats.json"
+    candidate_pipeline = write_standalone_pipeline(
+        root / f"{name}-standalone-candidate.json", source,
+        candidate_output)
+    oracle_pipeline = write_standalone_pipeline(
+        root / f"{name}-standalone-oracle.json", source, oracle_output)
+    candidate = run([
+        str(pdg), "resident", str(candidate_pipeline), "--stats",
+        str(candidate_stats),
+    ], exact_environment())
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == reference.returncode == 0, (
+        name, candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout, (
+        name, candidate.stdout, reference.stdout)
+    assert candidate.stderr == reference.stderr, (
+        name, candidate.stderr, reference.stderr)
+    assert candidate_output.read_bytes() == oracle_output.read_bytes(), name
+    assert las_classifications(candidate_output) != las_classifications(
+        source), f"{name} must positively exercise Classification output"
+
+    report = json.loads(candidate_stats.read_text(encoding="utf-8"))
+    execution = report["execution"]
+    assert execution["executor"] == (
+        "planner_resident_shared_index_direct_las"), execution
+    assert execution["schedule"]["pipeline_class"] == (
+        "whole_view_neighborhood"), execution
+    assert execution["direct_las_output"] is True, execution
+    assert execution["direct_las_resident_source"] is True, execution
+    assert execution["direct_las_record_summary"] is True, execution
+    assert execution["direct_las_host_xyz_mirror"] is False, execution
+    assert execution["boundary_accounting_matches_prediction"] is True, (
+        execution)
+    assert execution["selected_regions"] == [0], execution
+    assert execution["selected_stage_ids"] == [1], execution
+    assert execution["index_builds"] == {
+        "matches_prediction": True,
+        "observed": 1,
+        "predicted": 1,
+    }, execution["index_builds"]
+    assert execution["totals"]["fallback_boundary"]["count"] == 0, (
+        execution)
+    _, _, _, point_count = las_layout(source.read_bytes(), source)
+    assert execution["totals"]["boundary_spill"] == {
+        "bytes": point_count,
+        "count": 1,
+        "packing_bytes": 0,
+    }, execution
+    return report
+
+
+def run_standalone_incomplete_repair_case(root, pdg, oracle, source):
+    candidate_output = root / "standalone-incomplete-candidate.las"
+    oracle_output = root / "standalone-incomplete-oracle.las"
+    candidate_stats = root / "standalone-incomplete-candidate-stats.json"
+    candidate_pipeline = write_standalone_pipeline(
+        root / "standalone-incomplete-candidate.json", source,
+        candidate_output)
+    oracle_pipeline = write_standalone_pipeline(
+        root / "standalone-incomplete-oracle.json", source, oracle_output)
+    environment = exact_environment()
+    environment["PDG_FORCE_UNIFORM_GRID"] = "1"
+    environment["PDG_KNN_DEVICE_SHELL_BUDGET"] = "1"
+    environment["PDG_DISABLE_OUTLIER_DEVICE_REPAIR"] = "1"
+    candidate = run([
+        str(pdg), "resident", str(candidate_pipeline), "--stats",
+        str(candidate_stats),
+    ], environment)
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == reference.returncode == 0, (
+        candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout
+    assert candidate.stderr == reference.stderr
+    assert candidate_output.read_bytes() == oracle_output.read_bytes()
+    execution = json.loads(
+        candidate_stats.read_text(encoding="utf-8"))["execution"]
+    repair = execution["exact_host_repair"]["statistical_outlier"]
+    assert repair["incomplete_rows"] > 0, repair
+    assert repair["repaired_rows"] == repair["incomplete_rows"], repair
+    assert repair["seconds"] > 0.0, repair
+
+
 def main():
     if len(sys.argv) != 4:
         raise SystemExit(
@@ -269,6 +381,9 @@ def main():
         exact_sources = classification_sources(root, oracle, source)
         for name, exact_source in exact_sources:
             run_exact_case(root, name, pdg, oracle, exact_source)
+            run_standalone_exact_case(root, name, pdg, oracle, exact_source)
+        run_standalone_incomplete_repair_case(
+            root, pdg, oracle, exact_sources[0][1])
 
         below_source = faux_source(root, oracle, 25_000)
         below_output = root / "automatic-below.las"
@@ -310,6 +425,19 @@ def main():
             disabled.stderr), disabled.stderr
         assert not disabled_output.exists()
 
+        standalone_disabled_output = root / "standalone-disabled.las"
+        standalone_disabled_pipeline = write_standalone_pipeline(
+            root / "standalone-disabled.json", exact_sources[0][1],
+            standalone_disabled_output)
+        standalone_disabled = run([
+            str(pdg), "resident", str(standalone_disabled_pipeline),
+        ], disabled_environment)
+        assert standalone_disabled.returncode != 0, standalone_disabled
+        assert "required direct LAS resident source path was not used" in (
+            standalone_disabled.stderr), standalone_disabled.stderr
+        assert not standalone_disabled_output.exists()
+        assert_no_direct_output_temp(standalone_disabled_output)
+
         outside_output = root / "outside.las"
         outside_pipeline = write_pipeline(
             root / "outside.json", exact_sources[0][1], outside_output,
@@ -319,6 +447,33 @@ def main():
         ], exact_environment())
         assert outside.returncode != 0, outside
         assert not outside_output.exists()
+
+        standalone_outside_output = root / "standalone-outside.las"
+        standalone_outside_pipeline = write_standalone_pipeline(
+            root / "standalone-outside.json", exact_sources[0][1],
+            standalone_outside_output, mean_k=9)
+        standalone_outside = run([
+            str(pdg), "resident", str(standalone_outside_pipeline),
+        ], exact_environment())
+        assert standalone_outside.returncode != 0, standalone_outside
+        assert not standalone_outside_output.exists()
+        assert_no_direct_output_temp(standalone_outside_output)
+
+        for option_name, option_values in (
+                ("multiplier", {"multiplier": 2.5}),
+                ("class", {"classification": 8}),
+                ("extra-option", {
+                    "extra_options": {"where": "Classification >= 0"}})):
+            rejected_output = root / f"standalone-{option_name}.las"
+            rejected_pipeline = write_standalone_pipeline(
+                root / f"standalone-{option_name}.json",
+                exact_sources[0][1], rejected_output, **option_values)
+            rejected = run([
+                str(pdg), "resident", str(rejected_pipeline),
+            ], exact_environment())
+            assert rejected.returncode != 0, (option_name, rejected)
+            assert not rejected_output.exists(), option_name
+            assert_no_direct_output_temp(rejected_output)
     return 0
 
 

@@ -669,6 +669,58 @@ bool experimentalResidentOutlierNnDistanceEnvelope(
     }
 }
 
+bool experimentalResidentStandaloneOutlierEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 3U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& outlier = position->at(1U);
+        const Json& writer = position->at(2U);
+        if (!(reader.is_object() && reader.size() == 2U &&
+            reader.value("type", "") == "readers.las" &&
+            reader.contains("filename") &&
+            reader.at("filename").is_string() && outlier.is_object() &&
+            outlier.size() == 5U &&
+            outlier.value("type", "") == "filters.outlier" &&
+            outlier.value("method", "") == "statistical" &&
+            outlier.contains("mean_k") &&
+            outlier.at("mean_k").is_number_integer() &&
+            outlier.at("mean_k").get<std::int64_t>() == 8 &&
+            outlier.contains("multiplier") &&
+            outlier.at("multiplier").is_number() &&
+            outlier.at("multiplier").get<double>() == 2.0 &&
+            outlier.contains("class") &&
+            outlier.at("class").is_number_integer() &&
+            outlier.at("class").get<std::int64_t>() == 7 &&
+            writer.is_object() && writer.size() == 2U &&
+            writer.value("type", "") == "writers.las" &&
+            writer.contains("filename") &&
+            writer.at("filename").is_string()))
+            return false;
+        std::string extension = std::filesystem::path(
+            writer.at("filename").get_ref<const std::string&>())
+                                    .extension()
+                                    .string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char value)
+                       { return static_cast<char>(std::tolower(value)); });
+        return extension == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool experimentalResidentNeighborClassifierEnvelope(
     std::string_view pipelineJson) noexcept
 {
@@ -2280,6 +2332,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         automaticResidentRankOptimalEnvelope(*pipelineText);
     const bool outlierNnDistanceEnvelope =
         experimentalResidentOutlierNnDistanceEnvelope(*pipelineText);
+    const bool standaloneOutlierEnvelope =
+        experimentalResidentStandaloneOutlierEnvelope(*pipelineText);
     const bool neighborClassifierEnvelope =
         experimentalResidentNeighborClassifierEnvelope(*pipelineText);
     const bool radialDensityAssignEnvelope =
@@ -2354,11 +2408,21 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         nullptr;
     const bool directNeighborClassifierOutput =
         neighborClassifierEnvelope && experimentalDirectClassificationOutput;
+    const bool directStandaloneOutlierOutput =
+        !automaticAdmission && standaloneOutlierEnvelope &&
+        experimentalDirectClassificationOutput;
     const bool directClassificationOutput =
         (outlierNnDistanceEnvelope &&
          (automaticOutlierNnDistance ||
           experimentalDirectClassificationOutput)) ||
-        directNeighborClassifierOutput;
+        directNeighborClassifierOutput || directStandaloneOutlierOutput;
+    const bool requiredDirectStandaloneOutlierExecutor =
+        directStandaloneOutlierOutput &&
+        std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr &&
+        std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr &&
+        std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") != nullptr &&
+        std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr &&
+        std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") == nullptr;
     const bool requiredDirectOutlierNnDistanceExecutor =
         !automaticAdmission && outlierNnDistanceEnvelope &&
         directClassificationOutput &&
@@ -2654,7 +2718,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             plan.summary().residentRegions == 1U)
         {
             if (experimentalDirectRadialDensityAssign ||
-                experimentalDirectExtraDoubleOutput)
+                experimentalDirectExtraDoubleOutput ||
+                requiredDirectStandaloneOutlierExecutor)
             {
                 runtimeFacts->boundaryExecutionFacts =
                     directResidentLasBoundaryFacts(
@@ -2816,7 +2881,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 !rewrite.selectedRegions.empty() &&
                 supportsDirectResidentLasOutput(
                     plan,
-                    directRadiusAssign || directNeighborClassifierOutput))
+                    directRadiusAssign || directNeighborClassifierOutput ||
+                        directStandaloneOutlierOutput))
             {
                 directExtraDoubleOutput =
                     supportsDirectResidentExtraDoubleOutput(plan);
@@ -3251,7 +3317,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                                 : std::nullopt;
                     publishDirectResidentLasOutput(
                         plan, **outputViews.begin(),
-                        directRadiusAssign || directNeighborClassifierOutput);
+                        directRadiusAssign || directNeighborClassifierOutput ||
+                            directStandaloneOutlierOutput);
                     if (publicationStarted)
                         commandPhases->canonicalLasPublication =
                             elapsedSeconds(*publicationStarted);
