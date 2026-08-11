@@ -531,13 +531,23 @@ This is directional prototype evidence only: boundary accounting and executor-
 calibration provenance truthfully remain false, so there is no performance-
 qualification or automatic-selection change.
 
-The single next smallest task is B0083: measure a clean 50K/250K/1M/2M/4M/
-8M/16M pinned-PDAL versus explicit-direct ladder for only the B0082 shape.
-Require the direct executor, source/summary/no-host-XYZ/output proofs, shared
-index, and exact bytes on every selected row; keep 50K as a below-floor host
-control. Fit a separately named direct-executor residual only if all selected
-rows win. Do not borrow B0019's ordinary-resident coefficients, change public
-admission, or start a new stage port from the prototype result.
+B0083 completes the clean direct-executor ladder. The 50K below-floor control
+is exact and host-selected at 0.358367x. Every 250K-through-16M row requires
+`planner_resident_shared_index_direct_las`, source/summary/no-host-XYZ proofs,
+accepted preflight, and exact bytes; all win from 1.523498x through 22.408647x.
+The separately named bounded absolute-wall fit is
+`host = 0 + 1,985.118056 ns/point` versus
+`device = 305.407938 ms + 68.335971 ns/point`. These are one-sample calibration
+rows, not repeated performance qualification, and no runtime model changes in
+B0083.
+
+The single next smallest task is B0084: integrate `radiusassign-direct` as a
+separate exact-shape/direct-executor calibration in both coefficient
+representations. Add positive/negative runtime-placement tests, replace neither
+the ordinary `radiusassign` model nor its raw rows, and make the explicit
+physical gate report truthful executor calibration and boundary provenance.
+Do not enable option-free automatic admission or publish a speedup until a
+later repeated complete-process gate passes.
 
 ## Execution status — 2026-08-09
 

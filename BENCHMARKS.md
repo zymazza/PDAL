@@ -5145,3 +5145,47 @@ The retained aggregate is 4,921 bytes at SHA-256
 `91c49cb1a9313acbd455db2f5fa9092968446553ca1880715659f49ac6191814`;
 the raw direct stats trace is 10,446 bytes at SHA-256
 `c646b5d044afcd4ee16b7d4db1a28f694d2aad7d01445e994d6199e2d411d333`.
+
+## B0083 — Clean direct-executor radiusassign calibration ladder
+
+- Recorded: 2026-08-11.
+- Source state: clean B0082 commit `50f4ec9d7`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/protocol: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73 Release `-O3 -DNDEBUG`, warm tmpfs, frozen epoch 1704067200,
+  zero warmups, and one alternating pinned-PDAL/explicit-resident pair per
+  row. The exact B0082 pipeline shape is unchanged.
+- Proof: the 50K control carries no direct requirement and must select host.
+  Every 250K-through-16M candidate requires
+  `planner_resident_shared_index_direct_las`, direct output/source, mapped-
+  record summary, no host XYZ mirror, accepted preflight, one index build,
+  and exact status/stdout/stderr/artifact bytes.
+
+| Points | Pinned PDAL | Explicit direct | Choice/executor | Speedup |
+| ---: | ---: | ---: | --- | ---: |
+| 50,000 | 0.154305791 s | 0.430580179 s | host / `pdal_standard_host` | 0.358367x |
+| 250,000 | 0.504814312 s | 0.331352186 s | device / direct shared index | **1.523498x** |
+| 1,000,000 | 1.951242721 s | 0.388072548 s | device / direct shared index | **5.028036x** |
+| 2,000,000 | 4.000031577 s | 0.462615141 s | device / direct shared index | **8.646564x** |
+| 4,000,000 | 7.924508606 s | 0.544995722 s | device / direct shared index | **14.540497x** |
+| 8,000,000 | 15.782843931 s | 0.822483327 s | device / direct shared index | **19.189257x** |
+| 16,000,000 | 31.785048257 s | 1.418427803 s | device / direct shared index | **22.408647x** |
+
+All seven rows are byte- and diagnostic-exact. Clamped ordinary least squares
+over the six selected rows yields the separate proposed absolute-wall model:
+
+- `host_fixed_ns = 0.0`
+- `host_ns_per_point = 1985.1180564323188`
+- `device_fixed_ns = 305407938.01419646`
+- `device_ns_per_point = 68.33597116527429`
+- `minimum_device_points = 250000`
+- `maximum_device_points = 16000000`
+
+This is calibration evidence, not repeated performance qualification. B0083
+does not edit runtime placement, replace the ordinary radiusassign model, or
+enable public admission. B0084 owns exact-shape integration and executor-
+provenance tests.
+
+The seven raw reports total 65,408 bytes and are individually hash-pinned in
+the retained 5,371-byte aggregate at SHA-256
+`8057739482f1e449d5f1581288b90c7cebe41f526dc5e98bb0ef895a74269db8`.

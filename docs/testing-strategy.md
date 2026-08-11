@@ -1236,6 +1236,17 @@ B0083 owns that pinned-PDAL 50K-through-16M ladder and may fit only a separately
 named exact-shape model; public admission remains a later gate.
 This is a boundary diagnostic, not a pinned-PDAL speedup or qualification.
 
+B0083 records one clean alternating pinned/direct pair per cardinality. The
+50K row must remain exact, host-selected, and outside direct requirements.
+Rows from 250K through 16M require the direct shared-index executor, output,
+source, record-summary, no-host-XYZ, accepted-preflight, and exact-artifact
+proofs. All selected rows are positive, so the clamped OLS fit may advance as
+the separately named `radiusassign-direct` proposal. B0084 must add it without
+replacing or relabeling the ordinary radiusassign calibration, prove exact-
+shape positives and topology/option negatives in both profile
+representations, and flip executor provenance only through those direct raw
+rows. Repeated qualification and automatic admission are later gates.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

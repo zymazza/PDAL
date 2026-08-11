@@ -6530,3 +6530,25 @@ their historical text.
   `91c49cb1a9313acbd455db2f5fa9092968446553ca1880715659f49ac6191814`;
   direct stats SHA-256
   `c646b5d044afcd4ee16b7d4db1a28f694d2aad7d01445e994d6199e2d411d333`.
+
+## D0146 — Accept a separate direct radiusassign calibration proposal
+
+- Date: 2026-08-11
+- Status: accepted calibration evidence; not integrated, performance-
+  qualified, or automatically selected.
+- Evidence: B0083 runs the exact B0082 shape from 50K through 16M on clean
+  commit `50f4ec9d7`. The 50K control is exact and host-selected at 0.358367x.
+  All six required direct rows are exact and positive, from 1.523498x at 250K
+  through 22.408647x at 16M, with source/output/summary/no-host-XYZ/preflight/
+  index proofs.
+- Fit: clamped OLS over selected absolute walls gives
+  `host=0 + 1,985.118056 ns/point` and
+  `device=305.407938 ms + 68.335971 ns/point`, bounded to 250K--16M.
+- Decision: preserve this as a separately named `radiusassign-direct` proposal.
+  Do not overwrite, relabel, or borrow the ordinary radiusassign model. B0084
+  must integrate both coefficient representations, prove exact-shape and
+  negative matching, and make direct executor/boundary provenance truthful
+  from these raw rows. Repeated performance qualification and automatic public
+  admission remain separate gates.
+- Evidence: aggregate 5,371 bytes, SHA-256
+  `8057739482f1e449d5f1581288b90c7cebe41f526dc5e98bb0ef895a74269db8`.

@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0082/D0145 direct radiusassign boundary
+- Branch: `p3-skewness-resident`, B0083/D0146 direct radiusassign calibration
   checkpoint. D0098 is still the last code/stage port; B0050 through B0080 are
   measured optimizations, calibration, composition, or admission work on
   already-implemented paths. Nothing from this branch has been merged, and the
@@ -43,6 +43,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   work. B0082 retains the exact direct-LAS source/output boundary after a
   50.726372% same-binary reduction and pinned format-7/format-3 physical proof.
   It remains opt-in, uncalibrated, and unqualified; no public selector changes.
+- B0083 adds the clean 50K-through-16M direct-executor ladder and separate
+  bounded `radiusassign-direct` fit. It remains a proposal until B0084
+  integrates both calibration representations and proves truthful provenance.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -721,11 +724,16 @@ shared index and every source/summary/no-host-XYZ proof, and rejects shape drift
 or a disabled source before output. All four Compute Sanitizer tools are clean.
 The executor and boundary provenance flags remain truthfully false.
 
-B0083 is next: run a clean pinned-PDAL/direct 50K-through-16M ladder for only
-this exact shape and fit a separately named direct-executor residual if every
-selected row remains exact and wins. Keep 50K as the below-floor host control.
-Do not borrow the ordinary resident model, enable automatic admission, or port
-a new stage from B0082 alone.
+B0083 is complete. The exact 50K host control loses at 0.358367x, while every
+required direct row from 250K through 16M wins at 1.523498x through 22.408647x
+with all direct source/output/summary/no-host-XYZ proofs. The bounded proposal
+is `radiusassign-direct`: host `0 + 1,985.118056 ns/point`, device
+`305.407938 ms + 68.335971 ns/point`. These are calibration rows only.
+
+B0084 is next: integrate that separate model and its clean raw pins without
+touching the ordinary radiusassign coefficients, then prove exact-shape and
+negative matching plus truthful direct-executor/boundary provenance. Repeated
+qualification and option-free public admission remain later gates.
 
 ## Rules that bite
 
