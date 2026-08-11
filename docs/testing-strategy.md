@@ -1352,6 +1352,30 @@ that contract. With all non-gather kernels below a one-percent complete-wall
 ceiling, further endpoint tuning stops; the remaining shared gather requires a
 new generic measured hypothesis rather than an inferred optimization.
 
+B0092 calibration adds 8M/16M repaired rows only after both consumers prove
+parallel device repair and zero host repair. The separately named composition
+model must reproduce every retained absolute-wall row, retain a below-floor
+host control, and pin its minimum/maximum point counts independently from the
+ordinary outlier and NNDistance models. The strict runtime matcher must reject
+stage/option/mode/topology/layout drift, a non-36-byte input record, anything
+other than one resident region/index/lane, and any query product other than
+the exact eleven-neighbor 133-byte/point layout. The placement audit and raw-
+report verifier are required after changing either calibration surface.
+
+Automatic qualification runs `pdg pipeline`, not diagnostic `pdg resident`.
+The runner scrubs its require flag and injected-failure hook from ambient state
+and sets the require flag only for candidate processes. A below-floor input,
+option drift, disabled source, rejected preflight, and injected post-execution
+proof failure must produce no artifact. Before automatic publication, runtime
+must observe direct source use, record-summary index configuration, no full
+host XYZ mirror, planner-owned max-k reuse, and exactly one index build even
+when no separate proof environment variable was requested. One warmup plus
+five alternating complete-process pairs must preserve status, empty
+diagnostics, artifact count, and every LAS byte. B0091's hash-pinned profile
+may support the stopping decision because B0092 changes only placement and
+public admission around that same execution endpoint; no new kernel claim is
+introduced.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

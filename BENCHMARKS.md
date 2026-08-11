@@ -5627,3 +5627,68 @@ Nsight report: 1,718,633 bytes at SHA-256
 `dd4d890f276af7b2b8787090e249deab9af713141cc10c22a1c98c2c5d30190a`;
 profiled stats: 12,171 bytes at SHA-256
 `0702c406c831968b95717d48d2df7bc8725ac97d35c71552a4dd8554190d5b2c`.
+
+## B0092 — Calibrated and automatically selected outlier composition
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean commit `67b35be1e`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs,
+  frozen UTC epoch 1704067200. Dispatcher and resolved engine SHA-256s are
+  `e02920503a3c510386938acc41a4e3b427b0c5c3e03ab1697142419012081961`
+  and `3606ee00918cce5f4d95f19cfae447d325c2add1918fcb6fde8cb245248c0b9a`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact statistical-outlier/NNDistance template at SHA-256
+  `e5458ec180917e071aa10962d3f78744a001237ba7136e80d5056c5dcadbebf3`
+  and normalized materialization at SHA-256
+  `f4713f5406b905068dc83e37f78445056c50465df6b8d66ae812ea20aa4fb1b9`.
+
+The repaired B0089 ladder extends with exact 8M and 16M rows at
+65.018190913/1.183155372 seconds and 129.935006700/1.746029118 seconds for
+pinned PDAL/direct resident execution. Together with the retained 10K-through-
+4M rows, the separately named absolute-wall fit is
+`host = 0 + 8,034.195945 ns/point` versus
+`device = 75.276868 ms + 0 ns/point`, bounded to 50K through 16M points.
+The 25K host control and 50K device control select as predicted. The strict
+runtime matcher also pins the exact stage/options/topology, 36-byte records,
+one index build, one whole-view lane, and the 133-byte/point eleven-neighbor
+gather layout. The placement audit is 142/142 over 33 models, and all 148
+unique raw report references verify.
+
+The qualification uses one warmup and five alternating complete-process pairs.
+Candidate execution is the ordinary option-free `pdg pipeline` command. Every
+candidate requires automatic composition admission, automatic resident LAS
+output, direct mapped source, record-summary index configuration, no host XYZ
+mirror, and planner-owned max-k reuse. Automatic execution independently
+checks those observed proofs plus exactly one index build before publication;
+the proof flag cannot opt an ineligible route into admission.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 8.092026603, 7.971261964, 7.907289218, 8.016475903, 7.918725052 | 7.971261964 s | 7.909576385 / 8.076916463 s |
+| Automatic PDG | 0.392659506, 0.355338828, 0.405778615, 0.351596270, 0.396548134 | 0.392659506 s | 0.352344782 / 0.403932519 s |
+
+Median exact end-to-end speedup is **20.300698x**. All warmup/measured
+processes exit zero with empty stdout/stderr, one artifact, and identical
+36,000,375 output bytes at SHA-256
+`c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+The focused process gate separately proves below-floor host selection,
+option/source rejection, genuinely option-free exact output, and injected
+post-execution proof failure without publication.
+
+B0091's fresh profile remains the applicable device-work record because B0092
+adds only the separately fitted placement residual and public admission around
+the same direct shared-index executor. One gather owns 95.545682% of kernel
+work and all other kernels have only a 0.969583% complete-wall perfect-removal
+ceiling. No endpoint tuning reopens. The exact measured composition is now
+automatically selected only from 50K through 16M on the pinned SM89 profile;
+standalone outlier and broader NNDistance shapes inherit no claim.
+
+Retained qualification report: 16,657 bytes at SHA-256
+`d62192ec634692880c3d598403e3ceda5aec85982d5efd63bb4012fbe9caa731`.
+The 8M/16M raw reports are 11,638/11,635 bytes at SHA-256
+`ba8bc13b609443230a9dc0e2205d65778d61933260bf7cccdd3cd9772c890dc2`
+and `c667f7b1b57ab3e0580b1284b0bf647f70010c1590435ed46d20cd8569cab939`.

@@ -6797,3 +6797,46 @@ their historical text.
   B0091 report/profile manifest, 29,821/6,687 bytes at SHA-256
   `c943e6d49ea7b42f45643dcc427bbc0d88c8b9eed1fbef23f9204fabc8366c8e` /
   `a2a9d6605c9e2b439cf54a6842b4f56e7c4b127aa789a8715b3943987276ed8d`.
+
+## D0153 — Automatically select only the calibrated direct outlier composition
+
+- Date: 2026-08-11
+- Status: accepted exact public automatic selection for one measured
+  composition; no standalone or broader-option claim.
+- Calibration: B0092 extends the repaired direct-composition ladder through
+  8M and 16M, then fits the separately named
+  `outlier-nndistance-direct-compose` absolute-wall model. The accepted device
+  envelope is 50K through 16M points on the exact SM89 profile; 25K remains a
+  host control. The ordinary outlier and NNDistance models are unchanged.
+- Admission: commit `67b35be1e` requires the exact linear uncompressed-LAS
+  shape `outlier(statistical,mean_k=8,multiplier=2,class=7) ->
+  nndistance(kth,k=10) -> LAS`, 36-byte records, one resident region/index/
+  lane, and the exact 133-byte/point eleven-neighbor gather product. Option,
+  mode, topology, layout, cardinality, profile, source, and preflight drift
+  decline before commitment. After execution, automatic publication requires
+  observed direct source use, record-summary configuration, no host XYZ mirror,
+  max-k gather reuse, and exactly one index build; proof failure cannot publish
+  an artifact or retry after side effects.
+- Exactness/performance: five alternating option-free 1M pairs produce the same
+  36,000,375-byte LAS at SHA-256
+  `c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+  Pinned PDAL median is 7.971261964 seconds; automatic PDG median is
+  0.392659506 seconds, or **20.300698x**. The placement audit is 142/142 over
+  33 models and all 148 raw-report references verify.
+- Profile/stopping decision: B0091's fresh profile applies to the unchanged
+  shared-index/direct-LAS execution endpoint. Its one gather owns 95.545682%
+  of device work, and every other kernel together has only a 0.969583%
+  complete-wall ceiling. B0053 already rejected the bounded gather launch
+  sweep, so B0092 changes placement/admission only and endpoint tuning stays
+  closed.
+- Coverage/next: `filters.outlier` joins the automatically selected count only
+  inside this exact composition; NNDistance was already automatic in its
+  separate B0045/B0050 public shape. Functional support, bounded GPU-native
+  work, and composition performance qualification remain independently scoped.
+  B0093 should apply the same cheap public-admission decision to the already
+  calibrated, explicitly qualified, sufficiently optimized direct-radiusassign
+  endpoint before considering a lower-evidence catalog candidate.
+- Evidence: B0092 qualification report, 16,657 bytes at SHA-256
+  `d62192ec634692880c3d598403e3ceda5aec85982d5efd63bb4012fbe9caa731`;
+  B0091 profile manifest, 6,687 bytes at SHA-256
+  `a2a9d6605c9e2b439cf54a6842b4f56e7c4b127aa789a8715b3943987276ed8d`.

@@ -619,15 +619,36 @@ median another 8.882913%, to 48.758796x pinned PDAL.
 The B0091 final profile leaves 95.545682% of kernel work in the one shared
 gather already explored by B0053. All non-gather kernels combined have only a
 0.969583% process-wall ceiling, so the endpoint is sufficiently optimized for
-now. It remains uncalibrated and not automatically selected.
+now.
 
-The single next smallest task resumes B0089: measure clean exact 8M and 16M
-rows with both parallel-repair proofs, then refit the separately named
-composition placement model only if the repaired 50K-through-16M curve has a
-stable break-even. Include a below-threshold host control, an above-threshold
-device control, exact option-free selector processes, and the updated
-model-count pin before automatic selection. Do not borrow B0068 or another
-executor's coefficients, add a stage port, or reopen endpoint/gather tuning.
+B0092 completes the repaired 8M/16M ladder and fits the separately named
+`outlier-nndistance-direct-compose` model without changing either standalone
+stage model. The 25K host control, 50K device control, exact stage/options/
+topology matcher, one-index/one-lane/133-byte query-product pins, and 50K--16M
+envelope fail closed. The audit is 142/142 over 33 models and all 148 raw
+reports verify. Five clean option-free 1M pairs are byte- and diagnostic-exact
+at 7.971261964 seconds pinned PDAL versus 0.392659506 seconds automatic PDG,
+or **20.300698x**. Automatic execution observes direct source/summary,
+no-host-XYZ, max-k reuse, and one index before publication. The composition is
+therefore automatically selected only inside this exact measured envelope;
+standalone outlier and broader NNDistance shapes inherit no claim.
+
+The revised measured priority remains: (1) promote already-calibrated and
+explicitly qualified exact compositions through cheap option-free gates;
+(2) profile positive forced/resident lanes before any additional optimizer;
+(3) prefer shared products and fused endpoints when the profile names a
+material boundary; (4) retain measured-negative terrain/global stages on host;
+then (5) resume catalog ports when coverage, rather than assumed speed, is the
+explicit value. This order is based on B0043/B0045/B0075/B0080/B0092 automatic
+wins and the B0037/B0053/B0061/B0070 rejected hypotheses.
+
+The single next smallest high-value task is B0093: add and repeatedly qualify
+option-free automatic admission for only B0085's exact direct-radiusassign
+shape using the existing `radiusassign-direct` model. Reuse B0085's stopping
+profile because the executor is unchanged; add 50K below-floor and 250K/1M
+device controls, option/source/preflight/proof-failure negatives, and a clean
+five-pair public command gate. Do not change the radiusassign kernel, model,
+broader options, or another stage port unless that gate rejects the route.
 
 ## Execution status — 2026-08-09
 
@@ -659,11 +680,12 @@ executor's coefficients, add a stage port, or reopen endpoint/gather tuning.
   Functional availability therefore no longer depends on native CUDA stage
   count. `docs/stage-coverage.md` reports functionally supported, GPU-native,
   performance-qualified, and automatically selected envelopes separately, as
-  required by D0011/D0099. Nine filters have accepted automatic CUDA
+  required by D0011/D0099. Fifteen filters have accepted automatic CUDA
   selection: the five fused point-program filters, Morton ordering, expression
-  statistics, and the exact resident LOF/default-LAS and
-  nndistance/default-LAS pipelines admitted by B0043/B0045. Every other
-  implemented envelope is reported individually rather
+  statistics, LOF and NNDistance in their exact resident default-LAS shapes,
+  the three-stage eigen family, the two-stage rank/optimal family, and outlier
+  only in B0092's exact composition with NNDistance. Every other implemented
+  envelope is reported individually rather
   than collapsed into a misleading qualification count. Neither is catalog
   completion. The public `pdg` launcher is now a dependency-light dispatcher:
   commands and pipelines with no current PDG candidate go directly to sibling

@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0091/D0152 exact repair/stopping
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0091 are
+- Branch: `p3-skewness-resident`, B0092/D0153 calibrated automatic-composition
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0092 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -26,8 +26,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
   under memcheck, initcheck, racecheck, and synccheck. At that checkpoint the
   frozen placement audit was 112/112 at winner accuracy 1.000 over 29 stage
-  models. B0084 advances the current audit to 133/133 over 32 models by adding
-  the separately measured eigen/rank compositions and direct-radius executor.
+  models. B0092 advances the current audit to 142/142 over 33 models; all 148
+  unique raw calibration-report references verify.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -60,9 +60,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   B0090 repairs it in parallel from resident coordinates. B0091 then defaults
   the already-tested bounded NNDistance parallel repair and qualifies the exact
   4M route at 48.758796x. Its final profile leaves only the shared gather above
-  a one-percent process ceiling, so endpoint tuning stops. The route remains
-  uncalibrated and not automatically selected; B0089's 8M/16M calibration rows
-  are next.
+  a one-percent process ceiling, so endpoint tuning stops. B0092 adds stable
+  repaired 8M/16M rows, a separate 50K--16M composition model, and exact
+  option-free public admission. Five clean 1M pairs reach 20.300698x pinned
+  PDAL. Outlier is automatically selected only inside that exact composition;
+  standalone and broader shapes remain unchanged.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -796,11 +798,18 @@ profiled serial NNDistance repair. The clean final 4M route is exact at
 48.758796x pinned PDAL; one shared gather owns 95.545682% of kernel work and
 all non-gather kernels have a 0.969583% complete-wall ceiling.
 
-Next, resume the same calibration lane at 8M and 16M with both parallel-repair
-proofs. Fit a separately named composition model only if the repaired curve is
-stable, then add below/above-threshold option-free selector processes and rerun
-the model-count pin. Do not borrow another executor's model, add a stage port,
-or reopen endpoint/gather tuning.
+B0092 completes stable repaired 8M/16M rows and the separately named direct-
+composition model. The 25K/50K controls, strict one-region/index/lane and
+133-byte query-product matcher, 142/142 audit, fail-closed observed execution
+proofs, and five option-free 1M pairs are exact. Automatic median is
+0.392659506 seconds versus 7.971261964 seconds pinned PDAL, or 20.300698x.
+
+Next, use the same small public-admission pattern for B0085's already fitted,
+explicitly qualified, sufficiently optimized `radiusassign-direct` endpoint.
+B0093 should change no kernel or coefficients: add exact option-free admission,
+50K host and 250K/1M device controls, option/source/preflight/proof-failure
+negatives, and a five-pair public gate. If that gate rejects, retain explicit
+selection and move to the next measured candidate; do not add a stage port.
 
 ## Rules that bite
 
@@ -1006,9 +1015,10 @@ bounded host-repair cliffs at 4M. B0090 and B0091 remove those cliffs with
 independently proved exact parallel resident repairs. The clean 4M route is now
 48.758796x pinned PDAL; its final profile leaves only a 0.969583% ideal
 complete-wall ceiling outside the shared gather. Endpoint tuning therefore
-stops here. Resume the same calibration lane at 8M and 16M, fitting and
-promoting a separately named composition model only if the repaired curve is
-stable.
+stops here. B0092 completes the separate bounded fit and promotes only the
+exact measured composition through an option-free 20.300698x public gate.
+B0093 next evaluates automatic admission for the already-qualified direct-
+radiusassign endpoint without changing its executor or model.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
