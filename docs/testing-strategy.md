@@ -1707,6 +1707,24 @@ pair before retaining the path and require a 5--10% complete-process win. No
 kernel, placement model, calibration, or automatic selector may change in this
 prototype.
 
+B0114 retains that bounded composition after the clean pair improves from 0.56
+to 0.37 seconds and the required process, focused ASan/UBSan, and all four
+Compute Sanitizer proofs pass. Its fresh exact profile totals 3.523550
+milliseconds/0.952311% of wall; publication is 12.601495 milliseconds and
+B0108 already rejects the apparent placement shortcut below 5%. Treat the
+endpoint as sufficiently optimized. B0105's prior named count-four
+qualification remains unchanged; this one-pair source result adds no
+qualification or automatic selection.
+
+B0115 measures the current exact affine `filters.transformation -> pointwise
+assignment` fused pipeline before code. Use a deterministic nonidentity affine
+matrix and an assignment whose output is serialized, capture the pinned PDAL
+artifact first, and run one warmup plus a same-machine directional pair. The
+candidate proof must require the fused CUDA path and preserve simultaneous XYZ
+semantics. Profile the exact output and name the dominant complete-process cost.
+Only a clear reusable 5--10% fusion or residency surface may justify a
+prototype; otherwise record the negative and move on.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

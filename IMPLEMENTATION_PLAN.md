@@ -879,13 +879,23 @@ milliseconds and B0108 already rejected the apparent placement shortcut below
 5%. The endpoint is sufficiently optimized for now. This directional result
 adds no performance qualification, model, or automatic selection.
 
-The single next smallest high-value task is B0114: cheaply reuse that same
-mapped LAS source for B0107's already-exact explicit HAG-NN count-four direct
-one-binary64 endpoint. This is a bounded 2D source composition, not a new stage
-or kernel. Run one current-binary source-disabled/source-enabled pair first and
-retain only for exact output and another 5--10% complete-process win; preserve
-host repair, one planner-owned index, atomic publication, and all
-automatic/calibrated behavior.
+B0114 retains that same mapped LAS source for B0107's already-exact explicit
+HAG-NN count-four direct one-binary64 endpoint. Its clean
+source-disabled/source-enabled pair improves from 0.56 to 0.37 seconds
+(33.9286%) with exact pinned output, one planner-owned masked 2D index, positive
+tie/incomplete repair, zero spill, and atomic publication. The fresh profile
+totals only 3.523550 milliseconds/0.952311% of wall; publication is 12.601495
+milliseconds and B0108 already rejects the apparent placement shortcut below
+5%. The endpoint is sufficiently optimized. B0105's existing named forced
+count-four qualification is unchanged; B0114 adds no model or automatic route.
+
+The single next smallest high-value task is B0115: measure and profile the
+already-implemented exact affine `filters.transformation -> pointwise
+assignment` fused pipeline on the current clean binary. This evaluates
+reusable single-pass fusion rather than a new stage or per-stage kernel. Record
+the pinned-PDAL complete-process baseline and the dominant candidate cost
+before any code; proceed only if the profile exposes an exact 5--10% reusable
+fusion or residency opportunity.
 
 ## Execution status — 2026-08-09
 

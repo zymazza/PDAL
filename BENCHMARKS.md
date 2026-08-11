@@ -6943,3 +6943,60 @@ exact explicit HAG-NN count-four direct one-binary64 endpoint. This is a 2D
 source-boundary composition, not a new stage or kernel. Retain it only for
 exact current-binary output and another 5--10% source-disabled/source-enabled
 complete-process win; leave calibration and automatic selection unchanged.
+
+## B0114 — Reuse the mapped LAS source and stop the HAG-NN endpoint
+
+Clean implementation commit `052ff6678` composes the mapped LAS resident
+source only with B0107's explicit exact
+`readers.las -> filters.hag_nn(count=4) -> writers.las(extra_dims=all)`
+endpoint. It reuses B0113's proved 2D hydration and sparse HAG column; the
+strict input, producer options, generic atomic binary64 publisher, planner
+model, calibration, kernels, and automatic selectors are unchanged.
+
+The expanded physical process differential reproduces B0107's pinned
+48,000,909-byte LAS at SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+It proves direct source use, record-summary configuration, no host XYZ mirror,
+one predicted/observed masked 2D index, direct Extra Bytes output, and zero
+terminal/fallback spill. Separate fourth/fifth-distance-tie and forced-grid
+one-shell incomplete-search sources positively require pinned host repair
+through the same direct composition. Disabled source and unsupported
+descriptor requirements fail without output or publisher temporary. Twelve
+focused CUDA Release tests and five focused ASan/UBSan tests pass. Memcheck,
+initcheck, and synccheck report zero errors; racecheck reports zero errors and
+zero warnings.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one
+warmup per route followed by one clean stats-free same-binary pair measures
+0.56 seconds with the mapped source disabled and 0.37 seconds enabled. The
+retained path is 1.513514x/33.9286% better. Both routes and the profile match
+the pinned artifact above. This one-pair result is directional retention
+evidence, not a repeated performance qualification.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture records 20 launches totaling
+3.523550 milliseconds/0.952311% of directional wall: the existing masked kNN
+gather owns 3.110000 milliseconds, index construction 0.278510 milliseconds,
+HAG projection 0.070500 milliseconds, and coordinate decode/expand 0.064540
+milliseconds. Unprofiled proof records 12.601495 milliseconds of publication.
+B0108 already showed that bypassing the apparent placement/startup label moves
+work between subphases and saves only 3.636% of complete wall. No clear
+reusable independent 5--10% surface remains, so this endpoint is sufficiently
+optimized for now.
+
+Four-category record: functionally supported yes; GPU-native unchanged for the
+exact HAG-NN count-four shared masked-index envelope; B0105's existing named
+forced count-four performance qualification is unchanged and B0114 adds none;
+automatically selected no. Retained manifest: 7,284 bytes at SHA-256
+`cb96aadf5c4ab21b15751567c35ba70b1a0fb5b9030da107629150bbc352c84e`;
+NCU report: 1,543,282 bytes at SHA-256
+`2813e7563bbbd7ddc5caf1bb86e05861b16e6919e86a466ffb2164922ce66f4b`;
+unprofiled/profile stats: 9,817/9,816 bytes at SHA-256
+`a90a4aa5d3a11831d748a54334ae341bc8b9ab31fce94844bc19d0618922100b` /
+`65226d6ca1071e161644c222b585fb3cfe6df0420c40a7d3983ce7b2378f726e`.
+
+B0115 next measures and profiles an existing exact affine
+`filters.transformation -> pointwise assignment` fused pipeline on the current
+binary before any selector or fusion change. It tests reusable single-pass
+fusion value rather than a new stage or per-stage kernel. Write code only if
+the complete-process baseline/profile exposes a 5--10% opportunity.

@@ -7694,3 +7694,46 @@ their historical text.
   direction/profile stats, 9,815/9,816 bytes at SHA-256
   `97fc8f3af8b2f559218f4dc13995276e39874b600150ace9a966246639e5c554` /
   `ddac5a45a4befcc3e9dac1151cc0fb83a40f1fa89dd4d387e2c2cc99997a8754`.
+
+## D0175 — Retain mapped-source HAG-NN composition and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted as an explicit exact reusable source/output composition;
+  endpoint tuning stops, with no new qualification, model, or automatic route.
+- Envelope and proof: only B0107's strict
+  `readers.las -> filters.hag_nn(count=4) ->
+  writers.las(extra_dims=all)` force may use the mapped source. The physical
+  process gate proves record-summary configuration, no host XYZ mirror, one
+  planner-owned masked 2D index, zero terminal/fallback spill, atomic output,
+  and exact bytes/streams/status. Positive fourth/fifth-distance-tie and
+  forced-grid incomplete-search fixtures prove pinned host repair through the
+  direct composition; disabled or unsupported required sources leave no
+  artifact. Focused ASan/UBSan and all four Compute Sanitizer lanes pass.
+- Directional gate: on clean commit `052ff6678`, one warmup per route plus one
+  stats-free same-binary pair improves from 0.56 seconds with the mapped source
+  disabled to 0.37 seconds enabled, or 1.513514x/33.9286%. Both routes and the
+  profile match the pinned 48,000,909-byte artifact at SHA-256
+  `6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+  One pair is retention evidence, not a new performance qualification.
+- Stopping decision: the fresh exact profile totals 3.523550 milliseconds/
+  0.952311% of directional wall, with 3.110000 milliseconds in the existing
+  shared gather; publication is 12.601495 milliseconds. B0108 already rejects
+  the apparent independent startup/placement shortcut at 3.636%. No clear
+  reusable independent 5--10% surface remains, so the endpoint is sufficiently
+  optimized for now.
+- Coverage: functionally supported yes; GPU-native unchanged for the bounded
+  count-four shared masked-index envelope; B0105's named forced count-four
+  performance qualification is unchanged and B0114 adds none; automatically
+  selected no.
+- Next: B0115 measures and profiles the existing exact affine
+  `filters.transformation -> pointwise assignment` fused pipeline on the
+  current binary before selector or fusion changes. This is a reusable fusion
+  measurement, not a new stage port.
+- Evidence: command/input/binary/output/profile manifest, 7,284 bytes at
+  SHA-256
+  `cb96aadf5c4ab21b15751567c35ba70b1a0fb5b9030da107629150bbc352c84e`;
+  NCU report, 1,543,282 bytes at SHA-256
+  `2813e7563bbbd7ddc5caf1bb86e05861b16e6919e86a466ffb2164922ce66f4b`;
+  direction/profile stats, 9,817/9,816 bytes at SHA-256
+  `a90a4aa5d3a11831d748a54334ae341bc8b9ab31fce94844bc19d0618922100b` /
+  `65226d6ca1071e161644c222b585fb3cfe6df0420c40a7d3983ce7b2378f726e`.

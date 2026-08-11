@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0113/D0174 mapped-source HAG Delaunay
-  composition checkpoint. D0098 is still the last new stage port; B0050 through
-  B0113 are measured optimizations, calibration, composition, admission, or
+- Branch: `p3-skewness-resident`, B0114/D0175 mapped-source HAG-NN composition
+  checkpoint. D0098 is still the last new stage port; B0050 through B0114 are
+  measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
   `git status` before resuming.
@@ -82,6 +82,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   2.411420 milliseconds/0.588151% of wall; publication is 15.792846
   milliseconds and B0108 already rejects the apparent placement shortcut
   below 5%. The endpoint is sufficiently optimized for now.
+- B0114 retains the same mapped source for B0107's strict HAG-NN count-four
+  direct endpoint. The clean source-disabled/source-enabled pair is 0.56/0.37
+  seconds (33.929% lower), with exact pinned output, no host XYZ mirror, one
+  masked 2D index, zero spill, positive tie/incomplete repair, atomic
+  publication, focused host/GPU tests, and all four Compute Sanitizer lanes
+  clean. The fresh profile totals 3.523550 milliseconds/0.952311% of wall;
+  publication is 12.601495 milliseconds. Endpoint tuning stops.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1235,13 +1242,19 @@ and B0108 already rejects the apparent placement shortcut. The endpoint is
 sufficiently optimized for now; it remains explicit, directionally measured,
 unqualified, and not automatically selected.
 
-The single next task is B0114: cheaply admit only B0107's strict HAG-NN
-count-four direct one-binary64 graph to the same mapped LAS source now proved
-for 2D HAG data. Require record-summary/masked-index/no-host-XYZ proof, exact
-native and repaired HAG bits, one index, zero spill, and atomic publication.
-Retain only for another exact 5--10% current-binary
-source-disabled/source-enabled process win; do not change a kernel, placement
-model, calibration, or automatic admission.
+B0114 retains the same source composition for B0107's strict HAG-NN count-four
+endpoint at 0.37 seconds versus its 0.56-second source-disabled control. The
+fresh profile has only 3.523550 milliseconds/0.952311% of device work and
+publication is below 4%; B0108 already rejects the remaining apparent
+placement shortcut. The endpoint is sufficiently optimized and remains
+explicit; B0105's named performance qualification is unchanged.
+
+The single next task is B0115: measure and profile the already-implemented
+exact affine `filters.transformation -> pointwise assignment` fused pipeline
+on the current binary before writing code. Use a deterministic nonidentity
+matrix, serialize the assignment output, require the fused CUDA path, and name
+the dominant complete-process cost. Proceed only for a clear reusable 5--10%
+fusion or residency opportunity; do not add a stage or per-stage kernel.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
