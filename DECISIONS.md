@@ -7393,8 +7393,9 @@ their historical text.
   residency therefore cannot clear the 5--10% gate, and no runtime force,
   model, test, or selector survives.
 - Next hypothesis: B0107 may prototype a reusable exact direct LAS publisher
-  for one standard binary64 extra dimension on the VLR-free format-7 fixture.
-  It must first pin PDAL's Extra Bytes VLR/header/record bytes and remain
+  for one standard binary64 extra dimension on the format-7 fixture whose
+  existing Extra Bytes VLR describes `OffsetTime` as unsigned-32. It must
+  first pin PDAL's appended descriptor/header/record bytes and remain
   dimension-generic; retain only for a 5--10% exact win over the same-binary
   hybrid control. No automatic admission follows.
 - Coverage: functionally supported yes; GPU-native yes in D0098's envelope;

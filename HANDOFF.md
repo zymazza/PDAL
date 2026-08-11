@@ -1150,7 +1150,8 @@ interval explain why ordinary residency does not remove the B0105 endpoint.
 
 The single next task is B0107: capture pinned PDAL's exact one-double Extra
 Bytes output and cheaply prototype a dimension-generic direct LAS publisher
-on the VLR-free format-7 HAG fixture. Retain it only for an exact 5--10% win
+on the format-7 HAG fixture with one existing `OffsetTime` Extra Bytes
+descriptor. Retain it only for an exact 5--10% win
 over the same-binary hybrid control. Do not add a HAG-specific writer,
 placement model, or automatic selector.
 The remaining HAG

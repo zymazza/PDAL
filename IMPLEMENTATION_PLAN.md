@@ -799,7 +799,8 @@ manager execution. No runtime, model, or selector change survives.
 
 The single next smallest high-value task is B0107. Prototype a reusable exact
 direct LAS publisher for one resident-produced standard binary64 extra
-dimension, beginning with B0105's VLR-free format-7 HAG fixture. The endpoint
+dimension, beginning with B0105's format-7 HAG fixture whose existing Extra
+Bytes VLR describes one `OffsetTime` unsigned-32 field. The endpoint
 must be dimension-generic rather than HAG-specific so NNDistance,
 RadialDensity, eigen-family, and other standard double results can use the same
 boundary later. First capture the pinned Extra Bytes VLR/header/record bytes,
