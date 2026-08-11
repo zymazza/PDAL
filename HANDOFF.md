@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0104/D0165 info-coverage checkpoint.
-  D0098 is still the last new stage port; B0050 through B0104 are
+- Branch: `p3-skewness-resident`, B0105/D0166 count-four-HAG qualification
+  checkpoint. D0098 is still the last new stage port; B0050 through B0105 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -38,6 +38,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 - B0104's information device property, forced metadata process differential,
   and all four Compute Sanitizer tools pass; its 1M/4M rows are
   diagnostic-only negatives.
+- B0105's 12 focused count-four HAG/index/lifecycle tests and all four Compute
+  Sanitizer lanes pass; its five-pair named fixture is exact at 1.562755x.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1132,11 +1134,16 @@ candidate wall. Exact host info is just 3.259660 milliseconds/1.03986% above
 the same-binary bare translation control, so record-summary reuse cannot clear
 the 5--10% gate. Retain info as GPU-native force-only and host-selected.
 
-The single next task is B0105: physically recheck and clean-measure
-`filters.hag_nn(count=4)`, the strongest historical unqualified shared-index
-lane at roughly 1.587x in dirty diagnostic evidence. Profile the exact current
-pipeline before changing code and preserve planner-owned masked-index reuse;
-do not add a model or selector from the historical row.
+B0105 cleanly qualifies only the forced 1,000,002-point count-four HAG fixture:
+0.996831814 seconds pinned PDAL versus 0.637868218 seconds PDG, or 1.562755x
+over five exact pairs. All 18 profiled kernels total 3.39736 milliseconds,
+0.532612% of candidate wall. A trivial same-binary HAG-shaped publication
+control takes 0.345457608 seconds, leaving a 45.8419% prototype surface.
+
+The single next task is B0106: explicitly force the existing count-four plan
+through an ordinary planner-resident region and retain it only for an exact
+5--10% complete-process win. Do not build a direct extra-dimension publisher,
+placement model, or automatic selector first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -778,13 +778,24 @@ The 1M profile records just 0.26863 milliseconds across 16 bounds kernels,
 summary reuse. No 5--10% opportunity exists, so info is GPU-native force-only,
 not performance-qualified or selected, and ordinary host selection remains.
 
-The single next smallest high-value task is B0105. Physically recheck and
-clean-measure the strongest historical unqualified shared-index lane,
-`filters.hag_nn(count=4)`, whose dirty diagnostic reached approximately 1.587x
-pinned PDAL. Begin with its existing exact device/process/sanitizer envelope,
-then take one bounded complete-process pair and profile before changing code.
-Prefer reuse of the planner-owned masked 2D index and resident columns; do not
-add a model or selector unless a current exact repeated gate earns it.
+B0105 cleanly performance-qualifies the named forced
+`filters.hag_nn(count=4)` distinct-fifth-candidate fixture. The current binary
+passes the 12-test physical lane and all four Compute Sanitizer tools; five
+exact alternating pairs measure 0.996831814 seconds pinned PDAL versus
+0.637868218 seconds PDG, or 1.562755x. The output-bound profile records 3.39736
+milliseconds across 18 kernels, only 0.532612% of candidate wall, with the
+shared masked-index gather owning 3.05 milliseconds. This qualification is
+fixture-specific and forced; it adds no automatic selector or ordinary-data
+claim.
+
+The single next smallest high-value task is B0106. Cheaply force that existing
+count-four HAG plan through an ordinary planner-resident region before building
+a specialized source/writer. The same-binary trivial HAG-shaped publication
+control takes 0.345457608 seconds, leaving a 0.292410610-second/45.8419%
+surface above the current HAG candidate. Retain a resident runtime change only
+if an exact complete-process prototype wins by roughly 5--10%; otherwise
+revert it and record whether a direct extra-dimension endpoint is justified.
+Do not add a placement model or automatic selection in the prototype.
 
 ## Execution status — 2026-08-09
 

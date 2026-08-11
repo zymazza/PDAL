@@ -1589,6 +1589,22 @@ repair, original point order, and `HeightAboveGround` bytes. Measure and
 profile the complete current pipeline before implementation; dirty historical
 speedup is only a hypothesis, never qualification or automatic admission.
 
+B0105's accepted record requires the 12-test count-four/masked-index/resident
+lifecycle lane under physical execution and all four Compute Sanitizer tools.
+Performance qualification requires five alternating current-binary pairs on
+the controlled distinct-fifth-candidate fixture plus an output-bound profile;
+it remains specific to that forced fixture and never implies ordinary-data or
+automatic-selection coverage. A HAG-shaped trivial-publication control bounds
+the remaining boundary/index-lifecycle opportunity.
+
+B0106 may add only an explicit experimental force for the existing count-four
+plan through the ordinary planner-resident executor. It must preserve one
+planner-owned masked 2D index, exact host repair, the 48-byte-record output,
+and unchanged diagnostics. Prototype with one exact pair before broader tests;
+retain the path only for a 5--10% complete-process win. A direct mapped source
+or new extra-dimension publisher is outside this first prototype, and no model
+or option-free selection follows.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by
@@ -2067,10 +2083,12 @@ Direct tests preserve the four-term pinned accumulation order and exercise
 terminal counts one through four plus native, insufficient-ground,
 fourth/fifth-tie, and incomplete count-four assignment bridges. Preflight
 budgets 51 bytes per point: three masks/status bytes, four source ids, and four
-binary64 squared distances. B0036 performance-qualifies only the forced,
-data-dependent 1,000,002-point fixture at 1.587001x pinned PDAL; it does not
-authorize automatic selection. Host ASan/UBSan covers 439 registrations and
-physical CUDA Release covers 678, with their documented skips. Memcheck,
+binary64 squared distances. B0036 is historical dirty-snapshot diagnostic
+evidence at 1.587001x pinned PDAL. B0105/D0166 supplies the clean current-binary
+qualification for only that forced, data-dependent 1,000,002-point fixture at
+1.562755x; neither record authorizes automatic selection. Host ASan/UBSan
+covers 439 registrations and physical CUDA Release covers 678, with their
+documented skips. Memcheck,
 initcheck, racecheck, and synccheck cover the 12-test count-four, masked-index,
 and resident-lifecycle lane.
 

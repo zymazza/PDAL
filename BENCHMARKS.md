@@ -6472,3 +6472,63 @@ Retained evidence:
   `356a079b24c267d790e215fe5eee6dc28db417f639cb0b207df120fedf39ddde`;
 - command/input/binary/output/metadata manifest: 6,780 bytes at SHA-256
   `f1c6fe7260b90e9fe8f78c4a5582baadf57c5ff1eae8a6a9349480106897e66a`.
+
+## B0105 — Clean count-four HAG-NN forced-fixture qualification
+
+The unchanged binary at clean commit `d7e5dd508` rechecks the exact D0098
+count-four envelope before timing. Twelve focused count-four,
+masked-2D-index, native/repair bridge, and resident-lifecycle tests pass on the
+physical RTX 4090. The same 12-test lane reports zero errors under memcheck,
+initcheck, and synccheck and zero errors/warnings under racecheck.
+
+The measured fixture is the deterministic LAS 1.4 format-7, 40-byte-record,
+1,000,002-point distinct-fifth-candidate grid from B0036, 40,000,701 bytes at
+SHA-256
+`14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+The graph is `readers.las -> filters.hag_nn(count=4) ->
+writers.las(extra_dims=all)`. Measurement used the reference Ryzen 9 7900/RTX
+4090, driver 610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG` with SM-89 real code,
+warm ext4 cache, frozen epoch 1704067200, one warmup, and five alternating
+measured pairs.
+
+Pinned PDAL samples are 0.989822543, 1.000808644, 1.015884190, 0.996831814,
+and 0.996510516 seconds; median 0.996831814, min/max
+0.989822543/1.015884190, and p5/p95 0.991160138/1.012869081. Forced exact PDG
+samples are 0.598855798, 0.651605633, 0.622907433, 0.667610450, and
+0.637868218 seconds; median 0.637868218, min/max 0.598855798/0.667610450, and
+p5/p95 0.603666125/0.664409487. Median speedup is 1.562755x. Every run emits
+one exact 48,000,909-byte LAS at SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+
+The fresh output-bound Nsight Compute `basic` capture reproduces that hash.
+Eighteen kernels total 3.39736 milliseconds, only 0.532612% of candidate
+median wall. Masked `knnGatherKernel` owns 3.05 milliseconds at 72.42% compute
+throughput, 81.60% memory throughput, 64 registers/thread, and 50.47% achieved
+occupancy. The exact four-term HAG projection takes 0.07181 milliseconds; all
+other index work totals 0.27555 milliseconds. Kernel tuning cannot supply the
+next complete-process gain.
+
+The cheap no-code control preserves the same input and 48,000,909-byte output
+shape but assigns a trivial `HeightAboveGround` column. Exact PDG host takes
+0.345457608 seconds. The current HAG candidate therefore retains a
+0.292410610-second/45.8419% boundary/index-lifecycle surface, large enough for
+one bounded ordinary planner-resident prototype. B0106 will force only the
+existing HAG plan through that executor and retain it for an exact 5--10%
+complete-process win; a direct extra-dimension publisher, model, and selector
+remain out of scope until that result.
+
+This cleanly performance-qualifies only the named forced count-four fixture.
+Functional support is broader, and counts one through four are GPU-native in
+their proved envelopes, but ordinary data, counts one through three, and
+automatic selection remain unqualified.
+
+Retained evidence:
+
+- five-pair report: 16,780 bytes at SHA-256
+  `46c6cdd5b1e3e1bdb92e05ce7172b4b64b074b7cdf277ac9e0bde50611428618`;
+- NCU report: 1,431,866 bytes at SHA-256
+  `9c3de2bebffb2cde15a0429d7a52152936095d0969278ad9ebfc24faa58887ff`;
+- publication control: 9,841 bytes at SHA-256
+  `a03c0a850b5fb9d7c9a60325660b21a560ce9548498ca74fc64b47eaf687fb00`;
+- command/input/binary/output profile manifest: 6,585 bytes at SHA-256
+  `f5ff41eff9786ae8a82bca2b48b07045552c55cd88fa0892d0ebbe61e0c5e4d6`.

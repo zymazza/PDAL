@@ -7333,3 +7333,39 @@ their historical text.
   `356a079b24c267d790e215fe5eee6dc28db417f639cb0b207df120fedf39ddde`;
   command/input/binary/output/metadata manifest, 6,780 bytes at SHA-256
   `f1c6fe7260b90e9fe8f78c4a5582baadf57c5ff1eae8a6a9349480106897e66a`.
+
+## D0166 — Cleanly qualify the forced count-four HAG fixture
+
+- Date: 2026-08-11
+- Status: accepted as performance-qualified only for the named forced
+  1,000,002-point `filters.hag_nn(count=4)` distinct-fifth-candidate fixture;
+  automatic selection and ordinary-data performance claims rejected.
+- Validation: the current binary passes the 12-test count-four,
+  masked-index, and resident-lifecycle lane physically and under memcheck,
+  initcheck, racecheck, and synccheck. The exact envelope and host-repair
+  behavior remain D0098's; B0105 changes no runtime code.
+- Performance: on clean commit `d7e5dd508`, five exact alternating pairs
+  measure pinned PDAL at 0.996831814 seconds median and forced PDG at
+  0.637868218 seconds median, or 1.562755x. Every run writes the same
+  48,000,909-byte artifact at SHA-256
+  `6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+- Profile and next hypothesis: the output-bound capture reproduces that hash.
+  Eighteen kernels total 3.39736 milliseconds/0.532612% of candidate wall;
+  masked `knnGatherKernel` owns 3.05 milliseconds, while the exact HAG
+  projection takes 0.07181 milliseconds. A no-code HAG-shaped extra-dimension
+  control takes 0.345457608 seconds, leaving a 0.292410610-second/45.8419%
+  surface. B0106 may cheaply force the existing plan through the ordinary
+  planner-resident executor and retain it only for a 5--10% exact process win;
+  it does not begin with a specialized direct publisher.
+- Coverage: functionally supported yes; GPU-native yes for the proved counts
+  one through four; performance-qualified only for this named forced count-four
+  fixture; automatically selected no. Count-one-through-three and ordinary
+  data remain unqualified.
+- Evidence: five-pair report, 16,780 bytes at SHA-256
+  `46c6cdd5b1e3e1bdb92e05ce7172b4b64b074b7cdf277ac9e0bde50611428618`;
+  NCU report, 1,431,866 bytes at SHA-256
+  `9c3de2bebffb2cde15a0429d7a52152936095d0969278ad9ebfc24faa58887ff`;
+  publication control, 9,841 bytes at SHA-256
+  `a03c0a850b5fb9d7c9a60325660b21a560ce9548498ca74fc64b47eaf687fb00`;
+  command/input/binary/output manifest, 6,585 bytes at SHA-256
+  `f5ff41eff9786ae8a82bca2b48b07045552c55cd88fa0892d0ebbe61e0c5e4d6`.
