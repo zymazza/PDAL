@@ -266,6 +266,13 @@ def automatic_environment():
     return environment
 
 
+def automatic_radius_composition_environment():
+    environment = os.environ.copy()
+    environment[
+        "PDG_REQUIRE_AUTOMATIC_RADIUS_OUTLIER_RADIALDENSITY_RESIDENT"] = "1"
+    return environment
+
+
 def run_automatic_case(root, pdg, oracle, source):
     candidate_output = root / "automatic-candidate.las"
     oracle_output = root / "automatic-oracle.las"
@@ -311,6 +318,80 @@ def run_automatic_case(root, pdg, oracle, source):
     assert "automatic outlier/NNDistance resident execution proof failed" in (
         proof_failure.stderr), proof_failure.stderr
     assert not proof_output.exists()
+
+
+def run_automatic_radius_composition_case(root, pdg, oracle, source):
+    candidate_output = root / "automatic-radius-composition-candidate.las"
+    oracle_output = root / "automatic-radius-composition-oracle.las"
+    candidate_pipeline = write_radius_composition_pipeline(
+        root / "automatic-radius-composition-candidate.json", source,
+        candidate_output)
+    oracle_pipeline = write_radius_composition_pipeline(
+        root / "automatic-radius-composition-oracle.json", source,
+        oracle_output)
+    candidate = run([
+        str(pdg), "pipeline", str(candidate_pipeline),
+    ], automatic_radius_composition_environment())
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == reference.returncode == 0, (
+        candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout
+    assert candidate.stderr == reference.stderr
+    assert candidate_output.read_bytes() == oracle_output.read_bytes()
+
+    disabled_output = root / "automatic-radius-composition-disabled.las"
+    disabled_pipeline = write_radius_composition_pipeline(
+        root / "automatic-radius-composition-disabled.json", source,
+        disabled_output)
+    disabled_environment = automatic_radius_composition_environment()
+    disabled_environment["PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+    disabled = run([
+        str(pdg), "pipeline", str(disabled_pipeline),
+    ], disabled_environment)
+    assert disabled.returncode == 124, disabled
+    assert "required automatic radius-outlier/radial-density resident path" in (
+        disabled.stderr), disabled.stderr
+    assert not disabled_output.exists()
+    assert_no_direct_output_temp(disabled_output)
+
+    proof_output = root / "automatic-radius-composition-proof-failure.las"
+    proof_pipeline = write_radius_composition_pipeline(
+        root / "automatic-radius-composition-proof-failure.json", source,
+        proof_output)
+    proof_environment = automatic_radius_composition_environment()
+    proof_environment[
+        "PDG_TEST_AUTOMATIC_RADIUS_COMPOSITION_PROOF_FAILURE"] = "1"
+    proof_failure = run([
+        str(pdg), "pipeline", str(proof_pipeline),
+    ], proof_environment)
+    assert proof_failure.returncode != 0, proof_failure
+    assert "automatic radius-outlier/radial-density resident execution " in (
+        proof_failure.stderr), proof_failure.stderr
+    assert not proof_output.exists()
+    assert_no_direct_output_temp(proof_output)
+
+
+def run_radius_composition_fallback_case(root, name, pdg, oracle, source,
+                                         density_radius=1.01):
+    candidate_output = root / f"{name}-candidate.las"
+    oracle_output = root / f"{name}-oracle.las"
+    candidate_pipeline = write_radius_composition_pipeline(
+        root / f"{name}-candidate.json", source, candidate_output,
+        density_radius=density_radius)
+    oracle_pipeline = write_radius_composition_pipeline(
+        root / f"{name}-oracle.json", source, oracle_output,
+        density_radius=density_radius)
+    candidate = run([str(pdg), "pipeline", str(candidate_pipeline)])
+    reference = run([str(oracle), "pipeline", str(oracle_pipeline)])
+    assert candidate.returncode == reference.returncode == 0, (
+        name, candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout, name
+    assert candidate.stderr == reference.stderr, name
+    assert candidate_output.read_bytes() == oracle_output.read_bytes(), name
 
 
 def run_exact_case(root, name, pdg, oracle, source,
@@ -655,6 +736,36 @@ def main():
         run_automatic_case(root, pdg, oracle, automatic_source)
         run_exact_case(root, "calibrated-50k", pdg, oracle,
                        automatic_source, expected_calibrated=True)
+
+        run_radius_composition_fallback_case(
+            root, "automatic-radius-composition-below", pdg, oracle,
+            automatic_source)
+        radius_below_output = root / "automatic-radius-composition-required-below.las"
+        radius_below_pipeline = write_radius_composition_pipeline(
+            root / "automatic-radius-composition-required-below.json",
+            automatic_source, radius_below_output)
+        radius_below = run([
+            str(pdg), "pipeline", str(radius_below_pipeline),
+        ], automatic_radius_composition_environment())
+        assert radius_below.returncode == 124, radius_below
+        assert not radius_below_output.exists()
+
+        radius_automatic_source = faux_source(root, oracle, 250_000)
+        run_automatic_radius_composition_case(
+            root, pdg, oracle, radius_automatic_source)
+        run_radius_composition_fallback_case(
+            root, "automatic-radius-composition-shape-fallback", pdg,
+            oracle, radius_automatic_source, density_radius=1.0)
+        radius_mismatch_output = root / "automatic-radius-composition-mismatch.las"
+        radius_mismatch_pipeline = write_radius_composition_pipeline(
+            root / "automatic-radius-composition-mismatch.json",
+            radius_automatic_source, radius_mismatch_output,
+            density_radius=1.0)
+        radius_mismatch = run([
+            str(pdg), "pipeline", str(radius_mismatch_pipeline),
+        ], automatic_radius_composition_environment())
+        assert radius_mismatch.returncode == 124, radius_mismatch
+        assert not radius_mismatch_output.exists()
 
         automatic_outside_output = root / "automatic-outside.las"
         automatic_outside_pipeline = write_pipeline(

@@ -72,6 +72,13 @@ struct RuntimePlacementFacts
     // exact ambiguous-row repair is owned by pinned upstream KD3; it is not a
     // direct-source or automatic-admission capability.
     bool directApproximateCoplanarOutputExecutor = false;
+    // The caller has proved the strict B0126 radius-outlier(radius=1.01,
+    // min_k=2,class=7) -> radialdensity(radius=1.01) ->
+    // assign(UserData) composition, one shared radius index, the direct LAS
+    // source/output boundary, and the calibrated format-7/36-byte layout.
+    // This is an intrinsic whole-view single-lane executor with its own
+    // bounded calibration and must not be inferred for either stage alone.
+    bool directRadiusOutlierRadialDensityBoundaryExecutor = false;
 };
 
 struct RuntimePlacementResult

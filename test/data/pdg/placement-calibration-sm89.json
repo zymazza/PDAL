@@ -1,7 +1,7 @@
 {
  "schema": "pdg-placement-calibration-v1",
  "calibration_id": "sm89-2026-08-07-pre-p1.5-matrix",
- "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through B0096 with separately named exact direct-output approximate-coplanar, direct-LAS radiusassign, and direct-LAS outlier/NNDistance composition ladders; the ordinary shared-index stage rows and coefficients remain unchanged.",
+ "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through B0127 with separately named exact direct-output approximate-coplanar, direct-LAS radiusassign, direct-LAS outlier/NNDistance, and direct-LAS same-radius outlier/radialdensity composition ladders; the ordinary shared-index stage rows and coefficients remain unchanged.",
  "device": {
   "name": "NVIDIA GeForce RTX 4090",
   "compute_capability": "8.9",
@@ -206,6 +206,14 @@
    "device_ns_per_point": 0.0,
    "minimum_device_points": 50000,
    "maximum_device_points": 16000000
+  },
+  "radius-outlier-radialdensity-direct-compose": {
+   "host_fixed_ns": 0.0,
+   "device_fixed_ns": 266587419.5420545,
+   "host_ns_per_point": 6228.969755310317,
+   "device_ns_per_point": 0.0,
+   "minimum_device_points": 250000,
+   "maximum_device_points": 4000000
   },
   "estimaterank": {
    "host_fixed_ns": 27127612.124431267,
@@ -630,6 +638,25 @@
     "type": "filters.nndistance",
     "mode": "kth",
     "k": 10
+   },
+   "output.las"
+  ],
+  "radius-outlier-radialdensity-direct-compose": [
+   "input.las",
+   {
+    "type": "filters.outlier",
+    "method": "radius",
+    "radius": 1.01,
+    "min_k": 2,
+    "class": 7
+   },
+   {
+    "type": "filters.radialdensity",
+    "radius": 1.01
+   },
+   {
+    "type": "filters.assign",
+    "value": "UserData = 1 WHERE RadialDensity >= 0.2"
    },
    "output.las"
   ],
@@ -3061,6 +3088,57 @@
     "path": "build/benchmarks/b0096-coplanar-direct-16m-bd4c65a50.json",
     "sha256": "7407e524b86a3eb518cda57fe399c550f98cd679a9f49ca75c036b2d0e5a4a38",
     "status": "clean-direct-output-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-radius-outlier-radialdensity-compose-250k",
+   "model": "radius-outlier-radialdensity-direct-compose",
+   "pipeline": "radius-outlier-radialdensity-direct-compose",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 1.481850334,
+   "device_seconds": 0.296328608,
+   "report": {
+    "path": "build/benchmarks/b0127-radius-composition-direct-250k.json",
+    "sha256": "5c7d2057342829143dbab29bb1841b9c1872e3e5f6289cfada413c216bcc0ffc",
+    "status": "clean-direct-same-radius-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-radius-outlier-radialdensity-compose-1m",
+   "model": "radius-outlier-radialdensity-direct-compose",
+   "pipeline": "radius-outlier-radialdensity-direct-compose",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 5.926227766,
+   "device_seconds": 0.372796165,
+   "report": {
+    "path": "build/benchmarks/b0126-radius-composition-direct-1m.json",
+    "sha256": "9cad1dcc94b91880eaf88a15ae69d307d312a19f2a12c67e6ce072f01263071c",
+    "status": "clean-direct-same-radius-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-radius-outlier-radialdensity-compose-4m",
+   "model": "radius-outlier-radialdensity-direct-compose",
+   "pipeline": "radius-outlier-radialdensity-direct-compose",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 24.998481202,
+   "device_seconds": 0.561267127,
+   "report": {
+    "path": "build/benchmarks/b0127-radius-composition-direct-4m.json",
+    "sha256": "202fac676512fe00279e69cafe30f4af7e232f396bec4733222a1580806549ba",
+    "status": "clean-direct-same-radius-composition-calibration"
    }
   }
  ]

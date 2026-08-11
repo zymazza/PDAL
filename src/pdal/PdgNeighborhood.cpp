@@ -215,6 +215,7 @@ thread_local bool* ActiveNnDistanceDeviceOnlyHandoffUsed = nullptr;
 thread_local bool* ActiveNnDistanceHostRestoreUsed = nullptr;
 thread_local bool* ActiveNnDistanceAssignmentDeviceColumnReused = nullptr;
 thread_local bool* ActiveKnnGatherReuseUsed = nullptr;
+thread_local bool* ActiveResidentAssignmentExecuted = nullptr;
 
 class NeighborhoodProofFailure final : public std::runtime_error
 {
@@ -520,7 +521,8 @@ CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
           ActiveNnDistanceHostRestoreUsed),
       m_previousNnDistanceAssignmentDeviceColumnReused(
           ActiveNnDistanceAssignmentDeviceColumnReused),
-      m_previousKnnGatherReuseUsed(ActiveKnnGatherReuseUsed)
+      m_previousKnnGatherReuseUsed(ActiveKnnGatherReuseUsed),
+      m_previousResidentAssignmentExecuted(ActiveResidentAssignmentExecuted)
 {
     if (mappedLasBytes.empty())
         throw std::invalid_argument(
@@ -536,6 +538,7 @@ CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
     ActiveNnDistanceAssignmentDeviceColumnReused =
         &m_nnDistanceAssignmentDeviceColumnReused;
     ActiveKnnGatherReuseUsed = &m_knnGatherReuseUsed;
+    ActiveResidentAssignmentExecuted = &m_residentAssignmentExecuted;
 }
 
 CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
@@ -552,6 +555,7 @@ CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
     ActiveNnDistanceAssignmentDeviceColumnReused =
         m_previousNnDistanceAssignmentDeviceColumnReused;
     ActiveKnnGatherReuseUsed = m_previousKnnGatherReuseUsed;
+    ActiveResidentAssignmentExecuted = m_previousResidentAssignmentExecuted;
 }
 
 bool CudaNeighborhoodLasSourceScope::used() const noexcept
@@ -589,6 +593,12 @@ bool CudaNeighborhoodLasSourceScope::nnDistanceAssignmentDeviceColumnReused()
 bool CudaNeighborhoodLasSourceScope::knnGatherReuseUsed() const noexcept
 {
     return m_knnGatherReuseUsed;
+}
+
+bool CudaNeighborhoodLasSourceScope::residentAssignmentExecuted()
+    const noexcept
+{
+    return m_residentAssignmentExecuted;
 }
 
 std::shared_ptr<void> ResidentPointViewAccess::get(const PointView& view)
@@ -5178,6 +5188,8 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
         }
         accumulatePhaseSeconds(phases ? &phases->spillPublish : nullptr,
                                publishStarted);
+        if (ActiveResidentAssignmentExecuted)
+            *ActiveResidentAssignmentExecuted = true;
         if (region.last)
             ResidentPointViewAccess::clear(view);
         return true;

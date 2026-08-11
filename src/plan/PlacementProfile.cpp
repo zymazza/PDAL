@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 34> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 35> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -159,6 +159,17 @@ constexpr std::array<PlacementStageCalibration, 34> Sm89StageModels{{
       .hostNanosecondsPerPoint = 8034.195945434299,
       .minimumDevicePointCount = 50000U,
       .maximumDevicePointCount = 16000000U,
+      .calibrated = true}},
+    // B0127 exact direct-LAS same-radius composition ladder. The residual is
+    // fitted over the current-binary 250K, 1M, and 4M paired medians after
+    // the planner-owned cold start, 24 B/point upload, 10 B/point logical
+    // spill, 28 B/point shared radius index, and two synchronizations. The
+    // 50K direction row is deliberately below the conservative envelope.
+    {"radius-outlier-radialdensity-direct-compose",
+     {.deviceFixedNanoseconds = 266587419.5420545,
+      .hostNanosecondsPerPoint = 6228.969755310317,
+      .minimumDevicePointCount = 250000U,
+      .maximumDevicePointCount = 4000000U,
       .calibrated = true}},
     {"estimaterank",
      {.hostFixedNanoseconds = 27127612.124431267,

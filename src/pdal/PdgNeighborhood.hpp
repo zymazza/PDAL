@@ -155,6 +155,7 @@ public:
     [[nodiscard]] bool nnDistanceHostRestoreUsed() const noexcept;
     [[nodiscard]] bool nnDistanceAssignmentDeviceColumnReused() const noexcept;
     [[nodiscard]] bool knnGatherReuseUsed() const noexcept;
+    [[nodiscard]] bool residentAssignmentExecuted() const noexcept;
 
 private:
     std::span<const std::byte> m_previous;
@@ -166,6 +167,7 @@ private:
     bool* m_previousNnDistanceHostRestoreUsed = nullptr;
     bool* m_previousNnDistanceAssignmentDeviceColumnReused = nullptr;
     bool* m_previousKnnGatherReuseUsed = nullptr;
+    bool* m_previousResidentAssignmentExecuted = nullptr;
     bool m_used = false;
     bool m_recordSummaryUsed = false;
     bool m_hostXyzMirrored = false;
@@ -173,6 +175,7 @@ private:
     bool m_nnDistanceHostRestoreUsed = false;
     bool m_nnDistanceAssignmentDeviceColumnReused = false;
     bool m_knnGatherReuseUsed = false;
+    bool m_residentAssignmentExecuted = false;
 };
 
 // Reproduces pdal::math::computeCovariance and the fixed-size

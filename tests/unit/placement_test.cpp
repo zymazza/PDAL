@@ -65,8 +65,12 @@ TEST(PlacementModel, AccountsForBoundariesPackingIndexReuseAndMemory)
     EXPECT_EQ(estimate.synchronizationCount, 2U);
     EXPECT_EQ(estimate.packingBytes, 66U * Points);
     EXPECT_EQ(estimate.indexBuildBytes, 28U * Points);
+    const std::size_t terminalStageResultBytes =
+        plan.stages()[2].descriptor.deviceToHostBytesPerInputPoint * Points;
     EXPECT_EQ(estimate.hostToDeviceBytes + estimate.deviceToHostBytes,
-              plan.summary().hostDeviceTransferBytesPerPoint * Points);
+              plan.summary().hostDeviceTransferBytesPerPoint * Points +
+                  terminalStageResultBytes);
+    EXPECT_EQ(estimate.stageResultBytes, 2U * terminalStageResultBytes);
     EXPECT_DOUBLE_EQ(estimate.host.stageNanoseconds, 2'000'000.0);
     EXPECT_DOUBLE_EQ(estimate.device.stageNanoseconds, 20'000.0);
     EXPECT_DOUBLE_EQ(estimate.device.startupNanoseconds, 1000.0);
@@ -260,7 +264,7 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
         pdg::placementCalibrationFor(sm89);
     ASSERT_NE(profile, nullptr);
     EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
-    EXPECT_EQ(profile->stageModels.size(), 34U);
+    EXPECT_EQ(profile->stageModels.size(), 35U);
     const pdg::StagePlacementCost* approximate =
         pdg::placementStageCalibration(*profile, "approximatecoplanar");
     ASSERT_NE(approximate, nullptr);
@@ -316,6 +320,17 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
     EXPECT_TRUE(outlierNnDistance->calibrated);
     EXPECT_EQ(outlierNnDistance->minimumDevicePointCount, 50000U);
     EXPECT_EQ(outlierNnDistance->maximumDevicePointCount, 16000000U);
+    const pdg::StagePlacementCost* radiusComposition =
+        pdg::placementStageCalibration(
+            *profile, "radius-outlier-radialdensity-direct-compose");
+    ASSERT_NE(radiusComposition, nullptr);
+    EXPECT_TRUE(radiusComposition->calibrated);
+    EXPECT_DOUBLE_EQ(radiusComposition->deviceFixedNanoseconds,
+                     266587419.5420545);
+    EXPECT_DOUBLE_EQ(radiusComposition->hostNanosecondsPerPoint,
+                     6228.969755310317);
+    EXPECT_EQ(radiusComposition->minimumDevicePointCount, 250000U);
+    EXPECT_EQ(radiusComposition->maximumDevicePointCount, 4000000U);
     EXPECT_EQ(pdg::placementStageCalibration(*profile, "unknown"), nullptr);
 
     for (const pdg::PlacementDeviceKey mismatch : {

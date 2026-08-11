@@ -62,17 +62,20 @@ bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
         return false;
     const bool intrinsicSingleLane =
         facts.directRadiusAssignBoundaryExecutor ||
-        facts.directOutlierNnDistanceBoundaryExecutor;
+        facts.directOutlierNnDistanceBoundaryExecutor ||
+        facts.directRadiusOutlierRadialDensityBoundaryExecutor;
     const std::size_t specializedExecutors =
         (facts.directRadiusAssignBoundaryExecutor ? 1U : 0U) +
         (facts.directOutlierNnDistanceBoundaryExecutor ? 1U : 0U) +
-        (facts.directApproximateCoplanarOutputExecutor ? 1U : 0U);
+        (facts.directApproximateCoplanarOutputExecutor ? 1U : 0U) +
+        (facts.directRadiusOutlierRadialDensityBoundaryExecutor ? 1U : 0U);
     if (specializedExecutors > 1U)
         return false;
     if (facts.boundaryExecutionFacts.empty())
         return !facts.directRadiusAssignBoundaryExecutor &&
             !facts.exactDirectRadiusAssignExecutor &&
-            !facts.directOutlierNnDistanceBoundaryExecutor;
+            !facts.directOutlierNnDistanceBoundaryExecutor &&
+            !facts.directRadiusOutlierRadialDensityBoundaryExecutor;
     if (facts.exactDirectRadiusAssignExecutor &&
         !facts.directRadiusAssignBoundaryExecutor)
         return false;
@@ -248,6 +251,18 @@ const AssignProgram& measuredDirectRadiusAssignUpdates()
     return program;
 }
 
+const AssignProgram& measuredRadiusOutlierRadialDensityAssignments()
+{
+    static const AssignProgram program = []
+    {
+        DimensionRegistry dimensions;
+        const std::vector<std::string> specifications{
+            "UserData = 1 WHERE RadialDensity >= 0.2"};
+        return compileAssignments(specifications, dimensions);
+    }();
+    return program;
+}
+
 std::optional<std::size_t> measuredDirectRadiusAssignRegion(const Plan& plan)
 {
     const std::vector<PlannedStage>& stages = plan.stages();
@@ -347,6 +362,65 @@ measuredDirectOutlierNnDistanceRegion(const Plan& plan)
     if (region == NoResidentRegion || region >= plan.summary().residentRegions)
         return std::nullopt;
     for (std::size_t index = 1U; index <= 2U; ++index)
+        if (!stages[index].native ||
+            stages[index].preferredResidency != MemoryKind::Device ||
+            stages[index].residentRegion != region)
+            return std::nullopt;
+    return region;
+}
+
+std::optional<std::size_t>
+measuredDirectRadiusOutlierRadialDensityRegion(const Plan& plan)
+{
+    constexpr std::size_t RadiusIndexBytesPerPoint = 28U;
+    constexpr std::size_t CountBytesPerPoint = sizeof(std::uint32_t);
+    constexpr std::size_t UploadBytesPerPoint = 24U;
+    constexpr std::size_t SpillBytesPerPoint =
+        sizeof(double) + 2U * sizeof(std::uint8_t);
+
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 5U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 1U ||
+        plan.summary().residencyBoundaries.size() != 2U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* outlier = std::get_if<OutlierProgram>(&stages[1].payload);
+    const auto* density = std::get_if<RadialDensityProgram>(&stages[2].payload);
+    const auto* assignments = std::get_if<AssignProgram>(&stages[3].payload);
+    if (!outlier || !density || !assignments ||
+        stages[1].descriptor.type != "filters.outlier" ||
+        stages[2].descriptor.type != "filters.radialdensity" ||
+        stages[3].descriptor.type != "filters.assign" ||
+        outlier->method != OutlierMethod::Radius || outlier->radius != 1.01 ||
+        outlier->minimumNeighbors != 2 || outlier->classification != 7U ||
+        density->radius != 1.01 ||
+        stages[1].deviceIndexBuildBytesPerPoint != RadiusIndexBytesPerPoint ||
+        stages[2].deviceIndexBuildBytesPerPoint != 0U ||
+        stages[1].deviceQueryBytesPerPoint != CountBytesPerPoint ||
+        stages[1].descriptor.deviceToHostBytesPerInputPoint !=
+            CountBytesPerPoint ||
+        stages[2].descriptor.deviceToHostBytesPerInputPoint != 0U ||
+        !sameAssignProgram(*assignments,
+                           measuredRadiusOutlierRadialDensityAssignments()))
+        return std::nullopt;
+
+    const ResidencyBoundary& upload = plan.summary().residencyBoundaries[0];
+    const ResidencyBoundary& spill = plan.summary().residencyBoundaries[1];
+    if (upload.kind != ResidencyBoundaryKind::Upload || upload.producer != 0U ||
+        upload.consumer != 1U || upload.bytesPerPoint != UploadBytesPerPoint ||
+        spill.kind != ResidencyBoundaryKind::Spill || spill.producer != 3U ||
+        spill.consumer != 4U || spill.bytesPerPoint != SpillBytesPerPoint ||
+        spill.repackBytesPerPoint != SpillBytesPerPoint)
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    for (std::size_t index = 1U; index <= 3U; ++index)
         if (!stages[index].native ||
             stages[index].preferredResidency != MemoryKind::Device ||
             stages[index].residentRegion != region)
@@ -479,6 +553,18 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         !directOutlierNnDistanceRegion)
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    if (facts.directRadiusOutlierRadialDensityBoundaryExecutor &&
+        (facts.inputPointFormat != 7U || facts.inputRecordBytes != 36U))
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directRadiusOutlierRadialDensityRegion =
+        facts.directRadiusOutlierRadialDensityBoundaryExecutor
+            ? measuredDirectRadiusOutlierRadialDensityRegion(plan)
+            : std::nullopt;
+    if (facts.directRadiusOutlierRadialDensityBoundaryExecutor &&
+        !directRadiusOutlierRadialDensityRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
     if (facts.directApproximateCoplanarOutputExecutor &&
         (facts.inputPointFormat != 7U || facts.inputRecordBytes != 36U))
         return unavailable(
@@ -511,7 +597,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
             stage.residentRegion >= regionModels.size() ||
             (stage.descriptor.placementModel.empty() &&
              (!directOutlierNnDistanceRegion ||
-              stage.residentRegion != *directOutlierNnDistanceRegion)))
+              stage.residentRegion != *directOutlierNnDistanceRegion) &&
+             (!directRadiusOutlierRadialDensityRegion ||
+              stage.residentRegion != *directRadiusOutlierRadialDensityRegion)))
             return unavailable(
                 RuntimePlacementUnavailableReason::MissingCalibrationModel);
         std::string_view& model = regionModels[stage.residentRegion];
@@ -569,6 +657,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     if (directOutlierNnDistanceRegion)
         regionModels[*directOutlierNnDistanceRegion] =
             "outlier-nndistance-direct-compose";
+    if (directRadiusOutlierRadialDensityRegion)
+        regionModels[*directRadiusOutlierRadialDensityRegion] =
+            "radius-outlier-radialdensity-direct-compose";
     if (directApproximateCoplanarRegion)
         regionModels[*directApproximateCoplanarRegion] =
             "approximatecoplanar-direct-compose";
@@ -619,7 +710,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     result.request.executorLaneCount = facts.executorLaneCount;
     result.request.intrinsicSingleLaneExecutor =
         facts.directRadiusAssignBoundaryExecutor ||
-        facts.directOutlierNnDistanceBoundaryExecutor;
+        facts.directOutlierNnDistanceBoundaryExecutor ||
+        facts.directRadiusOutlierRadialDensityBoundaryExecutor;
     result.request.inputRecordBytes = facts.inputRecordBytes;
     result.request.outputRecordBytes = facts.outputRecordBytes;
     result.request.fallbackRecordBytes = facts.fallbackRecordBytes;

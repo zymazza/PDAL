@@ -1583,6 +1583,13 @@ int main(int argc, char** argv)
                      "path was not used\n";
         return 124;
     }
+    if (std::getenv(
+            "PDG_REQUIRE_AUTOMATIC_RADIUS_OUTLIER_RADIALDENSITY_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic radius-outlier/radial-density "
+                     "resident path was not used\n";
+        return 124;
+    }
     if (std::getenv("PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT"))
     {
         std::cerr << "pdg: required automatic radiusassign resident path "

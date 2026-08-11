@@ -214,6 +214,16 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
         estimate.indexBuildBytes =
             checkedAdd(estimate.indexBuildBytes, indexBytes,
                        "placement index-build byte estimate overflows");
+        const std::size_t pointResultBytes =
+            checkedProduct(stage.descriptor.deviceToHostBytesPerInputPoint,
+                           request.stageInputPointCounts[index],
+                           "placement stage-result byte estimate overflows");
+        const std::size_t resultBytes = checkedAdd(
+            pointResultBytes, stage.descriptor.deviceToHostFixedBytes,
+            "placement stage-result byte estimate overflows");
+        estimate.stageResultBytes =
+            checkedAdd(estimate.stageResultBytes, resultBytes,
+                       "placement stage-result byte estimate overflows");
     }
 
     for (std::size_t boundaryId = 0;
@@ -324,9 +334,6 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
             const std::size_t resultBytes = checkedAdd(
                 pointResultBytes, producer.descriptor.deviceToHostFixedBytes,
                 "placement stage-result byte estimate overflows");
-            estimate.stageResultBytes =
-                checkedAdd(estimate.stageResultBytes, resultBytes,
-                           "placement stage-result byte estimate overflows");
             if (!executionFact)
                 transferBytes = checkedAdd(
                     transferBytes, resultBytes,
