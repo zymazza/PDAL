@@ -46,13 +46,16 @@ def write_fixture_pipeline(path, destination):
 
 
 def write_hag_pipeline(path, source, destination, count=4,
-                       extra_dims="all"):
+                       extra_dims="all", producer_options=None):
+    producer = {"type": "filters.hag_nn", "count": count}
+    if producer_options:
+        producer.update(producer_options)
     writer = {"type": "writers.las", "filename": str(destination)}
     if extra_dims is not None:
         writer["extra_dims"] = extra_dims
     return write_json(path, {"pipeline": [
         {"type": "readers.las", "filename": str(source)},
-        {"type": "filters.hag_nn", "count": count},
+        producer,
         writer,
     ]})
 
@@ -155,6 +158,7 @@ def rejected_case(root, name, pdg, source, **options):
     result = run([str(pdg), "resident", str(pipeline)], exact_environment())
     assert result.returncode != 0, (name, result)
     assert not output.exists(), (name, output)
+    assert not list(root.glob("*.pdg-resident-output-*")), name
 
 
 def main():
@@ -249,7 +253,7 @@ def main():
         }, execution["totals"]
         assert report["placement"]["reason"] == "uncalibrated_stage", report
 
-        for count in (2, 3):
+        for count in (1, 2, 3):
             candidate_output = root / f"count{count}-candidate.las"
             oracle_count_output = root / f"count{count}-oracle.las"
             count_stats = root / f"count{count}-candidate-stats.json"
@@ -307,6 +311,22 @@ def main():
                 "fallback_boundary"]["count"] == 0, count
 
         hag_repair_cases = (
+            ("hag-count1-boundary-tie-repair", (
+                (1.0, 0.0, 10.0, 2, 0.0),
+                (-1.0, 0.0, 14.0, 2, 1.0),
+                (0.0, 0.0, 30.0, 1, 2.0),
+            ), {
+                "PDG_REQUIRE_HAG_NN_TIE_FALLBACK": "1",
+            }, 1),
+            ("hag-count1-incomplete-repair", (
+                (0.0, 0.0, 20.0, 1, 0.0),
+                (5001.0, 0.0, 10.0, 2, 1.0),
+                (5002.0, 0.0, 11.0, 2, 2.0),
+            ), {
+                "PDG_FORCE_UNIFORM_GRID": "1",
+                "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
+                "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
+            }, 1),
             ("hag-tie-repair", (
                 (1.0, 0.0, 10.0, 2, 0.0),
                 (2.0, 0.0, 14.0, 2, 1.0),
@@ -411,7 +431,7 @@ def main():
                 repair_oracle_output.read_bytes()), name
             assert not list(root.glob("*.pdg-resident-output-*")), name
 
-        for count in (2, 3, 4):
+        for count in (1, 2, 3, 4):
             source_disabled_output = root / f"source-disabled-{count}.las"
             source_disabled_pipeline = write_hag_pipeline(
                 root / f"source-disabled-{count}.json", source,
@@ -425,10 +445,6 @@ def main():
             assert source_disabled.returncode != 0, source_disabled
             assert not source_disabled_output.exists()
             assert not list(root.glob("*.pdg-resident-output-*"))
-
-        for count in (1,):
-            rejected_case(root, f"hag-count{count}", pdg, source,
-                          count=count)
 
         experimental_output = root / "experimental-only.las"
         experimental_stats = root / "experimental-only-stats.json"
@@ -485,7 +501,7 @@ def main():
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
 
-        for count in (2, 3, 4):
+        for count in (1, 2, 3, 4):
             unsupported_required_output = (
                 root / f"unsupported-required-{count}.las")
             unsupported_required_pipeline = write_hag_pipeline(
@@ -794,6 +810,10 @@ def main():
             assert not output.exists(), (name, output)
 
         rejected_case(root, "unsupported-count", pdg, source, count=5)
+        rejected_case(root, "zero-count", pdg, source, count=0)
+        rejected_case(
+            root, "count-one-option", pdg, source, count=1,
+            producer_options={"max_distance": 25.0})
         rejected_case(root, "missing-extra-dims", pdg, source,
                       extra_dims=None)
         rejected_case(root, "named-extra-dims", pdg, source,
