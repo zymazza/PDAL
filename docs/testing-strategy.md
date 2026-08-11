@@ -1044,6 +1044,17 @@ differential expansion, all applicable Compute Sanitizer tools, and an
 alternating baseline before any performance qualification or automatic
 placement model.
 
+B0067 profiles that exact committed composition through a disposable placement
+hook which must be absent from the accepted tree. The retained Nsight Compute
+report must preserve the exact output hash and record every launch duration.
+Its routing gate compares the maximum removable kernel span, not replay wall,
+with B0066's complete-process median. Because eliminating the smaller repeated
+gather has only a 3.437863% process ceiling, kernel fusion is rejected. B0068
+may prototype the already-existing direct-LAS residency boundary only if it
+adds exact Classification storage/overlay, compares complete output bytes, and
+reverts unless the same 1M composition improves by roughly 5--10%. This is a
+prototype gate, not automatic-selection or performance-qualification evidence.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

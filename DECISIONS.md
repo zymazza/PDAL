@@ -6068,3 +6068,32 @@ their historical text.
   forced GPU-native coverage and host selection remains correct. The retained
   prototype manifest is 3,128 bytes at SHA-256
   `9f81e0d802c1d6abd0834cb19db88c7ba13bfd2f4a3a68099c7384cb5a9204fe`.
+
+## D0130 — Stop outlier-composition kernel work and test the remaining LAS boundary
+
+- Date: 2026-08-10
+- Status: accepted routing decision. Functional support, GPU-native coverage,
+  performance qualification, and automatic selection are unchanged.
+- Fresh profile: B0067 records 18 launches and 51.702304 milliseconds across
+  the complete resident `outlier(mean_k=8) -> nndistance(k=10)` device path.
+  Its two kNN gathers take 22.906240 and 28.500256 milliseconds; every other
+  kernel takes 0.295808 milliseconds total. Output remains byte-identical.
+- Kernel decision: all kernels are 7.759694% of B0066's 0.666293053-second
+  process median. Perfectly eliminating the smaller repeated gather has only a
+  3.437863% ceiling, below the requested 5--10% gate. Do not build a fused
+  neighbor-list kernel or repeat launch-shape tuning for this endpoint.
+- Boundary decision: do not yet declare the complete endpoint sufficiently
+  optimized. The profile leaves 92.240306% of wall outside kernels, and B0052
+  already proved that the reusable direct-LAS source/output architecture can
+  remove 35.541759% from a comparable resident neighborhood endpoint. The
+  present direct-output contract excludes Classification writes, so B0068 may
+  cheaply prototype exact Classification overlay plus source-table storage for
+  this existing boundary. Keep it only if the complete 1M composition improves
+  by roughly 5--10%; otherwise revert it and close the endpoint.
+- Evidence: the retained Nsight Compute report is 1,338,716 bytes at SHA-256
+  `9f966d1a9313c5bab2ccdd82dd0cbec7e350f715e8d466a9ff45300fb9506ff8`;
+  the routing manifest is
+  `build/benchmarks/b0067-resident-outlier-profile.json`, 2,628 bytes at
+  SHA-256
+  `e890f904aca73cdfd3da14f8372a77f8328b9cbb0202c2fd42d4d05e780c2a09`.
+  The disposable force hook is not part of the source tree.

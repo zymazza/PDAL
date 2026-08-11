@@ -580,9 +580,19 @@ composition is byte-identical at 0.712635520 seconds median versus
 8.089364299 seconds pinned PDAL (11.351335x); a same-binary control measures a
 smaller but positive 2.964965% reduction versus two private CUDA stages while
 removing one 24 MB XYZ upload and one index build. This is not accepted
-performance qualification and changes no automatic selection. B0067 next
-profiles the improved endpoint and runs the clean exact qualification gate;
-retain host selection if the resident control win is not stable.
+performance qualification and changes no automatic selection. B0067 therefore
+profiles the improved endpoint before any clean exact qualification gate.
+
+B0067's fresh profile now stops kernel work: 18 launches total 51.702304
+milliseconds, including 22.906240 and 28.500256 milliseconds in the two kNN
+gathers and only 0.295808 milliseconds elsewhere. Perfectly eliminating the
+smaller gather can save only 3.437863% of the 0.666293053-second reference
+process wall. The remaining 92.240306% is outside kernels, and B0052 already
+proved the reusable direct-LAS source/output boundary can be worth far more
+than 5--10% on a comparable resident neighborhood endpoint. B0068 next gets
+one cheap exact Classification-overlay/source-table prototype for this
+existing boundary. Revert and close the endpoint if its complete 1M gain is
+below roughly 5--10%; do not add a kernel or automatic model first.
 
 ## Rules that bite
 

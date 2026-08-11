@@ -4333,3 +4333,46 @@ publish a performance claim or alter automatic selection. The retained
 manifest is `build/benchmarks/b0066-resident-outlier-prototype.json`, 3,128
 bytes at SHA-256
 `9f81e0d802c1d6abd0834cb19db88c7ba13bfd2f4a3a68099c7384cb5a9204fe`.
+
+## B0067 — Fresh resident outlier-to-NNDistance profile
+
+- Recorded: 2026-08-10.
+- Source state: clean B0066 implementation commit `f9a21c06a`; a disposable
+  all-region placement hook was applied only to make the uncalibrated resident
+  region executable under the profiler and was removed immediately after
+  capture. This is routing evidence, not performance qualification.
+- Machine/build/input: B0066's Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3 Release `-O3 -DNDEBUG`, and the 1M format-7 LAS at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+  The pipeline remains `outlier(statistical,mean_k=8) ->
+  nndistance(kth,k=10)` at SHA-256
+  `7d8e9cccf7d9499b4eff8b9f43d2f2544b56d0a4f2c6bc87c3f7d25f888183e2`.
+- Profile: Nsight Compute 2026.2.1.0 basic set, 18 launches and 51.702304
+  milliseconds total. The outlier and NNDistance kNN gathers take 22.906240
+  and 28.500256 milliseconds; all other kernels together take 0.295808
+  milliseconds. The report is
+  `build/profiles/b0067-resident-outlier-nndistance-1m.ncu-rep`, 1,338,716
+  bytes at SHA-256
+  `9f966d1a9313c5bab2ccdd82dd0cbec7e350f715e8d466a9ff45300fb9506ff8`.
+- Exactness: the profiled process reproduces B0066's 36,000,375-byte output at
+  SHA-256
+  `33ea951e4907626f1943b5367b447df003197b9a03f10b6f3e1613e0a7d53bfb`.
+
+Against B0066's 0.666293053-second resident control median, every kernel is
+only 7.759694% of process wall. Even perfect cross-stage query reuse can remove
+at most the smaller gather, 3.437863% of process wall, so another kNN kernel,
+launch-shape sweep, or neighbor-list fusion does not meet the requested 5--10%
+gate. Stop device-kernel work on this endpoint.
+
+The profile does not close the complete endpoint: 92.240306% of reference wall
+is outside kernels. The already reusable direct-LAS source/output architecture
+removed 35.541759% from the comparable resident B0050 endpoint in B0052, but
+its exact output envelope currently rejects canonical Classification writes.
+B0068 therefore gets one cheap, bounded prototype: add an exact Classification
+overlay/source-table lane for this existing residency boundary and time the
+same complete 1M composition. Revert and declare the endpoint sufficiently
+optimized if that prototype does not remove roughly 5--10%. No automatic
+selection or accepted performance category changes here. The retained routing
+manifest is `build/benchmarks/b0067-resident-outlier-profile.json`, 2,628
+bytes at SHA-256
+`e890f904aca73cdfd3da14f8372a77f8328b9cbb0202c2fd42d4d05e780c2a09`.

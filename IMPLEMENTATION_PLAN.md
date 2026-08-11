@@ -375,14 +375,24 @@ creating the reusable composition path this phase prioritizes. No accepted
 performance qualification or automatic selection follows from the dirty
 prototype.
 
-The single next smallest task is B0067: profile the improved resident
-`outlier(mean_k=8) -> nndistance(k=10)` endpoint, name its remaining dominant
-cost, and run a clean exact alternating gate. Promote only the measured shape;
-add a placement model or automatic selection only if the clean complete
-pipeline, differential expansion, and sanitizer evidence justify it. If the
-resident advantage over the existing exact two-private-stage CUDA control is
-not stable, retain B0066 as GPU-native composition coverage but keep it
-host-selected.
+B0067's fresh profile closes kernel work on the improved resident endpoint.
+Its 18 launches total 51.702304 milliseconds: the outlier and NNDistance kNN
+gathers take 22.906240 and 28.500256 milliseconds, while every other kernel
+takes 0.295808 milliseconds. All device work is only 7.759694% of B0066's
+0.666293053-second reference wall; perfect reuse of the smaller gather has a
+3.437863% process ceiling. No fused query or launch sweep meets the requested
+5--10% gate.
+
+The complete endpoint is not closed yet because the same profile leaves
+92.240306% of wall outside kernels. B0052 measured a 35.541759% complete-wall
+reduction from the existing reusable direct-LAS source/output architecture on
+a comparable resident neighborhood endpoint, while that output contract
+currently rejects canonical Classification writes. The single next smallest
+task is B0068: cheaply prototype exact direct-LAS Classification overlay and
+source-table storage for the committed B0066 composition. Time the complete
+1M pipeline before adding calibration or certification. Retain it only for a
+roughly 5--10% win; otherwise revert it, declare this endpoint sufficiently
+optimized for now, and move to the next measured catalog composition.
 
 ## Execution status — 2026-08-09
 
