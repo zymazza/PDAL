@@ -689,11 +689,14 @@ TEST(ResidentPipeline, LabelingCanPrecedeAPlannerOwnedSharedIndex)
     const pdg::Plan plan = compile(Pipeline);
     ASSERT_EQ(plan.summary().residentRegions, 1U);
     ASSERT_EQ(plan.summary().indexBuilds, 1U);
-    EXPECT_EQ(plan.stages().at(1U).deviceKnnGatherNeighbors, 13U);
-    EXPECT_EQ(plan.stages().at(2U).deviceKnnGatherNeighbors, 13U);
-    EXPECT_EQ(plan.stages().at(1U).deviceQueryBytesPerPoint, 157U);
-    EXPECT_EQ(plan.stages().at(2U).deviceQueryBytesPerPoint, 157U);
-    EXPECT_EQ(plan.summary().peakDeviceQueryBytesPerPoint, 157U);
+    // The stages share one index, but label_duplicates does not produce an
+    // ordered kNN rowset. Gather reuse remains reserved for the adjacent
+    // statistical-outlier projection pair.
+    EXPECT_EQ(plan.stages().at(1U).deviceKnnGatherNeighbors, 0U);
+    EXPECT_EQ(plan.stages().at(2U).deviceKnnGatherNeighbors, 0U);
+    EXPECT_EQ(plan.stages().at(1U).deviceQueryBytesPerPoint, 0U);
+    EXPECT_EQ(plan.stages().at(2U).deviceQueryBytesPerPoint, 0U);
+    EXPECT_EQ(plan.summary().peakDeviceQueryBytesPerPoint, 0U);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
     ASSERT_TRUE(rewritten.executable) << rewritten.reason;
