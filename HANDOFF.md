@@ -569,9 +569,20 @@ nanoflann's per-point search as the stock limiter. Nsight Compute finds only
 21.557088 milliseconds of device work, including 21.257536 milliseconds in the
 kNN gather and 0.299552 milliseconds in index construction plus all other
 launches. The remaining candidate wall includes CUDA/process startup and a
-material residency/bridge surface, not a new-kernel opportunity. B0066 next
-prototypes a planner-resident statistical outlier over the existing shared kNN
-product and proves one-index composition before any certified lane.
+material residency/bridge surface, not a new-kernel opportunity.
+
+B0066's disposable prototype is positive and retained. The statistical
+outlier wrapper now consumes the planner-owned resident kNN product, preserves
+the exact host global recurrence/classification and incomplete-row repair, and
+does not admit radius outlier. A focused physical test requires index reuse and
+observes one build across adjacent NNDistance. The dirty 1M complete
+composition is byte-identical at 0.712635520 seconds median versus
+8.089364299 seconds pinned PDAL (11.351335x); a same-binary control measures a
+smaller but positive 2.964965% reduction versus two private CUDA stages while
+removing one 24 MB XYZ upload and one index build. This is not accepted
+performance qualification and changes no automatic selection. B0067 next
+profiles the improved endpoint and runs the clean exact qualification gate;
+retain host selection if the resident control win is not stable.
 
 ## Rules that bite
 

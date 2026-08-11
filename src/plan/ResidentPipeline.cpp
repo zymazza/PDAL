@@ -47,10 +47,12 @@ ResidentPipelineRewrite unavailable(std::string reason)
 
 bool isNeighborhoodProducer(const StagePayload& payload)
 {
+    const auto* outlier = std::get_if<OutlierProgram>(&payload);
     return std::holds_alternative<LabelDuplicatesProgram>(payload) ||
            std::holds_alternative<ApproximateCoplanarProgram>(payload) ||
            std::holds_alternative<LofProgram>(payload) ||
            std::holds_alternative<NnDistanceProgram>(payload) ||
+           (outlier && outlier->method == OutlierMethod::Statistical) ||
            std::holds_alternative<HagNnProgram>(payload) ||
            std::holds_alternative<HagDelaunayProgram>(payload) ||
            std::holds_alternative<NormalProgram>(payload) ||
@@ -122,6 +124,8 @@ std::string_view neighborhoodWrapperType(const StagePayload& payload)
         return HybridLofStage;
     if (std::holds_alternative<NnDistanceProgram>(payload))
         return HybridNnDistanceStage;
+    if (std::holds_alternative<OutlierProgram>(payload))
+        return HybridOutlierStage;
     if (std::holds_alternative<HagNnProgram>(payload))
         return HybridHagNnStage;
     if (std::holds_alternative<HagDelaunayProgram>(payload))

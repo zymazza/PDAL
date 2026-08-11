@@ -361,13 +361,28 @@ classification, and bridge setup. This is a measured residency opportunity,
 not a new performance qualification; `filters.outlier` remains explicitly
 unmeasured in the accepted complete-pipeline category.
 
-The single next smallest task is B0066: cheaply prototype a planner-resident
-statistical-outlier adapter over the existing shared kNN product. Preserve the
-pinned host global recurrence/classification and all incomplete-row fallback,
-but eliminate the private coordinate gather/upload/index boundary and prove
-one shared index across a compatible adjacent kNN consumer. Time the complete
-1M composition before adding a certified lane or calibration model. Revert if
-the avoided boundary is not material.
+B0066's disposable prototype gate is positive. A planner-resident statistical
+outlier now consumes the existing shared kNN product, keeps the pinned host
+global recurrence/classification and incomplete-row repair, and leaves radius
+outlier outside this kNN adapter. The focused physical test requires reuse and
+observes one index build across `outlier -> nndistance`. The dirty 1M complete
+composition is byte-identical and measures 0.712635520 seconds median versus
+8.089364299 seconds pinned PDAL (11.351335x). A same-binary five-pair control
+measures 0.666293053 seconds resident versus 0.686652044 seconds through two
+private CUDA stages, a 2.964965% complete-process reduction. That is modest but
+positive, and it removes one 24 MB XYZ upload plus one index build while
+creating the reusable composition path this phase prioritizes. No accepted
+performance qualification or automatic selection follows from the dirty
+prototype.
+
+The single next smallest task is B0067: profile the improved resident
+`outlier(mean_k=8) -> nndistance(k=10)` endpoint, name its remaining dominant
+cost, and run a clean exact alternating gate. Promote only the measured shape;
+add a placement model or automatic selection only if the clean complete
+pipeline, differential expansion, and sanitizer evidence justify it. If the
+resident advantage over the existing exact two-private-stage CUDA control is
+not stable, retain B0066 as GPU-native composition coverage but keep it
+host-selected.
 
 ## Execution status — 2026-08-09
 

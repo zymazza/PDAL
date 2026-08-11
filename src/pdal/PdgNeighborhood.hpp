@@ -64,6 +64,13 @@ struct CudaNeighborhoodResults
     std::vector<std::uint8_t> status;
 };
 
+struct CudaStatisticalOutlierResult
+{
+    std::size_t inliers = 0;
+    std::size_t outliers = 0;
+    std::size_t repairedRows = 0;
+};
+
 // Internal deterministic backend selector. Every returned kNN configuration
 // is derived from and validates the complete host coordinate envelope;
 // callers need not rescan it. Test-only force switches exercise both
@@ -204,6 +211,10 @@ tryCudaNeighborClassifierColumn(PointView& view, std::uint32_t neighbors,
                                             CudaNeighborhoodRegion region,
                                             pdg::KnnDistanceMode mode,
                                             bool requireCuda);
+[[nodiscard]] bool tryCudaStatisticalOutlier(
+    PointView& view, std::uint32_t neighbors, double multiplier,
+    std::uint8_t classification, CudaNeighborhoodRegion region,
+    CudaStatisticalOutlierResult& result, bool requireCuda);
 [[nodiscard]] bool tryCudaHagNnColumn(PointView& view,
                                       const pdg::HagNnProgram& program,
                                       CudaNeighborhoodRegion region,

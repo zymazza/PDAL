@@ -1025,6 +1025,25 @@ neighborhood client to observe no stale resident object and build a new
 batch/index. All switches are test-only environment controls recognized by the
 thin dispatcher and do not alter public PDAL options or default selection.
 
+B0066 adds a planner-resident statistical-outlier adapter without changing
+default selection. The core physical wrapper/context/boundary regression
+compares Classification and NNDistance to the pinned two-stage oracle,
+requires resident reuse, and checks one index build plus one region begin/end
+pair. Focused tests positively observe incomplete-row repair, prove retained
+Classification refresh through a later device consumer, and reject an
+undersized nonempty view. Rewrite coverage must prove the shared
+maximum-neighbor envelope and keep radius outlier outside the kNN adapter.
+Runtime preflight admits only statistical `mean_k=0..63`, budgets one binary64
+mean plus one status byte per point, and rejects a nonempty view smaller than
+the requested row so the original pipeline remains the exact fallback. PDAL's
+stage runner skips filters and their resident boundary callbacks on empty
+views, preserving the existing no-op without entering a delegated lifecycle.
+B0066's dirty complete-process and same-binary timings are only a viability
+gate. B0067 must add the clean endpoint profile, empty-process and option-edge
+differential expansion, all applicable Compute Sanitizer tools, and an
+alternating baseline before any performance qualification or automatic
+placement model.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

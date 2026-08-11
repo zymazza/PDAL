@@ -583,6 +583,8 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
         plan.stages().begin(), plan.stages().end(),
         [](const PlannedStage& stage)
         {
+            const auto* outlier =
+                std::get_if<OutlierProgram>(&stage.payload);
             return stage.residentRegion != NoResidentRegion &&
                    (std::holds_alternative<LabelDuplicatesProgram>(
                         stage.payload) ||
@@ -590,6 +592,8 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                         stage.payload) ||
                     std::holds_alternative<LofProgram>(stage.payload) ||
                     std::holds_alternative<NnDistanceProgram>(stage.payload) ||
+                    (outlier &&
+                     outlier->method == OutlierMethod::Statistical) ||
                     std::holds_alternative<NormalProgram>(stage.payload) ||
                     std::holds_alternative<EigenvaluesProgram>(stage.payload) ||
                     std::holds_alternative<CovarianceFeaturesProgram>(

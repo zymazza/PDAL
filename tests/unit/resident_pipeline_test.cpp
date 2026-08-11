@@ -961,6 +961,54 @@ TEST(ResidentPipeline, MaterializesASharedKnnLofRegion)
     EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
 }
 
+TEST(ResidentPipeline, MaterializesASharedStatisticalOutlierKnnRegion)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.outlier","method":"statistical","mean_k":8,
+       "multiplier":1.5,"class":18},
+      {"type":"filters.nndistance","mode":"kth","k":12},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds,
+              (std::vector<std::size_t>{1U, 2U}));
+    const Json document = Json::parse(rewritten.json);
+    ASSERT_EQ(document.at("pipeline").size(), 6U);
+    const Json& outlier = document.at("pipeline").at(2U);
+    const Json& nndistance = document.at("pipeline").at(3U);
+    EXPECT_EQ(outlier.at("type"), pdg::HybridOutlierStage);
+    EXPECT_EQ(outlier.at("pdg_region_neighbors"), 13U);
+    EXPECT_TRUE(outlier.at("pdg_resident_context").get<bool>());
+    EXPECT_FALSE(outlier.at("pdg_region_last").get<bool>());
+    EXPECT_EQ(nndistance.at("type"), pdg::HybridNnDistanceStage);
+    EXPECT_EQ(nndistance.at("pdg_region_id"),
+              outlier.at("pdg_region_id"));
+    EXPECT_EQ(nndistance.at("pdg_region_neighbors"), 13U);
+    EXPECT_TRUE(nndistance.at("pdg_region_last").get<bool>());
+}
+
+TEST(ResidentPipeline, LeavesRadiusOutlierOutsideTheKnnResidentAdapter)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.outlier","method":"radius","radius":2.0},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_NE(rewritten.reason.find("no point-program executor"),
+              std::string::npos);
+}
+
 TEST(ResidentPipeline, RewritesTwoNeighborhoodRegionsAroundACoordinateMutator)
 {
     // V6: an XYZ-mutating host stage between two neighborhood stages splits

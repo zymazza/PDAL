@@ -4289,3 +4289,47 @@ planner-resident statistical-outlier adapter over the existing shared kNN
 product and preserve the pinned host classification finale. It proceeds only
 if one-index composition removes a material boundary in the complete 1M
 pipeline.
+
+## B0066 — Statistical-outlier resident composition prototype
+
+- Recorded: 2026-08-10.
+- Scope: dirty-tree disposable viability gate on clean parent `9bf2aa6b5`;
+  this is not a certification lane or performance qualification.
+- Machine/build: B0065's Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3 Release `-O3 -DNDEBUG` build. Input is the same 1M format-7 LAS,
+  36,000,375 bytes at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+- Pipeline: `readers.las -> filters.outlier(method=statistical,mean_k=8,
+  multiplier=2,class=7) -> filters.nndistance(mode=kth,k=10) -> writers.las`.
+  A disposable explicit placement hook selected the new resident adapter for
+  measurement and was removed before the source commit.
+
+After one prior smoke warmup, three alternating complete processes measure:
+
+| Variant | Seconds | Median |
+| --- | --- | ---: |
+| Pinned PDAL | 8.068486457, 8.175426963, 8.089364299 | 8.089364299 |
+| Resident shared index | 0.740758289, 0.712635520, 0.704816289 | 0.712635520 |
+
+The dirty directional complete-pipeline ratio is 11.351335x. Both outputs are
+36,000,375 bytes at SHA-256
+`33ea951e4907626f1943b5367b447df003197b9a03f10b6f3e1613e0a7d53bfb`.
+A focused physical unit requires reuse and observes exactly one index build
+across both stages.
+
+A five-pair same-binary control alternates the resident composition with the
+existing exact forced-hybrid path, where each stage owns a private upload and
+index:
+
+| Variant | Five measured seconds | Median |
+| --- | --- | ---: |
+| Resident shared index | 0.729883522, 0.661055985, 0.664555650, 0.666293053, 0.673826815 | 0.666293053 |
+| Two private CUDA stages | 0.698136540, 0.695609638, 0.674109501, 0.668814438, 0.686652044 | 0.686652044 |
+
+Resident composition is 2.964965% lower wall time (1.030556x). The gain is
+modest but positive and removes one 24 MB XYZ upload plus one index build.
+That satisfies the prototype routing gate and authorizes B0067; it does not
+publish a performance claim or alter automatic selection. The retained
+manifest is `build/benchmarks/b0066-resident-outlier-prototype.json`, 3,128
+bytes at SHA-256
+`9f81e0d802c1d6abd0834cb19db88c7ba13bfd2f4a3a68099c7384cb5a9204fe`.

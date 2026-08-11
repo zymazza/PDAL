@@ -1,4 +1,5 @@
 #include <pdg/Cuda.hpp>
+#include <pdg/ExecutionStats.hpp>
 #include <pdg/Hybrid.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/io/Las.hpp>
@@ -350,6 +351,333 @@ TEST(PdgNnDistanceFilter, DirectLasSourceHydratesPlannerNeighborhood)
     EXPECT_EQ(clusteredObserved.values, clusteredExpected);
 
 }
+
+TEST(PdgNnDistanceFilter, StatisticalOutlierReusesOneResidentIndex)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    std::vector<Point> points;
+    for (std::size_t point = 0U; point < 14U; ++point)
+        points.push_back(
+            {static_cast<double>(point) * 0.3,
+             static_cast<double>(point % 3U) * 0.2,
+             static_cast<double>(point % 5U) * 0.1});
+    points.push_back({20.0, 20.0, 20.0});
+
+    using pdal::Dimension::Id;
+    const auto populate = [&](pdal::PointTable& table)
+    {
+        table.layout()->registerDims(
+            {Id::X, Id::Y, Id::Z, Id::Classification, Id::NNDistance});
+        pdal::PointViewPtr view(new pdal::PointView(table));
+        for (pdal::PointId point = 0U; point < points.size(); ++point)
+        {
+            const Point& value = points.at(static_cast<std::size_t>(point));
+            view->setField(Id::X, point, value[0]);
+            view->setField(Id::Y, point, value[1]);
+            view->setField(Id::Z, point, value[2]);
+            view->setField(Id::Classification, point, std::uint8_t{2U});
+        }
+        return view;
+    };
+
+    pdal::PointTable oracleTable;
+    pdal::PointViewPtr expected = populate(oracleTable);
+    pdal::BufferReader oracleReader;
+    oracleReader.addView(expected);
+    pdal::StageFactory oracleFactory;
+    pdal::Stage* outlier = oracleFactory.createStage("filters.outlier");
+    pdal::Stage* nndistance =
+        oracleFactory.createStage("filters.nndistance");
+    ASSERT_NE(outlier, nullptr);
+    ASSERT_NE(nndistance, nullptr);
+    pdal::Options outlierOptions;
+    outlierOptions.add("method", "statistical");
+    outlierOptions.add("mean_k", 4);
+    outlierOptions.add("multiplier", 1.25);
+    outlierOptions.add("class", 18U);
+    outlier->setOptions(outlierOptions);
+    pdal::Options nnOptions;
+    nnOptions.add("mode", "kth");
+    nnOptions.add("k", 3U);
+    nndistance->setOptions(nnOptions);
+    outlier->setInput(oracleReader);
+    nndistance->setInput(*outlier);
+    nndistance->prepare(oracleTable);
+    static_cast<void>(nndistance->execute(oracleTable));
+
+    pdal::PointTable candidateTable;
+    pdal::PointViewPtr actual = populate(candidateTable);
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":4,"multiplier":1.25,"class":18},{"type":"filters.nndistance","mode":"kth","k":3},"out.las"])",
+        dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const std::size_t region = plan.stages().at(1U).residentRegion;
+    ASSERT_NE(region, pdg::NoResidentRegion);
+    ASSERT_EQ(plan.stages().at(2U).residentRegion, region);
+    const std::size_t upload =
+        boundaryId(plan, pdg::ResidencyBoundaryKind::Upload);
+    const std::size_t spill =
+        boundaryId(plan, pdg::ResidencyBoundaryKind::Spill);
+
+    pdg::ExecutionObservationScope observation;
+    pdal::pdg_detail::ResidentExecutionScope scope(
+        plan, dimensions, 64U * 1024U * 1024U, 64U);
+    const std::array selectedRegions{region};
+    scope.preflight(*candidateTable.layout(), actual->size(), selectedRegions);
+    pdal::pdg_detail::ResidentExecutionContext& context = scope.context();
+    context.enterBoundary(
+        *actual, upload, pdal::pdg_detail::ResidentBoundaryDirection::Upload,
+        region,
+        plan.summary().residencyBoundaries.at(upload).requiresFullPointRecord);
+
+    pdal::BufferReader candidateReader;
+    candidateReader.addView(actual);
+    pdal::StageFactory candidateFactory;
+    pdal::Stage* candidateOutlier =
+        candidateFactory.createStage(std::string(pdg::HybridOutlierStage));
+    pdal::Stage* candidateNn =
+        candidateFactory.createStage(std::string(pdg::HybridNnDistanceStage));
+    ASSERT_NE(candidateOutlier, nullptr);
+    ASSERT_NE(candidateNn, nullptr);
+    pdal::Options candidateOutlierOptions;
+    candidateOutlierOptions.add("method", "statistical");
+    candidateOutlierOptions.add("mean_k", 4);
+    candidateOutlierOptions.add("multiplier", 1.25);
+    candidateOutlierOptions.add("class", 18U);
+    candidateOutlierOptions.add("pdg_region_id",
+                                static_cast<std::uint64_t>(region + 1U));
+    candidateOutlierOptions.add("pdg_region_neighbors", 5U);
+    candidateOutlierOptions.add("pdg_region_last", false);
+    candidateOutlierOptions.add("pdg_resident_context", true);
+    candidateOutlierOptions.add("pdg_execution_region",
+                                static_cast<std::uint64_t>(region));
+    candidateOutlier->setOptions(candidateOutlierOptions);
+    pdal::Options candidateNnOptions;
+    candidateNnOptions.add("mode", "kth");
+    candidateNnOptions.add("k", 3U);
+    candidateNnOptions.add("pdg_region_id",
+                           static_cast<std::uint64_t>(region + 1U));
+    candidateNnOptions.add("pdg_region_neighbors", 5U);
+    candidateNnOptions.add("pdg_region_reuse", true);
+    candidateNnOptions.add("pdg_region_last", true);
+    candidateNnOptions.add("pdg_resident_context", true);
+    candidateNnOptions.add("pdg_execution_region",
+                           static_cast<std::uint64_t>(region));
+    candidateNn->setOptions(candidateNnOptions);
+    candidateOutlier->setInput(candidateReader);
+    candidateNn->setInput(*candidateOutlier);
+    candidateNn->prepare(candidateTable);
+    ScopedEnvironment requireReuse("PDG_REQUIRE_NEIGHBORHOOD_REUSE", "1");
+    const pdal::PointViewSet output = candidateNn->execute(candidateTable);
+    ASSERT_EQ(output.size(), 1U);
+    context.enterBoundary(
+        *actual, spill, pdal::pdg_detail::ResidentBoundaryDirection::Spill,
+        region,
+        plan.summary().residencyBoundaries.at(spill).requiresFullPointRecord);
+
+    const pdg::ExecutionStatsSnapshot stats = observation.snapshot();
+    EXPECT_EQ(stats
+                  .totals[static_cast<std::size_t>(
+                      pdg::ExecutionEventKind::IndexBuild)]
+                  .count,
+              1U);
+    EXPECT_EQ(stats
+                  .totals[static_cast<std::size_t>(
+                      pdg::ExecutionEventKind::DeviceRegionBegin)]
+                  .count,
+              1U);
+    EXPECT_EQ(stats
+                  .totals[static_cast<std::size_t>(
+                      pdg::ExecutionEventKind::DeviceRegionEnd)]
+                  .count,
+              1U);
+    for (pdal::PointId point = 0U; point < points.size(); ++point)
+    {
+        EXPECT_EQ(actual->getFieldAs<std::uint8_t>(Id::Classification, point),
+                  expected->getFieldAs<std::uint8_t>(Id::Classification,
+                                                     point));
+        EXPECT_EQ(actual->getFieldAs<double>(Id::NNDistance, point),
+                  expected->getFieldAs<double>(Id::NNDistance, point));
+    }
+}
+
+TEST(PdgNnDistanceFilter, StatisticalOutlierPreflightRejectsTooFewRows)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":8},{"type":"filters.nndistance","k":3},"out.las"])",
+        dimensions);
+    const std::size_t region = plan.stages().at(1U).residentRegion;
+    ASSERT_NE(region, pdg::NoResidentRegion);
+
+    pdal::PointTable table;
+    table.layout()->registerDims(
+        {pdal::Dimension::Id::X, pdal::Dimension::Id::Y,
+         pdal::Dimension::Id::Z, pdal::Dimension::Id::Classification,
+         pdal::Dimension::Id::NNDistance});
+    pdal::pdg_detail::ResidentExecutionScope scope(
+        plan, dimensions, 64U * 1024U * 1024U, 64U);
+    const std::array selectedRegions{region};
+    EXPECT_THROW(scope.preflight(*table.layout(), 8U, selectedRegions),
+                 std::invalid_argument);
+}
+
+TEST(PdgNnDistanceFilter, StatisticalOutlierRepairsIncompleteRowsExactly)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    const std::vector<Point> points{{0.0, 0.0, 30.0},
+                                    {5001.0, 0.0, 10.0},
+                                    {5002.0, 0.0, 11.0},
+                                    {5003.0, 0.0, 12.0}};
+    using pdal::Dimension::Id;
+    const auto populate = [&](pdal::PointTable& table)
+    {
+        table.layout()->registerDims({Id::X, Id::Y, Id::Z,
+                                      Id::Classification});
+        pdal::PointViewPtr view(new pdal::PointView(table));
+        for (pdal::PointId point = 0U; point < points.size(); ++point)
+        {
+            const Point& value = points.at(static_cast<std::size_t>(point));
+            view->setField(Id::X, point, value[0]);
+            view->setField(Id::Y, point, value[1]);
+            view->setField(Id::Z, point, value[2]);
+            view->setField(Id::Classification, point, std::uint8_t{2U});
+        }
+        return view;
+    };
+
+    pdal::PointTable oracleTable;
+    pdal::PointViewPtr expected = populate(oracleTable);
+    pdal::BufferReader oracleReader;
+    oracleReader.addView(expected);
+    pdal::StageFactory factory;
+    pdal::Stage* oracle = factory.createStage("filters.outlier");
+    ASSERT_NE(oracle, nullptr);
+    pdal::Options options;
+    options.add("method", "statistical");
+    options.add("mean_k", 3);
+    options.add("multiplier", 1.25);
+    options.add("class", 18U);
+    oracle->setOptions(options);
+    oracle->setInput(oracleReader);
+    oracle->prepare(oracleTable);
+    static_cast<void>(oracle->execute(oracleTable));
+
+    pdal::PointTable candidateTable;
+    pdal::PointViewPtr actual = populate(candidateTable);
+    pdal::pdg_detail::CudaNeighborhoodRegion region;
+    region.id = 1U;
+    region.maximumNeighbors = 4U;
+    region.last = true;
+    pdal::pdg_detail::CudaStatisticalOutlierResult result;
+    ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
+    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+    ASSERT_TRUE(pdal::pdg_detail::tryCudaStatisticalOutlier(
+        *actual, 4U, 1.25, 18U, region, result, /*requireCuda=*/true));
+    EXPECT_GT(result.repairedRows, 0U);
+    for (pdal::PointId point = 0U; point < points.size(); ++point)
+        EXPECT_EQ(actual->getFieldAs<std::uint8_t>(Id::Classification, point),
+                  expected->getFieldAs<std::uint8_t>(Id::Classification,
+                                                     point));
+}
+
+TEST(PdgNnDistanceFilter, StatisticalOutlierRefreshesResidentClassification)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    std::vector<Point> points;
+    for (std::size_t point = 0U; point < 14U; ++point)
+        points.push_back(
+            {static_cast<double>(point) * 0.3,
+             static_cast<double>(point % 3U) * 0.2,
+             static_cast<double>(point % 5U) * 0.1});
+    points.push_back({20.0, 20.0, 20.0});
+    using pdal::Dimension::Id;
+    const auto populate = [&](pdal::PointTable& table)
+    {
+        table.layout()->registerDims(
+            {Id::X, Id::Y, Id::Z, Id::Classification});
+        pdal::PointViewPtr view(new pdal::PointView(table));
+        for (pdal::PointId point = 0U; point < points.size(); ++point)
+        {
+            const Point& value = points.at(static_cast<std::size_t>(point));
+            view->setField(Id::X, point, value[0]);
+            view->setField(Id::Y, point, value[1]);
+            view->setField(Id::Z, point, value[2]);
+            view->setField(Id::Classification, point, std::uint8_t{2U});
+        }
+        return view;
+    };
+
+    pdal::PointTable oracleTable;
+    pdal::PointViewPtr expected = populate(oracleTable);
+    pdal::BufferReader oracleReader;
+    oracleReader.addView(expected);
+    pdal::StageFactory factory;
+    pdal::Stage* firstVote =
+        factory.createStage("filters.neighborclassifier");
+    pdal::Stage* outlier = factory.createStage("filters.outlier");
+    pdal::Stage* secondVote =
+        factory.createStage("filters.neighborclassifier");
+    ASSERT_NE(firstVote, nullptr);
+    ASSERT_NE(outlier, nullptr);
+    ASSERT_NE(secondVote, nullptr);
+    pdal::Options voteOptions;
+    voteOptions.add("k", 1);
+    firstVote->setOptions(voteOptions);
+    secondVote->setOptions(voteOptions);
+    pdal::Options outlierOptions;
+    outlierOptions.add("method", "statistical");
+    outlierOptions.add("mean_k", 4);
+    outlierOptions.add("multiplier", 1.25);
+    outlierOptions.add("class", 18U);
+    outlier->setOptions(outlierOptions);
+    firstVote->setInput(oracleReader);
+    outlier->setInput(*firstVote);
+    secondVote->setInput(*outlier);
+    secondVote->prepare(oracleTable);
+    static_cast<void>(secondVote->execute(oracleTable));
+    bool labeledOutlier = false;
+    for (pdal::PointId point = 0U; point < expected->size(); ++point)
+        labeledOutlier =
+            labeledOutlier ||
+            expected->getFieldAs<std::uint8_t>(Id::Classification, point) ==
+                18U;
+    ASSERT_TRUE(labeledOutlier);
+
+    pdal::PointTable candidateTable;
+    pdal::PointViewPtr actual = populate(candidateTable);
+    pdal::pdg_detail::CudaNeighborhoodRegion region;
+    region.id = 1U;
+    region.maximumNeighbors = 5U;
+    region.last = false;
+    ASSERT_TRUE(pdal::pdg_detail::tryCudaNeighborClassifierColumn(
+        *actual, 1U, region, /*requireCuda=*/true));
+    region.reuseExpected = true;
+    pdal::pdg_detail::CudaStatisticalOutlierResult result;
+    ASSERT_TRUE(pdal::pdg_detail::tryCudaStatisticalOutlier(
+        *actual, 5U, 1.25, 18U, region, result, /*requireCuda=*/true));
+    EXPECT_GT(result.inliers, 0U);
+    EXPECT_GT(result.outliers, 0U);
+    region.last = true;
+    ScopedEnvironment requireReuse("PDG_REQUIRE_NEIGHBORHOOD_REUSE", "1");
+    ASSERT_TRUE(pdal::pdg_detail::tryCudaNeighborClassifierColumn(
+        *actual, 1U, region, /*requireCuda=*/true));
+    for (pdal::PointId point = 0U; point < points.size(); ++point)
+        EXPECT_EQ(actual->getFieldAs<std::uint8_t>(Id::Classification, point),
+                  expected->getFieldAs<std::uint8_t>(Id::Classification,
+                                                     point));
+}
+
 } // unnamed namespace
 
 TEST(PdgNnDistanceFilter, ForcedIncompleteRowsRepairExactlyAndOnlyWithStats)

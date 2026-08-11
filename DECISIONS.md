@@ -6029,3 +6029,42 @@ their historical text.
   manifest is `build/benchmarks/b0065-outlier-directional-manifest.json` at
   SHA-256
   `db00ddb0db4b821b8ec33d95da0d64e07a1b20f1a20f6c5edc9d83a9f0815725`.
+
+## D0129 — Retain the statistical-outlier resident prototype
+
+- Date: 2026-08-10
+- Status: accepted as GPU-native composition infrastructure and authorization
+  for a clean qualification gate. Functional support is unchanged; no
+  performance qualification or automatic selection follows yet.
+- Design: statistical outlier may now execute inside a planner-owned 3D kNN
+  region. It uses the existing exact `knnMeanDistances` query, repairs only
+  incomplete rows with upstream KD3 ordering, preserves the pinned global
+  mean/variance recurrence and warning behavior on host, and keeps a retained
+  Classification column canonical for later device consumers. Radius outlier
+  remains outside this kNN adapter. Empty views retain PDAL's existing filter
+  no-op: its stage runner skips the resident boundary and filter callbacks.
+- Exact proof: the focused physical wrapper/context/boundary test compares
+  `outlier -> nndistance` against both upstream stages, requires neighborhood
+  reuse, and observes one physical index build and one region begin/end pair.
+  Additional physical tests positively observe incomplete-row repair and prove
+  retained Classification refresh through a later device consumer; preflight
+  rejects an undersized nonempty view. Planner tests prove a 13-neighbor shared
+  envelope and reject radius-outlier materialization through this adapter. The
+  disposable 1M complete-process output is byte-identical at 36,000,375 bytes
+  and SHA-256
+  `33ea951e4907626f1943b5367b447df003197b9a03f10b6f3e1613e0a7d53bfb`.
+- Viability: three alternating dirty-tree samples measure 0.712635520 seconds
+  resident versus 8.089364299 seconds pinned PDAL, or 11.351335x. A five-pair
+  same-binary control measures 0.666293053 seconds resident versus
+  0.686652044 seconds through the two existing private CUDA stages, a
+  2.964965% reduction. The smaller control result is positive diagnostic
+  evidence because the path removes one 24 MB XYZ upload and one index build
+  and enables further compatible kNN composition; it is not a material or
+  accepted performance claim.
+- Decision: retain the adapter, but do not infer a published speedup or choose
+  it automatically from dirty prototype data. B0067 profiles the improved
+  endpoint and runs clean differential, sanitizer, and alternating process
+  gates. If its resident-control advantage is not stable, the adapter remains
+  forced GPU-native coverage and host selection remains correct. The retained
+  prototype manifest is 3,128 bytes at SHA-256
+  `9f81e0d802c1d6abd0834cb19db88c7ba13bfd2f4a3a68099c7384cb5a9204fe`.

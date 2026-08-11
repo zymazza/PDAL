@@ -521,6 +521,32 @@ public:
                         (std::max)(delegatedScratchBytesPerPoint,
                                    sizeof(double) + 1U);
                 }
+                else if (const auto* outlier =
+                             std::get_if<pdg::OutlierProgram>(&stage->payload))
+                {
+                    // Statistical outlier retains only its exact per-row
+                    // mean-distance result and query status on device. The
+                    // global recurrence and classification finale remain in
+                    // pinned upstream host order.
+                    if (outlier->method != pdg::OutlierMethod::Statistical ||
+                        outlier->meanNeighbors < 0 ||
+                        outlier->meanNeighbors >= 64 ||
+                        stage->descriptor.index.kind != pdg::IndexKind::Knn ||
+                        stage->descriptor.index.neighbors !=
+                            static_cast<std::uint32_t>(
+                                outlier->meanNeighbors) +
+                                1U ||
+                        (m_pointCount != 0U &&
+                         m_pointCount <
+                             stage->descriptor.index.neighbors))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "statistical outlier kNN envelope");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   sizeof(double) + 1U);
+                }
                 else if (std::holds_alternative<pdg::HagNnProgram>(
                              stage->payload))
                 {

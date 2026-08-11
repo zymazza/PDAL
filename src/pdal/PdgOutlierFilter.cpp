@@ -1,4 +1,5 @@
 #include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <pdg/Cuda.hpp>
 #include <pdg/Hybrid.hpp>
@@ -65,6 +66,27 @@ private:
                  2.0);
         args.add("class", "Class to use for noise points", m_class,
                  ClassLabel::LowPoint);
+        args.add("pdg_region_id", "Internal resident-region identifier",
+                 m_region.id, std::uint64_t(0))
+            .setHidden();
+        args.add("pdg_region_neighbors",
+                 "Internal resident-region neighbor envelope",
+                 m_region.maximumNeighbors, std::uint32_t(0))
+            .setHidden();
+        args.add("pdg_region_reuse", "Internal resident-region reuse marker",
+                 m_region.reuseExpected, false)
+            .setHidden();
+        args.add("pdg_region_last", "Internal resident-region final marker",
+                 m_region.last, true)
+            .setHidden();
+        args.add("pdg_resident_context",
+                 "Internal planner-owned resident execution marker",
+                 m_residentContext, false)
+            .setHidden();
+        args.add("pdg_execution_region",
+                 "Internal planner-owned execution region identifier",
+                 m_executionRegion, std::uint64_t(0))
+            .setHidden();
     }
 
     void addDimensions(PointLayoutPtr layout) override
@@ -314,6 +336,43 @@ private:
         if (view->empty())
             return viewSet;
 
+        if (m_residentContext)
+        {
+            if (!Utils::iequals(m_method, "statistical") || m_meanK < 0 ||
+                m_meanK >= 64)
+                throwError("planner-selected resident statistical outlier "
+                           "path received an unsupported option envelope");
+            pdg_detail::ResidentExecutionContext& context =
+                pdg_detail::requireResidentExecutionContext();
+            const auto executionRegion =
+                static_cast<std::size_t>(m_executionRegion);
+            context.beginDelegatedRegion(*view, executionRegion);
+            pdg_detail::CudaStatisticalOutlierResult result;
+            const bool usedCuda = pdg_detail::tryCudaStatisticalOutlier(
+                *view, static_cast<std::uint32_t>(m_meanK) + 1U,
+                m_multiplier, m_class, m_region, result,
+                /*requireCuda=*/true);
+            if (!usedCuda)
+                throwError("planner-selected resident shared-index "
+                           "statistical outlier path was not used");
+            if (m_region.last)
+                context.endDelegatedRegion(*view, executionRegion);
+
+            if (result.inliers == 0U)
+                log()->get(LogLevel::Warning)
+                    << "Requested filter would remove all points. Try a "
+                       "larger radius/smaller minimum neighbors.\n";
+            else if (result.outliers != 0U)
+                log()->get(LogLevel::Debug2)
+                    << "Labeled " << result.outliers
+                    << " outliers as noise!\n";
+            else
+                log()->get(LogLevel::Warning)
+                    << "Filtered cloud has no outliers!\n";
+            viewSet.insert(view);
+            return viewSet;
+        }
+
         Indices indices;
         if (Utils::iequals(m_method, "statistical"))
         {
@@ -391,6 +450,9 @@ private:
     int m_meanK = 8;
     double m_multiplier = 2.0;
     std::uint8_t m_class = ClassLabel::LowPoint;
+    bool m_residentContext = false;
+    std::uint64_t m_executionRegion = 0U;
+    pdg_detail::CudaNeighborhoodRegion m_region;
     std::unique_ptr<pdg::DimensionRegistry> m_dimensions =
         std::make_unique<pdg::DimensionRegistry>();
 };
