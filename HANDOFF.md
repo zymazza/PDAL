@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0115/D0176 affine-fusion measurement
-  checkpoint. D0098 is still the last new stage port; B0050 through B0115 are
+- Branch: `p3-skewness-resident`, B0116/D0177 label/NNDistance hybrid
+  checkpoint. D0098 is still the last new stage port; B0050 through B0116 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -96,6 +96,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   but all 32 kernels total only 0.849310 milliseconds/0.141552% of wall. A
   device-fusion rewrite cannot meet the 5--10% process gate, so this endpoint
   is sufficiently optimized and remains host-selected.
+- B0116 changes no product code. Five alternating exact 1M pairs measure
+  4.374096348 seconds pinned PDAL versus 0.645599567 seconds forced per-stage
+  CUDA, or 6.775247x. The fresh profile totals 28.478630 milliseconds/
+  4.411191% of median; duplicate labeling itself is only 0.010810
+  milliseconds. The exact hybrid chain is performance-qualified, but its label
+  stage restores `Duplicate` to the host PointView; this is not resident reuse.
+  Actual resident placement still declines with `missing_calibration_model`;
+  automatic selection remains false.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1256,13 +1264,11 @@ publication is below 4%; B0108 already rejects the remaining apparent
 placement shortcut. The endpoint is sufficiently optimized and remains
 explicit; B0105's named performance qualification is unchanged.
 
-The single next task is B0116: measure and profile the already-implemented
-exact resident `filters.label_duplicates -> filters.nndistance(k=10) ->
-pointwise UserData` pipeline before writing code. The explicit hypothesis is
-that the small adjacent-predecessor producer can remain resident beside an
-already valuable shared-index consumer without adding a material boundary.
-Proceed only for a clear reusable 5--10% complete-process opportunity; do not
-add a stage or per-stage kernel first.
+The single next task is B0117: use a disposable strict one-shape placement
+prototype to run the actual planner-resident B0116 graph at 1M with
+selected-region and one-index stats. Continue to a 50K--16M calibration ladder
+only if it beats the forced-hybrid control by 5--10%. Its kernels are already
+below the 5% process gate; do not tune them or broaden the stage envelope.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

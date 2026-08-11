@@ -1733,14 +1733,35 @@ launches, but all 32 kernels total only 0.849310 milliseconds/0.141552% of
 candidate wall. This bounds perfect device-launch/kernel fusion far below the
 5--10% process gate. No implementation or selection change is justified.
 
-B0116 measures the existing exact resident
+B0116 measures the existing exact hybrid/resident candidate
 `filters.label_duplicates -> filters.nndistance(k=10) -> pointwise UserData`
 pipeline before code. Capture the pinned output first, require the selected
-resident CUDA route, and compare complete reader/stage/writer wall time. The
+CUDA route, and compare complete reader/stage/writer wall time. The
 bounded hypothesis is that adjacent-predecessor labeling can piggyback on the
 already valuable shared-index region without a material spill or publication
 boundary. Profile only after exact execution is proved; retain work only for a
 reusable 5--10% complete-process opportunity.
+
+B0116's current-binary gate proves the forced per-stage hybrid chain is
+valuable without a new
+kernel. One warmup per executable followed by five alternating exact pairs on
+1,000,000 points measures 4.374096348 seconds pinned PDAL and 0.645599567
+seconds required hybrid CUDA, or 6.775247x. Every output, stream, and status
+matches. The output-bound profile reproduces that hash; its 20 kernels total
+28.478630 milliseconds/4.411191% of candidate median, including only 0.010810
+milliseconds for duplicate labeling. The hybrid label wrapper copies its byte
+column back into the host PointView; these runs do not prove resident reuse.
+This qualifies only the named explicit forced-hybrid chain. A
+`pdg resident --stats` preflight separately proves that actual resident
+placement declines with `missing_calibration_model`.
+
+B0117 first uses a disposable strict one-shape placement prototype to run the
+actual planner-resident graph at 1M. Require selected-region, one-index,
+accepted-preflight, boundary, and exact-output stats and compare it with the
+B0116 hybrid control. Only a 5--10% complete-process win justifies the 50K,
+250K, 1M, 2M, 4M, 8M, and 16M calibration ladder and strict combined model.
+Otherwise revert the prototype and keep the exact forced hybrid/host routes.
+No kernel or wider stage envelope changes in B0117.
 
 ## NVIDIA architecture qualification
 

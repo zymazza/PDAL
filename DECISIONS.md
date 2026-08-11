@@ -7769,3 +7769,40 @@ their historical text.
   `47ee11a266e318645a8f1831ec0915c07a663385f0923a80164575a0f1925e15`;
   NCU report, 1,575,822 bytes at SHA-256
   `a49974e5250cba61d07eda1f7f1fc2c304af985d696a7b3f1ea9f70ac28b6c51`.
+
+## D0177 — Qualify the label/NNDistance hybrid chain and test residency next
+
+- Date: 2026-08-11
+- Status: accepted explicit exact 1M performance qualification; no code,
+  placement model, or automatic-selection change.
+- Measure first: on clean commit `6b2a6c162`, five alternating exact pairs of
+  `label_duplicates(Classification) -> nndistance(k=10) ->
+  UserData=Duplicate` measure 4.374096348 seconds pinned PDAL and 0.645599567
+  seconds required hybrid CUDA, or 6.775247x. Every output, stream, and status
+  matches the 36,000,375-byte artifact at SHA-256
+  `38aa55c56418f6e77c6fce22897c3c3982846639d322d15a8775e08b477ae2c3`.
+- Profile and stopping decision: the per-stage hybrid path's 20 kernels total
+  28.478630 milliseconds/4.411191% of candidate median. The existing shared
+  gather owns 28.150000
+  milliseconds; duplicate labeling is only 0.010810 milliseconds. No device
+  kernel or extra fusion prototype can meet the 5--10% process gate, so compute
+  tuning stops. The label wrapper restores `Duplicate` to the host PointView,
+  so this evidence does not prove planner-resident composition or reuse.
+- Placement: an explicit resident stats preflight reports
+  `missing_calibration_model`, selects no region, and executes pinned host.
+  Therefore B0116 changes no option-free behavior. B0117 first uses a
+  disposable strict one-shape placement prototype to run the actual resident
+  graph at 1M with selected-region and one-index stats. Only a 5--10% win over
+  B0116 may advance to a 50K--16M ladder and selector work.
+- Coverage: functionally supported yes; GPU-native exact per-stage duplicate,
+  NNDistance, and assignment computations with no resident-reuse claim;
+  performance-qualified only for the named 1M forced-hybrid graph;
+  automatically selected no.
+- Evidence: five-pair report, 16,816 bytes at SHA-256
+  `75ce4c6e2af7e9cfadc52a3d174c6f0223ba1600daf6534b47ea9de29a72b3bb`;
+  command/input/output/profile manifest, 6,782 bytes at SHA-256
+  `c9ddc600ed207d17bc2f00ed054a20248a351da87d98d6aefb6edf89652c668f`;
+  NCU report, 1,542,060 bytes at SHA-256
+  `49524c22e299addc77e7d260076a390bbbbcf3e2f840fa7b758cb1be99ecb681`;
+  placement-preflight stats, 3,451 bytes at SHA-256
+  `b6cf014d0e1542d5d17c752ad7b4d6952ccc42eebf3ef3ecd7d781e1caef6009`.

@@ -900,13 +900,23 @@ fusion cannot reach the 5--10% complete-process gate. No code, model,
 qualification, or selector changes; this endpoint is sufficiently optimized
 for now and remains host-selected.
 
-The single next smallest high-value task is B0116: measure and profile the
-current exact resident `filters.label_duplicates ->
-filters.nndistance(k=10) -> pointwise UserData` pipeline before code. This
-tests whether the small adjacent-predecessor producer can piggyback on an
-already valuable shared-index resident consumer without adding a material
-boundary. Proceed only if exact complete-process evidence exposes a reusable
-5--10% opportunity; otherwise record the negative and move on.
+B0116 measures the current exact forced per-stage hybrid
+`filters.label_duplicates(Classification) -> filters.nndistance(k=10) ->
+filters.assign(UserData=Duplicate)` composition on clean commit `6b2a6c162`.
+Five alternating exact pairs measure 4.374096348 seconds pinned PDAL versus
+0.645599567 seconds forced hybrid CUDA, or 6.775247x. The fresh profile records
+20 kernels totaling 28.478630 milliseconds/4.411191% of candidate median;
+duplicate labeling itself is only 0.010810 milliseconds. The label stage uses
+its standalone CUDA branch and restores `Duplicate` to the host PointView;
+B0116 does not prove planner-resident reuse. Per-stage compute tuning stops.
+Actual resident execution still reports `missing_calibration_model`, so this
+qualifies only the explicit 1M forced-hybrid chain and changes no selector.
+
+The single next smallest high-value task is B0117: use a disposable strict
+one-shape placement prototype to execute the actual planner-resident graph at
+1M with selected-region and one-index stats. Proceed to an exact 50K--16M
+calibration ladder only if that route beats B0116's forced-hybrid control by
+5--10%. Retain host fallback everywhere else; do not change a kernel or stage.
 
 ## Execution status — 2026-08-09
 

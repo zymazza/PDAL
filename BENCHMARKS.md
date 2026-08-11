@@ -7050,3 +7050,61 @@ B0116 next measures and profiles the existing exact resident
 pipeline before code. Retain work only if adjacent-predecessor labeling can
 piggyback on the shared-index resident pipeline with exact output and a
 reusable 5--10% complete-process opportunity.
+
+## B0116 — Qualify exact duplicate-label/NNDistance forced-hybrid chain
+
+B0116 changes no product code. On clean current commit `6b2a6c162`, the graph
+is `readers.las -> filters.label_duplicates(dimensions=Classification) ->
+filters.nndistance(k=10) -> filters.assign(UserData=Duplicate) -> writers.las`.
+The 1,000,000-point input is 36,000,375 bytes at SHA-256
+`e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+Every warmup, measured run, and fresh profile produces the same 36,000,375-byte
+LAS at SHA-256
+`38aa55c56418f6e77c6fce22897c3c3982846639d322d15a8775e08b477ae2c3`;
+stdout, stderr, and exit status also match.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one
+warmup per executable followed by five alternating exact pairs is:
+
+| Route | Median (p5--p95) | Complete-process speedup |
+| --- | ---: | ---: |
+| Pinned PDAL | 4.374096348 s (4.366167627--4.450003969) | 1.000x |
+| Required per-stage hybrid CUDA | 0.645599567 s (0.640395389--0.685876285) | **6.775247x** |
+
+The exact chain reduces median complete wall by 85.240390%. This
+performance-qualifies only the named explicit 1M forced-hybrid graph; it is not
+a planner-resident or automatic-selection claim.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces the output and
+records 20 launches totaling 28.478630 milliseconds/4.411191% of candidate
+median. The existing shared kNN gather owns 28.150000 milliseconds/4.360288%;
+duplicate initialization/comparison totals 0.010810 milliseconds/0.001674%,
+assignment is 0.022720 milliseconds, and index/support work is 0.295100
+milliseconds. Perfect removal of all device kernels remains below the 5%
+process gate. Per-stage compute tuning therefore stops. The forced-hybrid label
+wrapper still copies `Duplicate` to the host PointView before NNDistance, so
+this capture does not prove a resident product or cross-stage reuse.
+
+A separate explicit `pdg resident --stats` preflight selects no device region
+and reports `missing_calibration_model`, `executor=pdal_standard_host`, and no
+output-side direct source/publisher proof. That is expected and establishes the
+next experiment: a disposable strict actual-resident placement prototype, not
+a kernel rewrite.
+
+Four-category record: functionally supported yes; GPU-native exact per-stage
+CUDA computations for duplicate labeling, NNDistance, and assignment, with no
+resident-reuse claim; performance-qualified only for this 1M forced-hybrid
+graph; automatically selected no. Retained report: 16,816 bytes at SHA-256
+`75ce4c6e2af7e9cfadc52a3d174c6f0223ba1600daf6534b47ea9de29a72b3bb`;
+profile manifest: 6,782 bytes at SHA-256
+`c9ddc600ed207d17bc2f00ed054a20248a351da87d98d6aefb6edf89652c668f`;
+NCU report: 1,542,060 bytes at SHA-256
+`49524c22e299addc77e7d260076a390bbbbcf3e2f840fa7b758cb1be99ecb681`;
+placement-preflight stats: 3,451 bytes at SHA-256
+`b6cf014d0e1542d5d17c752ad7b4d6952ccc42eebf3ef3ecd7d781e1caef6009`.
+
+B0117 next uses a disposable strict one-shape placement prototype to run the
+actual planner-resident graph at 1M with selected-region and one-index stats.
+Only an exact 5--10% win over B0116's forced-hybrid control justifies a 50K--16M
+calibration ladder or selector work.
