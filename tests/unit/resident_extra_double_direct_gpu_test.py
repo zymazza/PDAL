@@ -198,7 +198,7 @@ def main():
         candidate = run([
             str(pdg), "resident", str(candidate_pipeline), "--stats",
             str(stats_path),
-        ], exact_environment())
+        ], nndistance_source_environment())
         reference = run([str(oracle), "pipeline", str(oracle_pipeline)])
         assert candidate.returncode == reference.returncode == 0, (
             candidate.returncode, candidate.stderr,
@@ -227,6 +227,9 @@ def main():
         execution = report["execution"]
         assert execution["executor"] == (
             "planner_resident_shared_index_direct_las"), execution
+        assert execution["direct_las_resident_source"] is True, execution
+        assert execution["direct_las_record_summary"] is True, execution
+        assert execution["direct_las_host_xyz_mirror"] is False, execution
         assert execution["direct_las_output"] is True, execution
         assert execution["direct_extra_double_output"] is True, execution
         assert execution["terminal_spill_elided"] is True, execution
@@ -245,6 +248,85 @@ def main():
             "bytes": 0, "count": 0, "packing_bytes": 0,
         }, execution["totals"]
         assert report["placement"]["reason"] == "uncalibrated_stage", report
+
+        hag_repair_cases = (
+            ("hag-tie-repair", (
+                (1.0, 0.0, 10.0, 2, 0.0),
+                (2.0, 0.0, 14.0, 2, 1.0),
+                (3.0, 0.0, 18.0, 2, 2.0),
+                (4.0, 0.0, 22.0, 2, 3.0),
+                (-4.0, 0.0, 26.0, 2, 4.0),
+                (0.0, 0.0, 30.0, 1, 5.0),
+            ), {
+                "PDG_REQUIRE_HAG_NN_TIE_FALLBACK": "1",
+            }),
+            ("hag-incomplete-repair", (
+                (0.0, 0.0, 20.0, 1, 0.0),
+                (5001.0, 0.0, 10.0, 2, 1.0),
+                (5002.0, 0.0, 11.0, 2, 2.0),
+                (5003.0, 0.0, 12.0, 2, 3.0),
+                (5004.0, 0.0, 13.0, 2, 4.0),
+            ), {
+                "PDG_FORCE_UNIFORM_GRID": "1",
+                "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
+                "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
+            }),
+        )
+        for name, rows, proof in hag_repair_cases:
+            repair_source = root / f"{name}-source.las"
+            repair_fixture = run([
+                str(oracle), "pipeline",
+                str(write_hag_delaunay_rows_fixture_pipeline(
+                    root / f"{name}-fixture.json",
+                    root / f"{name}-fixture.csv", repair_source, rows)),
+            ])
+            assert repair_fixture.returncode == 0, (
+                name, repair_fixture.stderr)
+            repair_source_bytes, repair_offset, repair_stride, repair_count = \
+                las_layout(repair_source)
+            assert (repair_offset, repair_stride, repair_count) == (
+                621, 40, len(rows)), (
+                    name, repair_offset, repair_stride, repair_count)
+            repair_source_bytes = bytearray(repair_source_bytes)
+            repair_source_bytes[429:621] = source_bytes[429:621]
+            repair_source.write_bytes(repair_source_bytes)
+
+            repair_candidate_output = root / f"{name}-candidate.las"
+            repair_oracle_output = root / f"{name}-oracle.las"
+            repair_candidate_pipeline = write_hag_pipeline(
+                root / f"{name}-candidate.json", repair_source,
+                repair_candidate_output)
+            repair_oracle_pipeline = write_hag_pipeline(
+                root / f"{name}-oracle.json", repair_source,
+                repair_oracle_output)
+            repair_environment = nndistance_source_environment()
+            repair_environment.update(proof)
+            repair_candidate = run([
+                str(pdg), "resident", str(repair_candidate_pipeline),
+            ], repair_environment)
+            repair_oracle = run([
+                str(oracle), "pipeline", str(repair_oracle_pipeline),
+            ])
+            assert (
+                repair_candidate.returncode == repair_oracle.returncode == 0
+            ), (name, repair_candidate.stderr, repair_oracle.stderr)
+            assert repair_candidate.stdout == repair_oracle.stdout, name
+            assert repair_candidate.stderr == repair_oracle.stderr, name
+            assert repair_candidate_output.read_bytes() == (
+                repair_oracle_output.read_bytes()), name
+            assert not list(root.glob("*.pdg-resident-output-*")), name
+
+        source_disabled_output = root / "source-disabled.las"
+        source_disabled_pipeline = write_hag_pipeline(
+            root / "source-disabled.json", source, source_disabled_output)
+        source_disabled_environment = nndistance_source_environment()
+        source_disabled_environment[
+            "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+        source_disabled = run([
+            str(pdg), "resident", str(source_disabled_pipeline),
+        ], source_disabled_environment)
+        assert source_disabled.returncode != 0, source_disabled
+        assert not source_disabled_output.exists()
 
         experimental_output = root / "experimental-only.las"
         experimental_stats = root / "experimental-only-stats.json"
@@ -300,6 +382,17 @@ def main():
         assert unsupported_candidate.stderr == unsupported_oracle.stderr
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
+
+        unsupported_required_output = root / "unsupported-required.las"
+        unsupported_required_pipeline = write_hag_pipeline(
+            root / "unsupported-required.json", unsupported_source,
+            unsupported_required_output)
+        unsupported_required = run([
+            str(pdg), "resident", str(unsupported_required_pipeline),
+        ], nndistance_source_environment())
+        assert unsupported_required.returncode != 0, unsupported_required
+        assert not unsupported_required_output.exists()
+        assert not list(root.glob("*.pdg-resident-output-*"))
 
         nnd_candidate_output = root / "nnd-candidate.las"
         nnd_oracle_output = root / "nnd-oracle.las"

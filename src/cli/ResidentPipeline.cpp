@@ -2420,6 +2420,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             plan.stages().size() == 3U &&
             std::holds_alternative<NnDistanceProgram>(
                 plan.stages()[1U].payload);
+        const bool experimentalDirectExtraDoubleHagNn =
+            experimentalDirectExtraDoubleOutput &&
+            plan.stages().size() == 3U &&
+            std::holds_alternative<HagNnProgram>(
+                plan.stages()[1U].payload);
         const bool experimentalDirectExtraDoubleHagDelaunay =
             experimentalDirectExtraDoubleOutput &&
             plan.stages().size() == 3U &&
@@ -2845,6 +2850,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                  directRadiusAssign ||
                  experimentalDirectRadialDensityAssign ||
                  experimentalDirectExtraDoubleNnDistance ||
+                 experimentalDirectExtraDoubleHagNn ||
                  experimentalDirectExtraDoubleHagDelaunay))
             {
                 try
@@ -2861,6 +2867,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                             directSourceMapping->bytes());
                     const bool supportedSource =
                         (experimentalDirectExtraDoubleNnDistance ||
+                         experimentalDirectExtraDoubleHagNn ||
                          experimentalDirectExtraDoubleHagDelaunay)
                             ? pdg::las::supportsExtraDoubleTranslation(
                                   *directSourceFile)
@@ -3073,6 +3080,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                         std::make_unique<DirectResidentPointTable>(
                             *directSourceFile,
                             directClassificationOutput ||
+                                experimentalDirectExtraDoubleHagNn ||
                                 experimentalDirectExtraDoubleHagDelaunay,
                             directRadiusAssign);
                 }
