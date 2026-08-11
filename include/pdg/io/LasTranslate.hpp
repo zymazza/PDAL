@@ -41,15 +41,21 @@ void overlayDefaultUserData(std::span<std::byte> canonicalOutput,
 void overlayDefaultClassification(std::span<std::byte> canonicalOutput,
                                   std::span<const std::uint8_t> values);
 // Publishes the same canonical image as translateDefaultInto, but writes
-// records in caller-proved source order and overlays the final Classification
-// byte in destination order. The source order must be a complete permutation;
-// this keeps the primitive reusable for exact global-order filters without
-// allowing accidental duplication or cardinality changes.
+// complete records in caller-proved source order. The source order must be a
+// complete permutation; this keeps exact global-order filters from silently
+// duplicating records or changing cardinality.
+void translateDefaultPermutedInto(const FileView& input,
+                                  const DefaultTranslationMetadata& metadata,
+                                  std::span<const std::uint64_t> sourceOrder,
+                                  std::span<std::byte> output,
+                                  std::size_t maximumWorkers = 0);
+// The classification variant applies one destination-ordered byte overlay
+// after the complete records have been permuted.
 void translateDefaultPermutedClassificationInto(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     std::span<const std::uint64_t> sourceOrder,
-    std::span<const std::uint8_t> classification,
-    std::span<std::byte> output, std::size_t maximumWorkers = 0);
+    std::span<const std::uint8_t> classification, std::span<std::byte> output,
+    std::size_t maximumWorkers = 0);
 [[nodiscard]] std::vector<std::byte>
 translateDefault(const FileView& input,
                  const DefaultTranslationMetadata& metadata,
@@ -62,10 +68,12 @@ translateDefault(const FileView& input,
 [[nodiscard]] bool
 supportsExtraDoubleTranslation(const FileView& input) noexcept;
 [[nodiscard]] std::size_t extraDoubleTranslationSize(const FileView& input);
-void translateExtraDoubleInto(
-    const FileView& input, const DefaultTranslationMetadata& metadata,
-    ExtraDoubleDimension dimension, std::span<const std::uint64_t> valueBits,
-    std::span<std::byte> output, std::size_t maximumWorkers = 0);
+void translateExtraDoubleInto(const FileView& input,
+                              const DefaultTranslationMetadata& metadata,
+                              ExtraDoubleDimension dimension,
+                              std::span<const std::uint64_t> valueBits,
+                              std::span<std::byte> output,
+                              std::size_t maximumWorkers = 0);
 [[nodiscard]] std::vector<std::byte> translateExtraDouble(
     const FileView& input, const DefaultTranslationMetadata& metadata,
     ExtraDoubleDimension dimension, std::span<const std::uint64_t> valueBits,

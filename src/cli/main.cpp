@@ -1,8 +1,8 @@
+#include "../pdal/PdgNeighborhood.hpp"
 #include "DirectResidentLas.hpp"
 #include "HybridPipeline.hpp"
 #include "MappedFile.hpp"
 #include "ResidentPipeline.hpp"
-#include "../pdal/PdgNeighborhood.hpp"
 #include <pdg/ExecutionStats.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/Placement.hpp>
@@ -1214,16 +1214,16 @@ struct DirectResidentLasOutputPlan
 {
     bool extraDouble = false;
     bool permutedClassification = false;
+    bool permutedSort = false;
     pdg::DimensionId dimension;
     pdal::Dimension::Id pdalDimension = pdal::Dimension::Id::Unknown;
     std::string name;
     std::string description;
 };
 
-std::optional<DirectResidentLasOutputPlan>
-directResidentLasOutputPlan(const pdg::Plan& plan,
-                            bool allowSingleStageCanonicalFilter,
-                            bool allowPermutedClassification)
+std::optional<DirectResidentLasOutputPlan> directResidentLasOutputPlan(
+    const pdg::Plan& plan, bool allowSingleStageCanonicalFilter,
+    bool allowPermutedClassification, bool allowPermutedSort)
 {
     const std::vector<pdg::PlannedStage>& stages = plan.stages();
     if (plan.summary().residentRegions != 1U || stages.size() < 3U ||
@@ -1232,8 +1232,7 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
         !stages.front().native || !stages.front().inputs.empty() ||
         stages.back().role != pdg::StageRole::Writer ||
         stages.back().descriptor.type != "writers.las" ||
-        stages.back().inputs !=
-            std::vector<std::size_t>{stages.size() - 2U})
+        stages.back().inputs != std::vector<std::size_t>{stages.size() - 2U})
         return std::nullopt;
 
     const auto* reader =
@@ -1259,6 +1258,7 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
 
     bool writesCanonicalOutput = false;
     bool permutedClassification = false;
+    bool permutedSort = false;
     std::vector<pdg::DimensionId> extraWrites;
     std::optional<std::size_t> residentRegion;
     for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
@@ -1267,24 +1267,48 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
         const auto* skewness =
             std::get_if<pdg::SkewnessProgram>(&stage.payload);
         const bool exactSkewnessPermutation =
-            allowPermutedClassification && stages.size() == 3U &&
-            index == 1U && writer->extraDimensionsAll &&
-            skewness && skewness->groundClass == 2U &&
-            skewness->otherClass == 1U && !skewness->onlyGround &&
+            allowPermutedClassification && stages.size() == 3U && index == 1U &&
+            writer->extraDimensionsAll && skewness &&
+            skewness->groundClass == 2U && skewness->otherClass == 1U &&
+            !skewness->onlyGround &&
             stage.descriptor.kind == pdg::StageKind::Global &&
             stage.descriptor.index.kind == pdg::IndexKind::None &&
             stage.descriptor.writes ==
-                std::vector<pdg::DimensionId>{pdg::DimensionId(
-                    pdg::StandardDimension::Classification)};
+                std::vector<pdg::DimensionId>{
+                    pdg::DimensionId(pdg::StandardDimension::Classification)};
+        const auto* ordering =
+            std::get_if<pdg::OrderingProgram>(&stage.payload);
+        const bool exactSortPermutation =
+            allowPermutedSort && stages.size() == 3U && index == 1U &&
+            writer->extraDimensionsAll && ordering &&
+            ordering->dimensions ==
+                std::vector<pdg::DimensionId>{
+                    pdg::DimensionId(pdg::StandardDimension::Z)} &&
+            ordering->direction == pdg::OrderingDirection::Ascending &&
+            ordering->algorithm == pdg::OrderingAlgorithm::Normal &&
+            stage.descriptor.kind == pdg::StageKind::Global &&
+            stage.descriptor.index.kind == pdg::IndexKind::None &&
+            stage.descriptor.reads ==
+                std::vector<pdg::DimensionId>{
+                    pdg::DimensionId(pdg::StandardDimension::Z)} &&
+            stage.descriptor.writes.empty() && stage.descriptor.fusion.pure &&
+            stage.descriptor.fusion.cardinalityPreserving &&
+            stage.descriptor.fusion.deterministicSafe &&
+            !stage.descriptor.fusion.hasWhere &&
+            stage.descriptor.fusion.whereMerge ==
+                pdg::WhereMergeMode::NotApplicable &&
+            !stage.descriptor.mutatesCoordinates &&
+            !stage.descriptor.preservesOrder;
         if (stage.role != pdg::StageRole::Filter || !stage.native ||
             stage.inputs != std::vector<std::size_t>{index - 1U} ||
-            (!stage.descriptor.preservesOrder &&
-             !exactSkewnessPermutation) ||
+            (!stage.descriptor.preservesOrder && !exactSkewnessPermutation &&
+             !exactSortPermutation) ||
             !stage.descriptor.fusion.cardinalityPreserving ||
             stage.residentRegion == pdg::NoResidentRegion)
             return std::nullopt;
         permutedClassification =
             permutedClassification || exactSkewnessPermutation;
+        permutedSort = permutedSort || exactSortPermutation;
         if (!residentRegion)
             residentRegion = stage.residentRegion;
         else if (*residentRegion != stage.residentRegion)
@@ -1296,12 +1320,12 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
                 extraWrites.push_back(write);
                 continue;
             }
-            if (writer->extraDimensionsAll && !exactSkewnessPermutation)
+            if (writer->extraDimensionsAll && !exactSkewnessPermutation &&
+                !exactSortPermutation)
                 return std::nullopt;
-            if (write !=
-                    pdg::DimensionId(pdg::StandardDimension::UserData) &&
-                write != pdg::DimensionId(
-                             pdg::StandardDimension::Classification))
+            if (write != pdg::DimensionId(pdg::StandardDimension::UserData) &&
+                write !=
+                    pdg::DimensionId(pdg::StandardDimension::Classification))
                 return std::nullopt;
             writesCanonicalOutput = true;
         }
@@ -1318,8 +1342,18 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
             header.pointRecordLength != 36U ||
             !pdg::las::supportsDefaultTranslation(input))
             return std::nullopt;
-        return DirectResidentLasOutputPlan{
-            .permutedClassification = true};
+        return DirectResidentLasOutputPlan{.permutedClassification = true};
+    }
+    if (permutedSort)
+    {
+        const pdg::las::Header& header = input.header();
+        if (!writer->extraDimensionsAll || writesCanonicalOutput ||
+            !extraWrites.empty() || header.versionMajor != 1U ||
+            header.versionMinor != 4U || header.pointFormat != 7U ||
+            header.pointRecordLength != 36U ||
+            !pdg::las::supportsDefaultTranslation(input))
+            return std::nullopt;
+        return DirectResidentLasOutputPlan{.permutedSort = true};
     }
     if (!writer->extraDimensionsAll)
     {
@@ -1327,8 +1361,7 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
             (stages.size() == 3U &&
              (!allowSingleStageCanonicalFilter ||
               (stages[1U].descriptor.type != "filters.radiusassign" &&
-               stages[1U].descriptor.type !=
-                   "filters.neighborclassifier" &&
+               stages[1U].descriptor.type != "filters.neighborclassifier" &&
                stages[1U].descriptor.type != "filters.outlier"))) ||
             !pdg::las::supportsDefaultTranslation(input))
             return std::nullopt;
@@ -1358,11 +1391,13 @@ directResidentLasOutputPlan(const pdg::Plan& plan,
 void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
                                         const pdal::PointView& view,
                                         bool allowSingleStageCanonicalFilter,
-                                        bool allowPermutedClassification)
+                                        bool allowPermutedClassification,
+                                        bool allowPermutedSort)
 {
     const std::optional<DirectResidentLasOutputPlan> outputPlan =
         directResidentLasOutputPlan(plan, allowSingleStageCanonicalFilter,
-                                    allowPermutedClassification);
+                                    allowPermutedClassification,
+                                    allowPermutedSort);
     if (!outputPlan)
         throw pdg::las::Error(
             "resident LAS output is outside the exact direct envelope");
@@ -1376,17 +1411,16 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
     const auto planWrites = [&](pdg::StandardDimension dimension)
     {
         const pdg::DimensionId id(dimension);
-        return std::any_of(
-            stages.begin() + 1, stages.end() - 1,
-            [&](const pdg::PlannedStage& stage)
-            {
-                return std::find(stage.descriptor.writes.begin(),
-                                 stage.descriptor.writes.end(), id) !=
-                    stage.descriptor.writes.end();
-            });
+        return std::any_of(stages.begin() + 1, stages.end() - 1,
+                           [&](const pdg::PlannedStage& stage)
+                           {
+                               return std::find(stage.descriptor.writes.begin(),
+                                                stage.descriptor.writes.end(),
+                                                id) !=
+                                      stage.descriptor.writes.end();
+                           });
     };
-    const bool writesUserData =
-        planWrites(pdg::StandardDimension::UserData);
+    const bool writesUserData = planWrites(pdg::StandardDimension::UserData);
     const bool writesClassification =
         planWrites(pdg::StandardDimension::Classification);
     if (input.header().pointCount != view.size() ||
@@ -1401,17 +1435,15 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
 
     std::error_code error;
     if (std::filesystem::exists(outputPath, error))
-        throw std::system_error(
-            std::make_error_code(std::errc::file_exists),
-            "resident LAS output already exists");
+        throw std::system_error(std::make_error_code(std::errc::file_exists),
+                                "resident LAS output already exists");
     if (error)
         throw std::system_error(error, "unable to inspect resident LAS output");
     std::filesystem::path temporaryPath = outputPath;
     temporaryPath += ".pdg-resident-output-" + std::to_string(::getpid());
     if (std::filesystem::exists(temporaryPath, error))
-        throw std::system_error(
-            std::make_error_code(std::errc::file_exists),
-            "resident LAS temporary output already exists");
+        throw std::system_error(std::make_error_code(std::errc::file_exists),
+                                "resident LAS temporary output already exists");
     if (error)
         throw std::system_error(
             error, "unable to inspect resident LAS temporary output");
@@ -1424,32 +1456,41 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
                 ? pdg::las::extraDoubleTranslationSize(input)
                 : pdg::las::defaultTranslationSize(input);
         MappedOutput output(temporaryPath, outputBytes, temporaryOwned);
-        if (outputPlan->permutedClassification)
+        if (outputPlan->permutedClassification || outputPlan->permutedSort)
         {
             std::vector<std::uint64_t> sourceOrder(
                 static_cast<std::size_t>(view.size()));
-            std::vector<std::uint8_t> classification(sourceOrder.size());
             for (pdal::PointId point = 0; point < view.size(); ++point)
             {
                 const std::size_t index = static_cast<std::size_t>(point);
                 sourceOrder[index] =
-                    pdal::pdg_detail::ResidentPointViewAccess::tableId(
-                        view, point);
-                classification[index] = view.getFieldAs<std::uint8_t>(
-                    pdal::Dimension::Id::Classification, point);
+                    pdal::pdg_detail::ResidentPointViewAccess::tableId(view,
+                                                                       point);
             }
-            pdg::las::translateDefaultPermutedClassificationInto(
-                input, translationMetadata(), sourceOrder, classification,
-                output.bytes(), nativeWorkerLimit());
+            if (outputPlan->permutedClassification)
+            {
+                std::vector<std::uint8_t> classification(sourceOrder.size());
+                for (pdal::PointId point = 0; point < view.size(); ++point)
+                    classification[static_cast<std::size_t>(point)] =
+                        view.getFieldAs<std::uint8_t>(
+                            pdal::Dimension::Id::Classification, point);
+                pdg::las::translateDefaultPermutedClassificationInto(
+                    input, translationMetadata(), sourceOrder, classification,
+                    output.bytes(), nativeWorkerLimit());
+            }
+            else
+                pdg::las::translateDefaultPermutedInto(
+                    input, translationMetadata(), sourceOrder, output.bytes(),
+                    nativeWorkerLimit());
         }
         else if (outputPlan->extraDouble)
         {
             std::vector<std::uint64_t> valueBits(
                 static_cast<std::size_t>(view.size()));
             for (pdal::PointId point = 0; point < view.size(); ++point)
-                valueBits[static_cast<std::size_t>(point)] = std::bit_cast<
-                    std::uint64_t>(view.getFieldAs<double>(
-                    outputPlan->pdalDimension, point));
+                valueBits[static_cast<std::size_t>(point)] =
+                    std::bit_cast<std::uint64_t>(view.getFieldAs<double>(
+                        outputPlan->pdalDimension, point));
             pdg::las::translateExtraDoubleInto(
                 input, translationMetadata(),
                 {.name = outputPlan->name,
@@ -1459,8 +1500,7 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
         else
         {
             pdg::las::translateDefaultInto(input, translationMetadata(),
-                                           output.bytes(),
-                                           nativeWorkerLimit());
+                                           output.bytes(), nativeWorkerLimit());
             if (writesUserData)
             {
                 std::vector<std::uint8_t> userData(
@@ -1480,7 +1520,7 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
                         view.getFieldAs<std::uint8_t>(
                             pdal::Dimension::Id::Classification, point);
                 pdg::las::overlayDefaultClassification(output.bytes(),
-                                                        classification);
+                                                       classification);
             }
         }
         output.close();
@@ -1554,13 +1594,14 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
 
 bool supportsDirectResidentLasOutput(const Plan& plan,
                                      bool allowSingleStageCanonicalFilter,
-                                     bool allowPermutedClassification)
+                                     bool allowPermutedClassification,
+                                     bool allowPermutedSort)
 {
     try
     {
         return directResidentLasOutputPlan(
                    plan, allowSingleStageCanonicalFilter,
-                   allowPermutedClassification)
+                   allowPermutedClassification, allowPermutedSort)
             .has_value();
     }
     catch (const std::exception&)
@@ -1574,7 +1615,7 @@ bool supportsDirectResidentExtraDoubleOutput(const Plan& plan)
     try
     {
         const std::optional<DirectResidentLasOutputPlan> output =
-            directResidentLasOutputPlan(plan, false, false);
+            directResidentLasOutputPlan(plan, false, false, false);
         return output && output->extraDouble;
     }
     catch (const std::exception&)
@@ -1586,11 +1627,12 @@ bool supportsDirectResidentExtraDoubleOutput(const Plan& plan)
 void publishDirectResidentLasOutput(const Plan& plan,
                                     const pdal::PointView& view,
                                     bool allowSingleStageCanonicalFilter,
-                                    bool allowPermutedClassification)
+                                    bool allowPermutedClassification,
+                                    bool allowPermutedSort)
 {
-    publishDirectResidentLasOutputImpl(plan, view,
-                                       allowSingleStageCanonicalFilter,
-                                       allowPermutedClassification);
+    publishDirectResidentLasOutputImpl(
+        plan, view, allowSingleStageCanonicalFilter,
+        allowPermutedClassification, allowPermutedSort);
 }
 
 } // namespace pdg::cli
@@ -1631,8 +1673,7 @@ int main(int argc, char** argv)
                      "was not used\n";
         return 124;
     }
-    if (std::getenv(
-            "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT"))
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT"))
     {
         std::cerr << "pdg: required automatic outlier/NNDistance resident "
                      "path was not used\n";
@@ -1651,8 +1692,7 @@ int main(int argc, char** argv)
                      "was not used\n";
         return 124;
     }
-    if (std::getenv(
-            "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT"))
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT"))
     {
         std::cerr << "pdg: required automatic approximate-coplanar resident "
                      "path was not used\n";
@@ -1661,6 +1701,12 @@ int main(int argc, char** argv)
     if (std::getenv("PDG_REQUIRE_DIRECT_SKEWNESS_COMPOSITION"))
     {
         std::cerr << "pdg: required direct skewness composition path was not "
+                     "used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_DIRECT_SORT_COMPOSITION"))
+    {
+        std::cerr << "pdg: required direct sort composition path was not "
                      "used\n";
         return 124;
     }

@@ -48,7 +48,7 @@ constexpr std::array<std::string_view, 31> CandidateStages{
     "filters.transformation",
 };
 
-constexpr std::array<std::string_view, 64> EngineEnvironmentVariables{
+constexpr std::array<std::string_view, 68> EngineEnvironmentVariables{
     "PDG_CUDA_CHUNK_POINTS",
     "PDG_CUDA_SCHEDULER_LANES",
     "PDG_DEBUG_HYBRID",
@@ -68,6 +68,8 @@ constexpr std::array<std::string_view, 64> EngineEnvironmentVariables{
     "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
     "PDG_EXPERIMENTAL_DIRECT_SKEWNESS_COMPOSITION",
     "PDG_REQUIRE_DIRECT_SKEWNESS_COMPOSITION",
+    "PDG_EXPERIMENTAL_DIRECT_SORT_COMPOSITION",
+    "PDG_REQUIRE_DIRECT_SORT_COMPOSITION",
     "PDG_REQUIRE_HYBRID",
     "PDG_REQUIRE_NATIVE",
     "PDG_REQUIRE_STREAMING_HYBRID",
@@ -111,6 +113,8 @@ constexpr std::array<std::string_view, 64> EngineEnvironmentVariables{
     "PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE",
     "PDG_TEST_DIRECT_SKEWNESS_PROOF_FAILURE",
     "PDG_TEST_DIRECT_SKEWNESS_PREFLIGHT_FAILURE",
+    "PDG_TEST_DIRECT_SORT_PROOF_FAILURE",
+    "PDG_TEST_DIRECT_SORT_PREFLIGHT_FAILURE",
     "PDG_REQUIRE_SPATIAL_TILING",
     "PDG_SPATIAL_TILE_EDGE",
 };

@@ -131,4 +131,35 @@ TEST(CudaOrdering, ReportsNormalTieEnvelopeBeforePublication)
                          static_cast<std::uint64_t*>(permutation->data()))
             .exact);
 }
+
+TEST(CudaOrdering, ReportsSignedZeroComparatorTieBeforePublication)
+{
+    if (!orderingDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    pdg::DimensionRegistry dimensions;
+    const auto& key =
+        dimensions.registerCustom("Key", pdg::DimensionType::Double);
+    std::unique_ptr<pdg::MemoryResource> deviceMemory =
+        pdg::makeCudaMemoryResource();
+    pdg::PointBatch device(
+        4, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
+        dimensions, *deviceMemory);
+    device.materialize(key.id, pdg::DimensionType::Double);
+    device.setSize(4);
+    const double values[] = {2.0, +0.0, -0.0, 1.0};
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(device.nativeStreamHandle());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(device.rawData(key.id), values,
+                                   sizeof(values), cudaMemcpyHostToDevice,
+                                   stream));
+    std::unique_ptr<pdg::Allocation> permutation = deviceMemory->allocate(
+        4 * sizeof(std::uint64_t), alignof(std::uint64_t));
+    pdg::OrderingProgram program;
+    program.dimensions = {key.id};
+    EXPECT_FALSE(
+        pdg::orderPoints(device, program,
+                         static_cast<std::uint64_t*>(permutation->data()))
+            .exact);
+}
 } // unnamed namespace

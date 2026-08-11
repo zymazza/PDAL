@@ -80,8 +80,7 @@ extraBytesDescriptor(std::uint8_t type, std::string_view name,
     return descriptor;
 }
 
-const std::array<std::byte, ExtraBytesDescriptorBytes>&
-offsetTimeDescriptor()
+const std::array<std::byte, ExtraBytesDescriptorBytes>& offsetTimeDescriptor()
 {
     static const std::array<std::byte, ExtraBytesDescriptorBytes> descriptor =
         extraBytesDescriptor(5U, "OffsetTime",
@@ -100,10 +99,8 @@ const std::array<std::byte, VlrHeaderBytes>& offsetTimeVlrHeader()
         constexpr std::uint16_t PayloadLength = ExtraBytesDescriptorBytes;
         std::memcpy(value.data() + 2U, UserId.data(), UserId.size());
         std::memcpy(value.data() + 18U, &RecordId, sizeof(RecordId));
-        std::memcpy(value.data() + 20U, &PayloadLength,
-                    sizeof(PayloadLength));
-        std::memcpy(value.data() + 22U, Description.data(),
-                    Description.size());
+        std::memcpy(value.data() + 20U, &PayloadLength, sizeof(PayloadLength));
+        std::memcpy(value.data() + 22U, Description.data(), Description.size());
         return value;
     }();
     return header;
@@ -112,10 +109,9 @@ const std::array<std::byte, VlrHeaderBytes>& offsetTimeVlrHeader()
 bool exactExtraDoubleInputExtent(const FileView& input) noexcept
 {
     const Header& header = input.header();
-    if (header.pointCount >
-        (std::numeric_limits<std::size_t>::max() -
-         ExtraDoubleInputPointOffset) /
-            ExtraDoubleInputPointBytes)
+    if (header.pointCount > (std::numeric_limits<std::size_t>::max() -
+                             ExtraDoubleInputPointOffset) /
+                                ExtraDoubleInputPointBytes)
         return false;
     return input.bytes().size() ==
            ExtraDoubleInputPointOffset +
@@ -343,8 +339,8 @@ void copyExtraDoubleRange(const FileView& input,
     for (std::size_t point = begin; point < end; ++point)
     {
         std::memcpy(destination, source, ExtraDoubleInputPointBytes);
-        std::memcpy(destination + ExtraDoubleInputPointBytes,
-                    &valueBits[point], sizeof(valueBits[point]));
+        std::memcpy(destination + ExtraDoubleInputPointBytes, &valueBits[point],
+                    sizeof(valueBits[point]));
         std::array<std::int32_t, 3> coordinate;
         for (std::size_t axis = 0; axis < coordinate.size(); ++axis)
             std::memcpy(&coordinate[axis], source + axis * sizeof(std::int32_t),
@@ -442,8 +438,7 @@ void writeHeader(std::span<std::byte> output, std::uint64_t pointCount,
 
 void writeExtraDoubleSummary(std::span<std::byte> output,
                              const Header& inputHeader,
-                             std::uint64_t pointCount,
-                             const Summary& summary)
+                             std::uint64_t pointCount, const Summary& summary)
 {
     write<std::uint32_t>(output, 107U, 0U);
     for (std::size_t index = 0; index < 5U; ++index)
@@ -455,17 +450,15 @@ void writeExtraDoubleSummary(std::span<std::byte> output,
     for (std::size_t axis = 0; axis < 3U; ++axis)
     {
         const double minimum =
-            summary.populated
-                ? static_cast<double>(summary.minimum[axis]) *
-                          inputHeader.scale[axis] +
-                      inputHeader.offset[axis]
-                : 0.0;
+            summary.populated ? static_cast<double>(summary.minimum[axis]) *
+                                        inputHeader.scale[axis] +
+                                    inputHeader.offset[axis]
+                              : 0.0;
         const double maximum =
-            summary.populated
-                ? static_cast<double>(summary.maximum[axis]) *
-                          inputHeader.scale[axis] +
-                      inputHeader.offset[axis]
-                : 0.0;
+            summary.populated ? static_cast<double>(summary.maximum[axis]) *
+                                        inputHeader.scale[axis] +
+                                    inputHeader.offset[axis]
+                              : 0.0;
         write(output, 179U + axis * 16U, maximum);
         write(output, 187U + axis * 16U, minimum);
     }
@@ -512,14 +505,13 @@ bool supportsExtraDoubleTranslation(const FileView& input) noexcept
     if (header.versionMajor != 1U || header.versionMinor != 4U ||
         header.headerSize != OutputHeaderBytes ||
         header.pointDataOffset != ExtraDoubleInputPointOffset ||
-        header.variableLengthRecordCount != 1U ||
-        header.pointFormat != 7U || header.compressed ||
+        header.variableLengthRecordCount != 1U || header.pointFormat != 7U ||
+        header.compressed ||
         header.pointRecordLength != ExtraDoubleInputPointBytes ||
         header.globalEncoding != (1U << 4U) || header.waveformDataOffset ||
         header.extendedVariableLengthRecordOffset ||
-        header.extendedVariableLengthRecordCount ||
-        input.vlrs().size() != 1U || !input.evlrs().empty() ||
-        !exactExtraDoubleInputExtent(input))
+        header.extendedVariableLengthRecordCount || input.vlrs().size() != 1U ||
+        !input.evlrs().empty() || !exactExtraDoubleInputExtent(input))
         return false;
     const VariableLengthRecord& vlr = input.vlrs().front();
     if (vlr.headerOffset != OutputHeaderBytes ||
@@ -528,14 +520,13 @@ bool supportsExtraDoubleTranslation(const FileView& input) noexcept
         vlr.userId != "LASF_Spec" || vlr.recordId != 4U ||
         vlr.description != "Extra Bytes Record")
         return false;
-    const std::span<const std::byte> rawHeader = input.bytes().subspan(
-        vlr.headerOffset, VlrHeaderBytes);
+    const std::span<const std::byte> rawHeader =
+        input.bytes().subspan(vlr.headerOffset, VlrHeaderBytes);
     const auto& expectedHeader = offsetTimeVlrHeader();
-    if (!std::equal(rawHeader.begin(), rawHeader.end(),
-                    expectedHeader.begin()))
+    if (!std::equal(rawHeader.begin(), rawHeader.end(), expectedHeader.begin()))
         return false;
-    const std::span<const std::byte> payload = input.bytes().subspan(
-        vlr.payloadOffset, ExtraBytesDescriptorBytes);
+    const std::span<const std::byte> payload =
+        input.bytes().subspan(vlr.payloadOffset, ExtraBytesDescriptorBytes);
     const auto& descriptor = offsetTimeDescriptor();
     return std::equal(payload.begin(), payload.end(), descriptor.begin());
 }
@@ -546,20 +537,21 @@ std::size_t extraDoubleTranslationSize(const FileView& input)
         throw Error("LAS input is outside the exact one-binary64 Extra Bytes "
                     "translation envelope");
     const std::uint64_t count = input.header().pointCount;
-    if (count >
-        (std::numeric_limits<std::size_t>::max() -
-         ExtraDoubleOutputPointOffset) /
-            ExtraDoubleOutputPointBytes)
+    if (count > (std::numeric_limits<std::size_t>::max() -
+                 ExtraDoubleOutputPointOffset) /
+                    ExtraDoubleOutputPointBytes)
         throw Error("native Extra Bytes translation output size overflows "
                     "size_t");
     return ExtraDoubleOutputPointOffset +
            static_cast<std::size_t>(count) * ExtraDoubleOutputPointBytes;
 }
 
-void translateExtraDoubleInto(
-    const FileView& input, const DefaultTranslationMetadata& metadata,
-    ExtraDoubleDimension dimension, std::span<const std::uint64_t> valueBits,
-    std::span<std::byte> output, std::size_t maximumWorkers)
+void translateExtraDoubleInto(const FileView& input,
+                              const DefaultTranslationMetadata& metadata,
+                              ExtraDoubleDimension dimension,
+                              std::span<const std::uint64_t> valueBits,
+                              std::span<std::byte> output,
+                              std::size_t maximumWorkers)
 {
     const std::size_t outputBytes = extraDoubleTranslationSize(input);
     if (valueBits.size() != input.header().pointCount)
@@ -568,8 +560,8 @@ void translateExtraDoubleInto(
     if (output.size() != outputBytes)
         throw Error("native Extra Bytes translation output span has the "
                     "wrong size");
-    const auto descriptor = extraBytesDescriptor(
-        10U, dimension.name, dimension.description);
+    const auto descriptor =
+        extraBytesDescriptor(10U, dimension.name, dimension.description);
 
     std::copy_n(input.bytes().begin(), ExtraDoubleInputPointOffset,
                 output.begin());
@@ -589,12 +581,10 @@ void translateExtraDoubleInto(
     const std::size_t hardwareWorkers =
         std::max<std::size_t>(1U, std::thread::hardware_concurrency());
     const std::size_t availableWorkers =
-        maximumWorkers
-            ? maximumWorkers
-            : std::min(hardwareWorkers, CanonicalCopyDefaultWorkers);
+        maximumWorkers ? maximumWorkers
+                       : std::min(hardwareWorkers, CanonicalCopyDefaultWorkers);
     const std::size_t workerCount =
-        std::max<std::size_t>(1U,
-                              std::min(usefulWorkers, availableWorkers));
+        std::max<std::size_t>(1U, std::min(usefulWorkers, availableWorkers));
     std::vector<Summary> summaries(workerCount);
     if (workerCount == 1U)
         copyExtraDoubleRange(input, valueBits, output, 0U, pointCount,
@@ -777,18 +767,17 @@ void overlayDefaultClassification(std::span<std::byte> canonicalOutput,
             static_cast<std::byte>(values[point]);
 }
 
-void translateDefaultPermutedClassificationInto(
-    const FileView& input, const DefaultTranslationMetadata& metadata,
-    std::span<const std::uint64_t> sourceOrder,
-    std::span<const std::uint8_t> classification,
-    std::span<std::byte> output, std::size_t maximumWorkers)
+void translateDefaultPermutedInto(const FileView& input,
+                                  const DefaultTranslationMetadata& metadata,
+                                  std::span<const std::uint64_t> sourceOrder,
+                                  std::span<std::byte> output,
+                                  std::size_t maximumWorkers)
 {
     const std::size_t outputBytes = defaultTranslationSize(input);
     const std::size_t pointCount =
         static_cast<std::size_t>(input.header().pointCount);
-    if (sourceOrder.size() != pointCount ||
-        classification.size() != pointCount)
-        throw Error("permuted LAS publication columns do not match the "
+    if (sourceOrder.size() != pointCount)
+        throw Error("permuted LAS publication order does not match the "
                     "input cardinality");
     if (output.size() != outputBytes)
         throw Error("permuted LAS publication output span has the wrong "
@@ -807,9 +796,7 @@ void translateDefaultPermutedClassificationInto(
     std::vector<std::byte> canonical(outputBytes);
     translateDefaultInto(input, metadata, canonical, maximumWorkers);
     std::copy_n(canonical.begin(), OutputHeaderBytes, output.begin());
-    constexpr std::size_t ClassificationOffset = 16U;
-    for (std::size_t destination = 0U; destination < pointCount;
-         ++destination)
+    for (std::size_t destination = 0U; destination < pointCount; ++destination)
     {
         const std::size_t source =
             static_cast<std::size_t>(sourceOrder[destination]);
@@ -819,9 +806,21 @@ void translateDefaultPermutedClassificationInto(
             OutputHeaderBytes + source * OutputPointBytes;
         std::copy_n(canonical.begin() + sourceOffset, OutputPointBytes,
                     output.begin() + destinationOffset);
-        output[destinationOffset + ClassificationOffset] =
-            static_cast<std::byte>(classification[destination]);
     }
+}
+
+void translateDefaultPermutedClassificationInto(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    std::span<const std::uint64_t> sourceOrder,
+    std::span<const std::uint8_t> classification, std::span<std::byte> output,
+    std::size_t maximumWorkers)
+{
+    if (classification.size() != sourceOrder.size())
+        throw Error("permuted LAS publication columns do not match the "
+                    "input cardinality");
+    translateDefaultPermutedInto(input, metadata, sourceOrder, output,
+                                 maximumWorkers);
+    overlayDefaultClassification(output, classification);
 }
 
 } // namespace pdg::las

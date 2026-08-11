@@ -49,6 +49,15 @@ private:
         validate();
     }
 
+    void prerun(const PointViewSet& views) override
+    {
+        validate();
+        if (views.size() == 1U && (*views.begin())->empty())
+            pdg_detail::requireResidentExecutionContext().enterBoundary(
+                **views.begin(), m_boundaryIdSize, m_direction, m_regionSize,
+                m_fullPointRecord);
+    }
+
     PointViewSet run(PointViewPtr view) override
     {
         validate();

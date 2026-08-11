@@ -173,8 +173,7 @@ std::vector<std::byte> syntheticLasWithOffsetTime(std::size_t pointCount)
         std::copy_n(canonical.begin() + CanonicalPointOffset +
                         point * CanonicalPointBytes,
                     CanonicalPointBytes,
-                    bytes.begin() + InputPointOffset +
-                        point * InputPointBytes);
+                    bytes.begin() + InputPointOffset + point * InputPointBytes);
         writeValue<std::uint32_t>(bytes,
                                   InputPointOffset + point * InputPointBytes +
                                       CanonicalPointBytes,
@@ -613,8 +612,7 @@ TEST(LasDefaultTranslation,
     const std::array<std::uint64_t, PointCount> order{2U, 0U, 1U};
     const std::array<std::uint8_t, PointCount> classification{9U, 7U, 3U};
     auto expected = canonical;
-    for (std::size_t destination = 0U; destination < PointCount;
-         ++destination)
+    for (std::size_t destination = 0U; destination < PointCount; ++destination)
     {
         const std::size_t destinationOffset = 375U + destination * 36U;
         const std::size_t sourceOffset =
@@ -649,6 +647,39 @@ TEST(LasDefaultTranslation,
                  pdg::las::Error);
 }
 
+TEST(LasDefaultTranslation, PermutedPublisherReordersCompleteRecordsExactly)
+{
+    constexpr std::size_t PointCount = 3U;
+    const auto bytes = syntheticLasPoints(7U, PointCount);
+    const pdg::las::FileView input(bytes);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1U, 2024U, pdg::las::oracleSoftwareId()};
+    const auto canonical = pdg::las::translateDefault(input, metadata, 1U);
+    const std::array<std::uint64_t, PointCount> order{2U, 0U, 1U};
+    auto expected = canonical;
+    for (std::size_t destination = 0U; destination < PointCount; ++destination)
+    {
+        const std::size_t destinationOffset = 375U + destination * 36U;
+        const std::size_t sourceOffset =
+            375U + static_cast<std::size_t>(order[destination]) * 36U;
+        std::copy_n(canonical.begin() + sourceOffset, 36U,
+                    expected.begin() + destinationOffset);
+    }
+
+    std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+    pdg::las::translateDefaultPermutedInto(input, metadata, order, actual, 1U);
+    EXPECT_EQ(actual, expected);
+
+    const std::array<std::uint64_t, PointCount> duplicate{2U, 0U, 2U};
+    EXPECT_THROW(pdg::las::translateDefaultPermutedInto(input, metadata,
+                                                        duplicate, actual, 1U),
+                 pdg::las::Error);
+    const std::array<std::uint64_t, PointCount> outside{2U, 0U, 3U};
+    EXPECT_THROW(pdg::las::translateDefaultPermutedInto(input, metadata,
+                                                        outside, actual, 1U),
+                 pdg::las::Error);
+}
+
 TEST(LasDefaultTranslation, WorkerCountCannotChangeOutputBytes)
 {
     constexpr std::size_t PointCount = 131073;
@@ -674,17 +705,15 @@ TEST(LasExtraDoubleTranslation,
     const auto bytes = syntheticLasWithOffsetTime(PointCount);
     const pdg::las::FileView input(bytes);
     const std::array<std::uint64_t, PointCount> values{
-        0x0000000000000000ULL, 0x8000000000000000ULL,
-        0x7ff0000000000000ULL, 0x7ff8000000001234ULL,
-        0x7ff8000000005678ULL};
+        0x0000000000000000ULL, 0x8000000000000000ULL, 0x7ff0000000000000ULL,
+        0x7ff8000000001234ULL, 0x7ff8000000005678ULL};
     const pdg::las::DefaultTranslationMetadata metadata{
         1U, 2024U, pdg::las::oracleSoftwareId()};
 
     ASSERT_TRUE(pdg::las::supportsExtraDoubleTranslation(input));
     auto output = pdg::las::translateExtraDouble(
         input, metadata,
-        {.name = "HeightAboveGround",
-         .description = "Height Above Ground"},
+        {.name = "HeightAboveGround", .description = "Height Above Ground"},
         values, 2U);
     ASSERT_EQ(output.size(), OutputPointOffset + PointCount * OutputPointBytes);
     const pdg::las::FileView translated(output);
@@ -696,8 +725,7 @@ TEST(LasExtraDoubleTranslation,
     EXPECT_EQ(translated.vlrs()[0].payloadLength, 384U);
     EXPECT_TRUE(translated.evlrs().empty());
 
-    std::vector<std::byte> expectedHeader(bytes.begin(),
-                                          bytes.begin() + 375U);
+    std::vector<std::byte> expectedHeader(bytes.begin(), bytes.begin() + 375U);
     writeValue<std::uint32_t>(expectedHeader, 96U, OutputPointOffset);
     writeValue<std::uint16_t>(expectedHeader, 105U, OutputPointBytes);
     writeValue<std::uint32_t>(expectedHeader, 107U, 0U);
@@ -727,12 +755,12 @@ TEST(LasExtraDoubleTranslation,
                            output.begin() + 397U));
     EXPECT_EQ(readValue<std::uint16_t>(output, 395U), 384U);
     EXPECT_EQ(readValue<std::uint8_t>(output, 623U), 10U);
-    EXPECT_EQ(std::string(reinterpret_cast<const char*>(output.data() + 625U),
-                          17U),
-              "HeightAboveGround");
-    EXPECT_EQ(std::string(reinterpret_cast<const char*>(output.data() + 781U),
-                          19U),
-              "Height Above Ground");
+    EXPECT_EQ(
+        std::string(reinterpret_cast<const char*>(output.data() + 625U), 17U),
+        "HeightAboveGround");
+    EXPECT_EQ(
+        std::string(reinterpret_cast<const char*>(output.data() + 781U), 19U),
+        "Height Above Ground");
     for (std::size_t point = 0; point < PointCount; ++point)
     {
         EXPECT_TRUE(std::equal(
@@ -748,17 +776,16 @@ TEST(LasExtraDoubleTranslation,
     std::vector<std::byte> into(output.size());
     pdg::las::translateExtraDoubleInto(
         input, metadata,
-        {.name = "HeightAboveGround",
-         .description = "Height Above Ground"},
+        {.name = "HeightAboveGround", .description = "Height Above Ground"},
         values, into, 1U);
     EXPECT_EQ(into, output);
     into.pop_back();
-    EXPECT_THROW(pdg::las::translateExtraDoubleInto(
-                     input, metadata,
-                     {.name = "HeightAboveGround",
-                      .description = "Height Above Ground"},
-                     values, into, 1U),
-                 pdg::las::Error);
+    EXPECT_THROW(
+        pdg::las::translateExtraDoubleInto(
+            input, metadata,
+            {.name = "HeightAboveGround", .description = "Height Above Ground"},
+            values, into, 1U),
+        pdg::las::Error);
 }
 
 TEST(LasExtraDoubleTranslation, EmptyAndSinglePointHeadersAreSummarized)
@@ -769,12 +796,11 @@ TEST(LasExtraDoubleTranslation, EmptyAndSinglePointHeadersAreSummarized)
     {
         const auto bytes = syntheticLasWithOffsetTime(pointCount);
         const pdg::las::FileView input(bytes);
-        const std::vector<std::uint64_t> values(
-            pointCount, 0x7ff0000000000000ULL);
+        const std::vector<std::uint64_t> values(pointCount,
+                                                0x7ff0000000000000ULL);
         const auto output = pdg::las::translateExtraDouble(
             input, metadata,
-            {.name = "HeightAboveGround",
-             .description = "Height Above Ground"},
+            {.name = "HeightAboveGround", .description = "Height Above Ground"},
             values);
         const pdg::las::FileView translated(output);
         EXPECT_EQ(translated.header().pointCount, pointCount);
@@ -828,17 +854,17 @@ TEST(LasExtraDoubleTranslation, RejectsEveryUnprovenEnvelopeChange)
     const std::array<std::uint64_t, 1U> value{0x3ff0000000000000ULL};
     const pdg::las::DefaultTranslationMetadata metadata{
         1U, 2024U, pdg::las::oracleSoftwareId()};
-    EXPECT_THROW(static_cast<void>(pdg::las::translateExtraDouble(
-                     input, metadata,
-                     {.name = "", .description = "Height Above Ground"},
-                     value)),
-                 pdg::las::Error);
-    EXPECT_THROW(static_cast<void>(pdg::las::translateExtraDouble(
-                     input, metadata,
-                     {.name = "HeightAboveGround",
-                      .description = "Height Above Ground"},
-                     std::span<const std::uint64_t>{})),
-                 pdg::las::Error);
+    EXPECT_THROW(
+        static_cast<void>(pdg::las::translateExtraDouble(
+            input, metadata, {.name = "", .description = "Height Above Ground"},
+            value)),
+        pdg::las::Error);
+    EXPECT_THROW(
+        static_cast<void>(pdg::las::translateExtraDouble(
+            input, metadata,
+            {.name = "HeightAboveGround", .description = "Height Above Ground"},
+            std::span<const std::uint64_t>{})),
+        pdg::las::Error);
 }
 
 TEST(LocalLasCorpus, OptionalUncompressedFileRoundTripsExactly)
@@ -861,8 +887,7 @@ TEST(LocalLasCorpus, OptionalUncompressedFileRoundTripsExactly)
 
 TEST(LocalLasCorpus, OptionalOneExtraDoubleInputMatchesStrictEnvelope)
 {
-    const char* configuredPath =
-        std::getenv("PDG_LOCAL_EXTRA_DOUBLE_LAS_FILE");
+    const char* configuredPath = std::getenv("PDG_LOCAL_EXTRA_DOUBLE_LAS_FILE");
     if (!configuredPath || !*configuredPath)
         GTEST_SKIP() << "set PDG_LOCAL_EXTRA_DOUBLE_LAS_FILE for the strict "
                         "Extra Bytes envelope check";

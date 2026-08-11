@@ -408,6 +408,149 @@ stats.write_text(json.dumps({
                         require_direct_skewness_composition=True,
                     )
 
+    def test_run_once_wires_and_observes_direct_sort(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            program = directory / "sort-candidate"
+            program.write_text(
+                """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+if os.environ.get("PDG_REQUIRE_DIRECT_SORT_COMPOSITION") != "1":
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+stats = Path(sys.argv[sys.argv.index("--stats") + 1])
+stats.write_text(json.dumps({
+    "placement": {"available": True, "choice": "device"},
+    "execution": {
+        "executor": "planner_resident_global_order_direct_las",
+        "direct_las_output": True,
+        "direct_las_resident_source": True,
+        "direct_permuted_output": True,
+        "direct_permuted_sort_output": True,
+        "direct_permuted_classification_output": False,
+        "direct_las_record_summary": False,
+        "direct_las_host_xyz_mirror": False,
+        "terminal_spill_elided": True,
+        "boundary_accounting_matches_prediction": True,
+        "rewrite_executable": True,
+        "resident_preflight": {"accepted": True},
+        "selected_regions": [0],
+        "selected_stage_ids": [1],
+        "schedule": {"pipeline_class": "whole_view_global_order",
+                     "item_count": 3,
+                     "observed_output_item_count": 3},
+        "index_builds": {"matches_prediction": True,
+                         "predicted": 0, "observed": 0},
+        "events": [{"kind": "host_to_device", "bytes": 24},
+                   {"kind": "device_to_host", "bytes": 24}],
+    },
+}), encoding="utf-8")
+""",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            output = directory / "output.las"
+            pipeline = {"pipeline": [
+                {"type": "readers.las", "filename": "input.las"},
+                {"type": "filters.sort", "dimension": "Z",
+                 "order": "ASC", "algorithm": "NORMAL"},
+                {"type": "writers.las", "filename": "output.las",
+                 "extra_dims": "all"},
+            ]}
+            result = RUNNER.run_once(
+                "candidate", program, source, output,
+                {"PATH": os.environ["PATH"]}, pipeline, "resident", None,
+                False, False, False, False, None,
+                require_resident_executor=(
+                    "planner_resident_global_order_direct_las"),
+                require_direct_sort_composition=True,
+            )
+            self.assertTrue(
+                result["resident"]["direct_permuted_sort_output"])
+            self.assertFalse(result["resident"][
+                "direct_permuted_classification_output"])
+
+    def test_direct_sort_proof_fails_closed(self) -> None:
+        valid = {
+            "executor": "planner_resident_global_order_direct_las",
+            "direct_las_output": True,
+            "direct_las_resident_source": True,
+            "direct_permuted_output": True,
+            "direct_permuted_sort_output": True,
+            "direct_permuted_classification_output": False,
+            "direct_las_record_summary": False,
+            "direct_las_host_xyz_mirror": False,
+            "terminal_spill_elided": True,
+            "boundary_accounting_matches_prediction": True,
+            "rewrite_executable": True,
+            "resident_preflight": {"accepted": True},
+            "selected_regions": [0],
+            "selected_stage_ids": [1],
+            "schedule": {"pipeline_class": "whole_view_global_order",
+                         "item_count": 3,
+                         "observed_output_item_count": 3},
+            "index_builds": {"matches_prediction": True,
+                             "predicted": 0, "observed": 0},
+            "events": [{"kind": "host_to_device", "bytes": 24},
+                       {"kind": "device_to_host", "bytes": 24}],
+        }
+        mutations = (
+            ("direct_permuted_output", False),
+            ("direct_permuted_sort_output", False),
+            ("direct_permuted_classification_output", True),
+            ("direct_las_resident_source", False),
+            ("index_builds", {"matches_prediction": True,
+                              "predicted": 0, "observed": 1}),
+            ("events", [{"kind": "host_to_device", "bytes": 24}]),
+        )
+        with tempfile.TemporaryDirectory(
+                prefix="pdg-benchmark-unit-") as root:
+            stats = Path(root) / "stats.json"
+            for field, value in mutations:
+                execution = dict(valid)
+                execution[field] = value
+                stats.write_text(json.dumps({
+                    "placement": {"available": True, "choice": "device"},
+                    "execution": execution,
+                }), encoding="utf-8")
+                with self.assertRaisesRegex(
+                        RUNNER.BenchmarkError,
+                        "required direct sort composition"):
+                    RUNNER.validate_resident_stats(
+                        stats, "planner_resident_global_order_direct_las",
+                        False, False, False, False, False, False,
+                        require_direct_sort_composition=True,
+                    )
+
+    def test_direct_sort_environment_is_scrubbed(self) -> None:
+        names = (
+            "PDG_EXPERIMENTAL_DIRECT_SORT_COMPOSITION",
+            "PDG_REQUIRE_DIRECT_SORT_COMPOSITION",
+            "PDG_TEST_DIRECT_SORT_PROOF_FAILURE",
+            "PDG_TEST_DIRECT_SORT_PREFLIGHT_FAILURE",
+        )
+        previous = {name: os.environ.get(name) for name in names}
+        for name in names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in names:
+            self.assertNotIn(name, clean)
+
     def test_approximate_coplanar_repair_proof_fails_closed(self) -> None:
         valid = {
             "seconds": 0.002,

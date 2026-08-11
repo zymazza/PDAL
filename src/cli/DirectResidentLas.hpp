@@ -51,13 +51,11 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
 // temporary.
 [[nodiscard]] bool supportsDirectResidentLasOutput(
     const Plan& plan, bool allowSingleStageCanonicalFilter = false,
-    bool allowPermutedClassification = false);
-[[nodiscard]] bool
-supportsDirectResidentExtraDoubleOutput(const Plan& plan);
-void publishDirectResidentLasOutput(const Plan& plan,
-                                    const pdal::PointView& view,
-                                    bool allowSingleStageCanonicalFilter =
-                                        false,
-                                    bool allowPermutedClassification = false);
+    bool allowPermutedClassification = false, bool allowPermutedSort = false);
+[[nodiscard]] bool supportsDirectResidentExtraDoubleOutput(const Plan& plan);
+void publishDirectResidentLasOutput(
+    const Plan& plan, const pdal::PointView& view,
+    bool allowSingleStageCanonicalFilter = false,
+    bool allowPermutedClassification = false, bool allowPermutedSort = false);
 
 } // namespace pdg::cli

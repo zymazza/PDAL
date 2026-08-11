@@ -2,6 +2,7 @@
 
 #include <pdg/Dimension.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -39,6 +40,11 @@ struct OrderingResult
     // reports that data-dependent condition after sorting.
     bool exact = true;
 };
+
+// The bounded whole-view exact lane stages one binary64 key and retains one
+// uint64 output-position -> input-position permutation on device.
+inline constexpr std::size_t OrderingExactDeviceScratchBytesPerPoint =
+    sizeof(double) + sizeof(std::uint64_t);
 
 // Checks the static CUDA envelope. A successful check may still produce
 // OrderingResult::exact == false when a normal/multi-key final dimension has

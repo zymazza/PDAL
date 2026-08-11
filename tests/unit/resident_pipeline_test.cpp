@@ -702,6 +702,48 @@ TEST(ResidentPipeline, MaterializesAStandaloneSkewnessGlobalRegion)
     EXPECT_EQ(stages.at(3U).at("pdg_boundary_kind"), "spill");
 }
 
+TEST(ResidentPipeline, MaterializesAStandaloneSortGlobalRegion)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.sort","dimension":"Z","order":"ASC",
+       "algorithm":"NORMAL"},
+      {"type":"writers.las","filename":"out.las","extra_dims":"all"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 0U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 5U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& sort = stages.at(2U);
+    EXPECT_EQ(sort.at("type"), pdg::HybridOrderStage);
+    EXPECT_TRUE(sort.at("pdg_resident_context").get<bool>());
+    EXPECT_EQ(sort.at("pdg_execution_region"), 0U);
+    EXPECT_EQ(stages.at(3U).at("pdg_boundary_kind"), "spill");
+}
+
+TEST(ResidentPipeline, RejectsResidentSortOutsideTheDirectExactEnvelope)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.sort","dimension":"Z","order":"DESC",
+       "algorithm":"NORMAL"},
+      {"type":"writers.las","filename":"out.las","extra_dims":"all"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    EXPECT_FALSE(rewritten.executable);
+    EXPECT_NE(rewritten.reason.find("ordering region"), std::string::npos)
+        << rewritten.reason;
+}
+
 TEST(ResidentPipeline, LabelingCanPrecedeAPlannerOwnedSharedIndex)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
@@ -1008,14 +1050,12 @@ TEST(ResidentPipeline, MaterializesASharedRadiusDensityRegion)
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
     ASSERT_TRUE(rewritten.executable) << rewritten.reason;
-    EXPECT_EQ(rewritten.selectedStageIds,
-              (std::vector<std::size_t>{1U, 2U}));
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
     const Json document = Json::parse(rewritten.json);
     ASSERT_EQ(document.at("pipeline").size(), 6U);
     const Json& neighborhood = document.at("pipeline").at(2U);
     EXPECT_EQ(neighborhood.at("type"), pdg::HybridRadialDensityStage);
-    EXPECT_DOUBLE_EQ(neighborhood.at("pdg_region_radius").get<double>(),
-                     1.01);
+    EXPECT_DOUBLE_EQ(neighborhood.at("pdg_region_radius").get<double>(), 1.01);
     EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 3U);
     EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
     EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
@@ -1041,8 +1081,7 @@ TEST(ResidentPipeline, MaterializesASharedStatisticalOutlierKnnRegion)
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
     ASSERT_TRUE(rewritten.executable) << rewritten.reason;
-    EXPECT_EQ(rewritten.selectedStageIds,
-              (std::vector<std::size_t>{1U, 2U}));
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U, 2U}));
     const Json document = Json::parse(rewritten.json);
     ASSERT_EQ(document.at("pipeline").size(), 6U);
     const Json& outlier = document.at("pipeline").at(2U);
@@ -1053,8 +1092,7 @@ TEST(ResidentPipeline, MaterializesASharedStatisticalOutlierKnnRegion)
     EXPECT_TRUE(outlier.at("pdg_resident_context").get<bool>());
     EXPECT_FALSE(outlier.at("pdg_region_last").get<bool>());
     EXPECT_EQ(nndistance.at("type"), pdg::HybridNnDistanceStage);
-    EXPECT_EQ(nndistance.at("pdg_region_id"),
-              outlier.at("pdg_region_id"));
+    EXPECT_EQ(nndistance.at("pdg_region_id"), outlier.at("pdg_region_id"));
     EXPECT_EQ(nndistance.at("pdg_region_neighbors"), 13U);
     EXPECT_EQ(nndistance.at("pdg_region_gather_neighbors"), 13U);
     EXPECT_TRUE(nndistance.at("pdg_region_last").get<bool>());
@@ -1097,8 +1135,7 @@ TEST(ResidentPipeline, MaterializesASharedRadiusOutlierRegion)
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
     ASSERT_TRUE(rewritten.executable) << rewritten.reason;
-    EXPECT_EQ(rewritten.selectedStageIds,
-              (std::vector<std::size_t>{1U}));
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U}));
     const Json document = Json::parse(rewritten.json);
     ASSERT_EQ(document.at("pipeline").size(), 5U);
     const Json& outlier = document.at("pipeline").at(2U);

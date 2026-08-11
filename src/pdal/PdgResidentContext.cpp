@@ -3,6 +3,7 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/ExecutionStats.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/stages/Ordering.hpp>
 
 #include <pdal/Dimension.hpp>
 #include <pdal/PointLayout.hpp>
@@ -383,8 +384,7 @@ public:
                                        m_pointCount));
                 }
                 else if (const auto* skewness =
-                             std::get_if<pdg::SkewnessProgram>(
-                                 &stage->payload))
+                             std::get_if<pdg::SkewnessProgram>(&stage->payload))
                 {
                     // The bounded whole-view lane owns one binary64 Z staging
                     // column and one uint64 source permutation at peak. The
@@ -408,6 +408,31 @@ public:
                         (std::max)(delegatedHostBytesPerPoint,
                                    sizeof(double) + sizeof(std::uint8_t) +
                                        sizeof(std::uint64_t));
+                }
+                else if (const auto* ordering =
+                             std::get_if<pdg::OrderingProgram>(&stage->payload))
+                {
+                    const pdg::DimensionId z(pdg::StandardDimension::Z);
+                    if (stage->descriptor.kind != pdg::StageKind::Global ||
+                        stage->descriptor.index.kind != pdg::IndexKind::None ||
+                        stage->descriptor.preservesOrder ||
+                        !stage->descriptor.fusion.cardinalityPreserving ||
+                        ordering->dimensions !=
+                            std::vector<pdg::DimensionId>{z} ||
+                        ordering->direction !=
+                            pdg::OrderingDirection::Ascending ||
+                        ordering->algorithm != pdg::OrderingAlgorithm::Normal)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "ordering envelope");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   pdg::
+                                       OrderingExactDeviceScratchBytesPerPoint);
+                    delegatedHostBytesPerPoint =
+                        (std::max)(delegatedHostBytesPerPoint,
+                                   sizeof(double) + sizeof(std::uint64_t));
                 }
                 else if (std::holds_alternative<
                              pdg::ApproximateCoplanarProgram>(stage->payload))
@@ -1272,9 +1297,8 @@ public:
         std::chrono::steady_clock::time_point managerStarted,
         std::chrono::steady_clock::time_point executeStarted) noexcept
     {
-        m_managerTiming = ManagerTimingState{
-            .managerStarted = managerStarted,
-            .executeStarted = executeStarted};
+        m_managerTiming = ManagerTimingState{.managerStarted = managerStarted,
+                                             .executeStarted = executeStarted};
     }
 
     [[nodiscard]] ResidentManagerPhaseSeconds finishManagerPhaseTiming(
@@ -1291,8 +1315,8 @@ public:
                 timing.readerRowTableMaterialization;
             result.residentWrapperIndexFilter =
                 timing.residentWrapperIndexFilter;
-            result.postSpillStageControl = phaseSecondsBetween(
-                timing.spillEnded, executeEnded);
+            result.postSpillStageControl =
+                phaseSecondsBetween(timing.spillEnded, executeEnded);
             result.total =
                 phaseSecondsBetween(timing.managerStarted, executeEnded);
             result.detail = timing.detail;
