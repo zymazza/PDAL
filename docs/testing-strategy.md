@@ -1434,6 +1434,33 @@ Calibration must remain isolated from the ordinary resident model, and
 automatic selection still requires a later option/topology/fail-closed public
 process gate.
 
+B0096's accepted direct approximate-coplanar calibration uses one warmup and
+three alternating current-binary pairs at 50K, 250K, 1M, 2M, 4M, 8M, and 16M.
+The 50K row is a required host-selected negative control. Every fitted row must
+be byte- and diagnostic-exact, require the
+`planner_resident_shared_index_direct_las` executor, direct LAS output,
+positive approximate-coplanar host repair, and exactly one predicted/observed
+index. Fit only the positive 250K--16M rows after subtracting planner-owned
+startup, transfer, packing, index, and synchronization terms. The compiled
+model and raw calibration JSON must agree exactly; the placement audit and
+`verify_placement_calibration.py --require-all` are merge gates.
+
+Runtime tests for this model must prove ordinary-model isolation and reject
+changed `knn`, either threshold, ferry mapping/topology, input record layout,
+index-build layout, and counts outside 250K--16M. A selected direct-output
+process must report executor-calibration match true while continuing to report
+boundary-accounting match false; the latter is an intentional diagnostic of
+calibration-default byte accounting, not permission to claim direct-source
+execution. B0096 adds no automatic selection.
+
+B0097 may add automatic admission only after process negatives cover options,
+topology, layout, cardinality, device/profile, source/output, preflight, and
+post-execution proof failure without publication. Its positive gate must use
+the ordinary `pdg pipeline` command, reproduce B0096's exact output and
+diagnostics, observe one index and positive pinned-KD3 repair, and retain a
+same-machine pinned-PDAL baseline. Any expansion beyond the measured default
+shape requires a new ladder rather than inference from this model.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

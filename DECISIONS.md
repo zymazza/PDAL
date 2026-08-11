@@ -6958,3 +6958,43 @@ their historical text.
   `bd091963f40848e44f3aede0b468f0b83d1a4deca8a5e52607173ee4812aa693`;
   unprofiled stats, 12,405 bytes at SHA-256
   `c6de929058694b0d3500673a960151c6bd7a4679314313f17dc15d49c4b5467e`.
+
+## D0157 — Qualify and separately calibrate the direct coplanar composition
+
+- Date: 2026-08-11
+- Status: accepted exact explicit-composition performance qualification and a
+  bounded direct-output placement model; automatic selection remains false.
+- Measurement: clean current-binary B0096 pairs pinned PDAL against explicit
+  resident PDG at 50K, 250K, 1M, 2M, 4M, 8M, and 16M. The 50K candidate is an
+  exact host control at 0.484603x. Every 250K--16M candidate is byte- and
+  diagnostic-exact, requires the direct-output shared-index executor and
+  positive coplanar host repair, observes one index, and wins from 2.476664x
+  through 5.048595x. The 1M current-binary result is 4.248119x.
+- Model: `approximatecoplanar-direct-compose` fits only the six positive rows'
+  device-minus-host residual after subtracting planner-owned startup,
+  transfers, packing, shared-index build, and synchronizations. Its host
+  residual is 87,387,779.74090123 fixed nanoseconds plus
+  3,385.876023673574 nanoseconds per point; the device residual is zero. The
+  envelope is 250K--16M. The 50K control is retained for winner validation but
+  excluded from the positive-region fit.
+- Admission: RuntimePlacement requires exactly one linear uncompressed-LAS
+  reader, default-threshold `approximatecoplanar(knn=8)`, one exact
+  `Coplanar=>UserData` ferry, one LAS writer, one resident region/index, the
+  measured 25/2-byte upload/spill and 112-byte index-build layout, a 36-byte
+  input record, and explicitly required direct output. Drift fails closed to
+  the prior ordinary model or unavailable placement. The ordinary
+  `approximatecoplanar` model is unchanged.
+- Execution honesty: the qualified executor uses direct LAS publication but
+  intentionally retains a PointView source for pinned KD3 repair. Stats may
+  report calibration match true only for that no-direct-source composition;
+  boundary-accounting match remains false because the model is fitted to the
+  measured executor while planner byte diagnostics retain calibration-default
+  accounting. No automatic pipeline envelope or public selector is added.
+- Acceptance: focused runtime/profile tests pass; the complete placement audit
+  is 149/149 over 34 models and all 155 unique report hashes verify. B0095's
+  matching-engine exact profile keeps endpoint tuning closed. B0097 is the
+  next smallest task: a cheap option-free automatic-admission and fail-closed
+  process gate around this unchanged measured route.
+- Evidence: the seven B0096 reports and hashes are recorded append-only in
+  `BENCHMARKS.md`; implementation commit `04a6803de` contains the isolated
+  model and strict matcher, and `cba52b2ca` closes the reviewed format-7 gate.

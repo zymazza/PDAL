@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0095/D0156 coplanar-profile checkpoint.
-  D0098 is still the last code/stage port; B0050 through B0095 are
+- Branch: `p3-skewness-resident`, B0096/D0157 direct-coplanar calibration
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0096 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -26,7 +26,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
   under memcheck, initcheck, racecheck, and synccheck. At that checkpoint the
   frozen placement audit was 112/112 at winner accuracy 1.000 over 29 stage
-  models. B0092 advances the current audit to 142/142 over 33 models; all 148
+  models. B0096 advances the current audit to 149/149 over 34 models; all 155
   unique raw calibration-report references verify.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
@@ -89,8 +89,18 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   repair-transfer reduction improved shell wall only 0.491159%. The endpoint
   is sufficiently optimized; no kernel work reopens. B0094's 4.148518x result
   remains older-binary routing evidence, not a current B0095 qualification.
-  The explicit route remains uncalibrated, performance-unqualified on the
-  current binary, and not automatic until B0096's paired ladder.
+  At the B0095 checkpoint the explicit route remained uncalibrated,
+  performance-unqualified on the current binary, and not automatic pending
+  B0096's paired ladder.
+- B0096 pairs the current binary against pinned PDAL from 50K through 16M.
+  The 50K host control is 0.484603x; every selected 250K--16M direct-output
+  row is exact and wins from 2.476664x through 5.048595x, including 4.248119x
+  at 1M. Commit `04a6803de` adds the isolated bounded
+  `approximatecoplanar-direct-compose` model and strict measured-shape matcher;
+  `cba52b2ca` additionally pins the measured LAS point format instead of
+  accepting record width alone. The ordinary model and automatic selection
+  remain unchanged; B0097 owns the later cheap public option/topology/fail-
+  closed gate.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -835,11 +845,12 @@ model. Five option-free 1M pairs are exact at 5.366005x pinned PDAL; the exact
 250K--16M direct-radiusassign envelope is now automatic, while broader shapes
 remain explicit/host fallback.
 
-Next, B0096 should measure the separately named direct
-`approximatecoplanar(knn=8) -> Coplanar=>UserData` composition from a bounded
-50K through 16M, retaining a below-floor host control and fitting a model only
-when every selected row is exact and materially positive. Do not borrow the
-ordinary resident model or enable an automatic selector in this slice.
+Next, B0097 should put a cheap option-free automatic-admission gate around the
+unchanged B0096 `approximatecoplanar(knn=8) -> Coplanar=>UserData` route. Prove
+option, topology, layout, cardinality, profile/source/output, preflight, and
+post-execution failure before publication; then retain an alternating exact 1M
+automatic pair only if it preserves material value. Do not reopen kernels or
+broaden the B0096 250K--16M model.
 
 ## Rules that bite
 
@@ -1051,9 +1062,10 @@ B0093 promotes the unchanged direct-radiusassign endpoint through an exact
 option-free 5.366005x public gate. B0094 revalidates the already-native
 approximate-coplanar/ferry composition at 4.148518x but finds its current
 profile and repair provenance insufficient for calibration. B0095 supplies
-that telemetry and a fresh exact profile, closes further endpoint tuning below
-the 5--10% gate, and leaves B0096's separate direct-composition calibration
-ladder as the next measured integration task.
+that telemetry and a fresh exact profile and closes further endpoint tuning
+below the 5--10% gate. B0096's current-binary 50K--16M ladder then qualifies
+the explicit route and fits its separate bounded model. B0097's cheap public
+admission/fail-closed gate is the next measured integration task.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

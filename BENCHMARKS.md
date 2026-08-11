@@ -5883,3 +5883,90 @@ ladder. It may establish current performance qualification and fit a truthful
 separately named model if selected rows remain exact and positive, but it does
 not reopen endpoint kernels, borrow the ordinary resident model, or enable
 public admission.
+
+## B0096 — Current direct approximate-coplanar composition ladder
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean measurement commit `bd4c65a50`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. The bounded model is integrated
+  at `04a6803de` and its format-7 gate hardened at `cba52b2ca`, without
+  changing stage arithmetic or CUDA kernels.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs,
+  frozen UTC epoch 1704067200. Dispatcher, resolved engine, pinned oracle, and
+  frozen-time library SHA-256s are
+  `09680eefeda251377012f8a84ad96cf721a1a9d9cc938305b3a205fc39dcce47`,
+  `3b465cb521d2c04c04595769d14caa68f91ec11b54808213933d16599217bd88`,
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`,
+  and `e53dd72fba998bfc9f15184a43f426ce28a02b20e321079b022ac43042fc1690`.
+- Pipeline: exact
+  `approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` template at
+  SHA-256
+  `fb178d5458fdd8222561218b41186081276b7fb262e31827f209db539b776e7d`.
+
+The cardinality-specific input/materialized-pipeline/output SHA-256s are:
+
+| Points | Input | Materialized pipeline | Exact output |
+| ---: | --- | --- | --- |
+| 50K | `be1ea80ccc7170ea71c924fa9d1ea8328b5315b41f11bedcccfe4ab3ca8a9b55` | `60c5b5da6d7e1e81391fff390b43f95a425c564efa8d018698431b354c71b6ae` | `5a6291daa59f9448bf97d1eb29ef3caaf81baa7a3d6fc719f6f51ed8508077d1` |
+| 250K | `aacc2129fb855d9d23a70db4efa902b24e5e3cb3351bd4f4622689717f2b8f74` | `6e703dfcfeb5f162ed2ca44a372c6fc213e9c54f69b0b013694677ffdabc1459` | `ceb244ce84b0e49172f4a61dcb04a5a52bf697b4851b338e5e581e79239e37c9` |
+| 1M | `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e` | `19a71e154db8ab0e6a15aca73f6d456c3c2f1f3f97513e157a13427d9d7bc04f` | `0c52732a847e4427955a1b22525d58d3b4638d7fa35e2afebde7e437786b3245` |
+| 2M | `2c1a720c3e8eba958f515df86e91f33224a69d58febd4e9369917f9fa6544bac` | `3426caaf72e5c78f57db1ff3258a2e0a8933f6a0010fc7345e1b4a5d6b567947` | `b625a3b8bd591fa92a0dfb3e1efe0107816f2a32da9a7b70bb1544b1b308583d` |
+| 4M | `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff` | `8e569d5483fe7e39080ecf921a5488a2f426d63800e8121b4bc70a1e59949721` | `c24cad6b8cbd1b6b36098376d8e4a97c103b206610cf532a86c83fb1119c192b` |
+| 8M | `d7a71c09a232a31703b75c51fc445ec3e3781a523488204149ae8e8ffac350e7` | `1bf899cbed0b90d011be93f0c0b2bd892a28d81d2507446e4cc61f048d2e4693` | `bd2c21cfb5116a69583957ddebe6fb65f650b5abe60fea2543f553804f02f332` |
+| 16M | `16ac7b91b3fda38b8b5c9a47c03a0a12862967ccacf25dd9584ca51e861b2b86` | `165c7dfbad388ccc0ac80bf3be46b7977d14ac4cbca7c5c1450f8193fe687f6c` | `1cc514c0bc36a96226fe48db14520e21a46fc70ce26fbab75f20b459a09b713f` |
+
+Each row uses one warmup and three alternating complete-process pairs. The
+250K--16M candidates require device placement, the
+`planner_resident_shared_index_direct_las` executor, direct LAS output,
+positive approximate-coplanar host-repair proof, and one predicted/observed
+planner-owned index. Every warmup and measured pair preserves exit status,
+empty diagnostics, artifact count, and all output bytes. The 50K control
+intentionally omits the device proof and stays on the exact host path.
+
+| Points | Pinned PDAL median (p5 / p95) | Explicit PDG median (p5 / p95) | Exact speedup |
+| ---: | ---: | ---: | ---: |
+| 50K host control | 0.214227930 (0.213118203 / 0.217223447) s | 0.442069327 (0.432422961 / 0.445705631) s | 0.484603x |
+| 250K | 1.012767812 (1.010494592 / 1.015094185) s | 0.408924223 (0.403044987 / 0.437199717) s | 2.476664x |
+| 1M | 4.105950924 (4.094620017 / 4.122479084) s | 0.966533809 (0.954613142 / 1.000362402) s | 4.248119x |
+| 2M | 8.335641588 (8.273542691 / 8.356446230) s | 1.690520031 (1.657847418 / 1.749802708) s | 4.930815x |
+| 4M | 16.870793486 (16.850681599 / 17.020026386) s | 3.347157741 (3.306490447 / 3.353808652) s | 5.040334x |
+| 8M | 33.736672415 (33.616536909 / 33.983082542) s | 6.730872188 (6.719525444 / 6.882467087) s | 5.012229x |
+| 16M | 67.227446891 (67.150776800 / 67.330989892) s | 13.316071118 (13.241881478 / 13.371897878) s | 5.048595x |
+
+The six positive selected rows fit the device-minus-host residual after the
+planner-owned cold start, 25 B/point upload, 2 B/point spill, 72 B/point
+packing, 112 B/point shared-index build, and two synchronizations. The new
+`approximatecoplanar-direct-compose` model is therefore
+`host_fixed_ns=87387779.74090123` and
+`host_ns_per_point=3385.876023673574`, with zero device residual, a 250K floor,
+and a 16M ceiling. Runtime admits it only for the exact default-threshold
+`knn=8 -> Coplanar=>UserData` topology, a 36-byte input record, the measured
+boundary/index layout, and explicitly required direct output. Ordinary
+approximate-coplanar retains its independent model. The placement audit is
+**149/149** over 34 models, all 155 unique raw reports verify, and automatic
+selection is unchanged.
+
+B0095's output-bound profile applies to this current engine hash. Its kernels
+total only 21.403776 milliseconds while pinned KD3 repair dominates the host
+remainder, so B0096 qualifies the explicit measured composition without
+reopening endpoint optimization. A later public gate must separately prove
+option/topology/layout/cardinality rejection, automatic fallback, exact
+output, and no publication after proof failure.
+
+Retained reports, in ascending cardinality, are:
+
+- 50K: 17,393 bytes, SHA-256
+  `72549fefd2e2a8e2d60a992defc72da21796aca0aa8d931c6ba29eaafcd1baf6`;
+- 250K: 24,461 bytes, SHA-256
+  `97fa9c9b0eb55401ec5396afa076b152f272437f6aa50ec7be4f98ab2b6c80ab`;
+- 1M: 24,479 bytes, SHA-256
+  `bd57aa7b45d5b7a3391d074b80be5871dee63e5ef8a8929043130bd74f5dce1e`;
+- 2M: 24,510 bytes, SHA-256
+  `95de8065e3ddd9597ceeb5f91c88b0a33adac165229d5a74e3af3217e9d419db`;
+- 4M: 24,546 bytes, SHA-256
+  `9c413bf647be1a23db54a6cfee4f14d6692e355d59106c4455dabc374bf2b3d1`;
+- 8M: 24,545 bytes, SHA-256
+  `b333f291fec0d55229ec23d06240df64474cc649255b96867c6eeab0bbac391f`;
+- 16M: 24,584 bytes, SHA-256
+  `7407e524b86a3eb518cda57fe399c550f98cd679a9f49ca75c036b2d0e5a4a38`.

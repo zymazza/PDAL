@@ -683,17 +683,27 @@ removed 99.377286% of its transfer for only a 0.491159% shell-wall reduction;
 no exact-proved reusable replacement clears the roughly 5--10% gate. The
 endpoint is sufficiently optimized for now.
 
-The single next smallest high-value task is B0096: measure current-binary
-paired pinned-PDAL/direct
-`approximatecoplanar(knn=8) -> Coplanar=>UserData` processes across a bounded
-50K--16M ladder, retain an explicit host control below any fitted floor, and
-establish qualification or fit a separately named direct-composition model
-only if every selected paired row is exact and materially positive. This is a
-measured integration hypothesis:
-B0094's 4.148518x 1M result suggests truthful placement can expose existing
-value, while B0095 rejects more endpoint kernel work. Do not borrow the
-ordinary resident model or enable an automatic selector in B0096; public
-admission requires its own later option/topology/fail-closed gate.
+B0096 completes that current-binary paired ladder. The 50K control is exact and
+host-selected at 0.484603x; the direct-output composition wins every selected
+250K--16M row from 2.476664x through 5.048595x, including 4.248119x at 1M.
+The isolated `approximatecoplanar-direct-compose` residual is fitted only to
+those six positive rows, bounded to their measured cardinalities, and admitted
+only for the exact default-threshold `knn=8 -> Coplanar=>UserData` topology,
+format-7 layout, one region/index, measured planner bytes, and explicitly
+required direct output. The ordinary resident model and automatic selector are
+unchanged. The current audit is 149/149 over 34 models and all 155 raw reports
+verify.
+
+The single next smallest high-value task is B0097: put a cheap option-free
+automatic-admission gate around that unchanged B0096 route. It must first add
+negative process cases for option, topology, record-layout, cardinality,
+device/profile, source/output, preflight, and post-execution proof drift; then
+run a current exact alternating automatic 1M gate. Promote only the measured
+250K--16M envelope if the automatic command preserves B0096's direct-output,
+one-index, positive-repair, and byte/diagnostic proofs. Do not add a CUDA
+kernel, broaden approximate-coplanar options, or claim the host KD3 repair as
+GPU-native. If the cheap public gate does not reproduce material end-to-end
+value, keep the route explicit and resume the next measured composition.
 
 ## Execution status — 2026-08-09
 
