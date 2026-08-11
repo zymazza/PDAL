@@ -644,6 +644,59 @@ bool experimentalResidentOutlierNnDistanceEnvelope(
     }
 }
 
+bool automaticResidentApproximateCoplanarEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 4U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& approximate = position->at(1U);
+        const Json& ferry = position->at(2U);
+        const Json& writer = position->at(3U);
+        if (!reader.is_object() || reader.size() != 2U ||
+            reader.value("type", "") != "readers.las" ||
+            !reader.contains("filename") ||
+            !reader.at("filename").is_string() ||
+            !approximate.is_object() || approximate.size() != 2U ||
+            approximate.value("type", "") !=
+                "filters.approximatecoplanar" ||
+            !approximate.contains("knn") ||
+            !approximate.at("knn").is_number_integer() ||
+            approximate.at("knn").get<std::int64_t>() != 8 ||
+            !ferry.is_object() || ferry.size() != 2U ||
+            ferry.value("type", "") != "filters.ferry" ||
+            !ferry.contains("dimensions") ||
+            !ferry.at("dimensions").is_string() ||
+            ferry.at("dimensions").get_ref<const std::string&>() !=
+                "Coplanar=>UserData" ||
+            !writer.is_object() || writer.size() != 2U ||
+            writer.value("type", "") != "writers.las" ||
+            !writer.contains("filename") ||
+            !writer.at("filename").is_string())
+            return false;
+        std::string extension = std::filesystem::path(
+            writer.at("filename").get_ref<const std::string&>())
+                                    .extension()
+                                    .string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char value)
+                       { return static_cast<char>(std::tolower(value)); });
+        return extension == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool selectedAutomaticOutlierNnDistancePlacement(
     const RuntimePlacementResult& runtime) noexcept
 {
@@ -663,6 +716,17 @@ bool selectedAutomaticRadiusAssignPlacement(
         runtime.estimate.selectedRegionCount == 1U &&
         runtime.regionCalibrations.size() == 1U &&
         runtime.regionCalibrations.front().model == "radiusassign-direct";
+}
+
+bool selectedAutomaticApproximateCoplanarPlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+        runtime.estimate.choice == PlacementChoice::Device &&
+        runtime.estimate.selectedRegionCount == 1U &&
+        runtime.regionCalibrations.size() == 1U &&
+        runtime.regionCalibrations.front().model ==
+            "approximatecoplanar-direct-compose";
 }
 
 bool directApproximateCoplanarComposition(const Plan& plan) noexcept
@@ -1983,6 +2047,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::getenv("PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT") != nullptr;
     const bool automaticRadiusAssign =
         automaticAdmission && directRadiusAssign;
+    const bool approximateCoplanarEnvelope =
+        automaticResidentApproximateCoplanarEnvelope(*pipelineText);
+    const bool requireAutomaticApproximateCoplanar =
+        std::getenv(
+            "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT") != nullptr;
+    const bool automaticApproximateCoplanar =
+        automaticAdmission && approximateCoplanarEnvelope;
     const bool requireDirectResidentLasOutput =
         std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr ||
         std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") != nullptr;
@@ -2042,10 +2113,14 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     if (automaticAdmission && requireAutomaticRadiusAssign &&
         !automaticRadiusAssign)
         return std::nullopt;
+    if (automaticAdmission && requireAutomaticApproximateCoplanar &&
+        !automaticApproximateCoplanar)
+        return std::nullopt;
     if (automaticAdmission &&
         !automaticResidentLasOutputEnvelope(*pipelineText) &&
         !automaticEigenFamily && !automaticRankOptimal &&
-        !automaticOutlierNnDistance && !automaticRadiusAssign)
+        !automaticOutlierNnDistance && !automaticRadiusAssign &&
+        !automaticApproximateCoplanar)
         return std::nullopt;
 
     bool committed = false;
@@ -2152,7 +2227,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 runtimeFacts->deviceMemoryBudgetBytes =
                     freeDeviceBytes - freeDeviceBytes / 4U;
                 runtimeFacts->directApproximateCoplanarOutputExecutor =
-                    requiredDirectApproximateCoplanarExecutor &&
+                    (requiredDirectApproximateCoplanarExecutor ||
+                     automaticApproximateCoplanar) &&
                     directApproximateCoplanarComposition(plan);
                 if (exactDirectRadiusAssignExecutor)
                 {
@@ -2227,6 +2303,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             return std::nullopt;
         if (automaticRadiusAssign &&
             !selectedAutomaticRadiusAssignPlacement(runtime))
+            return std::nullopt;
+        if (automaticApproximateCoplanar &&
+            !selectedAutomaticApproximateCoplanarPlacement(runtime))
             return std::nullopt;
         // B0068's exact-shape opt-in deliberately bypasses the uncalibrated
         // placement result so its reusable source/output boundary can be
@@ -2566,6 +2645,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 (!automaticRadiusAssign ||
                  !directResidentLasOutput || !residentScope))
                 return std::nullopt;
+            if (requireAutomaticApproximateCoplanar &&
+                (!automaticApproximateCoplanar ||
+                 !directResidentLasOutput || !residentScope))
+                return std::nullopt;
 
             if (validationStarted)
             {
@@ -2747,6 +2830,38 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                         throw pdal::pdal_error(
                             "automatic radiusassign resident execution "
                             "proof failed");
+                }
+                if (automaticApproximateCoplanar)
+                {
+                    const ExecutionStatsSnapshot proof =
+                        observation.snapshot();
+                    const std::size_t observedIndexBuilds =
+                            proof.totals[static_cast<std::size_t>(
+                                ExecutionEventKind::IndexBuild)]
+                            .count;
+                    const bool requiredRepairObserved =
+                        !requireAutomaticApproximateCoplanar ||
+                        (residentPhases &&
+                         residentPhases
+                                 ->approximateCoplanarRepairTriggers == 1U &&
+                         residentPhases->approximateCoplanarRepairRows != 0U &&
+                         residentPhases->approximateCoplanarKd3Uses == 1U &&
+                         residentPhases
+                                 ->approximateCoplanarDeviceToHostRepairBytes !=
+                             0U &&
+                         residentPhases
+                                 ->approximateCoplanarDeviceToHostRepairBytes ==
+                             residentPhases
+                                 ->approximateCoplanarHostToDeviceRepairBytes);
+                    if (!directResidentLasOutput || directResidentLasSource ||
+                        directSourceScope || directLasRecordSummary ||
+                        directLasHostXyzMirror || observedIndexBuilds != 1U ||
+                        !requiredRepairObserved ||
+                        std::getenv(
+                            "PDG_TEST_AUTOMATIC_COPLANAR_PROOF_FAILURE"))
+                        throw pdal::pdal_error(
+                            "automatic approximate-coplanar resident "
+                            "execution proof failed");
                 }
                 if (directResidentLasOutput)
                 {

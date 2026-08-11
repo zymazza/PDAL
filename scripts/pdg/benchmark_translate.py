@@ -129,6 +129,15 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-automatic-approximatecoplanar-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated direct approximate-coplanar composition and "
+            "positively exercises its pinned host repair"
+        ),
+    )
+    parser.add_argument(
         "--require-neighborhood-reuse",
         action="store_true",
         help=(
@@ -542,6 +551,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
         "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT",
         "PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT",
         "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
         "PDG_REQUIRE_KNN_GATHER_REUSE",
         "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
@@ -564,6 +574,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_NND_HOST_RESTORE",
         "PDG_TEST_AUTOMATIC_OUTLIER_PROOF_FAILURE",
         "PDG_TEST_AUTOMATIC_RADIUSASSIGN_PROOF_FAILURE",
+        "PDG_TEST_AUTOMATIC_COPLANAR_PROOF_FAILURE",
     ):
         result.pop(name, None)
     return result
@@ -943,6 +954,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_automatic_rank_optimal_resident: bool = False,
              require_automatic_outlier_nndistance_resident: bool = False,
              require_automatic_radiusassign_resident: bool = False,
+             require_automatic_approximatecoplanar_resident: bool = False,
              require_neighborhood_reuse: bool = False,
              require_knn_gather_reuse: bool = False,
              require_nnd_device_repair: bool = False,
@@ -999,6 +1011,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             ] = "1"
         if require_automatic_radiusassign_resident:
             env["PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT"] = "1"
+        if require_automatic_approximatecoplanar_resident:
+            env[
+                "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT"
+            ] = "1"
         if require_neighborhood_reuse:
             env["PDG_REQUIRE_NEIGHBORHOOD_REUSE"] = "1"
         if require_knn_gather_reuse:
@@ -1183,6 +1199,12 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-automatic-radiusassign-resident requires a pipeline "
             "and --candidate-mode default"
         )
+    if (args.require_automatic_approximatecoplanar_resident
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-approximatecoplanar-resident requires a "
+            "pipeline and --candidate-mode default"
+        )
     if args.require_neighborhood_reuse and args.pipeline is None:
         raise BenchmarkError("--require-neighborhood-reuse requires a pipeline")
     if (args.require_knn_gather_reuse
@@ -1347,6 +1369,7 @@ def main() -> int:
                             args.require_automatic_rank_optimal_resident,
                             args.require_automatic_outlier_nndistance_resident,
                             args.require_automatic_radiusassign_resident,
+                            args.require_automatic_approximatecoplanar_resident,
                             args.require_neighborhood_reuse,
                             args.require_knn_gather_reuse,
                             args.require_nnd_device_repair,
@@ -1399,6 +1422,7 @@ def main() -> int:
                     args.require_automatic_rank_optimal_resident,
                     args.require_automatic_outlier_nndistance_resident,
                     args.require_automatic_radiusassign_resident,
+                    args.require_automatic_approximatecoplanar_resident,
                     args.require_neighborhood_reuse,
                     args.require_knn_gather_reuse,
                     args.require_nnd_device_repair,
@@ -1534,6 +1558,8 @@ def main() -> int:
                     args.require_automatic_outlier_nndistance_resident,
                 "automatic_radiusassign_resident_required":
                     args.require_automatic_radiusassign_resident,
+                "automatic_approximatecoplanar_resident_required":
+                    args.require_automatic_approximatecoplanar_resident,
                 "neighborhood_reuse_required":
                     args.require_neighborhood_reuse,
                 "knn_gather_reuse_required":
