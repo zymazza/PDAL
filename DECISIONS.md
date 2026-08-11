@@ -8465,3 +8465,50 @@ their historical text.
   `98d2406579249952269bfd815b4034e7db171dace9018c608597756387430dec`;
   complete manifest 9,582 bytes/
   `6204a3cabe53ad9565abf509fa20d694f8f2c1bf8ce9dceb3260730dd687406c`.
+
+## D0192 — Retain direct sort composition and stop the endpoint
+
+- Date: 2026-08-11.
+- Status: accepted the strict explicit direct composition and named-fixture
+  performance qualification; retained host/default selection and rejected a
+  new sort kernel, calibration model, automatic selector, and broader sort
+  envelope.
+- Exact route: clean implementation commit
+  `da2e7323fccaf1967647b7485b72c1674d650b97` admits only canonical LAS 1.4
+  format-7/36-byte `sort(Z,ASC,NORMAL)` with finite comparator-unique physical
+  binary64 Z. It reuses the mapped source, existing exact CUDA ordering, and a
+  generic exact permutation publisher. Every option/data/layout drift retains
+  unchanged host/upstream behavior; required proof failures publish nothing.
+- Complete-process gate: five exact alternating pairs measure 1.054076074
+  seconds pinned PDAL and 0.319400289 seconds direct, or 3.300173x. The current
+  binary's separate exact host control is 0.699280617 seconds; direct is
+  2.189355x/54.324447% faster and clears the 0.664316586-second retention
+  threshold. Every route emits the same 36,000,375-byte artifact at SHA-256
+  `a757dc40991bf624fdcfb53d8accf1bba26a33f3da9dd795ea2422ac44495c03`.
+- Profile and stopping decision: the fresh exact-output NCU capture records 13
+  launches totaling 0.256640 milliseconds, 0.080351% of candidate median. An
+  unprofiled stats pass measures 0.025040367 seconds of canonical publication
+  and 0.036952070 seconds for the entire rewritten manager. Publication would
+  need a 63.777078% reduction, or the entire manager a 43.218186% reduction,
+  merely to save 5% process wall. The B0130-isolated full-view permutation is
+  only 2.429382% of this endpoint, and B0108 already rejected the apparent
+  reusable placement shortcut below 5%. No clear independent reusable 5--10%
+  surface remains, so stop this endpoint.
+- Coverage: functionally supported yes; GPU-native only for the bounded exact
+  ordering/tie proof while source identity and canonical record publication
+  remain host work; performance-qualified only for the named explicit direct
+  1M fixture on the recorded SM89 machine; automatically selected no.
+- Next: B0132 performs a clean current-binary five-pair exact acceptance gate
+  for the already-implemented explicit HAG Delaunay count-three mapped-source/
+  direct-output composition. Its B0113 one-pair/profile record is positive but
+  unqualified. Measure before any code, model, selector, or new stage port.
+- Evidence: direct/host reports 34,230/17,087 bytes at SHA-256
+  `b98a654d17f1e8a829e7e41decb598c4650abab8e53650b4208413ed2a8a32eb` /
+  `991beb505ce91eacd35c2c810f554674c01d54ff56f88bbf726dbf94f9189012`;
+  NCU report 2,654,677 bytes/
+  `7cc55f00e0df0ee4030cfc478bb7b920b5c93ea4f46397c81955fcc4a92dc9b4`;
+  profiled/unprofiled stats 9,897/9,896 bytes at
+  `e7bd2370a74627c689c9f0cfd62471922042dac323c9d484b1eee7b41201a691` /
+  `ffac635e29950d389cf32f418ec5f37d7809a5783560cbc0bd74254284d1da74`;
+  complete manifest 13,094 bytes/
+  `192914ded6ea466c0578d3e9943e007405d6b778920bf0158f19dc0359d97090`.

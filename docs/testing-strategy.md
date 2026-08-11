@@ -1966,7 +1966,7 @@ second filter into 0.112223505 CUDA wrapper, 0.007759453 full-view
 permutation, and 0.084752464 remaining gather/setup. This selects boundary
 reuse, not a sort-kernel change.
 
-B0131 may add only a strict explicit mapped-source/permutation-publisher
+B0131 adds only a strict explicit mapped-source/permutation-publisher
 composition for canonical LAS 1.4 format 7 with 36-byte records and the exact
 one-stage `sort(Z,ASC,NORMAL)` graph on finite comparator-unique physical
 binary64 Z. Reuse B0129's source identity and genericize its publisher without
@@ -1979,6 +1979,26 @@ algorithm drift, unsupported layout, source/output aliasing, existing and
 symbolic-link outputs, disabled source, injected proof failure, generic-direct
 isolation, and preflight fallback. Retain only below 0.858619033 seconds, 5%
 under the faster B0130 host median. No model or automatic selector follows.
+
+The retained B0131 implementation passes the focused LAS publisher,
+planner/rewrite, exact CUDA order/tie, runner-contract, direct-process, and
+skewness-regression lanes. The complete Release unit binary passes 540 tests
+with two optional local-corpus skips. Focused ASan/UBSan passes with leak
+detection disabled because LeakSanitizer cannot run under the managed ptrace
+environment; the required 1M direct process is clean under all four Compute
+Sanitizer tools. Its current-clean five-pair gate preserves the
+exact 36,000,375-byte artifact and prove the dedicated executor, mapped source,
+zero indexes, 8 MB upload/download pair, direct sort publisher, terminal-spill
+elision, and matching boundaries. The fresh profile is output-bound under the
+same frozen UTC environment before its timeline informs the stopping decision.
+
+B0132 is measurement-only first: run one warmup plus five alternating pinned-
+PDAL/direct pairs for the already-implemented strict
+`hag_delaunay(count=3)` mapped-source/one-binary64 direct-output graph on its
+retained 1,000,002-point fixture. Reproduce B0113's output and route proofs,
+bind the current dispatcher/engine/oracle/input/pipeline hashes, and profile
+again only if current-binary qualification needs it. No code, model, selector,
+or new stage port precedes the complete-process result.
 
 ## NVIDIA architecture qualification
 

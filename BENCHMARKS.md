@@ -8211,3 +8211,88 @@ existing exact tie-free ordering envelope while PointView gather/permutation
 and LAS publication remain host work; performance-qualified only for this
 named forced-CUDA comparator-unique 1M Z fixture at 1.398097x pinned PDAL,
 with the exact host wrapper still faster; automatically selected no.
+
+## B0131 — Exact direct sort composition clears the host control and stops
+
+- Recorded: 2026-08-11.
+- Source state: clean implementation commit
+  `da2e7323fccaf1967647b7485b72c1674d650b97`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Nsight Compute 2026.2.1, Linux 7.1.3, NVMe/ext4, `powersave`, Release
+  GCC/nvcc `-O3 -DNDEBUG`. Dispatcher/engine/oracle are
+  1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `dc8f98b62e0b2ed4ef6f427f8aa23d119276455554f268dd4fd29c9f2697a094`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: B0130's deterministic nonidentity 1,000,000-point LAS 1.4
+  format-7/36-byte comparator-unique Z fixture, 36,000,375 bytes/SHA-256
+  `4851c11fdd15505c3c4381dc5b67e9acb9b1fe7778c8c23be130cf8225e793c9`.
+  The exact graph is `readers.las ->
+  filters.sort(dimension=Z,order=ASC,algorithm=NORMAL) ->
+  writers.las(extra_dims=all)`.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable for the required direct route and a
+  separate current-binary exact host control. All return codes are zero;
+  stdout/stderr are empty and identical. Both gates and both profile outputs
+  reproduce one 36,000,375-byte artifact at SHA-256
+  `a757dc40991bf624fdcfb53d8accf1bba26a33f3da9dd795ea2422ac44495c03`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL, direct pair | 1.054076074 (1.016686479--1.083975941) | baseline |
+| Required explicit direct sort | 0.319400289 (0.311749392--0.324298660) | **3.300173x paired PDAL** |
+| Pinned PDAL, host-control pair | 1.067772060 (1.035459310--1.073528299) | baseline |
+| Same-binary exact host sort | 0.699280617 (0.691759624--0.724536215) | 1.526958x paired PDAL |
+
+Direct is 2.189355x/54.324447% faster than the current-binary host control and
+comfortably below the 0.664316586-second retention threshold. The route proves
+the dedicated `planner_resident_global_order_direct_las` executor, whole-view
+global-order schedule, mapped source, no host XYZ mirror or record-summary
+claim, zero indexes, one 8,000,000-byte Z upload, one 8,000,000-byte
+permutation download, exact full-record permutation publication,
+terminal-spill elision, matching boundary accounting, and atomic output.
+
+The fresh output-bound Nsight Compute `basic` capture reproduces the accepted
+artifact. Its 13 launches total 0.256640 milliseconds, only 0.080351% of
+candidate median. The unprofiled stats run reconciles 0.228244262 seconds of
+engine command work: 0.165796345 validation/placement/preflight,
+0.036952070 rewritten-manager execution, 0.025040367 canonical LAS
+publication, and 0.000455480 other control. Publication is only a 7.839807%
+full-elimination ceiling and would need a 63.777078% reduction to buy 5%
+complete wall. Even the full manager is only an 11.569204% ceiling and would
+need a 43.218186% reduction; B0130's separately isolated full-view permutation
+is only 2.429382% of this endpoint. B0108 already rejected the apparent
+reusable placement shortcut at 3.636364%. No clear independent reusable
+5--10% surface remains, so this endpoint is sufficiently optimized.
+
+Validation includes the 17-case runner contract, 540/542 complete Release
+unit passes with two optional corpus skips, the sort and skewness direct
+process regressions, focused ASan/UBSan with leak detection disabled because
+LeakSanitizer is unavailable under the managed ptrace environment, and the
+required 1M route under Compute Sanitizer memcheck (0 errors) and racecheck
+(0 hazards), plus initcheck and synccheck (0 errors each).
+
+Retained evidence:
+
+- direct/host reports: 34,230/17,087 bytes at SHA-256
+  `b98a654d17f1e8a829e7e41decb598c4650abab8e53650b4208413ed2a8a32eb` /
+  `991beb505ce91eacd35c2c810f554674c01d54ff56f88bbf726dbf94f9189012`;
+- NCU report: 2,654,677 bytes/SHA-256
+  `7cc55f00e0df0ee4030cfc478bb7b920b5c93ea4f46397c81955fcc4a92dc9b4`;
+- profiled/unprofiled stats: 9,897/9,896 bytes at SHA-256
+  `e7bd2370a74627c689c9f0cfd62471922042dac323c9d484b1eee7b41201a691` /
+  `ffac635e29950d389cf32f418ec5f37d7809a5783560cbc0bd74254284d1da74`;
+- complete command/input/binary/output/profile/stopping manifest:
+  `build/benchmarks/b0131-sort-direct-profile-manifest.json`, 13,094
+  bytes/SHA-256
+  `192914ded6ea466c0578d3e9943e007405d6b778920bf0158f19dc0359d97090`.
+
+Four-category record: functionally supported yes; GPU-native only for the
+bounded comparator-unique Z ordering/tie proof while source identity and
+canonical full-record publication remain host work; performance-qualified
+only for this named explicit direct 1M format-7/36-byte fixture on the
+recorded SM89 machine; automatically selected no. B0132 next performs a
+current-binary five-pair exact acceptance measurement for the already-
+implemented explicit HAG Delaunay count-three mapped-source/direct-output
+composition before any code, model, selector, or new stage port.

@@ -1125,13 +1125,31 @@ remaining key gather/setup. The dominant opportunity is the host source and
 publication boundary plus CUDA setup around an already-tiny ordering
 sequence, not another kernel.
 
-The single next smallest high-value task is B0131: prototype one strict,
-explicit mapped-source/permutation-publisher composition for LAS 1.4
-format-7/36-byte `sort(Z,ASC,NORMAL)` with finite comparator-unique Z. Reuse
-B0129's global-order boundary and preserve the existing exact sort program.
-Retain it only below 0.858619033 seconds, at least 5% faster than B0130's
-faster 0.903809508-second same-binary host median. No model, automatic
-selector, new sort kernel, or wider sort envelope precedes that gate.
+B0131 retains that strict mapped-source/permutation-publisher composition at
+clean implementation commit `da2e7323f`. On the same canonical LAS 1.4
+format-7/36-byte `sort(Z,ASC,NORMAL)` graph, the current-binary direct median is
+0.319400289 seconds versus 1.054076074 seconds pinned PDAL, or 3.300173x. The
+same current binary's exact host control is 0.699280617 seconds, so direct is
+54.324447% faster and clears the 0.664316586-second retention threshold. All
+routes preserve the same 36,000,375-byte nonidentity artifact.
+
+The fresh output-bound profile records 13 launches totaling 0.256640
+milliseconds, only 0.080351% of candidate wall. An ordinary stats pass records
+0.025040367 seconds of canonical publication and 0.036952070 seconds of the
+entire rewritten manager. Publication would need a 63.777078% reduction, or
+the complete manager a 43.218186% reduction, merely to save 5% process wall;
+the B0130-isolated full-view permutation is only 2.429382% of this endpoint.
+B0108 already rejected the apparent reusable placement shortcut below 5%.
+No clear independent 5--10% surface remains, so this explicit endpoint is
+sufficiently optimized. No model, automatic selector, new sort kernel, or
+wider sort envelope follows.
+
+The single next smallest high-value task is B0132: run a current-binary,
+five-pair exact acceptance measurement for the already-implemented explicit
+`hag_delaunay(count=3)` mapped-source/direct-output composition. Its B0113
+one-pair result and profile are positive but not performance qualification.
+Measure before code; do not add a model, selector, kernel, or new stage port
+unless the current complete-pipeline evidence names a new reusable limiter.
 
 ## Execution status — 2026-08-09
 
