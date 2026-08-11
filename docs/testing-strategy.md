@@ -1166,6 +1166,21 @@ before a one-warmup/five-pair 1M qualification. Because the ladder provenance
 is forced hybrid, the executor-match diagnostic remains false and public
 automatic admission remains separate.
 
+B0078 completes those gates. The physical process proves one selected region,
+one predicted/observed index build, accepted preflight, required neighborhood
+reuse, exact diagnostics, and exact LAS. The one-warmup/five-pair 1M lane is
+8.285332x pinned PDAL. Because the selected executor has only one resident
+cardinality while its fit rows remain forced hybrid, the executor-match
+diagnostic must stay false.
+
+B0079 replaces the seven forced cases with explicit-resident measurements.
+The 50K row runs without an executor requirement and must remain exact and
+host-selected. Each 250K-through-16M row requires
+`planner_resident_shared_index`, accepted preflight, and neighborhood reuse.
+Refit from only those six selected rows, pin every resident report, rerun the
+source/JSON matrix audit, and require the physical executor-match diagnostic
+to become true before any public selector is considered.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

@@ -672,12 +672,19 @@ separate conservative fit is
 `device=233.890937 ms + 1,050.229585 ns/point`, bounded to 250K--16M. The
 per-stage models are unchanged.
 
-B0078 is the single next task. Integrate only the exact compiled B0076 shape as
-`rank-optimal-compose`, audit and pin the new model, prove explicit-resident
-preflight/one-index/reuse/exact output, and run the repeated alternating 1M
-qualification. Keep executor-provenance false until a resident ladder replaces
-the forced rows, and do not add public admission, HAG count five, or a new
-stage port in this slice.
+B0078 is complete at `7d0efc2ff`. Only the exact compiled B0076 shape resolves
+to `rank-optimal-compose`; changed options, assignments, topology, extra
+consumers, and coordinate invalidation do not inherit it. The physical gate
+proves preflight, one region/index, reuse, and exact output. Five alternating
+1M samples measure 11.353348769 seconds pinned PDAL versus 1.370295007 seconds
+resident, or 8.285332x. The executor-provenance diagnostic remains false
+because B0077 was forced hybrid.
+
+B0079 is the single next task. Run the seven cardinalities through explicit
+resident mode, keep 50K as the exact host control, require shared-index
+execution/reuse for 250K--16M, replace the forced calibration rows, refit and
+audit, then promote only the executor-provenance diagnostic. Public admission,
+HAG count five, and new stage ports stay deferred.
 
 ## Rules that bite
 

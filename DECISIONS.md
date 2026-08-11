@@ -6381,3 +6381,30 @@ their historical text.
   resident-executor provenance.
 - Evidence: the aggregate ladder is 5,598 bytes at SHA-256
   `6a4905a1d7a9fd8044655921e5e6bf8a82614b3826d0c1d32a1b03ae2f3b5d37`.
+
+## D0141 — Qualify the exact 1M explicit-resident rank/optimal composition
+
+- Date: 2026-08-11
+- Status: accepted exact 1M performance qualification and explicit-resident
+  placement; not automatically selected and not model-wide resident
+  calibration provenance.
+- Implementation: commit `7d0efc2ff` adds the separately named
+  `rank-optimal-compose` residual to both calibration representations and
+  recognizes only the exact compiled five-stage shape. Changed k, threshold,
+  k range, assignment operation/order/count, stage order, extra consumers,
+  coordinate invalidation, and unrelated mixed regions do not inherit it.
+- Exactness: the physical process gate requires one shared index and
+  neighborhood reuse, observes accepted preflight and one predicted/observed
+  index build, matches pinned diagnostics, and produces byte-identical LAS.
+  The model matrix and all 132/132 unique raw-report hashes also verify.
+- Performance: five alternating 1M samples after one warmup measure
+  11.353348769 seconds pinned PDAL versus 1.370295007 seconds explicit
+  resident, or **8.285331780x**. B0076 remains the profile record and rejects
+  another kernel at a 3.557802% perfect-removal ceiling.
+- Decision: qualify only this exact 1M explicit-resident pipeline. Keep
+  `selected_device_calibration_matches_executor=false`: B0077's seven model
+  rows came from forced hybrid composition, and one resident cardinality does
+  not replace that provenance. B0079 reruns the same seven sizes through
+  explicit resident mode. Public automatic admission remains a separate gate.
+- Evidence: the B0078 report is 23,337 bytes at SHA-256
+  `134a958aa9b2e0beee699c97fe6398a6bca240392a92579c6876b41e1c87d728`.

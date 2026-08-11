@@ -4868,3 +4868,53 @@ prove explicit-resident execution before repeated qualification.
 All seven raw reports and exact output hashes are pinned by the retained
 5,598-byte aggregate at SHA-256
 `6a4905a1d7a9fd8044655921e5e6bf8a82614b3826d0c1d32a1b03ae2f3b5d37`.
+
+## B0078 — Explicit-resident rank/optimal qualification
+
+- Recorded: 2026-08-11.
+- Source state: clean integration commit
+  `7d0efc2ff91c644a9566874972a42f5e6d9d594f`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, warm tmpfs, `powersave` governor,
+  and frozen epoch 1704067200. Candidate dispatcher and oracle binary
+  SHA-256s are
+  `f7f406a29c7bf3dc8d6a5a2a164a6d1c435aa352310c6d741846325ee1117dd8`
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  checked-in template SHA-256
+  `5600e3057485963db7271a6254a76392c0ce6b121697c6e441771fe26072d0e5`
+  and materialized pipeline SHA-256
+  `cb6b95b18ad1aeb08339344a4504ec736d78db08a87e6e03c86f2c7f26a1aa22`.
+- Protocol: one warmup per executable followed by five measured samples in
+  alternating order. Candidate execution is explicit `pdg resident` and
+  fail-closed proof requires `planner_resident_shared_index`, accepted
+  preflight, device placement, and neighborhood reuse. Status, stdout,
+  stderr, artifact count, and LAS bytes match pinned PDAL.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 11.254924719, 11.399183018, 11.300965673, 11.353348769, 11.362736992 | 11.353348769 s | 11.264132910 / 11.391893813 s |
+| Explicit resident | 1.369474205, 1.370295007, 1.382372933, 1.353258018, 1.408202747 | 1.370295007 s | 1.356501255 / 1.403036784 s |
+
+The exact complete-pipeline speedup is **8.285331780x**. Every measured
+artifact is 36,000,375 bytes at SHA-256
+`07b88e638b5ef3192c356bc4f7e1c91a825668d70e7ba37d7f181550a4e8e6d2`;
+stdout and stderr are empty. The registered physical gate independently proves
+the exact output, one selected region over stages 1--3, one predicted and
+observed index build, accepted preflight, and required reuse.
+
+B0076's Nsight Compute profile remains authoritative because B0078 changes
+only placement and invokes the same executor. The two kNN gathers take
+88.434880 milliseconds, but even perfect removal of one has only a 3.557802%
+complete-process ceiling. No kernel work follows.
+
+This qualifies only the exact 1M explicit-resident composition. The report
+correctly records `selected_device_calibration_matches_executor=false` because
+B0077's full ladder used forced hybrid composition. B0079 must replace all
+seven calibration rows with resident-executor provenance before that flag or
+public automatic admission changes. The retained report is 23,337 bytes at
+SHA-256
+`134a958aa9b2e0beee699c97fe6398a6bca240392a92579c6876b41e1c87d728`.

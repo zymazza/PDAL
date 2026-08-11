@@ -474,12 +474,21 @@ requires shared-index reuse, remains byte- and diagnostic-exact, and wins by
 `device = 233.890937 ms + 1,050.229585 ns/point`; neither per-stage model
 changes. The 50K row is positive below-fit validation, not a lower floor.
 
-The single next smallest task is B0078. Integrate the separately named
-`rank-optimal-compose` model for only the exact compiled B0076 shape. Add
-positive and changed-option/program/topology placement tests, source/JSON
-calibration pins, and a physical explicit-resident exactness/reuse gate. Then
-run a repeated alternating 1M qualification. Keep the executor-provenance flag
-false until a later resident-mode ladder replaces B0077's forced rows; public
+B0078 integrates only the exact compiled B0076 shape as
+`rank-optimal-compose`. Changed options/program/topology and coordinate
+invalidation stay negative; the source/JSON model audit and all 132 raw pins
+pass. The physical gate proves one selected region/index, accepted preflight,
+reuse, exact diagnostics, and exact LAS. Five alternating 1M samples measure
+11.353348769 seconds pinned PDAL versus 1.370295007 seconds explicit resident,
+or **8.285332x**. This qualifies the exact explicit composition only; its
+executor-provenance flag remains truthfully false.
+
+The single next smallest task is B0079. Rerun the seven B0077 cardinalities
+through ordinary `pdg resident`: 50K must be an exact host-selected control,
+while every 250K-through-16M row must require the shared-index executor and
+neighborhood reuse. Replace, rather than accumulate, the forced cases; refit
+only the six selected rows, audit both representations and all raw pins, and
+then require the physical executor-match diagnostic to become true. Public
 automatic admission, HAG count five, and new stage ports remain deferred.
 
 ## Execution status — 2026-08-09
