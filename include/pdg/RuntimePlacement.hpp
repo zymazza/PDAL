@@ -58,6 +58,12 @@ struct RuntimePlacementFacts
     // does not retain radius-domain bounds, so this may never be inferred
     // from descriptor reads alone.
     bool exactDirectRadiusAssignExecutor = false;
+    // The caller has proved the strict B0089 direct-LAS statistical-outlier
+    // -> NNDistance composition, including its one planner-owned max-k gather,
+    // direct source/output boundary, and 36-byte exact record layout. This is
+    // an intrinsic whole-view single-lane executor with its own calibration;
+    // it must never be inferred for a standalone outlier or NNDistance stage.
+    bool directOutlierNnDistanceBoundaryExecutor = false;
 };
 
 struct RuntimePlacementResult

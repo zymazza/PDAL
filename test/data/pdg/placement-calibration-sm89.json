@@ -1,7 +1,7 @@
 {
  "schema": "pdg-placement-calibration-v1",
  "calibration_id": "sm89-2026-08-07-pre-p1.5-matrix",
- "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through D0146/B0083 with a separately named exact direct-LAS radiusassign ladder; the ordinary shared-index radiusassign rows and coefficients remain unchanged.",
+ "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through B0092 with separately named exact direct-LAS radiusassign and outlier/NNDistance composition ladders; the ordinary shared-index stage rows and coefficients remain unchanged.",
  "device": {
   "name": "NVIDIA GeForce RTX 4090",
   "compute_capability": "8.9",
@@ -190,6 +190,14 @@
    "host_ns_per_point": 4396.264753367529,
    "device_ns_per_point": 990.5971252981246,
    "minimum_device_points": 250000
+  },
+  "outlier-nndistance-direct-compose": {
+   "host_fixed_ns": 0.0,
+   "device_fixed_ns": 75276867.54198201,
+   "host_ns_per_point": 8034.195945434299,
+   "device_ns_per_point": 0.0,
+   "minimum_device_points": 50000,
+   "maximum_device_points": 16000000
   },
   "estimaterank": {
    "host_fixed_ns": 27127612.124431267,
@@ -586,6 +594,22 @@
      "Intensity = OptimalKNN",
      "PointSourceId = OptimalRadius"
     ]
+   },
+   "output.las"
+  ],
+  "outlier-nndistance-direct-compose": [
+   "input.las",
+   {
+    "type": "filters.outlier",
+    "method": "statistical",
+    "mean_k": 8,
+    "multiplier": 2.0,
+    "class": 7
+   },
+   {
+    "type": "filters.nndistance",
+    "mode": "kth",
+    "k": 10
    },
    "output.las"
   ],
@@ -2752,6 +2776,159 @@
     "path": "build/benchmarks/b0079-rank-optimal-resident-16m.json",
     "sha256": "0bff51dad43443ecc2ee75117803cb65194b95f661498f07ec546b6b8d4537d8",
     "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-10k-host-control",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 10000,
+   "output_points": 10000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 0.114203629,
+   "device_seconds": 0.296638388,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-10k.json",
+    "sha256": "e2f617e08fe0dc4442ace4e80d0e298e2ad4af8f7c130f12e24d54cd937e3130",
+    "status": "clean-direct-composition-host-control"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-25k-host-control",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 25000,
+   "output_points": 25000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 0.222007192,
+   "device_seconds": 0.293038282,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-25k.json",
+    "sha256": "4f5d59ebe014e98d5334d153fdc39d417ef64b5fa9dbe780653a8b1058378e2f",
+    "status": "clean-direct-composition-host-control"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-50k",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 50000,
+   "output_points": 50000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 0.406308057,
+   "device_seconds": 0.279246287,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-50k.json",
+    "sha256": "cf897347cc1456c83fd5bfb5fe3d8fc3acd22c1e74493f0aa88b996896ca7c2a",
+    "status": "clean-direct-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-250k",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 1.952857807,
+   "device_seconds": 0.356902860,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-250k.json",
+    "sha256": "43aa4b44d191489450710aae11d06272b4def4b2ea7fb391284c87adafa370dc",
+    "status": "clean-direct-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-1m",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 7.908564568,
+   "device_seconds": 0.375804547,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-1m.json",
+    "sha256": "49189f7a57c411666c2a165e0c0c69acc4874e95f2638ab4afe519d7df1b41a6",
+    "status": "clean-direct-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-2m",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 16.147565554,
+   "device_seconds": 0.460879474,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-2m.json",
+    "sha256": "e0cb183c26cfad0d7059aab212d9912960c3a31668cc12de5be3c07fa41dc16d",
+    "status": "clean-direct-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-4m",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 32.809776349,
+   "device_seconds": 0.672899645,
+   "report": {
+    "path": "build/benchmarks/b0091-nnd-parallel-repair-4m-df1cd54f6.json",
+    "sha256": "c943e6d49ea7b42f45643dcc427bbc0d88c8b9eed1fbef23f9204fabc8366c8e",
+    "status": "clean-direct-composition-repaired-calibration"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-8m",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 65.018190913,
+   "device_seconds": 1.183155372,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-8m-f5d0140fc.json",
+    "sha256": "ba8bc13b609443230a9dc0e2205d65778d61933260bf7cccdd3cd9772c890dc2",
+    "status": "clean-direct-composition-repaired-calibration"
+   }
+  },
+  {
+   "id": "direct-outlier-nndistance-compose-16m",
+   "model": "outlier-nndistance-direct-compose",
+   "pipeline": "outlier-nndistance-direct-compose",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 129.935006700,
+   "device_seconds": 1.746029118,
+   "report": {
+    "path": "build/benchmarks/b0089-outlier-nndistance-direct-16m-f5d0140fc.json",
+    "sha256": "c667f7b1b57ab3e0580b1284b0bf647f70010c1590435ed46d20cd8569cab939",
+    "status": "clean-direct-composition-repaired-calibration"
    }
   }
  ]

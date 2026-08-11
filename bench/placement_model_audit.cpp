@@ -273,7 +273,9 @@ makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase)
     request.cudaContextWarm = calibrationCase.cudaContextWarm;
     if (calibrationCase.intrinsicSingleLaneExecutor)
     {
-        if (calibrationCase.model != "radiusassign-direct" ||
+        if ((calibrationCase.model != "radiusassign-direct" &&
+             calibrationCase.model !=
+                 "outlier-nndistance-direct-compose") ||
             calibrationCase.pointCapacity != calibrationCase.inputPoints)
             throw std::invalid_argument(
                 "intrinsic single-lane calibration case has wrong shape: " +

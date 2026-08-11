@@ -77,6 +77,7 @@ required = (
     "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
     "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
     "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
+    "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT",
     "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
     "PDG_REQUIRE_KNN_GATHER_REUSE",
     "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
@@ -158,6 +159,7 @@ stats.write_text(json.dumps({
                 require_outlier_parallel_repair=True,
                 require_automatic_eigen_family_resident=True,
                 require_automatic_rank_optimal_resident=True,
+                require_automatic_outlier_nndistance_resident=True,
                 require_neighborhood_reuse=True,
                 require_knn_gather_reuse=True,
                 require_resident_calibration_provenance=True,
@@ -181,6 +183,67 @@ stats.write_text(json.dumps({
                 "parallel_repaired_rows"], 1)
             self.assertEqual(result["resident"]["index_builds"]["observed"],
                              1)
+
+    def test_automatic_outlier_proof_is_default_mode_candidate_only(self) -> None:
+        proof_names = (
+            "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT",
+            "PDG_TEST_AUTOMATIC_OUTLIER_PROOF_FAILURE",
+        )
+        previous = {name: os.environ.get(name) for name in proof_names}
+        for name in proof_names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in proof_names:
+            self.assertNotIn(name, clean)
+
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            script = """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+candidate = Path(sys.argv[0]).name == "candidate"
+if sys.argv[1] != "pipeline":
+    raise SystemExit(8)
+proof = os.environ.get(
+    "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT")
+if proof != ("1" if candidate else None):
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+"""
+            candidate = directory / "candidate"
+            oracle = directory / "oracle"
+            candidate.write_text(script, encoding="utf-8")
+            oracle.write_text(script, encoding="utf-8")
+            candidate.chmod(0o755)
+            oracle.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            pipeline = {"pipeline": [
+                {"type": "readers.las", "filename": "input.las"},
+                {"type": "writers.las", "filename": "output.las"},
+            ]}
+            for label, program in (("candidate", candidate),
+                                   ("oracle", oracle)):
+                result = RUNNER.run_once(
+                    label, program, source, directory / f"{label}.las",
+                    {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                    False, False, False, False, None,
+                    require_automatic_outlier_nndistance_resident=True,
+                )
+                self.assertEqual(result["output_sha256"],
+                                 hashlib.sha256(b"exact").hexdigest())
 
     def test_single_output_preserves_legacy_file_hash(self) -> None:
         with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:

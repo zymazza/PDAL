@@ -45,6 +45,12 @@ constexpr std::string_view DirectRadiusAssignPipeline = R"(["in.las",
    "update_expression":"UserData = 9"},
   "out.las"])";
 
+constexpr std::string_view DirectOutlierNnDistancePipeline = R"(["in.las",
+  {"type":"filters.outlier","method":"statistical","mean_k":8,
+   "multiplier":2.0,"class":7},
+  {"type":"filters.nndistance","mode":"kth","k":10},
+  "out.las"])";
+
 const pdg::PlacementCalibrationProfile& sm89Profile()
 {
     const pdg::PlacementCalibrationProfile* profile =
@@ -93,7 +99,137 @@ pdg::RuntimePlacementFacts directRadiusFactsFor(const pdg::Plan& plan,
     }
     return facts;
 }
+
+pdg::RuntimePlacementFacts directOutlierNnDistanceFactsFor(
+    const pdg::Plan& plan, std::size_t pointCount)
+{
+    pdg::RuntimePlacementFacts facts = factsFor(plan, pointCount);
+    facts.inputRecordBytes = 36U;
+    facts.tilePointCapacity = pointCount;
+    facts.executorLaneCount = 1U;
+    facts.directOutlierNnDistanceBoundaryExecutor = true;
+    for (std::size_t boundaryId = 0U;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const pdg::ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        facts.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = boundary.bytesPerPoint,
+             .packingBytesPerPoint = 0U,
+             .deviceStagingBytesPerPoint = 36U});
+    }
+    return facts;
+}
 } // unnamed namespace
+
+TEST(RuntimePlacement, SelectsOnlyMeasuredDirectOutlierNnDistanceComposition)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        DirectOutlierNnDistancePipeline, dimensions);
+
+    const pdg::RuntimePlacementResult selected = pdg::buildRuntimePlacement(
+        plan, directOutlierNnDistanceFactsFor(plan, 50'000U), sm89Profile());
+    ASSERT_TRUE(selected.available());
+    ASSERT_EQ(selected.regionCalibrations.size(), 1U);
+    EXPECT_EQ(selected.regionCalibrations[0].model,
+              "outlier-nndistance-direct-compose");
+    EXPECT_EQ(selected.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(selected.estimate.selectedRegionCount, 1U);
+    EXPECT_TRUE(selected.request.intrinsicSingleLaneExecutor);
+    EXPECT_EQ(selected.estimate.configuredDeviceLaneCount, 1U);
+    EXPECT_EQ(selected.estimate.activeDeviceLaneCount, 1U);
+    EXPECT_EQ(selected.estimate.packingBytes, 0U);
+
+    const pdg::RuntimePlacementResult below = pdg::buildRuntimePlacement(
+        plan, directOutlierNnDistanceFactsFor(plan, 25'000U), sm89Profile());
+    ASSERT_TRUE(below.available());
+    EXPECT_EQ(below.regionCalibrations[0].model,
+              "outlier-nndistance-direct-compose");
+    EXPECT_EQ(below.estimate.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(below.estimate.reason,
+              pdg::PlacementReason::OutsideCalibrationEnvelope);
+
+    const pdg::RuntimePlacementResult beyond = pdg::buildRuntimePlacement(
+        plan, directOutlierNnDistanceFactsFor(plan, 20'000'000U),
+        sm89Profile());
+    ASSERT_TRUE(beyond.available());
+    EXPECT_EQ(beyond.estimate.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(beyond.estimate.reason,
+              pdg::PlacementReason::OutsideCalibrationEnvelope);
+
+    const pdg::RuntimePlacementResult ordinary = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 1'000'000U), sm89Profile());
+    EXPECT_FALSE(ordinary.available());
+    EXPECT_EQ(ordinary.unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::MissingCalibrationModel);
+}
+
+TEST(RuntimePlacement, RejectsDirectOutlierNnDistanceShapeAndLayoutDrift)
+{
+    for (const std::string_view pipeline : {
+             R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":9,"multiplier":2.0,"class":7},{"type":"filters.nndistance","mode":"kth","k":10},"out.las"])",
+             R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":8,"multiplier":2.5,"class":7},{"type":"filters.nndistance","mode":"kth","k":10},"out.las"])",
+             R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":8,"multiplier":2.0,"class":8},{"type":"filters.nndistance","mode":"kth","k":10},"out.las"])",
+             R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":8,"multiplier":2.0,"class":7},{"type":"filters.nndistance","mode":"average","k":10},"out.las"])",
+             R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":8,"multiplier":2.0,"class":7},{"type":"filters.nndistance","mode":"kth","k":9},"out.las"])",
+             R"(["in.las",{"type":"filters.outlier","method":"statistical","mean_k":8,"multiplier":2.0,"class":7},{"type":"filters.ferry","dimensions":"Classification=>UserData"},{"type":"filters.nndistance","mode":"kth","k":10},"out.las"])",
+         })
+    {
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan = pdg::compilePipeline(pipeline, dimensions);
+        const pdg::RuntimePlacementResult rejected =
+            pdg::buildRuntimePlacement(
+                plan, directOutlierNnDistanceFactsFor(plan, 1'000'000U),
+                sm89Profile());
+        EXPECT_FALSE(rejected.available()) << pipeline;
+        for (const pdg::PlacementRegionCalibration& calibration :
+             rejected.regionCalibrations)
+            EXPECT_NE(calibration.model,
+                      "outlier-nndistance-direct-compose")
+                << pipeline;
+    }
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        DirectOutlierNnDistancePipeline, dimensions);
+    pdg::RuntimePlacementFacts wrongLayout =
+        directOutlierNnDistanceFactsFor(plan, 1'000'000U);
+    wrongLayout.inputRecordBytes = 34U;
+    EXPECT_EQ(
+        pdg::buildRuntimePlacement(plan, wrongLayout, sm89Profile())
+            .unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+
+    std::vector<pdg::PlannedStage> wrongQueryStages = plan.stages();
+    wrongQueryStages[1].deviceQueryBytesPerPoint = 144U;
+    wrongQueryStages[2].deviceQueryBytesPerPoint = 144U;
+    const pdg::Plan wrongQueryPlan(
+        std::move(wrongQueryStages), plan.summary());
+    const pdg::RuntimePlacementResult wrongQuery =
+        pdg::buildRuntimePlacement(
+            wrongQueryPlan,
+            directOutlierNnDistanceFactsFor(wrongQueryPlan, 1'000'000U),
+            sm89Profile());
+    EXPECT_FALSE(wrongQuery.available());
+    EXPECT_EQ(wrongQuery.unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::
+                  OutsideCalibrationEnvelope);
+
+    pdg::PlanSummary wrongIndexSummary = plan.summary();
+    wrongIndexSummary.indexBuilds = 2U;
+    const pdg::Plan wrongIndexPlan(plan.stages(), std::move(wrongIndexSummary));
+    const pdg::RuntimePlacementResult wrongIndex =
+        pdg::buildRuntimePlacement(
+            wrongIndexPlan,
+            directOutlierNnDistanceFactsFor(wrongIndexPlan, 1'000'000U),
+            sm89Profile());
+    EXPECT_FALSE(wrongIndex.available());
+    EXPECT_EQ(wrongIndex.unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::
+                  OutsideCalibrationEnvelope);
+}
 
 TEST(RuntimePlacement, SelectsOnlyTheMeasuredDirectRadiusAssignExecutor)
 {

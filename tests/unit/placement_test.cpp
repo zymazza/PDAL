@@ -260,7 +260,7 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
         pdg::placementCalibrationFor(sm89);
     ASSERT_NE(profile, nullptr);
     EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
-    EXPECT_EQ(profile->stageModels.size(), 32U);
+    EXPECT_EQ(profile->stageModels.size(), 33U);
     const pdg::StagePlacementCost* approximate =
         pdg::placementStageCalibration(*profile, "approximatecoplanar");
     ASSERT_NE(approximate, nullptr);
@@ -298,6 +298,13 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
     EXPECT_DOUBLE_EQ(directRadius->deviceNanosecondsPerPoint, 67.0868094224532);
     EXPECT_EQ(directRadius->minimumDevicePointCount, 250000U);
     EXPECT_EQ(directRadius->maximumDevicePointCount, 16000000U);
+    const pdg::StagePlacementCost* outlierNnDistance =
+        pdg::placementStageCalibration(
+            *profile, "outlier-nndistance-direct-compose");
+    ASSERT_NE(outlierNnDistance, nullptr);
+    EXPECT_TRUE(outlierNnDistance->calibrated);
+    EXPECT_EQ(outlierNnDistance->minimumDevicePointCount, 50000U);
+    EXPECT_EQ(outlierNnDistance->maximumDevicePointCount, 16000000U);
     EXPECT_EQ(pdg::placementStageCalibration(*profile, "unknown"), nullptr);
 
     for (const pdg::PlacementDeviceKey mismatch : {

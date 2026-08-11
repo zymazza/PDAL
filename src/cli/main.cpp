@@ -1496,6 +1496,13 @@ int main(int argc, char** argv)
                      "was not used\n";
         return 124;
     }
+    if (std::getenv(
+            "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic outlier/NNDistance resident "
+                     "path was not used\n";
+        return 124;
+    }
     if (std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"))
     {
         std::cerr << "pdg: required direct LAS resident source path "

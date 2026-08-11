@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <optional>
 #include <string_view>
@@ -59,13 +60,20 @@ bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
         facts.stageScratchBytes.size() != stageCount ||
         facts.stageAdditionalSynchronizations.size() != stageCount)
         return false;
+    const bool intrinsicSingleLane =
+        facts.directRadiusAssignBoundaryExecutor ||
+        facts.directOutlierNnDistanceBoundaryExecutor;
+    if (facts.directRadiusAssignBoundaryExecutor &&
+        facts.directOutlierNnDistanceBoundaryExecutor)
+        return false;
     if (facts.boundaryExecutionFacts.empty())
         return !facts.directRadiusAssignBoundaryExecutor &&
-            !facts.exactDirectRadiusAssignExecutor;
+            !facts.exactDirectRadiusAssignExecutor &&
+            !facts.directOutlierNnDistanceBoundaryExecutor;
     if (facts.exactDirectRadiusAssignExecutor &&
         !facts.directRadiusAssignBoundaryExecutor)
         return false;
-    if (facts.directRadiusAssignBoundaryExecutor)
+    if (intrinsicSingleLane)
     {
         if (facts.executorLaneCount != 1U)
             return false;
@@ -299,6 +307,50 @@ std::optional<std::size_t> measuredRankOptimalRegion(const Plan& plan)
     return region;
 }
 
+std::optional<std::size_t>
+measuredDirectOutlierNnDistanceRegion(const Plan& plan)
+{
+    constexpr std::size_t GatherNeighbors = 11U;
+    constexpr std::size_t GatherBytesPerPoint =
+        GatherNeighbors * (sizeof(std::uint32_t) + sizeof(double)) +
+        sizeof(std::uint8_t);
+
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 4U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 1U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* outlier = std::get_if<OutlierProgram>(&stages[1].payload);
+    const auto* nnDistance =
+        std::get_if<NnDistanceProgram>(&stages[2].payload);
+    if (!outlier || !nnDistance ||
+        stages[1].descriptor.type != "filters.outlier" ||
+        stages[2].descriptor.type != "filters.nndistance" ||
+        outlier->method != OutlierMethod::Statistical ||
+        outlier->meanNeighbors != 8 || outlier->multiplier != 2.0 ||
+        outlier->classification != 7U || nnDistance->k != 10U ||
+        nnDistance->mode != KnnDistanceMode::Kth ||
+        stages[1].deviceKnnGatherNeighbors != GatherNeighbors ||
+        stages[2].deviceKnnGatherNeighbors != GatherNeighbors ||
+        stages[1].deviceQueryBytesPerPoint != GatherBytesPerPoint ||
+        stages[2].deviceQueryBytesPerPoint != GatherBytesPerPoint)
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    for (std::size_t index = 1U; index <= 2U; ++index)
+        if (!stages[index].native ||
+            stages[index].preferredResidency != MemoryKind::Device ||
+            stages[index].residentRegion != region)
+            return std::nullopt;
+    return region;
+}
+
 } // unnamed namespace
 
 RuntimePlacementResult
@@ -352,6 +404,18 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         !directRadiusAssignBoundaryRegion)
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    if (facts.directOutlierNnDistanceBoundaryExecutor &&
+        facts.inputRecordBytes != 36U)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directOutlierNnDistanceRegion =
+        facts.directOutlierNnDistanceBoundaryExecutor
+            ? measuredDirectOutlierNnDistanceRegion(plan)
+            : std::nullopt;
+    if (facts.directOutlierNnDistanceBoundaryExecutor &&
+        !directOutlierNnDistanceRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
     std::vector<std::string_view> regionModels(plan.summary().residentRegions,
                                                std::string_view{});
     std::vector<AssignProgram> pointPrograms(plan.summary().residentRegions);
@@ -370,7 +434,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         hasDeviceCandidate = true;
         if (stage.residentRegion == NoResidentRegion ||
             stage.residentRegion >= regionModels.size() ||
-            stage.descriptor.placementModel.empty())
+            (stage.descriptor.placementModel.empty() &&
+             (!directOutlierNnDistanceRegion ||
+              stage.residentRegion != *directOutlierNnDistanceRegion)))
             return unavailable(
                 RuntimePlacementUnavailableReason::MissingCalibrationModel);
         std::string_view& model = regionModels[stage.residentRegion];
@@ -425,6 +491,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         regionModels[*rankOptimalRegion] = "rank-optimal-compose";
     if (facts.exactDirectRadiusAssignExecutor)
         regionModels[*directRadiusAssignBoundaryRegion] = "radiusassign-direct";
+    if (directOutlierNnDistanceRegion)
+        regionModels[*directOutlierNnDistanceRegion] =
+            "outlier-nndistance-direct-compose";
 
     for (std::size_t region = 0U; region < regionModels.size(); ++region)
     {
@@ -471,7 +540,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     result.request.boundaryExecutionFacts = facts.boundaryExecutionFacts;
     result.request.executorLaneCount = facts.executorLaneCount;
     result.request.intrinsicSingleLaneExecutor =
-        facts.directRadiusAssignBoundaryExecutor;
+        facts.directRadiusAssignBoundaryExecutor ||
+        facts.directOutlierNnDistanceBoundaryExecutor;
     result.request.inputRecordBytes = facts.inputRecordBytes;
     result.request.outputRecordBytes = facts.outputRecordBytes;
     result.request.fallbackRecordBytes = facts.fallbackRecordBytes;

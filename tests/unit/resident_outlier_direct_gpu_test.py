@@ -107,7 +107,79 @@ def classification_sources(root, oracle, source):
     return sources
 
 
-def run_exact_case(root, name, pdg, oracle, source):
+def faux_source(root, oracle, count):
+    source = root / f"automatic-{count}.las"
+    pipeline = root / f"automatic-source-{count}.json"
+    pipeline.write_text(json.dumps({"pipeline": [
+        {"type": "readers.faux", "bounds": "([0,100],[0,100],[0,20])",
+         "count": count, "mode": "ramp"},
+        {"type": "writers.las", "filename": str(source),
+         "minor_version": 4, "dataformat_id": 7},
+    ]}), encoding="utf-8")
+    result = run([str(oracle), "pipeline", str(pipeline)])
+    assert result.returncode == 0, result.stderr
+    _, point_format, point_stride, point_count = las_layout(
+        source.read_bytes(), source)
+    assert (point_format, point_stride, point_count) == (7, 36, count)
+    return source
+
+
+def automatic_environment():
+    environment = os.environ.copy()
+    environment[
+        "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT"] = "1"
+    return environment
+
+
+def run_automatic_case(root, pdg, oracle, source):
+    candidate_output = root / "automatic-candidate.las"
+    oracle_output = root / "automatic-oracle.las"
+    candidate_pipeline = write_pipeline(
+        root / "automatic-candidate.json", source, candidate_output)
+    oracle_pipeline = write_pipeline(
+        root / "automatic-oracle.json", source, oracle_output)
+    candidate = run([
+        str(pdg), "pipeline", str(candidate_pipeline),
+    ], automatic_environment())
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == reference.returncode == 0, (
+        candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout
+    assert candidate.stderr == reference.stderr
+    assert candidate_output.read_bytes() == oracle_output.read_bytes()
+
+    disabled_output = root / "automatic-disabled.las"
+    disabled_pipeline = write_pipeline(
+        root / "automatic-disabled.json", source, disabled_output)
+    disabled_environment = automatic_environment()
+    disabled_environment["PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+    disabled = run([
+        str(pdg), "pipeline", str(disabled_pipeline),
+    ], disabled_environment)
+    assert disabled.returncode == 124, disabled
+    assert "required automatic outlier/NNDistance resident path" in (
+        disabled.stderr), disabled.stderr
+    assert not disabled_output.exists()
+
+    proof_output = root / "automatic-proof-failure.las"
+    proof_pipeline = write_pipeline(
+        root / "automatic-proof-failure.json", source, proof_output)
+    proof_environment = automatic_environment()
+    proof_environment["PDG_TEST_AUTOMATIC_OUTLIER_PROOF_FAILURE"] = "1"
+    proof_failure = run([
+        str(pdg), "pipeline", str(proof_pipeline),
+    ], proof_environment)
+    assert proof_failure.returncode != 0, proof_failure
+    assert "automatic outlier/NNDistance resident execution proof failed" in (
+        proof_failure.stderr), proof_failure.stderr
+    assert not proof_output.exists()
+
+
+def run_exact_case(root, name, pdg, oracle, source,
+                   expected_calibrated=False):
     candidate_output = root / f"{name}-candidate.las"
     oracle_output = root / f"{name}-oracle.las"
     candidate_stats = root / f"{name}-candidate-stats.json"
@@ -141,11 +213,14 @@ def run_exact_case(root, name, pdg, oracle, source):
     assert execution["direct_las_resident_source"] is True, execution
     assert execution["direct_las_record_summary"] is True, execution
     assert execution["direct_las_host_xyz_mirror"] is False, execution
-    assert execution["boundary_accounting_matches_prediction"] is False, (
+    assert execution["boundary_accounting_matches_prediction"] is True, (
         execution)
-    assert execution["selected_device_calibration_matches_executor"] is False, (
-        execution)
-    assert report["placement"]["reason"] == "uncalibrated_stage", report
+    assert execution[
+        "selected_device_calibration_matches_executor"] is (
+            expected_calibrated), execution
+    assert report["placement"]["reason"] == (
+        "device_faster" if expected_calibrated else "uncalibrated_stage"), (
+            report)
     assert execution["selected_regions"] == [0], execution
     assert execution["index_builds"] == {
         "matches_prediction": True,
@@ -194,6 +269,33 @@ def main():
         exact_sources = classification_sources(root, oracle, source)
         for name, exact_source in exact_sources:
             run_exact_case(root, name, pdg, oracle, exact_source)
+
+        below_source = faux_source(root, oracle, 25_000)
+        below_output = root / "automatic-below.las"
+        below_pipeline = write_pipeline(
+            root / "automatic-below.json", below_source, below_output)
+        below = run([
+            str(pdg), "pipeline", str(below_pipeline),
+        ], automatic_environment())
+        assert below.returncode == 124, below
+        assert "required automatic outlier/NNDistance resident path" in (
+            below.stderr), below.stderr
+        assert not below_output.exists()
+
+        automatic_source = faux_source(root, oracle, 50_000)
+        run_automatic_case(root, pdg, oracle, automatic_source)
+        run_exact_case(root, "calibrated-50k", pdg, oracle,
+                       automatic_source, expected_calibrated=True)
+
+        automatic_outside_output = root / "automatic-outside.las"
+        automatic_outside_pipeline = write_pipeline(
+            root / "automatic-outside.json", automatic_source,
+            automatic_outside_output, mean_k=9)
+        automatic_outside = run([
+            str(pdg), "pipeline", str(automatic_outside_pipeline),
+        ], automatic_environment())
+        assert automatic_outside.returncode == 124, automatic_outside
+        assert not automatic_outside_output.exists()
 
         disabled_output = root / "disabled.las"
         disabled_pipeline = write_pipeline(

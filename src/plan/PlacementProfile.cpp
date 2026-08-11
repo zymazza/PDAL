@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 32> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 33> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -137,6 +137,16 @@ constexpr std::array<PlacementStageCalibration, 32> Sm89StageModels{{
       .hostNanosecondsPerPoint = 4396.264753367529,
       .deviceNanosecondsPerPoint = 990.5971252981246,
       .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    // B0092 exact direct-LAS composition ladder. RuntimePlacement admits this
+    // residual only for the measured statistical outlier defaults immediately
+    // followed by kth NNDistance(k=10), with one planner-proved max-k gather,
+    // the 36-byte mapped source/output boundary, and one whole-view lane.
+    {"outlier-nndistance-direct-compose",
+     {.deviceFixedNanoseconds = 75276867.54198201,
+      .hostNanosecondsPerPoint = 8034.195945434299,
+      .minimumDevicePointCount = 50000U,
+      .maximumDevicePointCount = 16000000U,
       .calibrated = true}},
     {"estimaterank",
      {.hostFixedNanoseconds = 27127612.124431267,

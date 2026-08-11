@@ -113,6 +113,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-automatic-outlier-nndistance-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated direct outlier/NNDistance composition"
+        ),
+    )
+    parser.add_argument(
         "--require-neighborhood-reuse",
         action="store_true",
         help=(
@@ -516,6 +524,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
         "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT",
         "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
         "PDG_REQUIRE_KNN_GATHER_REUSE",
         "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
@@ -536,6 +545,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND",
         "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
         "PDG_REQUIRE_NND_HOST_RESTORE",
+        "PDG_TEST_AUTOMATIC_OUTLIER_PROOF_FAILURE",
     ):
         result.pop(name, None)
     return result
@@ -853,6 +863,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_automatic_resident_las_output: bool = False,
              require_automatic_eigen_family_resident: bool = False,
              require_automatic_rank_optimal_resident: bool = False,
+             require_automatic_outlier_nndistance_resident: bool = False,
              require_neighborhood_reuse: bool = False,
              require_knn_gather_reuse: bool = False,
              require_nnd_device_repair: bool = False,
@@ -902,6 +913,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT"] = "1"
         if require_automatic_rank_optimal_resident:
             env["PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT"] = "1"
+        if require_automatic_outlier_nndistance_resident:
+            env[
+                "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT"
+            ] = "1"
         if require_neighborhood_reuse:
             env["PDG_REQUIRE_NEIGHBORHOOD_REUSE"] = "1"
         if require_knn_gather_reuse:
@@ -1073,14 +1088,20 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-automatic-rank-optimal-resident requires a pipeline "
             "and --candidate-mode default"
         )
+    if (args.require_automatic_outlier_nndistance_resident
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-outlier-nndistance-resident requires a "
+            "pipeline and --candidate-mode default"
+        )
     if args.require_neighborhood_reuse and args.pipeline is None:
         raise BenchmarkError("--require-neighborhood-reuse requires a pipeline")
     if (args.require_knn_gather_reuse
-            and (args.candidate_mode != "resident"
+            and (args.candidate_mode not in ("default", "resident")
                  or args.pipeline is None)):
         raise BenchmarkError(
             "--require-knn-gather-reuse requires a pipeline and "
-            "--candidate-mode resident"
+            "--candidate-mode default or resident"
         )
     if (args.experimental_direct_classification_output
             and (args.candidate_mode != "resident"
@@ -1228,6 +1249,7 @@ def main() -> int:
                             args.require_automatic_resident_las_output,
                             args.require_automatic_eigen_family_resident,
                             args.require_automatic_rank_optimal_resident,
+                            args.require_automatic_outlier_nndistance_resident,
                             args.require_neighborhood_reuse,
                             args.require_knn_gather_reuse,
                             args.require_nnd_device_repair,
@@ -1277,6 +1299,7 @@ def main() -> int:
                     args.require_automatic_resident_las_output,
                     args.require_automatic_eigen_family_resident,
                     args.require_automatic_rank_optimal_resident,
+                    args.require_automatic_outlier_nndistance_resident,
                     args.require_neighborhood_reuse,
                     args.require_knn_gather_reuse,
                     args.require_nnd_device_repair,
@@ -1407,6 +1430,8 @@ def main() -> int:
                     args.require_automatic_eigen_family_resident,
                 "automatic_rank_optimal_resident_required":
                     args.require_automatic_rank_optimal_resident,
+                "automatic_outlier_nndistance_resident_required":
+                    args.require_automatic_outlier_nndistance_resident,
                 "neighborhood_reuse_required":
                     args.require_neighborhood_reuse,
                 "knn_gather_reuse_required":
