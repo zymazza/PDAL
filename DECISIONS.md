@@ -6464,3 +6464,29 @@ their historical text.
   Resume the catalog through measured existing-stage composition candidates.
 - Evidence: B0080 report, 16,137 bytes, SHA-256
   `4d3016724a5f5793b05107ed02b0d12a7153352d5f9c56ef9bf2c463f1a5cea2`.
+
+## D0144 — Route radiusassign toward the reusable LAS boundary
+
+- Date: 2026-08-11
+- Status: accepted routing evidence; no qualification or selection change.
+- Evidence: B0081 revalidates the exact 1M resident radiusassign path on a
+  clean current tree at 1.921081414 seconds pinned PDAL versus 0.697987348
+  seconds resident, or 2.752315525x. Required shared-index execution, reuse,
+  preflight, calibration provenance, diagnostics, and LAS bytes all pass.
+- Profile: all 16 kernels total 1.899456 milliseconds. The 1.634496-millisecond
+  radius query is only 0.234172% of complete wall, so no device-kernel
+  optimization is authorized. The largest named ordinary interval is
+  0.390594913 seconds of rewritten manager execution; runtime placement/setup
+  is a separate 0.178538164 seconds already dispositioned by B0054.
+- Decision: do not promote B0019's dirty-provenance ladder or change automatic
+  selection from this one-shot result. B0082 may cheaply adapt the existing
+  exact direct-LAS source, record-summary index configuration, and UserData
+  output overlay to this measured radiusassign shape. Retain it only after an
+  exact alternating same-binary result removes roughly 5--10% or more; revert
+  and move on otherwise. New kernels and new stage ports remain out of scope.
+- Evidence pins: one-pair report SHA-256
+  `3bd6127dba0d7875bae3e97f0eed005ebca181b9fdbac1387ebded8cf5e1f935`;
+  Nsight report SHA-256
+  `9c515a021d67bb740efd95a291c564b3997dc3ffa40a7399b06793ae130a157f`;
+  stats SHA-256
+  `cfac0b97ccc00c506af610eb034f5c6601f75933e4766d9c01aa6c2d95cefb0c`.

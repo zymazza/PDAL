@@ -1203,13 +1203,21 @@ its 3.557802% perfect single-gather-removal ceiling rejects further kernel work.
 Future work must return to a measured existing-stage composition or residency
 boundary before considering another stage port.
 
-B0081 starts that return with the checked-in exact radiusassign pipeline. Its
-first gate is deliberately cheap: one clean zero-warmup 1M pinned/resident
-pair, requiring the shared-index executor and neighborhood reuse, followed by
-a fresh profile only after exactness and a clear process win. B0019's dirty
-ladder is directional prior evidence, not a current performance claim. No
-runtime selector, calibration rewrite, certified lane, or new kernel is
-authorized by the probe alone.
+B0081 completes that first gate. The clean one-pair 1M process is exact and
+2.752316x pinned PDAL with the required shared executor/reuse. The basic NCU
+profile records 16 launches and 1.899456 milliseconds; the radius query is
+only 0.234172% of complete wall. Ordinary stats instead identify 0.390594913
+seconds of rewritten manager execution and 0.178538164 seconds of runtime
+placement/setup. B0019's dirty ladder remains directional prior evidence, not
+a current performance claim.
+
+B0082 may change only the source/output boundary for the exact B0081 shape.
+Its focused process proof must require direct mapped LAS source, record-summary
+index configuration, no full host XYZ mirror, canonical UserData output,
+shared-index execution, and reuse. An alternating same-binary 1M comparison is
+a disposable viability gate; retain the code only for exact output and roughly
+5--10% or better complete-wall reduction. No calibration or public admission
+follows from the prototype.
 
 ## NVIDIA architecture qualification
 

@@ -501,20 +501,31 @@ alternating 1M samples measure 11.324354873 seconds pinned PDAL versus
 OptimalNeighborhood are automatically selected only inside this measured
 composition. B0076's unchanged-executor profile limits perfect removal of one
 repeated gather to 3.557802% of complete wall, so this endpoint is sufficiently
-optimized for now. Direct LAS output, broader shapes, HAG count five, and new
-stage ports remain deferred while the catalog resumes through measured
-fusion/residency/shared-product candidates.
+optimized for now. Direct LAS output for this rank/optimal composition, broader
+rank/optimal shapes, HAG count five, and new stage ports remain deferred while
+the catalog resumes through measured fusion/residency/shared-product
+candidates.
 
-The single next smallest task is B0081: revalidate the already-implemented
-exact `radiusassign(radius=2,is3d=true,ReturnNumber domains,UserData=9)`
-resident endpoint on the clean current tree. Its B0019 dirty-provenance ladder
-is strongly positive (2.947x at 1M and 5.503x at 21.97M), but it does not
-qualify a current release claim. Run one zero-warmup pinned/resident 1M pair
-with shared-index execution and reuse required, then one fresh profile only if
-the pair remains exact and clearly positive. Name the complete-process limiter
-before any code or automatic-admission work. If the clean probe is not
-positive, record the negative gate and move to the next existing resident
-consumer; do not port a new stage.
+B0081 revalidates the already-implemented exact radiusassign resident endpoint
+on the clean current tree. The zero-warmup 1M pair is byte- and diagnostic-
+exact at 1.921081414 seconds pinned PDAL versus 0.697987348 seconds resident,
+or 2.752316x, with shared-index execution, reuse, accepted preflight, and
+executor provenance observed. The fresh profile records only 1.899456
+milliseconds across all kernels; perfect query removal is 0.234172% of process
+wall. The dominant named interval is 0.390594913 seconds of rewritten manager
+execution, while the separately dispositioned placement/setup interval is
+0.178538164 seconds. B0081 remains directional and does not promote B0019's
+dirty ladder or alter selection.
+
+The single next smallest task is B0082: a disposable prototype that adapts the
+existing exact direct-LAS source, mapped-record summary, and UserData output
+overlay to only the measured radiusassign shape. Compare it with the ordinary
+resident endpoint in alternating same-binary 1M samples and positively require
+the direct source, record summary, no host XYZ mirror, output overlay, shared
+index, and reuse. Keep it only if exact complete wall improves by roughly
+5--10% or more. Otherwise revert the prototype, record the negative result,
+and move to the next measured existing resident consumer. No new stage port,
+kernel, calibration ladder, or public selector is authorized yet.
 
 ## Execution status — 2026-08-09
 

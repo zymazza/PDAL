@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0080/D0143 automatic rank/optimal
+- Branch: `p3-skewness-resident`, B0081/D0144 radiusassign routing
   checkpoint. D0098 is still the last code/stage port; B0050 through B0080 are
   measured optimizations, calibration, composition, or admission work on
   already-implemented paths. Nothing from this branch has been merged, and the
@@ -38,6 +38,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   unchanged-executor profile limits perfect removal of one repeated gather to
   3.557802% of complete wall, so the endpoint is sufficiently optimized for
   now. No new aggregate suite count is claimed.
+- B0081 cleanly revalidates the exact 1M radiusassign resident endpoint at a
+  directional 2.752316x and profiles only 1.899456 milliseconds of device
+  work. B0082 is a disposable direct-LAS source/output-boundary hypothesis,
+  not permission for a new kernel, calibration, selector, or stage port.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -694,16 +698,23 @@ preflight decline without output. Five alternating 1M samples measure
 11.324354873 seconds pinned PDAL versus 1.388344338 seconds automatic PDG, or
 8.156734x. The unchanged B0076 profile leaves only a 3.557802% perfect
 single-gather-removal ceiling, so this endpoint is sufficiently optimized for
-now. Direct output, broader shapes, HAG count five, and new stage ports stay
-deferred while the next task is selected from measured existing-stage
-composition value.
+now. Direct output for this rank/optimal composition, broader rank/optimal
+shapes, HAG count five, and new stage ports stay deferred while the next task
+is selected from measured existing-stage composition value.
 
-B0081 is that next task: run one clean zero-warmup 1M pinned/resident pair for
-the checked-in exact radiusassign pipeline, requiring the shared-index executor
-and reuse. B0019's dirty-provenance ladder is directional only despite its
-2.947x 1M and 5.503x 21.97M results. If the current pair remains exact and
-clearly positive, profile it once and name the limiter before considering any
-selector or model work. Otherwise record the negative gate and move on.
+B0081 is complete as a directional gate. The clean zero-warmup 1M pair is exact
+at 1.921081414 seconds pinned PDAL versus 0.697987348 seconds resident, or
+2.752316x, with the shared-index executor/reuse observed. All 16 kernels total
+1.899456 milliseconds and perfect radius-query removal is only 0.234172% of
+process wall. Ordinary stats put 0.390594913 seconds in rewritten manager
+execution and 0.178538164 seconds in the already-dispositioned runtime
+placement/setup path. Do not optimize the kernel.
+
+B0082 is next: cheaply adapt the existing exact direct-LAS source, record
+summary, no-host-XYZ path, and UserData output overlay to only this radiusassign
+shape. Compare it with the ordinary resident endpoint in alternating 1M
+same-binary samples. Retain it only if all proof flags and exact bytes pass and
+complete wall improves by roughly 5--10% or more; otherwise revert and move on.
 
 ## Rules that bite
 

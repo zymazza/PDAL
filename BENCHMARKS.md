@@ -5015,3 +5015,60 @@ output and broader shapes remain separate measured hypotheses.
 
 The retained report is 16,137 bytes at SHA-256
 `4d3016724a5f5793b05107ed02b0d12a7153352d5f9c56ef9bf2c463f1a5cea2`.
+
+## B0081 — Clean radiusassign routing probe and profile
+
+- Recorded: 2026-08-11.
+- Source state: clean B0080 qualification commit
+  `f6c05048179dfbd210c3d17d8be8e42e9f49e109`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. This is a one-shot routing
+  measurement and fresh profile, not repeated performance qualification or an
+  automatic-selection change.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3.73 Release `-O3 -DNDEBUG`, warm tmpfs, frozen epoch 1704067200, and the
+  1,000,000-point format-7 LAS at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+  The checked-in `resident-radiusassign.json` template is SHA-256
+  `9b9b0caaa5852d99acd8c0d028e251c35c7676955156f2361be05dbed09bea70`.
+- Shape/proof: `radius=2`, 3D, source ReturnNumber 1, reference ReturnNumber
+  2--15, and the ordered host `UserData = 9` finale. The candidate requires
+  `planner_resident_shared_index`, accepted preflight, neighborhood reuse, and
+  resident-executor calibration provenance.
+
+The zero-warmup exact pair takes 1.921081414 seconds pinned PDAL versus
+0.697987348 seconds resident, or **2.752315525x**. Status, empty stdout/stderr,
+artifact count, and all 36,000,375 output bytes match; the output SHA-256 is
+`28302b0ba60ff587976edec6546d2ff7156c720d0d37450299e6ea8ac47c4c00`.
+
+The fresh Nsight Compute 2026.2.1.0 basic profile records 16 launches and
+1.899456 milliseconds total. `radiusAnyKernel` takes 1.634496 milliseconds at
+76.228225% compute throughput and 79.946511% achieved occupancy; index cells,
+sort, compaction, and scan together take 0.264960 milliseconds. Perfectly
+removing the query kernel has only a **0.234172%** ceiling against the exact
+0.697987348-second process. No kernel work follows.
+
+An ordinary stats trace names the host-side limiter. Of 0.571481956 seconds
+before stats publication, rewritten manager execution takes 0.390594913
+seconds and validation/placement/preflight takes 0.178538164 seconds. B0054
+already established that the latter is CUDA device/profile and memory-budget
+context initialization that deferral only moves. Upload packing is only
+0.015806147 seconds and spill wait 0.000117718 seconds. The same 1M default-LAS
+read/write floor measured in B0065 was about 0.279 seconds, so the next bounded
+hypothesis is to reuse the existing direct-LAS source/record-summary/UserData
+output architecture and remove PointView endpoint work. This comparison is a
+routing hypothesis, not a claimed reduction.
+
+B0082 may prototype only that exact source/output boundary on this existing
+stage. Keep it only if an alternating same-binary comparison remains exact and
+removes roughly 5--10% or more of complete wall; otherwise revert it, keep
+radiusassign explicit, and continue the catalog. Do not change the calibrated
+model, public selector, or stage coverage from B0081 alone.
+
+Retained evidence:
+
+- one-pair report: 9,485 bytes, SHA-256
+  `3bd6127dba0d7875bae3e97f0eed005ebca181b9fdbac1387ebded8cf5e1f935`;
+- Nsight Compute report: 1,249,906 bytes, SHA-256
+  `9c515a021d67bb740efd95a291c564b3997dc3ffa40a7399b06793ae130a157f`;
+- ordinary stats trace: 9,381 bytes, SHA-256
+  `cfac0b97ccc00c506af610eb034f5c6601f75933e4766d9c01aa6c2d95cefb0c`.
