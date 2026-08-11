@@ -8375,3 +8375,54 @@ their historical text.
   `e494669c4722e835d022baee37706602eb7ab373248609571e67c91e0b925293`;
   manifest 12,287 bytes/
   `11f00b2cdce2f05f53322d8a47c9a13948a85823915518730882668b35f02422`.
+
+## D0190 — Retain direct skewness composition, stop the endpoint, and measure sort next
+
+- Date: 2026-08-11.
+- Status: accepted the strict explicit B0129 mapped-source/global-order
+  composition and its named-fixture performance qualification; rejected a new
+  skewness kernel, placement shortcut, calibration model, automatic selector,
+  and further endpoint tuning.
+- Retention gate: clean implementation commit
+  `87f14b22f86ac3677e11f5e83e18b79093eb61a5` measures 1.229485169 seconds
+  pinned PDAL and 0.425794757 seconds direct on the exact comparator-unique 1M
+  format-7 graph, or 2.887507x. Direct is 61.235805% below B0128's clean
+  1.098422804-second forced-hybrid median and preserves the exact
+  36,000,375-byte artifact at SHA-256
+  `bdfaabcd16921cf95c66a8000611926a3bf587a810185112526eb25c1f61df80`.
+- Exact envelope and proof: the route requires canonical LAS 1.4 format 7 with
+  36-byte records, finite comparator-unique physical binary64 Z, the exact
+  single skewness stage/options, and explicit activation. It proves one
+  whole-view global-order region, zero indexes, mapped-source use, no record
+  summary or host XYZ mirror, an 8 MB Z upload and 8 MB permutation download,
+  terminal-spill elision, matching boundaries, and atomic canonical output.
+  All unsupported or ambiguous cases delegate unchanged or fail without an
+  artifact when required.
+- Fresh profile and stopping decision: the exact output-bound NCU capture has
+  13 launches totaling 0.260192 milliseconds/0.061107% of candidate median.
+  Ordinary stats record 0.032016684 seconds of canonical publication; it
+  would need a 66.495762% reduction merely to save 5% complete wall. The
+  apparent 0.166260729-second device/profile plus initial-placement interval
+  contains required first CUDA context/free-memory work, and B0108 already
+  rejected the reusable shortcut at a 3.636364% process gain. No independent
+  reusable 5--10% surface remains, so the endpoint is sufficiently optimized.
+- Coverage: functionally supported yes; GPU-native only for the bounded exact
+  unique-Z ordering, with the sequential recurrence and Classification update
+  on host; performance-qualified only for this named explicit direct 1M
+  fixture; automatically selected no. No broader global-order or input claim
+  follows.
+- Next: B0130 measures the already-implemented exact `filters.sort` route from
+  a clean current binary on a deterministic nonidentity full-record ordering
+  fixture. A strict mapped-source/permutation-publisher composition is the
+  measured reuse hypothesis. Profile only if positive and retain no prototype
+  absent a 5--10% same-binary complete-process win; do not add another sort
+  kernel or selector first.
+- Evidence: paired report 33,580 bytes/SHA-256
+  `bf28a84b0cd44550a172931789992d6f6f3bd888a33912f0dc9c265f3ef1bd05`;
+  NCU report 2,654,323 bytes/
+  `9737adaaba0b451a008f19962355fc9d433feb84d8473059570405c6c79775a0`;
+  profiled/unprofiled stats 9,607/9,606 bytes at
+  `5f0a10ffa15376c88a7dd70fe92cd5caa19152283c71a5acb4d4aed20f37032b` /
+  `94387ab0843539b09a04052d4b892dca5383388be01b93a3e85a61d8f64fa5bf`;
+  complete manifest 10,452 bytes/
+  `ad07a5a73ff3c4116fe100ef1fb7ade24656afe4812e8372798e8e3b840e3607`.

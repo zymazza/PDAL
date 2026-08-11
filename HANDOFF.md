@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0127/D0188 automatic same-radius
-  composition checkpoint. D0098 is still the last new stage port; B0050 through B0127 are
+- Branch: `p3-skewness-resident`, B0129/D0190 explicit direct skewness
+  composition checkpoint. D0098 is still the last new stage port; B0050 through B0129 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -49,6 +49,15 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   tests; memcheck, initcheck, racecheck, and synccheck are clean. The current
   placement audit is 152/152 over 35 models. Exact option-free gates reach
   4.717949x/15.855278x/45.178325x pinned PDAL at 250K/1M/4M.
+- B0129's strict mapped-source/global-order direct composition is committed at
+  `87f14b22f`. Its focused Release/Host Debug, runner, physical process,
+  ASan/UBSan, and all four Compute Sanitizer gates pass. The clean exact 1M
+  five-pair median is 0.425794757 seconds versus 1.229485169 seconds pinned
+  PDAL, or 2.887507x, and is 61.235805% below B0128's forced hybrid. The fresh
+  profile records 13 launches/0.260192 milliseconds. Publication is a
+  7.519276% full-elimination ceiling, while B0108 already rejects the apparent
+  reusable startup shortcut below 5%; the endpoint is sufficiently optimized,
+  explicit, and unselected.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1402,14 +1411,22 @@ The separate exact read/write control is 0.300782159 seconds. This is a clear
 reusable host-boundary opportunity above 5--10%, not a reason for another
 kernel.
 
-The single next task is B0129: differential-first, explicit-only direct
-composition for the strict format-7/36-byte comparator-unique skewness graph.
-Reuse the mapped LAS source and existing CUDA order, retain the pinned host
-recurrence, and add a permutation-aware canonical LAS publisher reusable by
-other global-order filters. Retain only if a current-clean complete-process
-pair beats B0128's 1.098422804-second forced-hybrid median by at least 5%.
-No automatic selection or model fit without a separate 10% gate and bounded
-cardinality ladder; do not start a new stage port first.
+B0129 is complete from clean implementation commit `87f14b22f`. Its strict
+mapped-source/permutation-publisher route measures 1.229485169 seconds pinned
+PDAL versus 0.425794757 seconds direct, or 2.887507x, and is 61.235805% below
+B0128's forced hybrid while preserving the exact artifact. The fresh profile
+has 13 launches/0.260192 milliseconds. Canonical publication is only a
+7.519276% full-elimination ceiling and would need a 66.495762% reduction to
+save 5% complete wall; B0108 already rejects the apparent reusable startup
+shortcut at 3.636364%. The endpoint is sufficiently optimized, explicit, and
+unselected.
+
+The single next task is B0130: measure the existing exact `filters.sort` path
+from a clean current binary on a deterministic nonidentity full-record
+ordering fixture. Profile only if positive. A strict mapped-source and
+permutation-publisher composition is the explicit reuse hypothesis; prototype
+it cheaply and retain only for a 5--10% same-binary complete-process win. Do
+not add a new sort kernel, model, or selector first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

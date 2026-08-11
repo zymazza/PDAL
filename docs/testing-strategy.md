@@ -1931,16 +1931,37 @@ this gate at 1.192843x pinned PDAL, about 0.258730 milliseconds of kernels,
 and a 245.294974-millisecond filter call whose recurrence and PointView
 permutation consume only 18.895269 milliseconds combined.
 
-B0129 may prototype only the strict format-7/36-byte comparator-unique graph
-through an explicit required path. It must reuse the mapped source and provide
-a permutation-aware canonical LAS publisher while retaining the existing CUDA
-ordering and byte-for-byte host recurrence. Differential cases must cover the
-accepted permutation and Classification bytes plus ties, nonfinite Z,
-unsupported options/layouts, source/output aliases, existing/symlink output,
-disabled source, injected proof failure, and atomic cleanup. Keep the code
-only after a current-clean complete-process pair is at least 5% below
-B0128's 1.098422804-second forced-hybrid median. Do not fit or automatically
-select it without a separate 10% gate and bounded cardinality ladder.
+B0129 retains only the strict format-7/36-byte comparator-unique graph through
+an explicit required path. It reuses the mapped source and a permutation-aware
+canonical LAS publisher while retaining the existing CUDA ordering and
+byte-for-byte host recurrence. Differential cases cover the accepted
+permutation and Classification bytes plus ties, nonfinite Z, unsupported
+options/layouts, source/output aliases, existing/symlink output, disabled
+source, injected proof failure, generic-direct-output isolation, preflight
+fallback, and atomic cleanup. Host Debug and Release focused tests,
+ASan/UBSan, the physical process gate, and all four Compute Sanitizer tools
+pass.
+
+The current-clean five-pair result is 1.229485169 seconds pinned PDAL versus
+0.425794757 seconds direct, or 2.887507x, and direct is 61.235805% below
+B0128's forced-hybrid median. The fresh output-bound profile reproduces the
+exact artifact and records 13 launches/0.260192 milliseconds. A separate
+unprofiled stats pass binds the observed direct proof and records 0.032016684
+seconds of canonical publication. Its 0.166260729-second device/profile plus
+initial-placement interval includes first CUDA context/free-memory work;
+B0108's already-reverted shortcut proves that moving this attribution does not
+clear 5%. With no independent reusable 5--10% surface, stop this explicit
+endpoint. Do not fit or automatically select it without a separate 10% gate
+and bounded cardinality ladder.
+
+B0130 next remeasures the current exact `filters.sort` route before code. Use
+a deterministic nonidentity ordering whose full LAS bytes expose permutation,
+run a clean pinned-PDAL/current-binary pair, and profile only if positive. The
+measured hypothesis is reuse of B0129's mapped-source/permutation-publisher
+boundary for another global-order consumer. Do not add a sort kernel, resident
+product, model, or selector until a cheap same-binary prototype proves a
+5--10% complete-process win and the pinned normal/stable pass sequence remains
+byte exact.
 
 ## NVIDIA architecture qualification
 

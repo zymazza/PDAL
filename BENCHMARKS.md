@@ -8038,3 +8038,99 @@ bounded exact unique-Z ordering substep, with the full-record ordering,
 sequential recurrence, Classification writes, and LAS publication on host;
 performance-qualified only for this named forced comparator-unique 1M
 format-7 fixture on the recorded SM89 machine; automatically selected no.
+
+## B0129 — Direct global-order boundary qualifies and stops skewness tuning
+
+- Recorded: 2026-08-11.
+- Source state: clean implementation commit
+  `87f14b22f86ac3677e11f5e83e18b79093eb61a5`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2` (PDAL 2.10.0).
+- Machine/build: AMD Ryzen 9 7900, 24 logical CPUs, NVIDIA GeForce RTX
+  4090/SM89, driver 610.43.03, CUDA 13.3.73, Linux 7.1.3, NVMe/ext4,
+  `powersave`, Release GCC/nvcc `-O3 -DNDEBUG`. Dispatcher is 1,838,896
+  bytes/SHA-256
+  `336c30542d1ac391ce9288888e6611e844e3ae5e87aca3a6a20568efd8e182a2`;
+  engine is 11,411,152 bytes/
+  `82fc08f5ee479081d6479685be93a4e1dafa35044eafe32abdbac15a45529bbc`;
+  oracle is 286,832 bytes/
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the B0128 exact LAS 1.4 format-7/36-byte, 1,000,000-point
+  finite comparator-unique Z fixture, 36,000,375 bytes/SHA-256
+  `4851c11fdd15505c3c4381dc5b67e9acb9b1fe7778c8c23be130cf8225e793c9`.
+  The graph remains `readers.las -> filters.skewnessbalancing ->
+  writers.las(extra_dims=all)` with template SHA-256
+  `62d2e3479d3692569eb88373d7369a95524ef376265a642caf144d693b34161d`
+  and materialized SHA-256
+  `35f5a02cd65bf006c9063ef588a1e10d2c9369a92692e8d52734c6d2423f6a80`.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one warmup and five
+  alternating measured samples per executable. Candidate mode is explicit
+  `resident` with both executor
+  `planner_resident_global_order_direct_las` and direct-skewness proof
+  required, so fallback cannot pass the gate. Every process returns zero with
+  empty exact stdout/stderr and the same 36,000,375-byte output at SHA-256
+  `bdfaabcd16921cf95c66a8000611926a3bf587a810185112526eb25c1f61df80`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL | 1.229485169 (1.201543649--1.240787355) | baseline |
+| Strict explicit direct composition | 0.425794757 (0.384173961--0.443325081) | **2.887507x PDAL** |
+| B0128 forced-hybrid control | 1.098422804 (1.034558969--1.142230590) | historical current-clean control; direct is 61.235805% lower |
+
+The direct route proves one whole-view global-order region, zero
+predicted/observed indexes, the strict mapped source, no record-summary or
+host-XYZ claim, one 8,000,000-byte Z H2D, one 8,000,000-byte permutation D2H,
+permutation-aware canonical output, terminal-spill elision, matching boundary
+accounting, and atomic publication. Ties, nonfinite Z, unsupported options or
+layouts, source/output aliases, existing and symbolic-link outputs, disabled
+source, injected proof failure, generic-direct isolation, and preflight
+fallback either preserve pinned PDAL or fail before an artifact.
+
+The fresh output-bound Nsight Compute 2026.2.1 `basic` capture runs the exact
+clean endpoint under the frozen proof environment and reproduces the accepted
+artifact. Thirteen launches total 0.260192 milliseconds, only 0.061107% of
+candidate median. The ordering kernel sequence is therefore not a credible
+complete-process optimization target.
+
+A separately retained ordinary stats execution reproduces the same artifact
+and proof. It records 0.317332416 seconds before stats serialization:
+0.168602975 validation/placement/preflight, 0.116250642 rewritten-manager
+execution, 0.032016684 canonical LAS publication, and 0.000462115 other
+control. Device/profile discovery plus initial placement accounts for
+0.166260729 seconds of the first interval, but this contains the required
+one-shot CUDA context and free-memory work. B0108 already tested the reusable
+explicit-force shortcut on this same machine: the cost moved into device
+startup and the complete process improved only 3.636364%. Publication's full
+elimination ceiling is 7.519276% of candidate median; it would have to fall by
+66.495762% merely to yield 5% complete wall. No independent reusable
+optimization has a credible 5--10% gain, so this endpoint is sufficiently
+optimized for now.
+
+Validation passes the full 376-registration Host Debug lane with two expected
+fixture skips, 14 benchmark-runner contract tests, 11 focused CUDA Release
+units, the exact physical process matrix, the 376-registration Host
+ASan/UBSan lane with the same two skips, and the focused direct process under
+memcheck, initcheck, racecheck, and synccheck. Memcheck/initcheck/synccheck
+report zero errors and racecheck reports zero hazards.
+
+Retained evidence:
+
+- paired report: `build/benchmarks/b0129-skewness-direct-1m.json`, 33,580
+  bytes/SHA-256
+  `bf28a84b0cd44550a172931789992d6f6f3bd888a33912f0dc9c265f3ef1bd05`;
+- NCU report: `build/profiles/b0129-skewness-direct-1m.ncu-rep`, 2,654,323
+  bytes/`9737adaaba0b451a008f19962355fc9d433feb84d8473059570405c6c79775a0`;
+- profiled/unprofiled stats: 9,607/9,606 bytes at SHA-256
+  `5f0a10ffa15376c88a7dd70fe92cd5caa19152283c71a5acb4d4aed20f37032b` /
+  `94387ab0843539b09a04052d4b892dca5383388be01b93a3e85a61d8f64fa5bf`;
+- complete command/input/binary/output/profile/stopping manifest:
+  `build/benchmarks/b0129-skewness-direct-profile-manifest.json`, 10,452
+  bytes/SHA-256
+  `ad07a5a73ff3c4116fe100ef1fb7ade24656afe4812e8372798e8e3b840e3607`.
+
+Four-category record: functionally supported yes; GPU-native only for the
+bounded exact comparator-unique ordering, while the pinned recurrence and
+Classification update remain host work; performance-qualified only for the
+named explicit direct 1M format-7/36-byte fixture on the recorded SM89
+machine; automatically selected no. B0130 next measures the existing exact
+`filters.sort` path before code and tests reuse of this mapped-source/global-
+permutation boundary only if the current-clean result exposes a 5--10% seam.

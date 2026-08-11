@@ -1089,14 +1089,34 @@ Classification publication. A separate exact read/write control is
 0.300782159 seconds. Those controls establish a reusable host-boundary
 surface well above 5--10%, so this endpoint is not stopped.
 
-The single next smallest high-value task is B0129: prototype an explicit-only
-strict direct composition that reuses the mapped LAS source, the existing
-exact unique-Z CUDA ordering, the unchanged host recurrence, and a new
-permutation-aware canonical LAS publisher. Keep the publisher contract
-reusable by other global-order stages. Write the differential and fail-closed
-guards first; retain the code only if a current-clean complete-process pair is
-at least 5% below B0128's 1.098422804-second forced-hybrid median. Require a
-separate 10% gate and cardinality ladder before any automatic-selection work.
+B0129 retains the strict explicit direct composition at clean implementation
+commit `87f14b22f`. It reuses the mapped LAS source, existing exact unique-Z
+CUDA ordering, unchanged host recurrence, and a permutation-aware canonical
+LAS publisher. The current-clean five-pair median is 0.425794757 seconds
+versus 1.229485169 seconds pinned PDAL, or 2.887507x; it is 61.235805% below
+B0128's 1.098422804-second forced-hybrid control and preserves the exact
+36,000,375-byte artifact. The route proves one whole-view global-order region,
+zero indexes, one 8,000,000-byte Z upload, one 8,000,000-byte permutation
+download, mapped-source use, no host XYZ mirror or record-summary claim,
+terminal-spill elision, matching boundaries, and atomic publication.
+
+The fresh exact-output profile records 13 launches totaling 0.260192
+milliseconds, only 0.061107% of candidate median. An ordinary stats pass
+records 0.032016684 seconds of canonical publication; removing two thirds of
+that entire interval would be necessary merely to reach a 5% process gain.
+Device/profile plus initial placement is 0.166260729 seconds, but it contains
+the required first CUDA context/free-memory work and B0108 already rejected
+the reusable shortcut at 3.636364%. No clear independent 5--10% surface
+remains, so the explicit endpoint is sufficiently optimized. No model or
+automatic selection follows.
+
+The single next smallest high-value task is B0130: remeasure the existing exact
+`filters.sort` path from a clean current binary on a deterministic nonidentity
+ordering fixture and profile it only if positive. A strict mapped-source plus
+permutation-publisher composition is an explicit hypothesis, not an approved
+implementation; retain any prototype only after a 5--10% same-binary
+complete-process win. This reuses B0129's global-order boundary and does not
+start a new per-stage kernel.
 
 ## Execution status — 2026-08-09
 
