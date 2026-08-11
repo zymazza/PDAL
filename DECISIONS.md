@@ -6356,3 +6356,28 @@ their historical text.
   `5797eded6271f54aa6114f25a59c32cf8d8858657109478e05cb73b8139fedea`;
   the profile is 1,421,750 bytes at SHA-256
   `3bc9fac6d0d7c863c5e8449b8bb708f227ddd4c678e4b0549d4a1a734ef64786`.
+
+## D0140 — Accept a separate compatible rank/optimal calibration fit
+
+- Date: 2026-08-11
+- Status: accepted calibration evidence; not yet integrated, performance-
+  qualified, or automatically selected.
+- Evidence: B0077 records seven exact forced-composition rows from 50K through
+  16M. Every process requires shared-neighborhood reuse and matches pinned
+  status, diagnostics, and LAS bytes. Speedup is positive at every size,
+  ranging from 1.542997x to 10.755371x, with no ordinary-data repair cliff.
+- Fit: the conservative 250K-through-16M envelope yields
+  `host_fixed_ns=117903407.89407083`,
+  `host_ns_per_point=11435.542524532335`,
+  `device_fixed_ns=233890937.082784`, and
+  `device_ns_per_point=1050.2295849761058`. The proposed floor remains 250K;
+  the positive 50K result is validation only.
+- Decision: retain this as a new `rank-optimal-compose` model rather than
+  changing, summing, or relabeling the existing estimate-rank and optimal-
+  neighborhood models. B0078 owns exact compiled-shape recognition,
+  calibration/profile pins, positive and negative placement tests, explicit-
+  resident proof, and repeated complete-process qualification. Forced-hybrid
+  evidence cannot by itself authorize public automatic admission or truthful
+  resident-executor provenance.
+- Evidence: the aggregate ladder is 5,598 bytes at SHA-256
+  `6a4905a1d7a9fd8044655921e5e6bf8a82614b3826d0c1d32a1b03ae2f3b5d37`.

@@ -4817,3 +4817,54 @@ SHA-256 `5797eded6271f54aa6114f25a59c32cf8d8858657109478e05cb73b8139fedea`,
 and `11dc1528c8dbb38ec5f22dafb9e4a1b4fba37f2df9689c1b7b4266d57b8cefe2`.
 B0077 next runs a bounded forced-composition ladder before any model or public
 selection changes.
+
+## B0077 — Compatible rank/optimal composition ladder
+
+- Recorded: 2026-08-11.
+- Source state: clean B0077 runner commit
+  `24a5343f40a8e9a160e35706a88270b488da8882`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/protocol: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73 Release `-O3 -DNDEBUG`, warm tmpfs, `powersave` governor,
+  frozen epoch 1704067200, zero warmups, and one measured pinned-PDAL/
+  forced-candidate pair per row. Candidate and oracle binary SHA-256s are
+  `f7f406a29c7bf3dc8d6a5a2a164a6d1c435aa352310c6d741846325ee1117dd8`
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Shape/proof: the B0076 template is unchanged at SHA-256
+  `5600e3057485963db7271a6254a76392c0ce6b121697c6e441771fe26072d0e5`.
+  Every candidate process requires neighborhood reuse and matches pinned
+  exit status, stdout, stderr, artifact count, and complete LAS bytes. With
+  one sample per executable, minimum, median, p5, p95, and maximum all equal
+  the table value; these rows are calibration evidence, not a repeated
+  performance qualification.
+
+| Points | Pinned PDAL | Forced shared composition | Speedup |
+| ---: | ---: | ---: | ---: |
+| 50,000 | 0.563401663 s | 0.365134630 s | **1.542997x** |
+| 250,000 | 2.761810260 s | 0.587012391 s | **4.704859x** |
+| 1,000,000 | 11.437804505 s | 1.257632194 s | **9.094714x** |
+| 2,000,000 | 22.897617142 s | 2.255555111 s | **10.151655x** |
+| 4,000,000 | 46.270795236 s | 4.362271062 s | **10.607043x** |
+| 8,000,000 | 91.786127958 s | 8.753793809 s | **10.485297x** |
+| 16,000,000 | 182.913969238 s | 17.006755586 s | **10.755371x** |
+
+Ordinary least squares over the conservative 250K-through-16M fit envelope
+yields a separately named proposed `rank-optimal-compose` model:
+
+- `host_fixed_ns = 117903407.89407083`
+- `host_ns_per_point = 11435.542524532335`
+- `device_fixed_ns = 233890937.082784`
+- `device_ns_per_point = 1050.2295849761058`
+- `minimum_device_points = 250000`
+- `maximum_device_points = 16000000`
+
+The measured 50K row is positive below-fit validation, not permission to lower
+the proposed floor. Existing estimate-rank and optimal-neighborhood models are
+unchanged. The fit is evidence only: no runtime matcher, resident placement,
+public admission, or coverage claim changes in B0077. B0078 must recognize
+only the exact compiled shape, integrate and audit the distinct model, and
+prove explicit-resident execution before repeated qualification.
+
+All seven raw reports and exact output hashes are pinned by the retained
+5,598-byte aggregate at SHA-256
+`6a4905a1d7a9fd8044655921e5e6bf8a82614b3826d0c1d32a1b03ae2f3b5d37`.

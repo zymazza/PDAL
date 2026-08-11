@@ -1149,10 +1149,22 @@ separate resident value from kernel value. These zero-warmup one-sample rows
 are directional and do not performance-qualify or select the composition.
 
 B0077 reuses the checked-in exact B0076 shape at seven bounded cardinalities.
-Every candidate row must require shared-index reuse and match pinned status,
-stdout, stderr, and LAS bytes. Fit a distinct composition residual only from
-positive device rows; retain a below-floor host control and do not borrow or
-modify the existing estimate-rank/optimal-neighborhood coefficients.
+Every forced candidate row requires shared-index reuse and matches pinned
+status, stdout, stderr, and LAS bytes. The conservative 250K-through-16M rows
+fit a distinct `rank-optimal-compose` residual; the positive 50K row is
+below-fit validation. Existing estimate-rank and optimal-neighborhood
+coefficients remain unchanged.
+
+B0078 must pin every B0077 report hash and reproduce the fit in both source and
+calibration JSON. Runtime placement may recognize only the exact compiled
+estimate-rank/optimal-neighborhood/three-assignment shape. Positive and
+negative unit cases cover k/range/threshold changes, assignment text/order,
+missing or extra consumers, coordinate invalidation, and unrelated mixed
+models. A physical explicit-resident process must require accepted preflight,
+one shared index, neighborhood reuse, exact diagnostics, and byte-identical LAS
+before a one-warmup/five-pair 1M qualification. Because the ladder provenance
+is forced hybrid, the executor-match diagnostic remains false and public
+automatic admission remains separate.
 
 ## NVIDIA architecture qualification
 

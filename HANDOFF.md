@@ -665,12 +665,19 @@ removes 26.581518% of candidate wall. The two 44-millisecond gathers dominate
 the 88.786784-millisecond kernel profile, but even deleting one perfectly has
 only a 3.557802% process ceiling. Do not optimize kernels.
 
-B0077 is the single next task. Run a 50K-through-16M exact forced composition
-ladder, require shared-index reuse, and fit a separately named bounded
-`rank-optimal-compose` residual only if every selected row is positive. Do not
-alter the per-stage models or add shape recognition/public admission yet. The
-existing direct-output path rejected the eigen finale, and ordinary ALS
-rejected native HAG count four before timing; do not widen either path.
+B0077 is complete. Every exact forced-composition row from 50K through 16M
+requires shared-index reuse and wins by 1.542997x through 10.755371x. The
+separate conservative fit is
+`host=117.903408 ms + 11,435.542525 ns/point` versus
+`device=233.890937 ms + 1,050.229585 ns/point`, bounded to 250K--16M. The
+per-stage models are unchanged.
+
+B0078 is the single next task. Integrate only the exact compiled B0076 shape as
+`rank-optimal-compose`, audit and pin the new model, prove explicit-resident
+preflight/one-index/reuse/exact output, and run the repeated alternating 1M
+qualification. Keep executor-provenance false until a resident ladder replaces
+the forced rows, and do not add public admission, HAG count five, or a new
+stage port in this slice.
 
 ## Rules that bite
 

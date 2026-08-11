@@ -467,13 +467,20 @@ kNN gathers dominate 88.786784 milliseconds of device work, but deleting one
 perfectly has only a 3.557802% process ceiling. Kernel work is rejected; the
 missing value is truthful compatible-region placement.
 
-The single next smallest task is B0077. Run the exact forced composition at
-50K, 250K, 1M, 2M, 4M, 8M, and 16M with shared-index reuse required. Fit a
-separately named `rank-optimal-compose` residual from only positive selected
-rows; do not change either per-stage model. This is calibration evidence, not
-shape recognition or automatic selection. Stop if ordinary inputs introduce
-repair cliffs or any measured row loses. HAG count five and new stage ports
-remain deferred.
+B0077 completes the exact forced-composition ladder. Every 50K-through-16M row
+requires shared-index reuse, remains byte- and diagnostic-exact, and wins by
+1.542997x through 10.755371x. The conservative 250K-through-16M fit is
+`host = 117.903408 ms + 11,435.542525 ns/point` versus
+`device = 233.890937 ms + 1,050.229585 ns/point`; neither per-stage model
+changes. The 50K row is positive below-fit validation, not a lower floor.
+
+The single next smallest task is B0078. Integrate the separately named
+`rank-optimal-compose` model for only the exact compiled B0076 shape. Add
+positive and changed-option/program/topology placement tests, source/JSON
+calibration pins, and a physical explicit-resident exactness/reuse gate. Then
+run a repeated alternating 1M qualification. Keep the executor-provenance flag
+false until a later resident-mode ladder replaces B0077's forced rows; public
+automatic admission, HAG count five, and new stage ports remain deferred.
 
 ## Execution status — 2026-08-09
 
