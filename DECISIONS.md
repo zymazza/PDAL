@@ -7369,3 +7369,37 @@ their historical text.
   `a03c0a850b5fb9d7c9a60325660b21a560ce9548498ca74fc64b47eaf687fb00`;
   command/input/binary/output manifest, 6,585 bytes at SHA-256
   `f5ff41eff9786ae8a82bca2b48b07045552c55cd88fa0892d0ebbe61e0c5e4d6`.
+
+## D0167 — Reject ordinary HAG residency and test a reusable extra-dimension endpoint next
+
+- Date: 2026-08-11
+- Status: rejected and fully reverted; B0105's fixture-specific forced
+  qualification remains unchanged.
+- Prototype: an explicit proof-only path forced the existing
+  `filters.hag_nn(count=4)` plan through one ordinary whole-view resident
+  region with one planner-owned masked 2D index and the original upstream
+  `writers.las(extra_dims=all)`. The bounded small process gate was byte-exact
+  and rejected changed shape before publication.
+- Directional result: after one warmup on the B0105 1,000,002-point fixture,
+  shell elapsed time is 0.675 seconds without stats versus 0.657 seconds for
+  the same prototype binary's forced-hybrid control and 1.089 seconds for
+  pinned PDAL. All three write the exact 48,000,909-byte artifact at SHA-256
+  `6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+  The 2.740% resident loss is a cheap one-pair direction, not qualification.
+- Cause and decision: proof telemetry records one predicted/observed index and
+  exact boundary accounting, but the upstream-owned writer forces a
+  33,000,066-byte spill. Validation/placement/preflight takes 0.165814939
+  seconds and rewritten manager execution takes 0.377666605 seconds. Ordinary
+  residency therefore cannot clear the 5--10% gate, and no runtime force,
+  model, test, or selector survives.
+- Next hypothesis: B0107 may prototype a reusable exact direct LAS publisher
+  for one standard binary64 extra dimension on the VLR-free format-7 fixture.
+  It must first pin PDAL's Extra Bytes VLR/header/record bytes and remain
+  dimension-generic; retain only for a 5--10% exact win over the same-binary
+  hybrid control. No automatic admission follows.
+- Coverage: functionally supported yes; GPU-native yes in D0098's envelope;
+  performance-qualified only for B0105's named forced fixture; automatically
+  selected no. D0167 changes none of these categories.
+- Evidence: prototype command/binary/output/stats manifest, 5,052 bytes at
+  SHA-256
+  `f97b7530645ce9cbc7cf69156ac3fe159d48dd852854c2ea8008bfd83db722fa`.

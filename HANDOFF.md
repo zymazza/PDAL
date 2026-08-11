@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0105/D0166 count-four-HAG qualification
-  checkpoint. D0098 is still the last new stage port; B0050 through B0105 are
+- Branch: `p3-skewness-resident`, B0106/D0167 rejected HAG-resident prototype
+  checkpoint. D0098 is still the last new stage port; B0050 through B0106 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -40,6 +40,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   diagnostic-only negatives.
 - B0105's 12 focused count-four HAG/index/lifecycle tests and all four Compute
   Sanitizer lanes pass; its five-pair named fixture is exact at 1.562755x.
+- B0106's exact ordinary planner-resident prototype is fully reverted after
+  measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1140,10 +1142,17 @@ over five exact pairs. All 18 profiled kernels total 3.39736 milliseconds,
 0.532612% of candidate wall. A trivial same-binary HAG-shaped publication
 control takes 0.345457608 seconds, leaving a 45.8419% prototype surface.
 
-The single next task is B0106: explicitly force the existing count-four plan
-through an ordinary planner-resident region and retain it only for an exact
-5--10% complete-process win. Do not build a direct extra-dimension publisher,
-placement model, or automatic selector first.
+The fully reverted B0106 prototype executes the existing count-four plan
+through one ordinary shared-index region and remains byte-exact, but takes
+0.675 seconds against the same-binary hybrid control's 0.657 seconds. Its
+33,000,066-byte fallback-writer spill and 0.377666605-second rewritten manager
+interval explain why ordinary residency does not remove the B0105 endpoint.
+
+The single next task is B0107: capture pinned PDAL's exact one-double Extra
+Bytes output and cheaply prototype a dimension-generic direct LAS publisher
+on the VLR-free format-7 HAG fixture. Retain it only for an exact 5--10% win
+over the same-binary hybrid control. Do not add a HAG-specific writer,
+placement model, or automatic selector.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

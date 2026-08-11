@@ -788,14 +788,24 @@ shared masked-index gather owning 3.05 milliseconds. This qualification is
 fixture-specific and forced; it adds no automatic selector or ordinary-data
 claim.
 
-The single next smallest high-value task is B0106. Cheaply force that existing
-count-four HAG plan through an ordinary planner-resident region before building
-a specialized source/writer. The same-binary trivial HAG-shaped publication
-control takes 0.345457608 seconds, leaving a 0.292410610-second/45.8419%
-surface above the current HAG candidate. Retain a resident runtime change only
-if an exact complete-process prototype wins by roughly 5--10%; otherwise
-revert it and record whether a direct extra-dimension endpoint is justified.
-Do not add a placement model or automatic selection in the prototype.
+B0106 fully reverts an exact ordinary planner-resident prototype after its
+cheap gate. On the same 1,000,002-point fixture, one warm-cache directional
+pair measures 0.675 seconds for the stats-free resident command versus 0.657
+seconds for the same-binary forced-hybrid control: resident is 2.740% slower,
+not 5--10% faster. Both and pinned PDAL write the exact 48,000,909-byte B0105
+artifact. Proof telemetry records one planner-owned index, but also a
+33,000,066-byte fallback-writer spill and 0.377666605 seconds in rewritten
+manager execution. No runtime, model, or selector change survives.
+
+The single next smallest high-value task is B0107. Prototype a reusable exact
+direct LAS publisher for one resident-produced standard binary64 extra
+dimension, beginning with B0105's VLR-free format-7 HAG fixture. The endpoint
+must be dimension-generic rather than HAG-specific so NNDistance,
+RadialDensity, eigen-family, and other standard double results can use the same
+boundary later. First capture the pinned Extra Bytes VLR/header/record bytes,
+then retain the strict prototype only if one exact current-binary pair removes
+roughly 5--10% versus the 0.657-second hybrid control. No placement model or
+automatic selection belongs in this feasibility slice.
 
 ## Execution status — 2026-08-09
 

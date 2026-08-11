@@ -1605,6 +1605,17 @@ retain the path only for a 5--10% complete-process win. A direct mapped source
 or new extra-dimension publisher is outside this first prototype, and no model
 or option-free selection follows.
 
+B0106's accepted stopping record requires the prototype to be fully reverted
+when that pair misses the gate. Preserve the exact output hash and execution
+proof, but label the one-pair timings directional and unqualified. B0107 may
+then test a dimension-generic direct publisher for exactly one standard
+binary64 extra dimension on a VLR-free format-7 input. Capture pinned PDAL's
+header, Extra Bytes VLR, widened records, point order, diagnostics, and atomic
+publication before implementation. The first timing remains a cheap exact
+pair against the same-binary hybrid control; broaden tests or retain code only
+after a 5--10% complete-process win. Automatic admission and a placement model
+remain out of scope.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

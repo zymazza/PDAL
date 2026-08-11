@@ -6532,3 +6532,37 @@ Retained evidence:
   `a03c0a850b5fb9d7c9a60325660b21a560ce9548498ca74fc64b47eaf687fb00`;
 - command/input/binary/output profile manifest: 6,585 bytes at SHA-256
   `f5ff41eff9786ae8a82bca2b48b07045552c55cd88fa0892d0ebbe61e0c5e4d6`.
+
+## B0106 — Rejected ordinary count-four HAG resident prototype
+
+This is a deliberately cheap one-pair directional gate, not a performance
+qualification. Starting from clean commit `541744253`, a temporary explicit
+force routes B0105's unchanged 1,000,002-point graph through the ordinary
+planner-resident executor and the original upstream
+`writers.las(extra_dims=all)`. The implementation and its process test were
+fully reverted after measurement.
+
+On the same Ryzen 9 7900/RTX 4090, driver 610.43.03, CUDA 13.3, Release SM-89,
+warm ext4, and frozen epoch 1704067200 environment, one warm-cache shell timing
+records pinned PDAL at 1.089 seconds, the same prototype binary's forced-hybrid
+control at 0.657 seconds, and stats-free ordinary resident at 0.675 seconds.
+The resident route is 0.973333x the hybrid control, or 2.740% slower, and
+misses the required 5--10% win. A separate stats-enabled run takes 0.667
+seconds; it is retained only for execution proof, not timing acceptance.
+
+Every route writes the exact 48,000,909-byte LAS at SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+Stats prove `planner_resident_shared_index`, one selected region/stage, one
+predicted/observed index build, accepted whole-view preflight, and exact
+boundary accounting. They also expose the limiter: the fallback writer spills
+33,000,066 bytes, while validation/placement/preflight takes 0.165814939
+seconds and rewritten manager execution takes 0.377666605 seconds.
+
+No code, model, selector, qualification, or coverage change is retained.
+B0107 may test the measured boundary with a reusable one-standard-double
+direct publisher, but must begin from pinned Extra Bytes output bytes and pass
+the same exact 5--10% gate.
+
+Retained evidence: prototype command/binary/output/stats manifest, 5,052 bytes
+at SHA-256
+`f97b7530645ce9cbc7cf69156ac3fe159d48dd852854c2ea8008bfd83db722fa`.
