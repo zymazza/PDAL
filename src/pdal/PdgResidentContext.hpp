@@ -85,6 +85,14 @@ struct ResidentPhaseSeconds
     std::size_t approximateCoplanarKd3Uses = 0U;
     std::size_t approximateCoplanarDeviceToHostRepairBytes = 0U;
     std::size_t approximateCoplanarHostToDeviceRepairBytes = 0U;
+    // Neighbor-classifier attribution makes its conservative distance-tie
+    // repair visible without conflating the device vote with a pinned KD3
+    // rebuild and ordered host recomputation.
+    double neighborClassifierExactHostRepair = 0.0;
+    std::size_t neighborClassifierAmbiguousRepairRows = 0U;
+    std::size_t neighborClassifierIncompleteRepairRows = 0U;
+    std::size_t neighborClassifierRepairRows = 0U;
+    std::size_t neighborClassifierKd3Uses = 0U;
 };
 
 // Stats-only host-wall call spans nested inside one resident wrapper interval.

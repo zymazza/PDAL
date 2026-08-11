@@ -3711,17 +3711,27 @@ bool tryCudaNeighborClassifierColumn(PointView& view, std::uint32_t neighbors,
                                    waitStarted);
         }
 
-        std::size_t repairRows = 0;
+        std::size_t ambiguousRows = 0U;
+        std::size_t incompleteRows = 0U;
+        std::size_t repairRows = 0U;
         for (std::uint8_t value : status)
+        {
+            ambiguousRows += static_cast<std::size_t>(
+                (value & pdg::KnnDistanceTie) != 0U);
+            incompleteRows += static_cast<std::size_t>(
+                (value & pdg::KnnSearchIncomplete) != 0U);
             repairRows += static_cast<std::size_t>(
                 (value & (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) !=
                 0U);
+        }
         if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") &&
             repairRows == 0U)
             throw NeighborhoodProofFailure(
                 "required resident neighborhood tie repair did not occur");
         if (repairRows != 0U)
         {
+            ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+            const auto repairStarted = std::chrono::steady_clock::now();
             const KD3Index& index = view.build3dIndex();
             for (PointId point = 0; point < view.size(); ++point)
             {
@@ -3730,6 +3740,23 @@ bool tryCudaNeighborClassifierColumn(PointView& view, std::uint32_t neighbors,
                     continue;
                 results[static_cast<std::size_t>(point)] =
                     computeNeighborVoteExact(view, index, point, neighbors);
+            }
+            if (phases)
+            {
+                phases->ambiguousRepairRows += ambiguousRows;
+                phases->incompleteRepairRows += incompleteRows;
+                phases->repairedRows += repairRows;
+                phases->neighborClassifierAmbiguousRepairRows +=
+                    ambiguousRows;
+                phases->neighborClassifierIncompleteRepairRows +=
+                    incompleteRows;
+                phases->neighborClassifierRepairRows += repairRows;
+                ++phases->neighborClassifierKd3Uses;
+                accumulatePhaseSeconds(&phases->exactHostRepair,
+                                       repairStarted);
+                accumulatePhaseSeconds(
+                    &phases->neighborClassifierExactHostRepair,
+                    repairStarted);
             }
         }
         // Publish the final values and keep the device column canonical.

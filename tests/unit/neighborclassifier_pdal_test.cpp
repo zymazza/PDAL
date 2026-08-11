@@ -1,6 +1,9 @@
 #include <pdg/Cuda.hpp>
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
+#include <pdg/Plan.hpp>
+
+#include "src/pdal/PdgResidentContext.hpp"
 
 #include <io/BufferReader.hpp>
 #include <pdal/Dimension.hpp>
@@ -15,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -22,6 +26,8 @@
 
 namespace
 {
+using ResidentPhaseSeconds = pdal::pdg_detail::ResidentPhaseSeconds;
+
 class ScopedEnvironment
 {
 public:
@@ -71,7 +77,9 @@ std::vector<std::array<double, 3>> rankPoints(bool withDuplicates)
 
 std::vector<std::uint8_t> runNeighborClassifier(const std::string& stageName,
                                                 bool withDuplicates,
-                                                std::string* error = nullptr)
+                                                std::string* error = nullptr,
+                                                ResidentPhaseSeconds* phases =
+                                                    nullptr)
 {
     using pdal::Dimension::Id;
     const std::vector<std::array<double, 3>> points =
@@ -103,6 +111,18 @@ std::vector<std::uint8_t> runNeighborClassifier(const std::string& stageName,
     filter->setOptions(options);
     filter->setInput(reader);
     filter->prepare(table);
+    pdg::DimensionRegistry planDimensions;
+    std::unique_ptr<pdal::pdg_detail::ResidentExecutionScope> residentScope;
+    if (phases)
+    {
+        const pdg::Plan plan = pdg::compilePipeline(
+            "[\"in.las\",{\"type\":\"filters.neighborclassifier\","
+            "\"k\":7},\"out.las\"]",
+            planDimensions);
+        residentScope =
+            std::make_unique<pdal::pdg_detail::ResidentExecutionScope>(
+                plan, planDimensions, 64U * 1024U * 1024U, points.size());
+    }
     try
     {
         (void)filter->execute(table);
@@ -112,6 +132,8 @@ std::vector<std::uint8_t> runNeighborClassifier(const std::string& stageName,
         if (error)
             *error = failure.what();
     }
+    if (residentScope)
+        *phases = residentScope->context().phaseSeconds();
     std::vector<std::uint8_t> ranks;
     ranks.reserve(points.size());
     for (pdal::PointId point = 0; point < points.size(); ++point)
@@ -157,9 +179,22 @@ TEST(PdgNeighborClassifierFilter, CudaPathMatchesUpstreamIncludingTieRepair)
             runNeighborClassifier("filters.neighborclassifier", withDuplicates);
         ScopedEnvironment proveRepair("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR",
                                       withDuplicates ? "1" : nullptr);
+        pdal::pdg_detail::ResidentPhaseSeconds phases;
         const std::vector<std::uint8_t> candidate = runNeighborClassifier(
-            std::string(pdg::HybridNeighborClassifierStage), withDuplicates);
+            std::string(pdg::HybridNeighborClassifierStage), withDuplicates,
+            nullptr, withDuplicates ? &phases : nullptr);
         EXPECT_EQ(candidate, oracle);
+        if (withDuplicates)
+        {
+            EXPECT_GT(phases.neighborClassifierExactHostRepair, 0.0);
+            EXPECT_GT(phases.neighborClassifierAmbiguousRepairRows, 0U);
+            EXPECT_EQ(phases.neighborClassifierIncompleteRepairRows, 0U);
+            EXPECT_EQ(phases.neighborClassifierRepairRows,
+                      phases.neighborClassifierAmbiguousRepairRows);
+            EXPECT_EQ(phases.neighborClassifierKd3Uses, 1U);
+            EXPECT_EQ(phases.repairedRows,
+                      phases.neighborClassifierRepairRows);
+        }
     }
 }
 

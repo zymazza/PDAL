@@ -135,6 +135,15 @@ def main():
             "observed": 1,
             "predicted": 1,
         }, execution["index_builds"]
+        repair = execution["exact_host_repair"]["neighborclassifier"]
+        assert repair == {
+            "ambiguous_rows": 0,
+            "incomplete_rows": 0,
+            "kd3_used": False,
+            "kd3_uses": 0,
+            "repaired_rows": 0,
+            "seconds": 0.0,
+        }, repair
 
         outside_output = root / "outside.las"
         outside_pipeline = write_pipeline(

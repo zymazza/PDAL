@@ -1702,7 +1702,23 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                                ->approximateCoplanarDeviceToHostRepairBytes},
                           {"host_to_device_bytes",
                            residentPhases
-                               ->approximateCoplanarHostToDeviceRepairBytes}}}}
+                               ->approximateCoplanarHostToDeviceRepairBytes}}},
+                        {"neighborclassifier",
+                         {{"seconds",
+                           residentPhases
+                               ->neighborClassifierExactHostRepair},
+                          {"ambiguous_rows",
+                           residentPhases
+                               ->neighborClassifierAmbiguousRepairRows},
+                          {"incomplete_rows",
+                           residentPhases
+                               ->neighborClassifierIncompleteRepairRows},
+                          {"repaired_rows",
+                           residentPhases->neighborClassifierRepairRows},
+                          {"kd3_used",
+                           residentPhases->neighborClassifierKd3Uses != 0U},
+                          {"kd3_uses",
+                           residentPhases->neighborClassifierKd3Uses}}}}
                  : Json(nullptr)},
             {"exact_device_repair",
              residentPhases
