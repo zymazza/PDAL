@@ -162,6 +162,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-direct-extra-double-output",
+        action="store_true",
+        help=(
+            "enable and fail unless a resident candidate publishes its "
+            "exact single binary64 Extra Bytes column directly"
+        ),
+    )
+    parser.add_argument(
         "--require-nnd-device-repair",
         action="store_true",
         help=(
@@ -555,6 +563,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
         "PDG_REQUIRE_KNN_GATHER_REUSE",
         "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
+        "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT",
+        "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
         "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
@@ -660,6 +670,7 @@ def validate_resident_stats(stats_path: Path,
                             require_outlier_device_repair: bool = False,
                             require_outlier_parallel_repair: bool = False,
                             require_approximate_coplanar_host_repair: bool = False,
+                            require_direct_extra_double_output: bool = False,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -703,13 +714,19 @@ def validate_resident_stats(stats_path: Path,
                 raise BenchmarkError(
                     "resident boundary accounting did not match prediction"
                 )
-        if required_executor in (
-                "planner_resident_shared_index",
-                "planner_resident_shared_index_direct_las"):
+        if required_executor == "planner_resident_shared_index":
             schedule = execution.get("schedule", {})
             if schedule.get("pipeline_class") != "whole_view_neighborhood":
                 raise BenchmarkError(
                     "resident schedule class was "
+                    + str(schedule.get("pipeline_class"))
+                )
+        if required_executor == "planner_resident_shared_index_direct_las":
+            schedule = execution.get("schedule", {})
+            if schedule.get("pipeline_class") not in (
+                    "whole_view_neighborhood", "fused_point_program"):
+                raise BenchmarkError(
+                    "direct LAS resident schedule class was "
                     + str(schedule.get("pipeline_class"))
                 )
     if (require_direct_las_resident_source
@@ -727,6 +744,14 @@ def validate_resident_stats(stats_path: Path,
         raise BenchmarkError(
             "direct LAS resident host XYZ mirror was observed"
         )
+    if require_direct_extra_double_output:
+        if (execution.get("direct_las_output") is not True
+                or execution.get("direct_extra_double_output") is not True
+                or execution.get("terminal_spill_elided") is not True):
+            raise BenchmarkError(
+                "required direct Extra Bytes binary64 output was not "
+                "observed"
+            )
     if require_nnd_device_only_handoff:
         if execution.get("nndistance_device_only_handoff") is not True:
             raise BenchmarkError(
@@ -756,6 +781,17 @@ def validate_resident_stats(stats_path: Path,
             "required planner-owned max-k kNN gather reuse was not observed"
         )
     index_builds = execution.get("index_builds")
+    if (required_executor == "planner_resident_shared_index_direct_las"
+            and (not isinstance(index_builds, dict)
+                 or index_builds.get("matches_prediction") is not True
+                 or type(index_builds.get("predicted")) is not int
+                 or index_builds.get("predicted") != 1
+                 or type(index_builds.get("observed")) is not int
+                 or index_builds.get("observed") != 1)):
+        raise BenchmarkError(
+            "direct LAS shared-index executor did not use exactly one "
+            "planned index"
+        )
     if (require_knn_gather_reuse
             and (not isinstance(index_builds, dict)
                  or index_builds.get("matches_prediction") is not True
@@ -910,6 +946,7 @@ def validate_resident_stats(stats_path: Path,
             )
     return {
         "executor": execution.get("executor"),
+        "schedule": execution.get("schedule"),
         "direct_las_output": execution.get("direct_las_output"),
         "direct_las_resident_source": execution.get(
             "direct_las_resident_source"),
@@ -917,6 +954,9 @@ def validate_resident_stats(stats_path: Path,
             "direct_las_record_summary"),
         "direct_las_host_xyz_mirror": execution.get(
             "direct_las_host_xyz_mirror"),
+        "direct_extra_double_output": execution.get(
+            "direct_extra_double_output"),
+        "terminal_spill_elided": execution.get("terminal_spill_elided"),
         "nndistance_device_only_handoff": execution.get(
             "nndistance_device_only_handoff"),
         "nndistance_host_restore": execution.get(
@@ -969,6 +1009,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_resident_calibration_provenance: bool = False,
              require_resident_boundary_accounting: bool = False,
              experimental_direct_classification_output: bool = False,
+             require_direct_extra_double_output: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -1021,6 +1062,9 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_KNN_GATHER_REUSE"] = "1"
         if experimental_direct_classification_output:
             env["PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT"] = "1"
+        if require_direct_extra_double_output:
+            env["PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
+            env["PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_nnd_parallel_repair:
@@ -1096,6 +1140,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_outlier_device_repair,
             require_outlier_parallel_repair,
             require_approximate_coplanar_host_repair,
+            require_direct_extra_double_output,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -1221,6 +1266,13 @@ def validate_paths(args: argparse.Namespace) -> None:
         raise BenchmarkError(
             "--experimental-direct-classification-output requires a "
             "resident pipeline and --require-direct-las-resident-source"
+        )
+    if (args.require_direct_extra_double_output
+            and (args.candidate_mode != "resident"
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-direct-extra-double-output requires a resident "
+            "pipeline"
         )
     if args.require_nnd_device_repair and args.pipeline is None:
         raise BenchmarkError(
@@ -1384,6 +1436,7 @@ def main() -> int:
                             args.require_resident_calibration_provenance,
                             args.require_resident_boundary_accounting,
                             args.experimental_direct_classification_output,
+                            args.require_direct_extra_double_output,
                         )
                         result.update(
                             {
@@ -1437,6 +1490,7 @@ def main() -> int:
                     args.require_resident_calibration_provenance,
                     args.require_resident_boundary_accounting,
                     args.experimental_direct_classification_output,
+                    args.require_direct_extra_double_output,
                 )
                 if expected is None or exact_signature(proof) != expected:
                     raise BenchmarkError(
@@ -1566,6 +1620,8 @@ def main() -> int:
                     args.require_knn_gather_reuse,
                 "experimental_direct_classification_output":
                     args.experimental_direct_classification_output,
+                "direct_extra_double_output_required":
+                    args.require_direct_extra_double_output,
                 "nnd_device_repair_required":
                     args.require_nnd_device_repair,
                 "nnd_parallel_repair_required":

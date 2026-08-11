@@ -81,6 +81,8 @@ required = (
     "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
     "PDG_REQUIRE_KNN_GATHER_REUSE",
     "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
+    "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT",
+    "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
 )
 if any(os.environ.get(name) != "1" for name in required):
     raise SystemExit(9)
@@ -93,12 +95,18 @@ stats.write_text(json.dumps({
         "direct_las_resident_source": True,
         "direct_las_record_summary": True,
         "direct_las_host_xyz_mirror": False,
+        "direct_las_output": True,
+        "direct_extra_double_output": True,
+        "terminal_spill_elided": True,
         "nndistance_device_only_handoff": True,
         "nndistance_host_restore": False,
         "nndistance_assignment_device_column_reuse": True,
         "selected_device_calibration_matches_executor": True,
         "boundary_accounting_matches_prediction": True,
         "knn_gather_reuse": True,
+        "rewrite_executable": True,
+        "resident_preflight": {"accepted": True},
+        "schedule": {"pipeline_class": "fused_point_program"},
         "index_builds": {
             "matches_prediction": True,
             "predicted": 1,
@@ -178,6 +186,7 @@ stats.write_text(json.dumps({
                 require_resident_calibration_provenance=True,
                 require_resident_boundary_accounting=True,
                 experimental_direct_classification_output=True,
+                require_direct_extra_double_output=True,
             )
             self.assertTrue(result["resident"][
                 "nndistance_device_only_handoff"])
@@ -187,6 +196,9 @@ stats.write_text(json.dumps({
                 "selected_device_calibration_matches_executor"])
             self.assertTrue(result["resident"][
                 "boundary_accounting_matches_prediction"])
+            self.assertTrue(result["resident"][
+                "direct_extra_double_output"])
+            self.assertTrue(result["resident"]["terminal_spill_elided"])
             self.assertTrue(result["resident"]["knn_gather_reuse"])
             self.assertEqual(result["resident"]["index_builds"]["predicted"],
                              1)
@@ -200,6 +212,63 @@ stats.write_text(json.dumps({
                 "parallel_repaired_rows"], 1)
             self.assertEqual(result["resident"]["index_builds"]["observed"],
                              1)
+
+    def test_direct_extra_double_proof_fails_closed(self) -> None:
+        valid_execution = {
+            "executor": "planner_resident_shared_index_direct_las",
+            "rewrite_executable": True,
+            "resident_preflight": {"accepted": True},
+            "schedule": {"pipeline_class": "fused_point_program"},
+            "direct_las_output": True,
+            "direct_extra_double_output": True,
+            "terminal_spill_elided": True,
+            "index_builds": {
+                "matches_prediction": True,
+                "predicted": 1,
+                "observed": 1,
+            },
+        }
+        mutations = (
+            ("direct_las_output", False),
+            ("direct_extra_double_output", False),
+            ("terminal_spill_elided", False),
+        )
+        with tempfile.TemporaryDirectory(
+                prefix="pdg-benchmark-unit-") as root:
+            stats = Path(root) / "stats.json"
+            for field, value in mutations:
+                execution = dict(valid_execution)
+                execution[field] = value
+                stats.write_text(json.dumps({
+                    "placement": {"available": True, "choice": "device"},
+                    "execution": execution,
+                }), encoding="utf-8")
+                with self.assertRaisesRegex(
+                        RUNNER.BenchmarkError,
+                        "required direct Extra Bytes binary64 output"):
+                    RUNNER.validate_resident_stats(
+                        stats, "planner_resident_shared_index_direct_las",
+                        False, False, False, False, False, False,
+                        require_direct_extra_double_output=True,
+                    )
+
+            for pipeline_class in (None, "unsupported"):
+                execution = dict(valid_execution)
+                execution["schedule"] = {
+                    "pipeline_class": pipeline_class,
+                }
+                stats.write_text(json.dumps({
+                    "placement": {"available": True, "choice": "device"},
+                    "execution": execution,
+                }), encoding="utf-8")
+                with self.assertRaisesRegex(
+                        RUNNER.BenchmarkError,
+                        "direct LAS resident schedule class"):
+                    RUNNER.validate_resident_stats(
+                        stats, "planner_resident_shared_index_direct_las",
+                        False, False, False, False, False, False,
+                        require_direct_extra_double_output=True,
+                    )
 
     def test_approximate_coplanar_repair_proof_fails_closed(self) -> None:
         valid = {

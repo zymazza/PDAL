@@ -782,12 +782,13 @@ bool experimentalResidentExtraDoubleOutputEnvelope(
         const Json& reader = position->at(0U);
         const Json& producer = position->at(1U);
         const Json& writer = position->at(2U);
-        const bool hagCountFour =
+        const bool supportedHagNnCount =
             producer.is_object() && producer.size() == 2U &&
             producer.value("type", "") == "filters.hag_nn" &&
             producer.contains("count") &&
             producer.at("count").is_number_unsigned() &&
-            producer.at("count").get<std::uint64_t>() == 4U;
+            (producer.at("count").get<std::uint64_t>() == 2U ||
+             producer.at("count").get<std::uint64_t>() == 4U);
         const bool hagDelaunayCountThree =
             producer.is_object() && producer.size() == 2U &&
             producer.value("type", "") == "filters.hag_delaunay" &&
@@ -805,7 +806,7 @@ bool experimentalResidentExtraDoubleOutputEnvelope(
             reader.value("type", "") != "readers.las" ||
             !reader.contains("filename") ||
             !reader.at("filename").is_string() ||
-            (!hagCountFour && !hagDelaunayCountThree &&
+            (!supportedHagNnCount && !hagDelaunayCountThree &&
              !nnDistanceKthTen) ||
             !writer.is_object() || writer.size() != 3U ||
             writer.value("type", "") != "writers.las" ||

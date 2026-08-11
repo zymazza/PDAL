@@ -249,6 +249,59 @@ def main():
         }, execution["totals"]
         assert report["placement"]["reason"] == "uncalibrated_stage", report
 
+        count2_candidate_output = root / "count2-candidate.las"
+        count2_oracle_output = root / "count2-oracle.las"
+        count2_stats = root / "count2-candidate-stats.json"
+        count2_candidate_pipeline = write_hag_pipeline(
+            root / "count2-candidate.json", source,
+            count2_candidate_output, count=2)
+        count2_oracle_pipeline = write_hag_pipeline(
+            root / "count2-oracle.json", source,
+            count2_oracle_output, count=2)
+        count2_candidate = run([
+            str(pdg), "resident", str(count2_candidate_pipeline), "--stats",
+            str(count2_stats),
+        ], nndistance_source_environment())
+        count2_oracle = run([
+            str(oracle), "pipeline", str(count2_oracle_pipeline),
+        ])
+        assert (
+            count2_candidate.returncode == count2_oracle.returncode == 0
+        ), (count2_candidate.stderr, count2_oracle.stderr)
+        assert count2_candidate.stdout == count2_oracle.stdout
+        assert count2_candidate.stderr == count2_oracle.stderr
+        assert count2_candidate_output.read_bytes() == (
+            count2_oracle_output.read_bytes())
+        count2_bytes, count2_offset, count2_stride, count2_count = las_layout(
+            count2_candidate_output)
+        assert (count2_offset, count2_stride, count2_count) == (
+            813, 48, source_count)
+        assert count2_bytes[429:621] == source_bytes[429:621]
+        count2_descriptor = count2_bytes[621:813]
+        assert count2_descriptor[2] == 10
+        assert count2_descriptor[4:21] == b"HeightAboveGround"
+        assert count2_descriptor[160:179] == b"Height Above Ground"
+        count2_values = [struct.unpack_from(
+            "<Q", count2_bytes,
+            count2_offset + point * count2_stride + 40)[0]
+                         for point in range(count2_count)]
+        assert any(value not in (0, 1 << 63) for value in count2_values)
+        count2_report = json.loads(
+            count2_stats.read_text(encoding="utf-8"))
+        count2_execution = count2_report["execution"]
+        assert count2_execution["executor"] == (
+            "planner_resident_shared_index_direct_las")
+        assert count2_execution["direct_las_resident_source"] is True
+        assert count2_execution["direct_las_record_summary"] is True
+        assert count2_execution["direct_las_host_xyz_mirror"] is False
+        assert count2_execution["direct_extra_double_output"] is True
+        assert count2_execution["terminal_spill_elided"] is True
+        assert count2_execution["index_builds"] == {
+            "predicted": 1, "observed": 1, "matches_prediction": True,
+        }
+        assert count2_execution["totals"]["boundary_spill"]["count"] == 0
+        assert count2_execution["totals"]["fallback_boundary"]["count"] == 0
+
         hag_repair_cases = (
             ("hag-tie-repair", (
                 (1.0, 0.0, 10.0, 2, 0.0),
@@ -259,7 +312,7 @@ def main():
                 (0.0, 0.0, 30.0, 1, 5.0),
             ), {
                 "PDG_REQUIRE_HAG_NN_TIE_FALLBACK": "1",
-            }),
+            }, 4),
             ("hag-incomplete-repair", (
                 (0.0, 0.0, 20.0, 1, 0.0),
                 (5001.0, 0.0, 10.0, 2, 1.0),
@@ -270,9 +323,27 @@ def main():
                 "PDG_FORCE_UNIFORM_GRID": "1",
                 "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
                 "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
-            }),
+            }, 4),
+            ("hag-count2-boundary-tie-repair", (
+                (1.0, 0.0, 10.0, 2, 0.0),
+                (2.0, 0.0, 14.0, 2, 1.0),
+                (-2.0, 0.0, 18.0, 2, 2.0),
+                (0.0, 0.0, 30.0, 1, 3.0),
+            ), {
+                "PDG_REQUIRE_HAG_NN_TIE_FALLBACK": "1",
+            }, 2),
+            ("hag-count2-incomplete-repair", (
+                (0.0, 0.0, 20.0, 1, 0.0),
+                (5001.0, 0.0, 10.0, 2, 1.0),
+                (5002.0, 0.0, 11.0, 2, 2.0),
+                (5003.0, 0.0, 12.0, 2, 3.0),
+            ), {
+                "PDG_FORCE_UNIFORM_GRID": "1",
+                "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
+                "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
+            }, 2),
         )
-        for name, rows, proof in hag_repair_cases:
+        for name, rows, proof, count in hag_repair_cases:
             repair_source = root / f"{name}-source.las"
             repair_fixture = run([
                 str(oracle), "pipeline",
@@ -295,10 +366,10 @@ def main():
             repair_oracle_output = root / f"{name}-oracle.las"
             repair_candidate_pipeline = write_hag_pipeline(
                 root / f"{name}-candidate.json", repair_source,
-                repair_candidate_output)
+                repair_candidate_output, count=count)
             repair_oracle_pipeline = write_hag_pipeline(
                 root / f"{name}-oracle.json", repair_source,
-                repair_oracle_output)
+                repair_oracle_output, count=count)
             repair_environment = nndistance_source_environment()
             repair_environment.update(proof)
             repair_candidate = run([
@@ -316,17 +387,24 @@ def main():
                 repair_oracle_output.read_bytes()), name
             assert not list(root.glob("*.pdg-resident-output-*")), name
 
-        source_disabled_output = root / "source-disabled.las"
-        source_disabled_pipeline = write_hag_pipeline(
-            root / "source-disabled.json", source, source_disabled_output)
-        source_disabled_environment = nndistance_source_environment()
-        source_disabled_environment[
-            "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
-        source_disabled = run([
-            str(pdg), "resident", str(source_disabled_pipeline),
-        ], source_disabled_environment)
-        assert source_disabled.returncode != 0, source_disabled
-        assert not source_disabled_output.exists()
+        for count in (2, 4):
+            source_disabled_output = root / f"source-disabled-{count}.las"
+            source_disabled_pipeline = write_hag_pipeline(
+                root / f"source-disabled-{count}.json", source,
+                source_disabled_output, count=count)
+            source_disabled_environment = nndistance_source_environment()
+            source_disabled_environment[
+                "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+            source_disabled = run([
+                str(pdg), "resident", str(source_disabled_pipeline),
+            ], source_disabled_environment)
+            assert source_disabled.returncode != 0, source_disabled
+            assert not source_disabled_output.exists()
+            assert not list(root.glob("*.pdg-resident-output-*"))
+
+        for count in (1, 3):
+            rejected_case(root, f"hag-count{count}", pdg, source,
+                          count=count)
 
         experimental_output = root / "experimental-only.las"
         experimental_stats = root / "experimental-only-stats.json"
@@ -383,16 +461,18 @@ def main():
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
 
-        unsupported_required_output = root / "unsupported-required.las"
-        unsupported_required_pipeline = write_hag_pipeline(
-            root / "unsupported-required.json", unsupported_source,
-            unsupported_required_output)
-        unsupported_required = run([
-            str(pdg), "resident", str(unsupported_required_pipeline),
-        ], nndistance_source_environment())
-        assert unsupported_required.returncode != 0, unsupported_required
-        assert not unsupported_required_output.exists()
-        assert not list(root.glob("*.pdg-resident-output-*"))
+        for count in (2, 4):
+            unsupported_required_output = (
+                root / f"unsupported-required-{count}.las")
+            unsupported_required_pipeline = write_hag_pipeline(
+                root / f"unsupported-required-{count}.json",
+                unsupported_source, unsupported_required_output, count=count)
+            unsupported_required = run([
+                str(pdg), "resident", str(unsupported_required_pipeline),
+            ], nndistance_source_environment())
+            assert unsupported_required.returncode != 0, unsupported_required
+            assert not unsupported_required_output.exists()
+            assert not list(root.glob("*.pdg-resident-output-*"))
 
         nnd_candidate_output = root / "nnd-candidate.las"
         nnd_oracle_output = root / "nnd-oracle.las"
