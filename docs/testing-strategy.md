@@ -1319,6 +1319,39 @@ break-even, at least one below-threshold host control, at least one
 above-threshold device control, exact option-free process gates if a selector
 is proposed, and the updated model-count pin.
 
+B0090 and B0091 treat incomplete consumers independently. A forced one-shell
+fixture must make both the statistical-outlier mean and NNDistance kth
+consumer incomplete while comparing Classification and NNDistance bits against
+the pinned chained oracle. Each bounded device path has separate disable,
+require-device, and require-parallel switches. Requirements fail when no row is
+incomplete, the width/row/backend envelope declines, the device path is
+disabled, or the matching stage is absent from an explicit resident selection;
+no failure may create the output artifact.
+
+Stats must expose nested `statistical_outlier` and `nndistance` objects under
+both exact host and exact device repair. Their incomplete, repaired, and
+parallel-repaired counts are integers rather than booleans. A required device
+repair observes a positive equal incomplete/repaired count and zero matching
+host repairs; a required parallel repair additionally observes the same
+positive count in `parallel_repaired_rows`. The benchmark runner must scrub all
+repair overrides from ambient state, set only requested proofs, validate the
+observed telemetry, and retain it in the report.
+
+The selective repair boundary matrix includes `k=1`, the maximum admitted
+`k=15`, multiple partial partitions, the partition cap, exact large-origin
+coordinates, disabled paths, complete rows, average mode, too-wide requests,
+more than 16 incomplete rows, and unsupported BVH repair. Host Debug, physical
+CUDA Release, process/runner tests, and focused memcheck, racecheck, initcheck,
+and synccheck are required after changing default repair selection.
+
+A repair profile informs a stopping decision only when a hash-pinned manifest
+binds the literal Nsight command, frozen environment, clean commit, input,
+pipeline, dispatcher/engine/oracle/frozen-time binaries, observed per-consumer
+repair proofs, exact output hash, report, and stats. B0091's final profile uses
+that contract. With all non-gather kernels below a one-percent complete-wall
+ceiling, further endpoint tuning stops; the remaining shared gather requires a
+new generic measured hypothesis rather than an inferred optimization.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

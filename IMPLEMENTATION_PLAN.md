@@ -606,13 +606,28 @@ engine hashes match B0087's exact-output-bound stopping profile. The named
 route is now performance-qualified but remains uncalibrated and not
 automatically selected.
 
-The single next smallest task is B0089: measure a bounded clean size ladder for
-this exact composition and fit a separately named placement model only if the
-route has a stable break-even. Include at least one below-threshold host control
-and one above-threshold device control, require the same direct/max-k/index
-provenance, and rerun the model-count pin. This is selection work on a measured
-fusion/shared-index win; do not borrow B0068 or another executor's coefficients,
-add a stage port, or reopen the sufficiently optimized endpoint kernels.
+B0089 measures the clean 10K-through-4M ladder. The route loses at 10K/25K,
+wins from 50K onward, and reaches 35.036417x at 2M, but a single incomplete
+statistical-outlier mean row creates a 2.754445-second pinned-KD3 host cliff at
+4M. B0090 removes that cliff with a bounded exact parallel repair from the
+planner-owned resident coordinates and requalifies the 4M route at 44.072341x.
+Its fresh profile then finds the older serial NNDistance repair consuming
+77.181792 milliseconds, 10.451157% of process wall. B0091 makes the existing
+bounded exact NNDistance parallel repair the default and improves the clean 4M
+median another 8.882913%, to 48.758796x pinned PDAL.
+
+The B0091 final profile leaves 95.545682% of kernel work in the one shared
+gather already explored by B0053. All non-gather kernels combined have only a
+0.969583% process-wall ceiling, so the endpoint is sufficiently optimized for
+now. It remains uncalibrated and not automatically selected.
+
+The single next smallest task resumes B0089: measure clean exact 8M and 16M
+rows with both parallel-repair proofs, then refit the separately named
+composition placement model only if the repaired 50K-through-16M curve has a
+stable break-even. Include a below-threshold host control, an above-threshold
+device control, exact option-free selector processes, and the updated
+model-count pin before automatic selection. Do not borrow B0068 or another
+executor's coefficients, add a stage port, or reopen endpoint/gather tuning.
 
 ## Execution status — 2026-08-09
 

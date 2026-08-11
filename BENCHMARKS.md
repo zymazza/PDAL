@@ -5484,3 +5484,146 @@ borrow another executor's coefficients or reopen endpoint kernel tuning.
 
 Retained report: 25,332 bytes at SHA-256
 `6ba364553b327651a04b05b7c1c8ec190b6f6d0baedd6fd8a7e653cd57520f31`.
+
+## B0089 — Outlier/NNDistance direct-route size ladder and repair cliff
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean commit `a4b58e209`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs, frozen
+  UTC epoch 1704067200.
+- Route: exact direct resident
+  `outlier(statistical,mean_k=8,multiplier=2,class=7) ->
+  nndistance(kth,k=10)` on format-7 prefixes. Every row requires the direct
+  source/output/record-summary boundary, no host XYZ mirror, one planner-owned
+  max-k gather, and one predicted/observed index. Each row is one alternating
+  clean pair for calibration direction, not a repeated qualification.
+
+| Points | Pinned PDAL | Exact resident | Ratio |
+| ---: | ---: | ---: | ---: |
+| 10,000 | 0.114203629 s | 0.296638388 s | 0.384993x |
+| 25,000 | 0.222007192 s | 0.293038282 s | 0.757605x |
+| 50,000 | 0.406308057 s | 0.279246287 s | 1.455017x |
+| 250,000 | 1.952857807 s | 0.356902860 s | 5.471679x |
+| 1,000,000 | 7.908564568 s | 0.375804547 s | 21.044356x |
+| 2,000,000 | 16.147565554 s | 0.460879474 s | 35.036417x |
+| 4,000,000 | 33.719078680 s | 3.401012038 s | 9.914425x |
+
+All outputs are byte-exact. The 4M artifact is 144,000,375 bytes at SHA-256
+`02a2bd68256f70e59b247c9a186a034559224e584041f6abfa54a06ffad6e836`.
+The non-profiled 4M trace puts 2.754445394 seconds in resident-wrapper work
+outside the named source/index/query phases. Static tracing found one
+statistical-outlier incomplete mean row taking the pinned KD3 host-repair
+path; the then-current aggregate stats did not attribute that consumer.
+B0089 therefore pauses the calibration fit rather than treating the 4M row as
+the route's steady device curve.
+
+Retained reports, in ascending size, are 10,305/10,309/10,308/10,309/
+10,333/10,323/10,340 bytes at SHA-256
+`e2f617e08fe0dc4442ace4e80d0e298e2ad4af8f7c130f12e24d54cd937e3130`,
+`4f5d59ebe014e98d5334d153fdc39d417ef64b5fa9dbe780653a8b1058378e2f`,
+`cf897347cc1456c83fd5bfb5fe3d8fc3acd22c1e74493f0aa88b996896ca7c2a`,
+`43aa4b44d191489450710aae11d06272b4def4b2ea7fb391284c87adafa370dc`,
+`49189f7a57c411666c2a165e0c0c69acc4874e95f2638ab4afe519d7df1b41a6`,
+`e0cb183c26cfad0d7059aab212d9912960c3a31668cc12de5be3c07fa41dc16d`,
+and `535c92297d5fc6d27f9fddfee0f21045d9548fbc4d6ce41e335395f7363bde89`.
+The diagnostic unprofiled 4M stats are 11,357 bytes at SHA-256
+`cd009128211f0080528afdfe464a96a3f87a6d853541ef1e9559a118d7254a07`.
+
+## B0090 — Parallel exact statistical-outlier incomplete-mean repair
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean commit `9711373ba`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: same B0089 machine, driver, CUDA, Release flags,
+  warm tmpfs, and frozen UTC environment. Input is the 4M format-7 prefix,
+  144,000,375 bytes at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`;
+  normalized pipeline SHA-256 is
+  `bd6480f81dc499af10d49b293513740e29068856a9e9649a19941fe99c35d287`.
+- Change: at most 16 incomplete statistical-outlier rows with self-inclusive
+  width at most 16 now use the existing resident-coordinate partial top-k and
+  ordered merge, followed by the pinned serial online-mean recurrence. Outside
+  that envelope retains exact KD3 host repair. Consumer-specific stats and
+  fail-closed device/parallel proof switches prevent aggregate-repair
+  false positives.
+
+| Route | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 32.518202148, 32.547421457, 32.645966860, 32.998852888, 32.486413634 | 32.547421457 s | 32.492771337 / 32.928275682 s |
+| Exact resident | 0.745745338, 0.702900860, 0.738499950, 0.690617640, 0.741516344 | 0.738499950 s | 0.693074284 / 0.744899539 s |
+
+Median complete-process speedup is **44.072341x**. All warmup/measured
+processes exit zero with empty diagnostics and the exact 144,000,375-byte
+artifact hash above. Every candidate proves one parallel outlier device repair
+row, no outlier host repair, one shared gather/index, and every direct-source
+condition.
+
+The fresh exact 24-launch profile records 222.010592 milliseconds of kernel
+work. The new outlier partial/merge pair is only 1.654528 milliseconds, but
+the older one-row serial NNDistance repair is 77.181792 milliseconds: 34.764914%
+of kernel time and 10.451157% of B0090 median wall. This names B0091 as one
+last reusable optimization; it does not reopen gather launch tuning.
+
+Retained report: 27,634 bytes at SHA-256
+`457f6be54cb32cde47dc1c1621816c4b7d81602f77f708e8cfdf589bfe68da56`.
+Profile manifest: 6,262 bytes at SHA-256
+`8e41e932771762b45f9e34c99cbd684b012cd7311048f96b3ae0e8435303957f`.
+Nsight report: 1,672,301 bytes at SHA-256
+`75a21ac95583da6b4b603792ba2711c6001755ce9cbab9b78edcf14b8a8c3c73`;
+profiled stats: 11,899 bytes at SHA-256
+`49b7d85bb6c968a1d18261330c0575c3000b451295a510ebd42ef24c5e968857`.
+
+## B0091 — Default bounded parallel NNDistance repair and final profile
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean commit `df1cd54f6`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs, frozen
+  UTC epoch 1704067200. Input and normalized route hashes are unchanged from
+  B0090. Dispatcher SHA-256 is
+  `e55f5806d9a2a8ffe06ca770c52ab45c8b47390b65b405164429b142c4de6cce`;
+  resolved engine SHA-256 is
+  `e4855c6269edbf145e7441bae0062221470a90446e1f8502c3f3d58a5294e99b`.
+- Change: the already-tested, bounded exact NNDistance partial-select/ordered-
+  merge repair is now the default whenever its existing `k <= 15` and at-most-
+  16-row device envelope accepts. Host repair remains unchanged outside that
+  envelope. NNDistance-specific host/device/parallel counters, strict runner
+  validation, and explicit resident/pipeline fail-closed guards prove use.
+
+| Route | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 32.631153511, 32.582132222, 33.102696687, 33.018845018, 32.809776349 | 32.809776349 s | 32.591936480 / 33.085926353 s |
+| Exact resident | 0.690626059, 0.672899645, 0.670206388, 0.624235984, 0.710671803 | 0.672899645 s | 0.633430065 / 0.706662654 s |
+
+Median complete-process speedup is **48.758796x**. This is a further
+**8.882913%** wall reduction versus B0090. Every process is byte- and
+diagnostic-exact; every candidate observes one parallel repair row for each
+consumer, zero host-repaired rows, one shared gather/index, and the complete
+direct boundary proof.
+
+The fresh exact 25-launch profile records 146.471808 milliseconds of kernel
+work, **34.024856%** below B0090. The one 139.947488-millisecond shared gather
+is 95.545682% of kernel time. Both projections and both parallel repairs plus
+all other kernels total 6.524320 milliseconds, a 0.969583% perfect-removal
+ceiling against median process wall. B0053 already rejected the bounded
+gather launch sweep; the profile exposes no concrete additional reusable
+5--10% optimization. The endpoint is sufficiently optimized for now. Resume
+B0089 at 8M/16M and fit a separate composition model only if the repaired
+curve stays stable.
+
+Validation: full Host Debug passes 361 plus one optional corpus skip in 362;
+physical CUDA Release passes 523 plus the same optional skip in 524. The
+focused process/runner contracts pass, and memcheck, racecheck, initcheck, and
+synccheck are clean on the exact default parallel-repair boundary matrix.
+
+Retained report: 29,821 bytes at SHA-256
+`c943e6d49ea7b42f45643dcc427bbc0d88c8b9eed1fbef23f9204fabc8366c8e`.
+Profile manifest: 6,687 bytes at SHA-256
+`a2a9d6605c9e2b439cf54a6842b4f56e7c4b127aa789a8715b3943987276ed8d`.
+Nsight report: 1,718,633 bytes at SHA-256
+`dd4d890f276af7b2b8787090e249deab9af713141cc10c22a1c98c2c5d30190a`;
+profiled stats: 12,171 bytes at SHA-256
+`0702c406c831968b95717d48d2df7bc8725ac97d35c71552a4dd8554190d5b2c`.

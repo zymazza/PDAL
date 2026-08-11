@@ -9,12 +9,12 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0088/D0151 exact max-k composition
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0087 are
+- Branch: `p3-skewness-resident`, B0091/D0152 exact repair/stopping
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0091 are
   measured optimizations, calibration, composition, admission, or stopping
-  work on already-implemented paths; B0088 is the clean named-route
-  qualification. Nothing from this branch has been merged, and the repository
-  is clean at this stopping point.
+  work on already-implemented paths. Nothing from this branch has been merged.
+  This documentation checkpoint is the intended clean stopping point; verify
+  `git status` before resuming.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
 - Suites at the D0099 checkpoint (not rerun as an aggregate for B0050):
@@ -55,10 +55,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   because two gathers account for 52.001290 milliseconds. B0087 retains one
   planner-owned max-k rowset after an exact 11.315433% same-binary direction
   gate; the clean profile records one gather and 29.350784 milliseconds total.
-  B0088's clean repeated gate now qualifies that explicit outlier composition
-  at 21.389523x pinned PDAL with matching B0087 profile provenance. The route
-  remains uncalibrated and not automatically selected; B0089 owns its separate
-  bounded placement ladder.
+  B0088's clean repeated gate qualifies that explicit outlier composition at
+  21.389523x pinned PDAL. B0089 finds a 4M incomplete-mean host-repair cliff;
+  B0090 repairs it in parallel from resident coordinates. B0091 then defaults
+  the already-tested bounded NNDistance parallel repair and qualifies the exact
+  4M route at 48.758796x. Its final profile leaves only the shared gather above
+  a one-percent process ceiling, so endpoint tuning stops. The route remains
+  uncalibrated and not automatically selected; B0089's 8M/16M calibration rows
+  are next.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -786,11 +790,17 @@ one predicted/observed index, and planner-owned max-k reuse. Its resolved
 engine hash matches B0087's fresh exact profile, so the explicit route is now
 performance-qualified. It remains uncalibrated and not automatically selected.
 
-B0089 is next: run a bounded clean size ladder and fit a separately named
-composition placement model only if the measured break-even is stable. Include
-below-threshold host and above-threshold device controls, retain every B0088
-proof, and rerun the model-count pin. Do not borrow another executor's model,
-add a stage port, or reopen gather launch tuning.
+B0089's 10K-through-4M ladder is complete. The 4M host-repair cliff led to
+B0090's bounded parallel incomplete-mean repair, and B0091 then removed the
+profiled serial NNDistance repair. The clean final 4M route is exact at
+48.758796x pinned PDAL; one shared gather owns 95.545682% of kernel work and
+all non-gather kernels have a 0.969583% complete-wall ceiling.
+
+Next, resume the same calibration lane at 8M and 16M with both parallel-repair
+proofs. Fit a separately named composition model only if the repaired curve is
+stable, then add below/above-threshold option-free selector processes and rerun
+the model-count pin. Do not borrow another executor's model, add a stage port,
+or reopen endpoint/gather tuning.
 
 ## Rules that bite
 
@@ -989,6 +999,16 @@ the executor-match diagnostic. B0075 now closes the separate public automatic
 gate at 10.256823x. B0076 then measures the existing rank/optimal composition
 at 9.069733x and rejects kernel work; B0077 owns its bounded calibration
 ladder before any new stage port.
+B0086 then profiles the already-native outlier/NNDistance composition and finds
+duplicate kNN gathers. B0087 retains planner-proved max-k rowset reuse, B0088
+qualifies the exact explicit 1M route, and B0089's size ladder exposes two
+bounded host-repair cliffs at 4M. B0090 and B0091 remove those cliffs with
+independently proved exact parallel resident repairs. The clean 4M route is now
+48.758796x pinned PDAL; its final profile leaves only a 0.969583% ideal
+complete-wall ceiling outside the shared gather. Endpoint tuning therefore
+stops here. Resume the same calibration lane at 8M and 16M, fitting and
+promoting a separately named composition model only if the repaired curve is
+stable.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -6743,3 +6743,57 @@ their historical text.
   `6ba364553b327651a04b05b7c1c8ec190b6f6d0baedd6fd8a7e653cd57520f31`;
   B0087 profile manifest, 5,986 bytes at SHA-256
   `d892f13ec63ffd909c80208a4c4565d70670a50d4345ec6876f6a7d34349f1ce`.
+
+## D0152 — Remove both bounded repair cliffs, stop endpoint tuning, and resume calibration
+
+- Date: 2026-08-11
+- Status: accepted exact reusable optimizations and updated named-route
+  performance qualification; automatic selection remains false.
+- Measured trigger: B0089's clean size ladder is positive from 50K through
+  4M, but candidate wall jumps from 0.460879474 seconds at 2M to
+  3.401012038 seconds at 4M. Its uninstrumented 4M trace leaves
+  2.754445394 seconds in the resident wrapper. Static attribution finds one
+  incomplete statistical-outlier mean row constructing and using pinned KD3.
+  Calibration is paused rather than fitting that exceptional host cliff.
+- B0090 contract: for at most 16 incomplete statistical-outlier rows and
+  self-inclusive width at most 16, select exact neighbors from planner-owned
+  resident coordinates with the existing partial top-k/ordered merge and then
+  execute the pinned serial online-mean recurrence. Host KD3 remains exact
+  fallback outside the envelope. Consumer-specific telemetry and device/
+  parallel proof guards are mandatory. The clean 4M gate is byte-exact at
+  44.072341x pinned PDAL.
+- Profile-directed continuation: B0090's fresh exact profile puts only
+  1.654528 milliseconds in the new outlier repair but 77.181792 milliseconds
+  in NNDistance's older serial one-row full scan. That is 10.451157% of
+  complete median wall and clears the requested last-optimization threshold.
+- B0091 contract: make the already-tested bounded NNDistance partial-select/
+  ordered-merge implementation the default inside its existing `k <= 15`,
+  at-most-16-row exact device envelope. Keep the serial device path behind its
+  explicit disable switch and unchanged host fallback outside the envelope.
+  Emit separate NNDistance host/device/parallel counters; evidence runners
+  type-check positive integer repair counts and zero host repair. Automatic
+  pipeline fallback and explicit `pdg resident` requirements fail before an
+  output artifact when the proof cannot be evaluated.
+- Final gate: B0091's five alternating clean 4M pairs are exact at
+  32.809776349 seconds pinned PDAL versus 0.672899645 seconds resident, or
+  **48.758796x**. This improves B0090 median wall by **8.882913%**. Both
+  incomplete consumers report one parallel device-repaired row and zero host
+  repair; all four focused Compute Sanitizer tools and the full host/CUDA
+  aggregates are clean.
+- Stopping decision: the final profile reduces kernel work from 222.010592 to
+  146.471808 milliseconds. One shared gather owns 139.947488 milliseconds or
+  95.545682%; every other kernel combined has only a 0.969583% process-wall
+  perfect-removal ceiling. B0053 already rejected bounded gather launch tuning,
+  and there is no concrete further reusable 5--10% candidate. Treat this
+  endpoint as sufficiently optimized. Resume B0089 with 8M/16M rows and fit a
+  separately named composition model only if the repaired curve is stable.
+- Coverage: the explicit outlier/NNDistance direct composition remains
+  functionally supported, bounded GPU-native, and performance-qualified. It
+  is still uncalibrated and not automatically selected. Standalone outlier and
+  broader NNDistance shapes do not inherit the route claim.
+- Evidence: B0090 report/profile manifest, 27,634/6,262 bytes at SHA-256
+  `457f6be54cb32cde47dc1c1621816c4b7d81602f77f708e8cfdf589bfe68da56` /
+  `8e41e932771762b45f9e34c99cbd684b012cd7311048f96b3ae0e8435303957f`;
+  B0091 report/profile manifest, 29,821/6,687 bytes at SHA-256
+  `c943e6d49ea7b42f45643dcc427bbc0d88c8b9eed1fbef23f9204fabc8366c8e` /
+  `a2a9d6605c9e2b439cf54a6842b4f56e7c4b127aa789a8715b3943987276ed8d`.
