@@ -63,6 +63,8 @@ stats.write_text(json.dumps({
         "nndistance_device_only_handoff": True,
         "nndistance_host_restore": False,
         "nndistance_assignment_device_column_reuse": True,
+        "selected_device_calibration_matches_executor": True,
+        "boundary_accounting_matches_prediction": True,
     },
 }), encoding="utf-8")
 """,
@@ -91,11 +93,17 @@ stats.write_text(json.dumps({
                 require_automatic_eigen_family_resident=True,
                 require_automatic_rank_optimal_resident=True,
                 require_neighborhood_reuse=True,
+                require_resident_calibration_provenance=True,
+                require_resident_boundary_accounting=True,
             )
             self.assertTrue(result["resident"][
                 "nndistance_device_only_handoff"])
             self.assertTrue(result["resident"][
                 "nndistance_assignment_device_column_reuse"])
+            self.assertTrue(result["resident"][
+                "selected_device_calibration_matches_executor"])
+            self.assertTrue(result["resident"][
+                "boundary_accounting_matches_prediction"])
 
     def test_single_output_preserves_legacy_file_hash(self) -> None:
         with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
@@ -163,23 +171,29 @@ stats.write_text(json.dumps({
                     "nndistance_device_only_handoff": True,
                     "nndistance_host_restore": False,
                     "nndistance_assignment_device_column_reuse": True,
+                    "selected_device_calibration_matches_executor": True,
+                    "boundary_accounting_matches_prediction": True,
                 },
             }
             stats.write_text(json.dumps(payload), encoding="utf-8")
             observed = RUNNER.validate_resident_stats(
-                stats, None, True, True, True, True)
+                stats, None, True, True, True, True, True, True)
             self.assertTrue(observed["direct_las_record_summary"])
             self.assertFalse(observed["direct_las_host_xyz_mirror"])
             self.assertTrue(observed["nndistance_device_only_handoff"])
             self.assertTrue(observed[
                 "nndistance_assignment_device_column_reuse"])
+            self.assertTrue(observed[
+                "selected_device_calibration_matches_executor"])
+            self.assertTrue(observed[
+                "boundary_accounting_matches_prediction"])
 
             payload["execution"]["direct_las_host_xyz_mirror"] = True
             stats.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaisesRegex(RUNNER.BenchmarkError,
                                         "host XYZ mirror was observed"):
                 RUNNER.validate_resident_stats(
-                    stats, None, True, True, True, True)
+                    stats, None, True, True, True, True, True, True)
 
             payload["execution"]["direct_las_host_xyz_mirror"] = False
             payload["execution"][
@@ -188,7 +202,27 @@ stats.write_text(json.dumps({
             with self.assertRaisesRegex(RUNNER.BenchmarkError,
                                         "device-column reuse was not observed"):
                 RUNNER.validate_resident_stats(
-                    stats, None, True, True, True, True)
+                    stats, None, True, True, True, True, True, True)
+
+            payload["execution"][
+                "nndistance_assignment_device_column_reuse"] = True
+            payload["execution"][
+                "selected_device_calibration_matches_executor"] = False
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RUNNER.BenchmarkError,
+                                        "calibration did not match"):
+                RUNNER.validate_resident_stats(
+                    stats, None, True, True, True, True, True, True)
+
+            payload["execution"][
+                "selected_device_calibration_matches_executor"] = True
+            payload["execution"][
+                "boundary_accounting_matches_prediction"] = False
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RUNNER.BenchmarkError,
+                                        "boundary accounting did not match"):
+                RUNNER.validate_resident_stats(
+                    stats, None, True, True, True, True, True, True)
 
 
 if __name__ == "__main__":

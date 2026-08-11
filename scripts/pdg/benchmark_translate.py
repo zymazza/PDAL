@@ -161,6 +161,22 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-resident-calibration-provenance",
+        action="store_true",
+        help=(
+            "fail unless resident telemetry proves the selected device "
+            "calibration matches the executing endpoint"
+        ),
+    )
+    parser.add_argument(
+        "--require-resident-boundary-accounting",
+        action="store_true",
+        help=(
+            "fail unless resident telemetry proves observed boundary "
+            "accounting matches the placement prediction"
+        ),
+    )
+    parser.add_argument(
         "--require-nnd-device-only-handoff",
         action="store_true",
         help=(
@@ -549,6 +565,8 @@ def validate_resident_stats(stats_path: Path,
                             require_direct_las_record_summary: bool,
                             require_no_direct_las_host_xyz: bool,
                             require_nnd_device_only_handoff: bool,
+                            require_resident_calibration_provenance: bool,
+                            require_resident_boundary_accounting: bool,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -627,6 +645,18 @@ def validate_resident_stats(stats_path: Path,
                 "required NNDistance assignment device-column reuse was not "
                 "observed"
             )
+    if (require_resident_calibration_provenance
+            and execution.get(
+                "selected_device_calibration_matches_executor") is not True):
+        raise BenchmarkError(
+            "resident calibration did not match the selected executor"
+        )
+    if (require_resident_boundary_accounting
+            and execution.get(
+                "boundary_accounting_matches_prediction") is not True):
+        raise BenchmarkError(
+            "resident boundary accounting did not match prediction"
+        )
     return {
         "executor": execution.get("executor"),
         "direct_las_output": execution.get("direct_las_output"),
@@ -644,6 +674,8 @@ def validate_resident_stats(stats_path: Path,
             "nndistance_assignment_device_column_reuse"),
         "selected_device_calibration_matches_executor": execution.get(
             "selected_device_calibration_matches_executor"),
+        "boundary_accounting_matches_prediction": execution.get(
+            "boundary_accounting_matches_prediction"),
         "placement_choice": placement.get("choice"),
         "schedule": execution.get("schedule"),
     }
@@ -668,6 +700,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_direct_las_record_summary: bool = False,
              require_no_direct_las_host_xyz: bool = False,
              require_nnd_device_only_handoff: bool = False,
+             require_resident_calibration_provenance: bool = False,
+             require_resident_boundary_accounting: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -769,6 +803,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_direct_las_record_summary,
             require_no_direct_las_host_xyz,
             require_nnd_device_only_handoff,
+            require_resident_calibration_provenance,
+            require_resident_boundary_accounting,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -905,6 +941,14 @@ def validate_paths(args: argparse.Namespace) -> None:
             "direct LAS resident proofs require "
             "--require-direct-las-resident-source"
         )
+    if ((args.require_resident_calibration_provenance
+         or args.require_resident_boundary_accounting)
+            and (args.candidate_mode != "resident"
+                 or args.require_resident_executor is None)):
+        raise BenchmarkError(
+            "resident placement provenance proofs require "
+            "--candidate-mode resident and --require-resident-executor"
+        )
     for label, path in (("oracle", args.oracle), ("candidate", args.candidate)):
         if not os.access(path, os.X_OK):
             raise BenchmarkError(f"{label} is not executable: {path}")
@@ -984,6 +1028,8 @@ def main() -> int:
                             args.require_direct_las_record_summary,
                             args.require_no_direct_las_host_xyz,
                             args.require_nnd_device_only_handoff,
+                            args.require_resident_calibration_provenance,
+                            args.require_resident_boundary_accounting,
                         )
                         result.update(
                             {
@@ -1027,6 +1073,8 @@ def main() -> int:
                     args.require_direct_las_record_summary,
                     args.require_no_direct_las_host_xyz,
                     args.require_nnd_device_only_handoff,
+                    args.require_resident_calibration_provenance,
+                    args.require_resident_boundary_accounting,
                 )
                 if expected is None or exact_signature(proof) != expected:
                     raise BenchmarkError(
@@ -1156,6 +1204,10 @@ def main() -> int:
                     args.require_no_direct_las_host_xyz,
                 "nnd_device_only_handoff_required":
                     args.require_nnd_device_only_handoff,
+                "resident_calibration_provenance_required":
+                    args.require_resident_calibration_provenance,
+                "resident_boundary_accounting_required":
+                    args.require_resident_boundary_accounting,
                 "resident": next(
                     (
                         run["resident"]
