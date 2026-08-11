@@ -1401,14 +1401,18 @@ reduction with overlapping samples. Commit `0b61e8ef2` therefore reverts the
 product, proof, and runner changes before any sanitizer, large-corpus, or
 qualification lane. This is a negative result, not a performance claim.
 
-B0062 may test device-only NNDistance lifetime only in the same exact direct
-LAS envelope. Transfer status before deciding repair ownership. Zero or
-bounded device-repair rows may avoid host NNDistance materialization and the
-complete result copy; any host-repair requirement must allocate/copy the full
-column, run pinned KD3 repair, restore the canonical device values, and publish
-normally unless the exact sole-consumer proof still holds. Positively prove
-transfer absence, device-column assignment reuse, and the forced host-repair
-restoration path before the cheap complete-process gate.
+B0062 qualifies device-only NNDistance lifetime only in the same exact direct
+LAS envelope. Status transfers before repair ownership is decided. Zero or
+bounded device-repair rows avoid host NNDistance materialization and the full
+result copy; a true host repair allocates/copies the complete column, runs
+pinned KD3 repair, restores canonical device values, and publishes normally.
+The clean process gate requires observed device-only handoff and assignment
+reuse, exact bytes/status/stdout/stderr, one warmup and five alternating
+samples. Focused tests require the absent 32,000,000-byte transfers on normal
+execution and their exact D2H/H2D restoration under forced host repair. The
+hash-pinned 16M process lane and memcheck/initcheck/synccheck/racecheck must
+remain clean. B0063 profiles the residual status-call interval before any new
+prototype.
 
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA

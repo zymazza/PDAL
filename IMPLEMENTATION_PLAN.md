@@ -303,18 +303,27 @@ clean five-sample automatic median was 0.750254638 seconds versus B0060's
 samples. That is not a material complete-process win and removes no transfer,
 so no production change, qualification, selection, or coverage change remains.
 
-The single next smallest task is B0062: cheaply test a conditional device-only
-NNDistance handoff through that same accepted direct endpoint. The explicit
-hypothesis is that avoiding the initial 32 MB (32,000,000-byte) NNDistance
-upload, the complete 32 MB result download, and eager direct-table NNDistance
-storage is material;
-B0060 attributes 0.034443982 seconds to output preparation and 0.142867497
-seconds to the following transfer call that absorbs the queued result copy.
-Copy only the status stream first. Rows eligible for bounded exact device
-repair must stay device-only through assignment; any true host-repair or other
-consumer/writer shape must lazily restore the complete ordinary host path.
-Prototype before certification and stop unless an exact complete-process gate
-shows a material win. Do not resume stage ports.
+B0062 is accepted at prototype commit `23cc26827` and promoted by D0125. In the
+same exact direct-LAS NND-to-assignment endpoint, NNDistance is now allocated
+and retained only on device unless pinned KD3 host repair is actually needed.
+The clean five-sample median is 0.712510475 seconds versus 17.777145188 seconds
+pinned PDAL (24.950012x), 0.043012718 seconds (5.693104%) below B0060. Normal
+execution removes one 32,000,000-byte H2D and 32,000,008 bytes of D2H while the
+forced host-repair proof restores the complete 32,000,000-byte D2H/H2D pair,
+publishes normally, and produces the same exact LAS hash. All four CUDA
+sanitizers and the hash-pinned 16M process lane pass. Functional and GPU-native
+coverage are unchanged; the existing endpoint's performance qualification
+improves and only its already-bounded automatic envelope changes internally.
+The retained validation attestation is
+`build/benchmarks/b0062-validation-manifest.json` at SHA-256
+`727d5f46bc39ff38a6bfe4fd334802067ad4c7bad349913124d52421fb4e757a`.
+
+The single next smallest task is B0063: profile the accepted B0062 endpoint
+before changing it. The explicit hypothesis is that the remaining
+0.134898783-second `status_transfer_call` interval may contain a pageable-host
+transfer stall, but it also absorbs queued neighborhood-kernel work. Separate
+kernel execution from transfer blocking first; prototype pinned status storage
+only if the transfer portion is material. Do not resume stage ports.
 
 ## Execution status — 2026-08-09
 

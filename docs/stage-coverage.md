@@ -526,7 +526,12 @@ evidence in this order:
    B0061's PointView-only NNDistance publication elision is exact but reduces
    median wall by only 0.697339%, so it is reverted without changing any of the
    independent categories: functional support, GPU-native coverage,
-   performance qualification, or automatic selection;
+   performance qualification, or automatic selection. B0062 then retains
+   NNDistance only on device through the already-qualified direct assignment
+   endpoint, removes 32,000,000 bytes H2D and 32,000,008 bytes D2H, and lowers
+   the clean exact median from 0.755523193 to 0.712510475 seconds. This improves
+   that endpoint's performance qualification and internal automatic route; it
+   adds no functional or GPU-native stage coverage;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

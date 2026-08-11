@@ -5897,3 +5897,38 @@ their historical text.
   download, and eager table storage while keeping the forced exact host-repair
   path intact. It remains a prototype until an exact complete-process gate
   wins materially.
+
+## D0125 — Qualify device-only NNDistance handoff in the direct endpoint
+
+- Date: 2026-08-10
+- Status: accepted for the existing automatic default-LAS NND-to-assignment
+  endpoint. Functional support and GPU-native stage coverage are unchanged;
+  the endpoint's performance qualification improves.
+- Design: prototype commit `23cc26827` allocates NNDistance only in the
+  planner-owned device batch for the exact four-stage direct-LAS envelope.
+  Status transfers first. Zero or bounded exact device-repair rows remain on
+  device through the adjacent assignment. A true host-repair requirement
+  lazily allocates the full host column, copies all values D2H, runs pinned KD3
+  repair, restores all values H2D, and publishes normally. Every other
+  consumer/writer/fallback shape retains the ordinary path.
+- Exact proof: normal execution positively observes device-only handoff and
+  assignment device-column reuse with no full NNDistance transfer. Forced host
+  repair positively observes full restoration in both directions before the
+  same assignment. Both produce the established 144,000,375-byte LAS at
+  SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+  Focused host/CUDA tests, the hash-pinned 16M process lane, memcheck,
+  initcheck, synccheck, and racecheck pass. The retained combined attestation
+  is `build/benchmarks/b0062-validation-manifest.json` at SHA-256
+  `727d5f46bc39ff38a6bfe4fd334802067ad4c7bad349913124d52421fb4e757a`.
+- Performance: one warmup plus five clean alternating proof-gated samples on
+  the Ryzen 9 7900/RTX 4090 measure 0.712510475 seconds candidate versus
+  17.777145188 seconds pinned PDAL, or 24.950012x. This removes 0.043012718
+  seconds (5.693104%) from B0060 candidate wall, one 32,000,000-byte H2D, and
+  32,000,008 bytes of D2H. The clean report is
+  `build/benchmarks/b0062-device-only-nndistance-handoff.json`.
+- Decision: promote the handoff automatically only inside the already-bounded
+  direct endpoint. Do not generalize device-only output lifetime to other
+  consumers or writers without their own liveness and exactness proof. B0063
+  profiles the remaining 0.134898783-second status-call interval and separates
+  queued kernel work from pageable-transfer blocking before any prototype.

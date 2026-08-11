@@ -538,13 +538,18 @@ implementation reduced the clean automatic median from 0.755523193 to only
 0.750254638 seconds (0.697339%) and removed no transfer. No production,
 qualification, selection, or coverage change remains.
 
-The single next task is B0062: prototype a conditional device-only NNDistance
-handoff through the same direct endpoint. Test whether removing the initial
-32 MB (32,000,000-byte) output upload, full 32 MB result download, and eager
-table storage is material. Copy status first, keep bounded device-repair rows
-on device through assignment, and lazily restore the complete host column for
-every host-repair, other-consumer, or other-writer case. Stage ports remain
-paused.
+B0062 is accepted at clean prototype commit `23cc26827` and promoted by D0125.
+Five alternating exact samples measure 0.712510475 seconds versus
+17.777145188 seconds pinned PDAL (24.950012x), 5.693104% below B0060. Normal
+execution removes one 32,000,000-byte H2D and 32,000,008 bytes of D2H; forced
+host repair restores the complete column in both directions and remains exact.
+All four CUDA sanitizers and the hash-pinned 16M process lane pass.
+
+The single next task is B0063: profile the accepted endpoint and separate the
+remaining 0.134898783-second status-call interval into queued neighborhood
+kernel work versus pageable-host transfer blocking. Only prototype pinned
+status storage if the measured transfer portion is material. Stage ports
+remain paused.
 
 ## Rules that bite
 
@@ -709,8 +714,10 @@ dominates while final wait is only 3.95 milliseconds. B0059's exact disposable
 record-summary probe clears its directional gate at 4.27 milliseconds for 4M
 and 14.87 milliseconds for 16M. B0060 productionizes it inside the existing
 endpoint and reduces clean exact wall another 8.03%. B0061 rejects
-PointView-only publication elision after a non-material 0.70% gate; B0062 now
-tests the larger conditional 32 MB upload/download elimination.
+PointView-only publication elision after a non-material 0.70% gate. B0062
+removes the larger conditional 32 MB upload/download pair and improves the
+clean exact median another 5.69%; B0063 profiles the residual status-call
+interval before any further optimization.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

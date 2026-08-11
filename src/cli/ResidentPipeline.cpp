@@ -1879,17 +1879,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     pdal::pdg_detail::CudaNeighborhoodLasSourceScope>
                     directSourceScope;
                 if (directResidentLasSource)
-                {
-                    const bool enableDeviceOnlyNnDistanceHandoff =
-                        std::getenv(
-                            "PDG_EXPERIMENTAL_NND_DEVICE_ONLY_HANDOFF") ||
-                        std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") ||
-                        std::getenv("PDG_REQUIRE_NND_HOST_RESTORE");
                     directSourceScope.emplace(
                         directSourceFile->bytes(),
-                        enableDeviceOnlyNnDistanceHandoff &&
-                            automaticResidentNnDistanceEnvelope(*pipelineText));
-                }
+                        automaticResidentNnDistanceEnvelope(*pipelineText));
                 const pdal::PointViewSet outputViews =
                     terminal->execute(*executionTable);
                 if (directSourceScope)

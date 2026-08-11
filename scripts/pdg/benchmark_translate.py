@@ -434,7 +434,6 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND",
         "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
         "PDG_REQUIRE_NND_HOST_RESTORE",
-        "PDG_EXPERIMENTAL_NND_DEVICE_ONLY_HANDOFF",
     ):
         result.pop(name, None)
     return result

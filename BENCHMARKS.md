@@ -4043,3 +4043,65 @@ automatic-selection work. Functional support, GPU-native coverage, performance
 qualification, and automatic selection remain unchanged. B0062 next tests
 conditional elision of the full 32 MB (32,000,000-byte) NNDistance
 upload/download path with exact host-repair restoration.
+
+## B0062 — Device-only NNDistance handoff through resident assignment
+
+- Recorded: 2026-08-10.
+- Source state: clean prototype commit
+  `23cc2682765206a16fda05d8fb9e26933f8c20e3`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090/SM 89 with driver 610.43.03,
+  CUDA 13.3 Release with host/device `-O3 -DNDEBUG`, warm NVMe/ext4, and exact
+  frozen epoch 1700000000. Input is the 4M format-7 LAS prefix,
+  144,000,375 bytes at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Materialized pipeline SHA-256:
+  `33745cba83e3461ad72359f94628e21ee14270f52e7508951e891a3fa2a9b1d6`.
+- Gate: each default-mode candidate requires automatic resident LAS output,
+  direct mapped source/summary, no host XYZ mirror, bounded device repair,
+  device-only NNDistance handoff, and adjacent assignment reuse. One untimed
+  explicit-resident proof records the observed internal booleans. Every
+  output, stdout, stderr, and status equals pinned PDAL.
+
+| Executable | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL | 17.805968792, 17.802044733, 17.745882072, 17.733529842, 17.777145188 | 17.777145188 | 17.7360002880 | 17.8051839802 |
+| PDG B0062 | 0.712510475, 0.641489356, 0.742867777, 0.647453586, 0.720352590 | 0.712510475 | 0.6426822020 | 0.7383647396 |
+
+The exact median speedup is 24.950012x. Candidate wall is 0.043012718 seconds
+(5.693104%) below B0060's 0.755523193-second median. Every artifact remains
+144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The retained clean report is
+`build/benchmarks/b0062-device-only-nndistance-handoff.json`, 17,011 bytes at
+SHA-256
+`70f1312dc4dd8682b28f1445b55d213f9471d05fef678ac45d390185bc9e13bd`.
+
+The clean normal-path capture reports device-only handoff and assignment reuse
+true, host restoration false, zero NNDistance output publication/result-copy
+time, 148,000,004 bytes total H2D, and 8,000,000 bytes total D2H. Relative to
+B0060 this removes one 32,000,000-byte H2D and 32,000,008 bytes of D2H. The
+retained stats are
+`build/benchmarks/b0062-device-only-nndistance-handoff-stats.json`, 11,184
+bytes at SHA-256
+`17de4ea80236ac12fc37c0c627955f99923b0631a7e944c74ef7252b3e8d52d6`.
+
+With exact device repair disabled, one incomplete row forces pinned KD3 host
+repair. The proof records host restoration and assignment reuse true,
+device-only handoff false, an explicit 32,000,000-byte D2H followed by the
+same-size H2D, 2.512479323 seconds host repair, and the same exact LAS hash.
+Those stats are
+`build/benchmarks/b0062-device-only-nndistance-host-restore-stats.json`,
+11,319 bytes at SHA-256
+`49293f73176a6df7b44376cf61831d101932e90be2cd64250c6a44a114052a8c`.
+
+Focused Host Debug process/runner/dispatcher tests, the four-test physical CUDA
+NNDistance suite, and the hash-pinned 16M v2 exact process lane pass. Compute
+Sanitizer memcheck, initcheck, and synccheck report zero errors on the selected
+4M pipeline; racecheck reports zero hazards. B0062 improves the existing
+endpoint's performance qualification and internal automatic route. It adds no
+functional or GPU-native stage coverage. B0063 next profiles the remaining
+0.134898783-second status-call interval before any further prototype.
+The retained output/status/test/sanitizer attestation is
+`build/benchmarks/b0062-validation-manifest.json`, 3,003 bytes at SHA-256
+`727d5f46bc39ff38a6bfe4fd334802067ad4c7bad349913124d52421fb4e757a`.
