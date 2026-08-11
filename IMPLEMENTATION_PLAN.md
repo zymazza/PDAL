@@ -988,11 +988,25 @@ gather is 2.676992 milliseconds/0.732625%. Publication is 12.946378
 milliseconds/3.543095%, and all host-boundary subphases together are
 3.768882%. No bounded reusable 5--10% surface remains, so stop this endpoint.
 
-The single next smallest high-value task is B0123: run the current-clean exact
-1M `filters.hag_nn,count=1` forced-hybrid gate. Only after a positive complete-
-process result may it prototype the same strict direct source/publisher. This
-is the last already-native count-one-through-four direct-publication gap and
-does not authorize a new HAG or catalog stage port.
+B0123 current-clean qualifies the already-native `filters.hag_nn,count=1` 1M
+lane at 1.442969x pinned PDAL in forced hybrid and 2.518270x through the same
+strict mapped source and binary64 publisher. Direct median is 0.360501731
+seconds, 42.773438% below the clean 0.629955252-second hybrid median. The
+count-one route proves one region/index, record summary, no host XYZ mirror,
+direct atomic output, terminal-spill elision, exact tie/incomplete repair, and
+all four Compute Sanitizer tools. The fresh profile totals 2.067488
+milliseconds/0.573503% of wall; publication is 4.553248%, and all measured
+boundary subphases together are 3.797665%. No reusable 5--10% surface remains,
+so stop the explicit, uncalibrated endpoint.
+
+The single next smallest high-value task is B0124: run a current-clean exact
+1M five-pair standalone `filters.outlier(method=statistical,mean_k=8,
+multiplier=2,class=7)` gate and fresh profile before any product edit. This is
+an already-native shared-index consumer whose accepted standalone performance
+is still explicitly unmeasured. The earlier 6.45x directional row supplies a
+hypothesis that mapped-source/classification publication may matter; only the
+new complete-pipeline evidence may authorize a prototype. No new stage port is
+authorized.
 
 ## Execution status — 2026-08-09
 

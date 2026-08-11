@@ -1830,7 +1830,25 @@ tie/incomplete repair, mapped-source rejection, direct publication, and
 unsupported count-one/count-five failure are required in the focused process.
 Stop the explicit endpoint because publication and every host-boundary surface
 remain below 5%. B0123 next runs the count-one current-clean forced-hybrid
-gate before any direct-envelope edit.
+gate before any direct-envelope edit. B0123 then applies the same protocol:
+the strict option-free direct producer admits count one, while count zero,
+count five, and an option-bearing count-one producer must reject before output
+or temporary publication. Native, boundary-tie, forced-grid incomplete repair,
+mapped-source rejection, exact atomic output, one-index proof, and all four
+Compute Sanitizer tools pass. The accepted clean forced-hybrid/direct medians
+are 0.629955252/0.360501731 seconds, every output is exact, and the fresh
+profile totals 2.067488 milliseconds/0.573503% of wall. Publication is
+4.553248% and the measured host-boundary sum is 3.797665%, so the explicit
+endpoint stops.
+
+B0124 next measures the already-native standalone statistical-outlier graph
+before any selector or direct-output change. Run five alternating exact 1M
+pairs and a fresh output-bound profile for
+`method=statistical,mean_k=8,multiplier=2,class=7`. The prior 6.45x
+directional result is only the hypothesis. A prototype may follow only if the
+current complete-process measurement names a reusable 5--10% mapped-source,
+resident-index, or classification-publication surface; otherwise record the
+negative and move on without a new stage port.
 
 ## NVIDIA architecture qualification
 

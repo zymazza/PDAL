@@ -8047,3 +8047,52 @@ their historical text.
   `bb464ff1bcabd3269c08b8221ab889130b259170141987cadaf67e157c7d10ad`;
   manifest 12,264 bytes at SHA-256
   `7d960a318d430a7e370d5da4fb2e0d630c32ad14c23c07f6bd93ca4c0ba05c9a`.
+
+## D0184 — Complete direct count-one HAG-NN and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact explicit count-one mapped-source/direct-publication
+  composition and named performance qualification; rejected automatic
+  selection and further tuning.
+- Measure first: clean commit `1527371a7` measures five exact forced-hybrid
+  pairs at 0.909005973 seconds pinned PDAL and 0.629955252 seconds candidate,
+  or 1.442969x, before changing the direct envelope.
+- Decision and proof: admit HAG-NN counts one through four, and no others, in
+  the existing strict direct Extra Bytes envelope. Count one preserves its
+  pinned subtraction and ignored-option semantics in the native stage; the
+  strict direct producer itself remains option-free. Direct proof requires an
+  accepted schedule/preflight, exactly one planned/observed masked 2D index,
+  mapped record summary, no host XYZ mirror, direct atomic binary64 output,
+  terminal-spill elision, and matching boundaries. Boundary ties and bounded-
+  grid incompleteness still run pinned host repair. Native, repair,
+  disabled/unsupported source, count-zero/count-five rejection, option-bearing
+  count-one rejection, and no-temp cases pass; all four Compute Sanitizer tools
+  are clean.
+- Performance: clean implementation commit `d69dfb419` measures five direct
+  pairs at 0.907840598 seconds pinned PDAL and 0.360501731 seconds candidate,
+  or 2.518270x. Direct wall is 42.773438% below clean hybrid. Every output is
+  48,000,909 bytes at SHA-256
+  `ebe321bb4051d39d8f9e5bea8fbcb63d17f597376453c03cf899b86ecc6f5014`.
+- Stop: 20 fresh-profile kernels total 2.067488 milliseconds/0.573503% of
+  median; gather is 1.711872 milliseconds/0.474858%. Publication is
+  16.414537 milliseconds/4.553248%, and all host-boundary subphases together
+  are 3.797665%. The remaining device/profile/placement interval includes
+  required first CUDA context/device setup. No bounded reusable 5--10% surface
+  remains, so the endpoint is sufficiently optimized.
+- Coverage: functionally supported yes; GPU-native inside the bounded
+  count-one envelope with rejected rows repaired on host; performance-
+  qualified only for the named explicit hybrid/direct routes; automatically
+  selected no because repair is data-dependent and no calibrated model exists.
+- Next: B0124 runs a current-clean exact 1M five-pair standalone statistical-
+  outlier gate before any selector or direct-endpoint edit. The stage is
+  already native and composition-friendly, but accepted standalone performance
+  remains explicitly unmeasured. The prior 6.45x directional result is the
+  hypothesis; it is not current qualification and authorizes no new port.
+- Evidence: hybrid report 16,860 bytes at SHA-256
+  `bc750b3dd740a9bbe8ae4eb1558e550c5cf1e6ca89c0e9f8ced4dfee936a6d6d`;
+  direct report 32,993 bytes at SHA-256
+  `fa04d08627eb08a3b850b783eaabb7bff85520f33912ce327f972cfb00ea9a07`;
+  NCU report 1,543,860 bytes at SHA-256
+  `94948a95fcf0597e93e73c129de139656b91b7deeb8ce548bdef2aadd1a3e8de`;
+  manifest 12,581 bytes at SHA-256
+  `6c10f0c69abae77a7353fbbb4600c5f86c94ea0031e2d0b56e9281e2d7673410`.

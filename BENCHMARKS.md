@@ -7501,3 +7501,75 @@ on host; performance-qualified only for the named forced-hybrid and explicit
 direct routes; automatically selected no. B0123 next measures the already-
 native count-one lane before any matching direct-envelope extension; no new
 stage port is authorized.
+
+## B0123 — Qualify direct count-one HAG-NN composition
+
+The deterministic 1,000,002-point LAS 1.4/format-7/40-byte fixture remains
+40,000,701 bytes at SHA-256
+`14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+The disposable count-one template is 257 bytes at SHA-256
+`11b79e4debc3decaf25f2840fdf20282eb2d3734d7a27da379989b0152077621`;
+materialized SHA-256 is
+`4a7e1f82cea4838d7621cd8077e7cb9e6f76186cbfdf6e0bb2157cdce379aea1`.
+Machine, Release flags, warm-cache policy, frozen UTC environment, and pinned
+oracle are unchanged from B0122.
+
+Five current-clean alternating pairs measure:
+
+| Route | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL, hybrid gate | 0.908582738, 0.962385845, 0.911510211, 0.909005973, 0.905395204 | 0.909005973 | 0.906032711 | 0.952210718 |
+| Required exact hybrid CUDA, clean `1527371a7` | 0.647684127, 0.616139803, 0.629955252, 0.604975881, 0.633084073 | 0.629955252 | 0.607208665 | 0.644764116 |
+| Pinned PDAL, direct gate | 0.945569557, 0.904076968, 0.907840598, 0.905694269, 0.909243671 | 0.907840598 | 0.904400428 | 0.938304380 |
+| Required direct resident, clean `d69dfb419` | 0.356828852, 0.358562819, 0.368383457, 0.376065512, 0.360501731 | 0.360501731 | 0.357175645 | 0.374529101 |
+
+The current-clean forced-hybrid route is 1.442969x pinned PDAL. Extending the
+existing strict mapped source and one-binary64 publisher to count one reaches
+2.518270x pinned PDAL and is 1.747440x/42.773438% below hybrid median. Every
+route produces the exact 48,000,909-byte LAS at SHA-256
+`ebe321bb4051d39d8f9e5bea8fbcb63d17f597376453c03cf899b86ecc6f5014`.
+The direct process proves accepted `fused_point_program` preflight, one planned
+and observed masked 2D index, mapped source/record summary, no host XYZ mirror,
+direct binary64 publication, terminal-spill elision, matching boundaries, and
+zero fallback spill. Count-one boundary ties and forced-grid incomplete
+searches still repair through pinned host code before atomic publication.
+Count zero, count five, and an option-bearing count-one producer reject before
+output or temporary publication.
+
+The hybrid report is 16,860 bytes at SHA-256
+`bc750b3dd740a9bbe8ae4eb1558e550c5cf1e6ca89c0e9f8ced4dfee936a6d6d`.
+The direct report is 32,993 bytes at SHA-256
+`fa04d08627eb08a3b850b783eaabb7bff85520f33912ce327f972cfb00ea9a07`.
+The clean direct engine is SHA-256
+`bc1d21d9eb77ea7de093746ee93a6e39fa5e8b84edd2784e4d85de209efcf7fe`.
+
+The fresh exact-output Nsight Compute 2026.2.1 capture records 20 launches
+totaling 2.067488 milliseconds/0.573503% of direct median: direct record decode
+and coordinate expansion take 0.062912 milliseconds, index construction
+0.276480 milliseconds, `knnGatherKernel` 1.711872 milliseconds/0.474858%, and
+HAG projection 0.016224 milliseconds. The report is 1,543,860 bytes at
+SHA-256
+`94948a95fcf0597e93e73c129de139656b91b7deeb8ce548bdef2aadd1a3e8de`.
+
+Unprofiled attribution records canonical publication at 16.414537
+milliseconds/4.553248%. Upload packing, spill wait, and spill publication are
+6.269993, 0.311878, and 7.108777 milliseconds, together 3.797665%. Runtime
+device/profile plus initial placement includes the required first CUDA
+context/device setup. Neither kernels, publication, nor any separately
+measured boundary surface reaches the reusable 5--10% gate, so the endpoint is
+sufficiently optimized.
+
+The focused physical native/tie/incomplete/source-rejection/atomic-output
+process passes. Memcheck, initcheck, racecheck, and synccheck are clean; the
+independent review finds no remaining blocker. The retained command, binary,
+input, output, stats, profile, sanitizer, and stopping manifest is 12,581 bytes
+at SHA-256
+`6c10f0c69abae77a7353fbbb4600c5f86c94ea0031e2d0b56e9281e2d7673410`.
+
+Four-category record: functionally supported yes; GPU-native inside the
+existing bounded count-one shared-index envelope with rejected rows repaired
+on host; performance-qualified only for the named forced-hybrid and explicit
+direct routes; automatically selected no. B0124 next measures a current-clean
+exact 1M standalone statistical-outlier route before any selector or direct-
+endpoint edit. This is an already-native composition candidate, not a new
+stage port.

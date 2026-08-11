@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0122/D0183 direct count-three HAG checkpoint.
-  D0098 is still the last new stage port; B0050 through B0122 are
+- Branch: `p3-skewness-resident`, B0123/D0184 direct count-one HAG checkpoint.
+  D0098 is still the last new stage port; B0050 through B0123 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -122,7 +122,15 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   reduce 41.094643% from hybrid median. Native and repaired count-three
   processes plus all four Compute Sanitizer tools are clean. The fresh profile
   totals 3.076512 milliseconds/0.841963% of wall; the endpoint is sufficiently
-  optimized, explicit, and unselected. B0123 count one is next.
+  optimized, explicit, and unselected.
+- B0123 closes the count-one-through-four direct-publication gap. Five exact
+  forced-hybrid pairs reach 1.442969x pinned PDAL; five clean direct pairs
+  reach 2.518270x and reduce wall 42.773438% from hybrid. Count-one native,
+  tie/incomplete repair, source rejection, option-bearing producer rejection,
+  atomic output, one index, and all four Compute Sanitizer tools are clean.
+  The fresh profile totals 2.067488 milliseconds/0.573503% of wall;
+  publication is 4.553248%, so the endpoint is sufficiently optimized,
+  explicit, and unselected. B0124 standalone statistical outlier is next.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1330,10 +1338,12 @@ milliseconds/0.841963%, publication is 3.543095%, and no remaining bounded
 surface clears the 5--10% gate. The endpoint is sufficiently optimized and
 remains explicit/unselected.
 
-The single next task is B0123: run the current-clean exact 1M forced-hybrid
-gate for already-native `filters.hag_nn,count=1`. Only a positive exact result
-may authorize the same strict source/publisher prototype. Do not begin a new
-stage port.
+The single next task is B0124: run the current-clean exact 1M five-pair
+standalone statistical-outlier gate and fresh profile. Its shared-index CUDA
+work is already implemented, accepted standalone performance remains
+unmeasured, and the prior 6.45x directional row is only a hypothesis that a
+mapped-source/classification-output boundary may pay. Measure before any
+prototype, selector, or direct-endpoint edit. Do not begin a new stage port.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
