@@ -6836,3 +6836,47 @@ B0112 next repeats and profiles the existing exact
 current clean binary before any publisher/source extension. B0034's only
 complete-process result is a dirty-snapshot 1.314x diagnostic; new code earns
 its way only if the clean measurement identifies a reusable 5--10% boundary.
+
+## B0112 — Current-clean HAG Delaunay measurement finds an I/O boundary
+
+B0112 changes no product code. On clean commit `a28d209f2`, it repeats the
+existing exact 1,000,002-point
+`readers.las -> filters.hag_delaunay(count=3) ->
+writers.las(extra_dims=all)` graph on B0034's deterministic LAS 1.4,
+format-7, 40-byte, canonical `OffsetTime` fixture. The reference Ryzen 9
+7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG`, warm
+ext4 cache, and frozen epoch 1704067200 remain unchanged.
+
+One warmup per executable followed by one alternating pair measures pinned
+PDAL at 0.810889333 seconds and the current exact CUDA hybrid at 0.607849511
+seconds, or 1.334030x. Both outputs, stdout, stderr, and exit status match; the
+48,000,909-byte LAS has SHA-256
+`4f4847ef2f48a18158a5ea1c5921c640f58071d3880292a7f02e4a8e9c8290e3`.
+This replaces B0034's dirty-snapshot direction with a current clean direction,
+but one pair is not performance qualification.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces that exact output.
+All 18 launches total only 2.342688 milliseconds/0.385406% of hybrid wall:
+the existing planner-owned masked kNN gather owns 1.957472 milliseconds, HAG
+Delaunay interpolation 0.111584 milliseconds, sort/scan 0.197568 milliseconds,
+and index construction 0.076064 milliseconds. A warm same-binary
+output-shaped control that assigns `HeightAboveGround=0` and writes the same
+48-byte record shape takes 0.40 seconds; its values intentionally differ. The
+hybrid is 0.207849511 seconds/34.1942% above that lower bound. The dominant
+measured opportunity is therefore the mapped-source, PointView, and terminal
+Extra Bytes publication boundary, not a new stage or index kernel.
+
+Four-category record: functionally supported yes; GPU-native unchanged for the
+exact count-three shared masked-index envelope; no performance qualification;
+automatically selected no. Retained manifest: 5,696 bytes at SHA-256
+`dec9924f4cf51e082583aad671c2eb8f59527fd7b1c1e4434b8931dd1317fedd`;
+paired report: 9,828 bytes at SHA-256
+`1b36ae397f4af401e2efb561650be9547369e7dea2c962440f038147600266aa`;
+NCU report: 1,431,585 bytes at SHA-256
+`7bb787dc6d45e1a2cf1b3de5aab264b7b6a24d3b134f09275ab6ae282240a162`.
+
+B0113 may cheaply reuse the existing strict mapped source and generic
+one-binary64 publisher around this exact resident stage. It is retained only
+for byte-exact output and a current-binary 5--10% complete-process win; tie and
+incomplete repair, one shared masked index, atomic output, and every automatic
+route remain unchanged.

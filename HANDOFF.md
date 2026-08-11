@@ -9,10 +9,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0111/D0172 mapped-source NNDistance Extra
-  Bytes checkpoint. D0098 is still the last new stage port; B0050 through B0111 are
-  measured optimizations, calibration, composition, admission, or stopping
-  work on already-implemented paths. Nothing from this branch has been merged.
+- Branch: `p3-skewness-resident`, B0112/D0173 current-clean HAG Delaunay
+  measurement checkpoint. D0098 is still the last new stage port; B0050 through
+  B0112 are measured optimizations, calibration, composition, admission, or
+  stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
   `git status` before resuming.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
@@ -69,6 +69,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   Compute Sanitizer lanes clean. The fresh profile has only 26.086656
   milliseconds of kernels, and B0108 already rejected the remaining apparent
   startup/placement surface below 5%; endpoint tuning stops.
+- B0112 changes no code. Its clean exact HAG Delaunay count-three pair is
+  0.810889333 seconds pinned PDAL versus 0.607849511 seconds current hybrid
+  (1.334030x). The fresh profile totals only 2.342688 milliseconds/0.385406%
+  of wall, while an output-shaped same-binary control takes 0.40 seconds. The
+  measured next hypothesis is source/output reuse, not another kernel.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1208,13 +1213,19 @@ startup/placement shortcut at 3.636%. The endpoint is sufficiently optimized
 for now. It remains explicit, directionally measured, unqualified, and not
 automatically selected.
 
-The single next task is B0112: repeat and profile the existing exact 1M
-`filters.hag_delaunay(count=3) -> writers.las(extra_dims=all)` graph on its
-deterministic strict one-extra-dimension fixture and the current clean binary.
-B0034's only complete-process result is a dirty-snapshot 1.314x diagnostic.
-Consider the generic direct publisher or mapped source only after a current
-same-binary control proves a reusable 5--10% boundary; do not write a new stage
-kernel or change selection first.
+The B0112 current-clean measurement reproduces the pinned HAG Delaunay output
+at 1.334030x. Its 18 kernels total only 2.342688 milliseconds/0.385406% of the
+0.607849511-second hybrid process, while the same-record-shape lower bound is
+0.40 seconds. The 34.1942% gap is a material mapped-source/PointView/terminal
+publication hypothesis, not a kernel target. It is directional, unqualified,
+and does not change selection.
+
+The single next task is B0113: cheaply admit only this strict count-three HAG
+Delaunay graph to the existing mapped LAS source and generic one-binary64
+publisher. Require record-summary/masked-index/no-host-XYZ proof, exact HAG
+bits, one index, zero spill, repair preservation, and atomic publication.
+Retain only for another exact 5--10% current-binary process win; do not change
+automatic admission.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

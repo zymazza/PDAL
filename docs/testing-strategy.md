@@ -1673,11 +1673,20 @@ from the directional pair.
 B0112 repeats pinned PDAL and the current exact
 `readers.las -> filters.hag_delaunay(count=3) ->
 writers.las(extra_dims=all)` complete process on B0034's deterministic strict
-one-extra-dimension fixture, then profiles it before any code. This replaces
-the dirty-snapshot 1.314x diagnostic with a current clean direction. A direct
-publisher or mapped-source extension is eligible only if a same-binary control
-exposes a reusable 5--10% boundary and the output remains byte-identical; no
-new kernel or selector is part of the measurement slice.
+one-extra-dimension fixture. Its exact 0.810889333/0.607849511-second pair and
+2.342688-millisecond profile replace the dirty-snapshot planning evidence. A
+0.40-second same-binary output-shaped control exposes a 34.1942% non-kernel
+boundary, so B0113 may prototype existing source/publisher reuse.
+
+B0113 admits only count-three HAG Delaunay on that strict layout to the existing
+mapped source and generic one-binary64 publisher. Its positive process test
+must require observed mapped-source use, record-summary-configured masked 2D
+index, no host XYZ mirror, one predicted/observed index, direct Extra Bytes
+output, zero terminal/fallback spill, exact HAG bits, and atomic publication.
+Tie/incomplete repair and unsupported source/options/layouts must retain the
+prior exact path or fail without an artifact when required. Run a current
+same-binary disabled/enabled pair before certification and retain only for a
+5--10% complete-process win; do not change automatic selection or a kernel.
 
 ## NVIDIA architecture qualification
 

@@ -7613,3 +7613,39 @@ their historical text.
   direction/profile stats, 9,822/9,818 bytes at SHA-256
   `8ea2f5e64724e2af308aec67daba9ab5ad756e4e43f7abc56a9b3ac52242305a` /
   `4a2fc4c2a18108d19b536b406c3e0352996bf84c682a1180df4ee4f5bc5eb387`.
+
+## D0173 — Prototype HAG Delaunay source/output reuse, not another kernel
+
+- Date: 2026-08-11
+- Status: accepted as a measurement-backed bounded prototype direction; no
+  code, qualification, model, or automatic-selection change yet.
+- Measurement: on clean commit `a28d209f2`, one warmup plus one alternating
+  pair of the exact 1M `filters.hag_delaunay(count=3) ->
+  writers.las(extra_dims=all)` graph takes 0.810889333 seconds pinned PDAL and
+  0.607849511 seconds current CUDA hybrid, or 1.334030x. Both and the profile
+  reproduce the 48,000,909-byte pinned output at SHA-256
+  `4f4847ef2f48a18158a5ea1c5921c640f58071d3880292a7f02e4a8e9c8290e3`.
+  This current clean direction supersedes B0034 for planning but is not a
+  repeated performance qualification.
+- Profile and choice: 18 device launches total only 2.342688
+  milliseconds/0.385406% of candidate wall; the existing masked gather owns
+  1.957472 milliseconds and HAG interpolation 0.111584 milliseconds. A
+  same-binary same-record-shape control takes 0.40 seconds, leaving a
+  0.207849511-second/34.1942% source/PointView/publication ceiling. The selected
+  path is reuse of the existing strict mapped source and generic one-binary64
+  publisher, not a standalone kernel change.
+- Next: B0113 may explicitly compose those existing boundaries only around
+  count-three HAG Delaunay on this strict fixture. Retain only for exact bytes
+  and another 5--10% current-binary process win; preserve one planner-owned
+  masked index, tie/incomplete repair, atomic publication, and existing
+  calibrated/automatic behavior.
+- Coverage: functionally supported yes; GPU-native unchanged for the exact
+  count-three shared-index envelope; performance-qualified no; automatically
+  selected no.
+- Evidence: command/input/binary/output/profile manifest, 5,696 bytes at
+  SHA-256
+  `dec9924f4cf51e082583aad671c2eb8f59527fd7b1c1e4434b8931dd1317fedd`;
+  paired report, 9,828 bytes at SHA-256
+  `1b36ae397f4af401e2efb561650be9547369e7dea2c962440f038147600266aa`;
+  NCU report, 1,431,585 bytes at SHA-256
+  `7bb787dc6d45e1a2cf1b3de5aab264b7b6a24d3b134f09275ab6ae282240a162`.

@@ -859,14 +859,22 @@ startup/placement surface at only 3.636%. The endpoint is sufficiently optimized
 for now. This directional pair adds no performance qualification, model, or
 automatic selection.
 
-The single next smallest high-value task is B0112: repeat and profile the
-existing exact `filters.hag_delaunay(count=3) ->
-writers.las(extra_dims=all)` pipeline on its deterministic strict
-one-extra-dimension fixture and the current clean binary. Its only prior
-complete-process evidence is B0034's dirty-snapshot 1.314x result. Reuse the
-generic direct publisher or mapped source only if a current measurement shows
-a 5--10% boundary opportunity; do not add a stage kernel or widen selection to
-answer that question.
+B0112 repeats and profiles the existing exact
+`filters.hag_delaunay(count=3) -> writers.las(extra_dims=all)` pipeline on the
+current clean binary. One warmup plus one pair measures 0.810889333 seconds
+pinned PDAL and 0.607849511 seconds exact hybrid, or 1.334030x; both and the
+profile reproduce the pinned output. Eighteen device launches total only
+2.342688 milliseconds/0.385406% of candidate wall. A same-binary
+HeightAboveGround output-shaped control takes 0.40 seconds, leaving a
+0.207849511-second/34.1942% non-kernel source/PointView/publication boundary
+hypothesis. This directional result adds no qualification or selection.
+
+The single next smallest high-value task is B0113: cheaply compose the existing
+strict mapped LAS source and generic one-binary64 publisher around only this
+already-native count-three HAG Delaunay envelope. Retain it only for exact
+current-binary output and another 5--10% complete-process win; preserve one
+planner-owned masked index, tie/incomplete repair, atomic publication, and all
+automatic/calibrated behavior.
 
 ## Execution status — 2026-08-09
 
