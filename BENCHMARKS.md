@@ -4418,3 +4418,50 @@ claim or alter automatic placement. The retained manifest is
 `build/benchmarks/b0068-direct-classification-prototype.json`, 3,162 bytes at
 SHA-256
 `e4dac93591c91c5505150973c9bdfcd698723acaa84c2375b76058885ab2dfa8`.
+
+## B0069 — Fresh approximate-coplanar endpoint profile
+
+- Recorded: 2026-08-10.
+- Source state: clean B0068 commit `88a473e9d`; this is a one-shot routing
+  measurement and fresh profile, not a new performance qualification or an
+  automatic-selection change.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3 Release `-O3 -DNDEBUG`, and the 1M format-7 LAS at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+- Shape: exact `approximatecoplanar(knn=8) -> Coplanar=>UserData`, using the
+  existing resident shared index and canonical direct LAS output. A fresh
+  pinned-PDAL process took 4.293 seconds and the candidate took 1.018 seconds
+  (directional 4.217092x). Both 36,000,375-byte outputs are byte-identical at
+  SHA-256
+  `311e3c9f5792daff260e101d05cc3efae3aedb3acfddaedd4b5bc0dcbaff3aa6`.
+- Complete-process attribution: the candidate stats record 0.879015894 seconds
+  before stats publication. Validation/placement/preflight is 0.174261954
+  seconds, reader row-table materialization is 0.124556112 seconds, and the
+  resident wrapper is 0.563528565 seconds. Of that wrapper interval,
+  0.513740014 seconds is outside the already attributed index configuration,
+  build, setup, and adjacent bridge.
+- Profile: Nsight Compute 2026.2.1.0 basic set records 20 launches and
+  21.592970 milliseconds total. The kNN gather is 18.790000 milliseconds, the
+  eigensystem kernel is 2.440000 milliseconds, and every other launch together
+  is 0.362970 milliseconds. Device work is only 2.121117% of the fresh
+  1.018-second process. The report is
+  `build/profiles/b0069-coplanar-direct-output-1m.ncu-rep`, 1,521,564 bytes at
+  SHA-256
+  `a6c57d9838c73cdff30d0cd2009dd954e5402fff98cd75f21a6d999945bb29e3`.
+
+The event trace identifies the dominant exact path rather than merely leaving
+it unattributed. At least one tied or incomplete kNN row causes
+`repairAmbiguousEigenSystems()` to download the 1 MB status mask and all 96 MB
+of eigensystems, build/use the pinned host KD3 index for the selected rows, and
+upload all 96 MB of eigensystems plus the 1 MB status mask. That 194 MB repair
+round trip is executed only after a nonempty ambiguity mask. A new coplanar
+kernel cannot remove material wall, and extending the direct-LAS source first
+would retain the host PointView/KD3 dependency.
+
+B0070 therefore gets one cheap reusable prototype: count the ambiguous rows
+and transfer/repair only their eigensystems for the shared eigen-family path.
+Keep it only if exact complete-process wall improves by roughly 5--10%; if it
+does not, close this endpoint and continue the measured catalog. The retained
+routing manifest is `build/benchmarks/b0069-coplanar-profile.json`, 3,814
+bytes at SHA-256
+`5c039498874a90956325290688304f056d1b3f585fe39c61769a7f120ef4b43c`.

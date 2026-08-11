@@ -605,11 +605,20 @@ This is retained opt-in infrastructure, not dirty-tree performance
 qualification or automatic selection. The outlier endpoint is sufficiently
 optimized for now.
 
-B0069 resumes the measured catalog with the smallest existing positive fusion
-surface: fresh-profile B0044's exact `approximatecoplanar(knn=8) ->
-Coplanar=>UserData` direct-output pipeline, then test direct LAS source reuse
-only if the profile exposes a roughly 5--10% reader/XYZ opportunity. This is an
-explicit hypothesis, not authorization for a new stage kernel.
+B0069 resumes the measured catalog with B0044's exact
+`approximatecoplanar(knn=8) -> Coplanar=>UserData` direct-output pipeline. The
+clean fresh 1M processes are byte-identical at 4.293 seconds pinned PDAL and
+1.018 seconds resident. Its 20 kernels total only 21.592970 milliseconds. The
+dominant exact path instead downloads a 1 MB ambiguity mask and all 96 MB of
+eigensystems, repairs selected rows through pinned KD3, and uploads all 97 MB
+again. Direct LAS source reuse is deferred because this path still needs the
+host PointView.
+
+B0070 is the single next task: instrument ambiguity cardinality and cheaply
+prototype sparse selective eigensystem repair in the shared normal/eigenvalue/
+covariance/coplanar path. Keep it only for a byte-exact complete-process gain
+of roughly 5--10%; otherwise revert it, close the endpoint, and continue the
+measured catalog.
 
 ## Rules that bite
 
@@ -788,7 +797,13 @@ profiles the already-native but performance-unmeasured statistical
 seconds pinned PDAL, 0.620354816 seconds forced CUDA, and only 21.557088
 milliseconds of device kernels. B0066 therefore prototypes planner residency
 and one-index composition around the existing exact outlier work; it does not
-authorize a new standalone kernel or a performance claim.
+authorize a new standalone kernel or a performance claim. B0067 rejects more
+query/kernel work, and B0068 retains the exact opt-in direct-LAS
+Classification boundary after a 42.289407% same-binary reduction. B0069 then
+profiles the existing positive approximate-coplanar composition: device work
+is only 21.592970 milliseconds, while exact ambiguity repair performs a 194 MB
+full eigensystem/status round trip. B0070 tests sparse selective repair before
+any new stage port or direct-source expansion.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

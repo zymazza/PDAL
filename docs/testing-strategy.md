@@ -1069,6 +1069,17 @@ pinned-PDAL repeated baseline, clean provenance, sanitizer lane, and placement
 calibration are still required before performance qualification or automatic
 selection.
 
+B0069 returns to a clean, already-positive catalog endpoint before authorizing
+new code. One pinned-PDAL process and one resident/direct-output process over
+the fixed 1M LAS must be byte-identical, and the fresh Nsight Compute report
+must bind every launch duration to that same output. The routing decision uses
+both device time and resident execution events: the full eigensystem/status
+download and upload positively prove that ambiguity repair ran. B0070 may
+replace that full round trip only with a sparse selected-row transfer that
+retains pinned KD3 neighbor order, covariance/eigensolver results, failure
+prefix behavior, diagnostics, and resident cache publication. Measure the
+complete process; retain the prototype only near or above the 5--10% gate.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

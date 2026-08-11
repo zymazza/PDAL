@@ -398,15 +398,23 @@ change automatic placement.
 
 The outlier endpoint is sufficiently optimized for now: B0067 rejects another
 kernel or query-fusion slice, while B0068 retains the one material existing
-boundary optimization. The single next smallest task is B0069. Start from
-B0044's clean positive one-shot `approximatecoplanar(knn=8) ->
-Coplanar=>UserData` endpoint (4.932272x pinned PDAL, 3.460689536-second
-candidate), capture one fresh complete-process profile, and name its current
-dominant cost. **Hypothesis:** the reusable direct-LAS record source can remove
-material reader/XYZ preparation without a new kernel or residency boundary.
-Prototype that source extension only if the profile supports a roughly 5--10%
-complete-wall opportunity; otherwise defer it and continue the measured
-catalog queue.
+boundary optimization. B0069 then resumes the measured catalog with B0044's
+exact `approximatecoplanar(knn=8) -> Coplanar=>UserData` endpoint. Its clean
+fresh 1M gate is byte-identical at 4.293 seconds pinned PDAL and 1.018 seconds
+resident/direct-output. The 20 device launches total only 21.592970
+milliseconds, while the exact ambiguity path moves a 1 MB status mask and all
+96 MB of eigensystems in both directions before selected-row KD3 repair. This
+rejects another coplanar kernel and defers direct-LAS source work while repair
+still needs the host PointView.
+
+The single next smallest task is B0070. Instrument the ambiguity cardinality
+and cheaply prototype sparse selective eigensystem repair in the shared
+eigen-family implementation used by normal, eigenvalues,
+covariancefeatures, and approximatecoplanar. Preserve pinned KD3 row order,
+status/error semantics, and byte-exact publication. Proceed only if the exact
+complete 1M pipeline improves by roughly 5--10%; otherwise revert the
+prototype, declare this endpoint sufficiently optimized for now, and continue
+the measured catalog queue.
 
 ## Execution status — 2026-08-09
 

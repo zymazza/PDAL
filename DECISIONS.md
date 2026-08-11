@@ -6130,3 +6130,31 @@ their historical text.
   exact positive `approximatecoplanar(knn=8) -> Coplanar=>UserData` endpoint
   before testing whether the same direct source removes another material
   reader/residency boundary.
+
+## D0132 — Route approximate-coplanar work to selective exact repair
+
+- Date: 2026-08-10
+- Status: accepted routing decision. Functional support, GPU-native coverage,
+  performance qualification, and automatic selection are unchanged.
+- Fresh evidence: B0069's clean one-shot 1M processes take 4.293 seconds for
+  pinned PDAL and 1.018 seconds for the existing exact resident/direct-output
+  path. Outputs are byte-identical. Nsight Compute records only 21.592970
+  milliseconds across 20 launches: 18.790000 milliseconds in kNN gather,
+  2.440000 milliseconds in eigensystems, and 0.362970 milliseconds elsewhere.
+- Limiter: the resident wrapper records 0.513740014 unattributed seconds and
+  the execution events prove the exact ambiguity path moved a 1 MB status mask
+  plus all 96 MB of eigensystems in both directions. The full 194 MB round trip
+  occurs only after the status mask contains at least one tied or incomplete
+  row, after which pinned KD3 repairs the selected rows.
+- Decision: do not build another approximate-coplanar kernel. Also defer a
+  direct-LAS source extension: the present exact repair still requires the host
+  PointView and KD3 index, so source work would attack the smaller boundary
+  before the dominant dependency. B0070 may cheaply prototype sparse selective
+  eigensystem repair in the shared eigen-family implementation used by normal,
+  eigenvalues, covariancefeatures, and approximatecoplanar. Retain it only if
+  exact complete-process wall improves by roughly 5--10%; otherwise close the
+  endpoint and resume the measured catalog.
+- Evidence: the report is 1,521,564 bytes at SHA-256
+  `a6c57d9838c73cdff30d0cd2009dd954e5402fff98cd75f21a6d999945bb29e3`;
+  the retained routing manifest is 3,814 bytes at SHA-256
+  `5c039498874a90956325290688304f056d1b3f585fe39c61769a7f120ef4b43c`.
