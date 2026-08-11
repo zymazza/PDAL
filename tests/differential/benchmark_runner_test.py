@@ -219,6 +219,12 @@ stats.write_text(json.dumps({
             {**valid, "seconds": float("nan")},
             {**valid, "trigger_count": 2},
             {**valid, "ambiguous_rows": 0, "repaired_rows": 1},
+            {
+                **valid,
+                "ambiguous_rows": 0,
+                "incomplete_rows": 0,
+                "repaired_rows": 0,
+            },
             {**valid, "host_to_device_bytes": 193},
             {
                 **valid,

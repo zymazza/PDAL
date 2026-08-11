@@ -810,7 +810,9 @@ def validate_resident_stats(stats_path: Path,
                 or repair["trigger_count"] != repair["kd3_uses"]
                 or repair_bytes != repair["host_to_device_bytes"]
                 or (triggered and
-                    (repaired_rows < max(ambiguous_rows, incomplete_rows)
+                    (repaired_rows <= 0
+                     or ambiguous_rows + incomplete_rows <= 0
+                     or repaired_rows < max(ambiguous_rows, incomplete_rows)
                      or repaired_rows > ambiguous_rows + incomplete_rows
                      or repair_bytes <= 0))
                 or (not triggered and
