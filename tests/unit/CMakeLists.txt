@@ -168,4 +168,15 @@ if(PDG_ENABLE_CUDA)
     set_tests_properties(pdg_resident_placement_v2_gpu PROPERTIES TIMEOUT 900)
     set_tests_properties(pdg_resident_placement_v3_gpu PROPERTIES TIMEOUT 3600)
     set_tests_properties(pdg_resident_placement_v6_gpu PROPERTIES TIMEOUT 3600)
+    add_test(NAME pdg_resident_outlier_direct_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_outlier_direct_gpu_test.py
+            $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>
+            ${PROJECT_SOURCE_DIR}/test/data/las/simple.las)
+    set_tests_properties(pdg_resident_outlier_direct_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;outlier"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 120)
 endif()

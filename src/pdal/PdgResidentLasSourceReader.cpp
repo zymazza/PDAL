@@ -14,7 +14,7 @@ namespace
 // has already mapped and validated the source and the neighborhood product
 // hydrates its planner-owned columns from that mapping. This reader creates
 // only stable point identity; the caller-supplied sparse table owns the exact
-// original UserData and on-demand XYZ compatibility view.
+// original byte fields and on-demand XYZ compatibility view.
 class PdgResidentLasSourceReader final : public Reader
 {
 public:
@@ -28,7 +28,7 @@ private:
     {
         layout->registerDims(
             {Dimension::Id::X, Dimension::Id::Y, Dimension::Id::Z,
-             Dimension::Id::UserData});
+             Dimension::Id::Classification, Dimension::Id::UserData});
     }
 
     point_count_t read(PointViewPtr view, point_count_t count) override

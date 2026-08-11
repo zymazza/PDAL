@@ -383,16 +383,30 @@ takes 0.295808 milliseconds. All device work is only 7.759694% of B0066's
 3.437863% process ceiling. No fused query or launch sweep meets the requested
 5--10% gate.
 
-The complete endpoint is not closed yet because the same profile leaves
-92.240306% of wall outside kernels. B0052 measured a 35.541759% complete-wall
-reduction from the existing reusable direct-LAS source/output architecture on
-a comparable resident neighborhood endpoint, while that output contract
-currently rejects canonical Classification writes. The single next smallest
-task is B0068: cheaply prototype exact direct-LAS Classification overlay and
-source-table storage for the committed B0066 composition. Time the complete
-1M pipeline before adding calibration or certification. Retain it only for a
-roughly 5--10% win; otherwise revert it, declare this endpoint sufficiently
-optimized for now, and move to the next measured catalog composition.
+B0068 clears the remaining reusable-boundary gate. Seven alternating exact 1M
+samples measure 0.373325396 seconds with direct LAS source plus canonical
+Classification overlay versus 0.646892319 seconds for the same B0066 resident
+composition through ordinary LAS boundaries, a 42.289407% wall reduction.
+The focused physical process gate proves one index build, record-summary use,
+no host XYZ mirror, canonical byte/flag preservation across adversarial legacy
+and format 6/7/8 inputs, the separate raw-record hydration transfer, and
+fail-closed disabled/outside-envelope behavior. It also requires the forced
+executor to report uncalibrated/mismatched boundary accounting rather than
+impersonating the generic PointView model. The lane stays explicitly opt-in:
+its dirty same-binary evidence is not performance qualification and does not
+change automatic placement.
+
+The outlier endpoint is sufficiently optimized for now: B0067 rejects another
+kernel or query-fusion slice, while B0068 retains the one material existing
+boundary optimization. The single next smallest task is B0069. Start from
+B0044's clean positive one-shot `approximatecoplanar(knn=8) ->
+Coplanar=>UserData` endpoint (4.932272x pinned PDAL, 3.460689536-second
+candidate), capture one fresh complete-process profile, and name its current
+dominant cost. **Hypothesis:** the reusable direct-LAS record source can remove
+material reader/XYZ preparation without a new kernel or residency boundary.
+Prototype that source extension only if the profile supports a roughly 5--10%
+complete-wall opportunity; otherwise defer it and continue the measured
+catalog queue.
 
 ## Execution status — 2026-08-09
 

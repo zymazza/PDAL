@@ -6097,3 +6097,36 @@ their historical text.
   SHA-256
   `e890f904aca73cdfd3da14f8372a77f8328b9cbb0202c2fd42d4d05e780c2a09`.
   The disposable force hook is not part of the source tree.
+
+## D0131 — Retain the exact opt-in direct-LAS Classification boundary
+
+- Date: 2026-08-10
+- Status: accepted as reusable opt-in residency infrastructure. Functional
+  support and bounded GPU-native composition remain exact; performance
+  qualification and automatic selection are unchanged.
+- Evidence: B0068 alternates seven complete 1M processes after two warmups.
+  The ordinary-LAS resident control median is 0.646892319 seconds and the
+  direct-source/Classification-overlay median is 0.373325396 seconds, a
+  42.289407% wall reduction. Every output has the same 36,000,375-byte SHA-256
+  `33ea951e4907626f1943b5367b447df003197b9a03f10b6f3e1613e0a7d53bfb`.
+- Exact envelope: only the explicit four-stage statistical-outlier-to-kth-
+  NNDistance shape may bypass uncalibrated placement through
+  `PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT`. The source table preserves
+  upstream legacy Classification normalization, default translation overlays
+  only canonical format-7 byte 16, and packed flags at byte 15 remain intact.
+  Existing automatic direct-LAS envelopes do not widen.
+- Proof: a checked-in physical format-3 process test requires direct source,
+  output, record-summary use, no host XYZ mirror, and one index build. Its
+  adversarial legacy packed flags/class 12 plus format 6/7/8 cases are exact.
+  The forced lane remains explicitly uncalibrated: stats observe the separate
+  raw-record hydration and require both executor-calibration and generic-
+  boundary accounting matches to be false. Disabled-source and shape-mismatch
+  cases fail before artifacts. The retained dirty-prototype manifest is 3,162
+  bytes at
+  SHA-256
+  `e4dac93591c91c5505150973c9bdfcd698723acaa84c2375b76058885ab2dfa8`.
+- Consequence: retain this boundary, but do not calibrate or select it from
+  prototype evidence. B0069 returns to the measured catalog: profile B0044's
+  exact positive `approximatecoplanar(knn=8) -> Coplanar=>UserData` endpoint
+  before testing whether the same direct source removes another material
+  reader/residency boundary.

@@ -1055,6 +1055,20 @@ adds exact Classification storage/overlay, compares complete output bytes, and
 reverts unless the same 1M composition improves by roughly 5--10%. This is a
 prototype gate, not automatic-selection or performance-qualification evidence.
 
+B0068 retains that boundary only after a two-warmup/seven-sample alternating
+same-binary gate clears 5--10% while every artifact remains byte-identical.
+The checked-in physical process derives adversarial legacy packed flags/class
+12 plus modern format 6, 7, and 8 inputs without modifying the source corpus.
+It requires direct source/output, record-summary index configuration, no host
+XYZ mirror, one index build, and the actual raw-record hydration event. Because
+the direct executor is uncalibrated and its transfer is separate from generic
+PointView boundary markers, both executor-calibration and boundary-accounting
+match flags must remain false. Source-disabled and outside-envelope invocations
+must fail without an artifact. This remains an explicit opt-in prototype; a
+pinned-PDAL repeated baseline, clean provenance, sanitizer lane, and placement
+calibration are still required before performance qualification or automatic
+selection.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

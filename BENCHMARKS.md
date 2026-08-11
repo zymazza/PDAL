@@ -4376,3 +4376,45 @@ selection or accepted performance category changes here. The retained routing
 manifest is `build/benchmarks/b0067-resident-outlier-profile.json`, 2,628
 bytes at SHA-256
 `e890f904aca73cdfd3da14f8372a77f8328b9cbb0202c2fd42d4d05e780c2a09`.
+
+## B0068 — Exact direct-LAS Classification boundary prototype
+
+- Recorded: 2026-08-10.
+- Source state: dirty bounded prototype on clean B0067 commit `aeccbbbc8`;
+  this is viability evidence, not performance qualification or automatic
+  selection.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3 Release `-O3 -DNDEBUG`, and the same 1M format-7 LAS at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+- Shape: exact `outlier(statistical,mean_k=8,multiplier=2,class=7) ->
+  nndistance(kth,k=10)`. The control forces B0066's one-index resident region
+  through ordinary `readers.las`/`writers.las`; the candidate requires the
+  mapped direct source, record-summary index configuration, no host XYZ
+  mirror, canonical direct output, and the new Classification overlay.
+- Protocol: two warmups each followed by seven complete-process samples,
+  alternating which variant runs first. Every warmup and measured artifact is
+  36,000,375 bytes at SHA-256
+  `33ea951e4907626f1943b5367b447df003197b9a03f10b6f3e1613e0a7d53bfb`.
+
+| Variant | Seven measured seconds | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Resident ordinary LAS boundaries | 0.615532730, 0.655091454, 0.641695398, 0.646892319, 0.676102351, 0.664597896, 0.640082953 | 0.646892319 | 0.622897797 / 0.672651015 |
+| Direct source + Classification output | 0.373325396, 0.378776456, 0.362810523, 0.363591876, 0.344821128, 0.378188391, 0.396338624 | 0.373325396 | 0.350217947 / 0.391069974 |
+
+The existing reusable boundary lowers complete-process wall by 42.289407%
+(1.732784x). A separate fail-closed stats capture observes one index build,
+direct source/output, record-summary use, no host XYZ mirror, and exact
+36 MB mapped-record hydration. It deliberately reports both executor-
+calibration match and boundary-accounting match false: the generic PointView
+estimate predicts 65 MB full-row boundaries, while this uncalibrated direct
+executor observes logical 24 MB / 9 MB boundary markers plus the separate raw
+record transfer. The focused process test is byte-identical to pinned PDAL for
+adversarial legacy packed flags/class 12 and formats 6, 7, and 8; it also covers
+source-disabled plus outside-envelope rejection.
+
+Retain the exact opt-in lane. This comparison is against the same-binary B0066
+control on a dirty prototype, so it does not publish a pinned-PDAL performance
+claim or alter automatic placement. The retained manifest is
+`build/benchmarks/b0068-direct-classification-prototype.json`, 3,162 bytes at
+SHA-256
+`e4dac93591c91c5505150973c9bdfcd698723acaa84c2375b76058885ab2dfa8`.

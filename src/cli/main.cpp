@@ -1243,7 +1243,7 @@ bool directResidentLasOutputPlan(const pdg::Plan& plan)
     if (std::filesystem::exists(outputPath, pathError) || pathError)
         return false;
 
-    bool writesUserData = false;
+    bool writesCanonicalOutput = false;
     std::optional<std::size_t> residentRegion;
     for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
     {
@@ -1263,12 +1263,14 @@ bool directResidentLasOutputPlan(const pdg::Plan& plan)
             if (!canonicalLasDimension(write))
                 continue;
             if (write !=
-                pdg::DimensionId(pdg::StandardDimension::UserData))
+                    pdg::DimensionId(pdg::StandardDimension::UserData) &&
+                write != pdg::DimensionId(
+                             pdg::StandardDimension::Classification))
                 return false;
-            writesUserData = true;
+            writesCanonicalOutput = true;
         }
     }
-    if (!writesUserData)
+    if (!writesCanonicalOutput)
         return false;
 
     const MappedInput mappedInput(inputPath);
@@ -1289,8 +1291,27 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
     const std::filesystem::path outputPath(writer.filename);
     const MappedInput mappedInput(inputPath);
     const pdg::las::FileView input(mappedInput.bytes());
+    const auto planWrites = [&](pdg::StandardDimension dimension)
+    {
+        const pdg::DimensionId id(dimension);
+        return std::any_of(
+            stages.begin() + 1, stages.end() - 1,
+            [&](const pdg::PlannedStage& stage)
+            {
+                return std::find(stage.descriptor.writes.begin(),
+                                 stage.descriptor.writes.end(), id) !=
+                    stage.descriptor.writes.end();
+            });
+    };
+    const bool writesUserData =
+        planWrites(pdg::StandardDimension::UserData);
+    const bool writesClassification =
+        planWrites(pdg::StandardDimension::Classification);
     if (input.header().pointCount != view.size() ||
-        !view.layout()->hasDim(pdal::Dimension::Id::UserData))
+        (writesUserData &&
+         !view.layout()->hasDim(pdal::Dimension::Id::UserData)) ||
+        (writesClassification &&
+         !view.layout()->hasDim(pdal::Dimension::Id::Classification)))
         throw pdg::las::Error(
             "resident LAS output view does not match the direct input");
 
@@ -1319,12 +1340,27 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
                             temporaryOwned);
         pdg::las::translateDefaultInto(input, translationMetadata(),
                                        output.bytes(), nativeWorkerLimit());
-        std::vector<std::uint8_t> userData(static_cast<std::size_t>(view.size()));
-        for (pdal::PointId point = 0; point < view.size(); ++point)
-            userData[static_cast<std::size_t>(point)] =
-                view.getFieldAs<std::uint8_t>(pdal::Dimension::Id::UserData,
-                                              point);
-        pdg::las::overlayDefaultUserData(output.bytes(), userData);
+        if (writesUserData)
+        {
+            std::vector<std::uint8_t> userData(
+                static_cast<std::size_t>(view.size()));
+            for (pdal::PointId point = 0; point < view.size(); ++point)
+                userData[static_cast<std::size_t>(point)] =
+                    view.getFieldAs<std::uint8_t>(
+                        pdal::Dimension::Id::UserData, point);
+            pdg::las::overlayDefaultUserData(output.bytes(), userData);
+        }
+        if (writesClassification)
+        {
+            std::vector<std::uint8_t> classification(
+                static_cast<std::size_t>(view.size()));
+            for (pdal::PointId point = 0; point < view.size(); ++point)
+                classification[static_cast<std::size_t>(point)] =
+                    view.getFieldAs<std::uint8_t>(
+                        pdal::Dimension::Id::Classification, point);
+            pdg::las::overlayDefaultClassification(output.bytes(),
+                                                    classification);
+        }
         output.close();
         if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
             throw std::system_error(errno, std::generic_category(),

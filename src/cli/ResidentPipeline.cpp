@@ -77,10 +77,13 @@ struct ResidentCommandPhaseSeconds
 class DirectResidentPointTable final : public pdal::BasePointTable
 {
 public:
-    explicit DirectResidentPointTable(const pdg::las::FileView& input)
+    explicit DirectResidentPointTable(const pdg::las::FileView& input,
+                                      bool includeClassification = false)
         : pdal::BasePointTable(m_layout), m_input(input),
           m_encoding(input.header().coordinateEncoding()),
-          m_userData(static_cast<std::size_t>(input.header().pointCount))
+          m_userData(static_cast<std::size_t>(input.header().pointCount)),
+          m_classification(
+              includeClassification ? m_userData.size() : 0U)
     {
         const pdg::las::Header& header = input.header();
         const std::span<const std::byte> bytes = input.bytes();
@@ -95,11 +98,27 @@ public:
             recordsBytes > bytes.size() - header.pointDataOffset ||
             header.pointRecordLength <= 17U)
             throw pdg::las::Error(
-                "direct resident LAS UserData lies outside the input");
+                "direct resident LAS byte fields lie outside the input");
         const std::byte* records = bytes.data() + header.pointDataOffset;
         for (std::size_t point = 0; point < count; ++point)
+        {
+            const std::byte* record =
+                records + point * header.pointRecordLength;
+            if (!m_classification.empty())
+            {
+                std::uint8_t classification = static_cast<std::uint8_t>(
+                    record[header.pointFormat <= 5U ? 15U : 16U]);
+                if (header.pointFormat <= 5U)
+                {
+                    classification &= 0x1fU;
+                    if (classification == 12U)
+                        classification = 0U;
+                }
+                m_classification[point] = classification;
+            }
             m_userData[point] = static_cast<std::uint8_t>(
-                records[point * header.pointRecordLength + 17U]);
+                record[17U]);
+        }
     }
 
     bool supportsView() const override
@@ -127,6 +146,15 @@ private:
         if (point >= m_userData.size())
             throw pdal::pdal_error(
                 "direct resident LAS field write exceeds its point count");
+        if (id == pdal::Dimension::Id::Classification)
+        {
+            if (m_classification.empty())
+                throw pdal::pdal_error(
+                    "direct resident LAS Classification was not requested");
+            std::memcpy(m_classification.data() + point, value,
+                        sizeof(std::uint8_t));
+            return;
+        }
         if (id == pdal::Dimension::Id::UserData)
         {
             std::memcpy(m_userData.data() + point, value,
@@ -150,6 +178,15 @@ private:
         if (point >= m_userData.size())
             throw pdal::pdal_error(
                 "direct resident LAS field read exceeds its point count");
+        if (id == pdal::Dimension::Id::Classification)
+        {
+            if (m_classification.empty())
+                throw pdal::pdal_error(
+                    "direct resident LAS Classification was not requested");
+            std::memcpy(value, m_classification.data() + point,
+                        sizeof(std::uint8_t));
+            return;
+        }
         if (id == pdal::Dimension::Id::UserData)
         {
             std::memcpy(value, m_userData.data() + point,
@@ -188,6 +225,7 @@ private:
     const pdg::las::FileView& m_input;
     pdg::CoordinateEncoding m_encoding;
     std::vector<std::uint8_t> m_userData;
+    std::vector<std::uint8_t> m_classification;
     std::vector<double> m_nnDistance;
     pdal::PointId m_pointCount = 0;
 };
@@ -315,6 +353,56 @@ bool automaticResidentNnDistanceEnvelope(
         const Json document = Json::parse(pipelineJson);
         const Json& producer = document.at("pipeline").at(1U);
         return producer.value("type", "") == "filters.nndistance";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool experimentalResidentOutlierNnDistanceEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 4U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& outlier = position->at(1U);
+        const Json& nnDistance = position->at(2U);
+        const Json& writer = position->at(3U);
+        return reader.is_object() && reader.size() == 2U &&
+            reader.value("type", "") == "readers.las" &&
+            reader.contains("filename") &&
+            reader.at("filename").is_string() && outlier.is_object() &&
+            outlier.size() == 5U &&
+            outlier.value("type", "") == "filters.outlier" &&
+            outlier.value("method", "") == "statistical" &&
+            outlier.contains("mean_k") &&
+            outlier.at("mean_k").is_number_integer() &&
+            outlier.at("mean_k").get<std::int64_t>() == 8 &&
+            outlier.contains("multiplier") &&
+            outlier.at("multiplier").is_number() &&
+            outlier.at("multiplier").get<double>() == 2.0 &&
+            outlier.contains("class") &&
+            outlier.at("class").is_number_integer() &&
+            outlier.at("class").get<std::int64_t>() == 7 &&
+            nnDistance.is_object() && nnDistance.size() == 3U &&
+            nnDistance.value("type", "") == "filters.nndistance" &&
+            nnDistance.value("mode", "") == "kth" &&
+            nnDistance.contains("k") &&
+            nnDistance.at("k").is_number_integer() &&
+            nnDistance.at("k").get<std::int64_t>() == 10 &&
+            writer.is_object() && writer.size() == 2U &&
+            writer.value("type", "") == "writers.las" &&
+            writer.contains("filename") &&
+            writer.at("filename").is_string();
     }
     catch (const std::exception&)
     {
@@ -1467,6 +1555,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     if (automaticAdmission &&
         !automaticResidentLasOutputEnvelope(*pipelineText))
         return std::nullopt;
+    const bool experimentalDirectClassificationOutput =
+        std::getenv("PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT") !=
+            nullptr &&
+        experimentalResidentOutlierNnDistanceEnvelope(*pipelineText);
 
     bool committed = false;
     try
@@ -1609,6 +1701,94 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                                    : PipelineClass::FusedPointProgram);
             runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
         }
+        // B0068's exact-shape opt-in deliberately bypasses the uncalibrated
+        // placement result so its reusable source/output boundary can be
+        // measured and exercised. Automatic admission never reaches this
+        // branch, and the public planner remains authoritative otherwise.
+        if (experimentalDirectClassificationOutput && runtimeFacts &&
+            plan.summary().residentRegions == 1U)
+        {
+            runtimeFacts->boundaryExecutionFacts =
+                residentPointViewBoundaryFacts(plan, pointRecordBytes);
+            if (!runtimeFacts->executorLaneCount)
+                runtimeFacts->executorLaneCount = fixedLaneCount(
+                    PipelineClass::FusedPointProgram);
+            PlacementRegionEstimate forcedRegion;
+            forcedRegion.residentRegion = 0U;
+            for (const PlannedStage& stage : plan.stages())
+                if (stage.native &&
+                    stage.preferredResidency == MemoryKind::Device &&
+                    stage.residentRegion == 0U)
+                    forcedRegion.stageIds.push_back(stage.id);
+            if (!forcedRegion.stageIds.empty())
+            {
+                forcedRegion.selected = true;
+                PlanPlacementEstimate forced;
+                forced.choice = PlacementChoice::Device;
+                forced.reason = PlacementReason::UncalibratedStage;
+                forced.regions.push_back(std::move(forcedRegion));
+                forced.selectedRegionCount = 1U;
+                const auto bytesFor = [](std::size_t bytesPerPoint,
+                                         std::size_t points)
+                {
+                    if (bytesPerPoint &&
+                        points >
+                            (std::numeric_limits<std::size_t>::max)() /
+                                bytesPerPoint)
+                        throw std::overflow_error(
+                            "experimental resident boundary bytes overflow");
+                    return bytesPerPoint * points;
+                };
+                const auto addBytes = [](std::size_t& total,
+                                         std::size_t bytes)
+                {
+                    if (bytes >
+                        (std::numeric_limits<std::size_t>::max)() - total)
+                        throw std::overflow_error(
+                            "experimental resident boundary sum overflows");
+                    total += bytes;
+                };
+                const std::size_t points = runtimeFacts->inputPointCount;
+                for (std::size_t boundaryId = 0;
+                     boundaryId <
+                     plan.summary().residencyBoundaries.size(); ++boundaryId)
+                {
+                    const ResidencyBoundary& boundary =
+                        plan.summary().residencyBoundaries[boundaryId];
+                    const PlacementBoundaryExecutionFact& fact =
+                        runtimeFacts->boundaryExecutionFacts.at(boundaryId);
+                    forced.boundaries.push_back(
+                        {.boundaryId = boundaryId,
+                         .pointCount = points,
+                         .logicalColumnBytes =
+                             bytesFor(boundary.bytesPerPoint, points),
+                         .fullRecordBytes = bytesFor(
+                             fact.deviceStagingBytesPerPoint, points),
+                         .predictedTransferBytes = bytesFor(
+                             fact.transferBytesPerPoint, points),
+                         .predictedPackingBytes = bytesFor(
+                             fact.packingBytesPerPoint, points)});
+                    const std::size_t transferBytes = bytesFor(
+                        fact.transferBytesPerPoint, points);
+                    if (boundary.kind == ResidencyBoundaryKind::Upload)
+                        addBytes(forced.hostToDeviceBytes, transferBytes);
+                    else
+                        addBytes(forced.deviceToHostBytes, transferBytes);
+                    addBytes(forced.packingBytes,
+                             bytesFor(fact.packingBytesPerPoint, points));
+                    ++forced.synchronizationCount;
+                }
+                runtime.estimate = std::move(forced);
+                runtime.request.deviceMemoryBudgetBytes =
+                    runtimeFacts->deviceMemoryBudgetBytes;
+                runtime.request.boundaryExecutionFacts =
+                    runtimeFacts->boundaryExecutionFacts;
+                runtime.request.executorLaneCount =
+                    runtimeFacts->executorLaneCount;
+                runtime.unavailableReason =
+                    RuntimePlacementUnavailableReason::None;
+            }
+        }
         const std::optional<ResidentCommandClock::time_point>
             runtimePlacementEnded =
                 validationStarted
@@ -1703,7 +1883,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                      "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE") !=
                      nullptr);
             if (tryDirectResidentLasSource && directResidentLasOutput && las &&
-                automaticResidentNnDistanceEnvelope(*pipelineText))
+                (automaticResidentNnDistanceEnvelope(*pipelineText) ||
+                 experimentalDirectClassificationOutput))
             {
                 try
                 {
@@ -1863,7 +2044,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                             "direct resident LAS source lost its mapping");
                     executionTable =
                         std::make_unique<DirectResidentPointTable>(
-                            *directSourceFile);
+                            *directSourceFile,
+                            experimentalDirectClassificationOutput);
                 }
                 else
                     executionTable = std::make_unique<pdal::PointTable>();

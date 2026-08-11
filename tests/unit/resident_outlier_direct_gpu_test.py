@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Exact process gate for the opt-in direct-LAS outlier composition."""
+
+import json
+import os
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+SKIP = 77
+
+
+def run(command, environment=None):
+    return subprocess.run(
+        command,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=environment,
+        check=False,
+    )
+
+
+def write_pipeline(path, source, destination, mean_k=8):
+    path.write_text(json.dumps({"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        {"type": "filters.outlier", "method": "statistical",
+         "mean_k": mean_k, "multiplier": 2.0, "class": 7},
+        {"type": "filters.nndistance", "mode": "kth", "k": 10},
+        {"type": "writers.las", "filename": str(destination)},
+    ]}), encoding="utf-8")
+    return path
+
+
+def exact_environment():
+    environment = os.environ.copy()
+    environment["PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT"] = "1"
+    environment["PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT"] = "1"
+    environment["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+    environment["PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
+    environment["PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
+    return environment
+
+
+def las_layout(data, source):
+    assert data[:4] == b"LASF" and len(data) >= 227, source
+    point_offset = struct.unpack_from("<I", data, 96)[0]
+    point_format = data[104] & 0x0f
+    assert not (data[104] & 0x80), "compressed input is outside this gate"
+    point_stride = struct.unpack_from("<H", data, 105)[0]
+    point_count = (struct.unpack_from("<Q", data, 247)[0]
+                   if data[25] >= 4
+                   else struct.unpack_from("<I", data, 107)[0])
+    assert point_offset + point_count * point_stride <= len(data), source
+    return point_offset, point_format, point_stride, point_count
+
+
+def las_classifications(path):
+    data = path.read_bytes()
+    point_offset, point_format, point_stride, point_count = las_layout(
+        data, path)
+    values = []
+    for point in range(point_count):
+        record = point_offset + point * point_stride
+        if point_format <= 5:
+            value = data[record + 15] & 0x1f
+            values.append(0 if value == 12 else value)
+        else:
+            values.append(data[record + 16])
+    return values
+
+
+def classification_sources(root, oracle, source):
+    legacy = root / "legacy-flags-class12.las"
+    legacy_data = bytearray(source.read_bytes())
+    offset, point_format, stride, count = las_layout(legacy_data, source)
+    assert point_format == 3, point_format
+    for point in range(count):
+        flags = ((point % 8) << 5) & 0xe0
+        legacy_data[offset + point * stride + 15] = flags | 12
+    legacy.write_bytes(legacy_data)
+
+    sources = [("legacy-format3", legacy)]
+    for point_format in (6, 7, 8):
+        converted = root / f"modern-format{point_format}.las"
+        conversion = root / f"modern-format{point_format}.json"
+        conversion.write_text(json.dumps({"pipeline": [
+            {"type": "readers.las", "filename": str(source)},
+            {"type": "writers.las", "filename": str(converted),
+             "minor_version": 4, "dataformat_id": point_format},
+        ]}), encoding="utf-8")
+        result = run([str(oracle), "pipeline", str(conversion)])
+        assert result.returncode == 0, result.stderr
+        modern_data = bytearray(converted.read_bytes())
+        offset, actual_format, stride, count = las_layout(
+            modern_data, converted)
+        assert actual_format == point_format, (actual_format, point_format)
+        for point in range(count):
+            record = offset + point * stride
+            modern_data[record + 15] = (point * 29 + 0xa5) & 0xff
+            modern_data[record + 16] = (point * 37 + 12) & 0xff
+        converted.write_bytes(modern_data)
+        sources.append((f"modern-format{point_format}", converted))
+    return sources
+
+
+def run_exact_case(root, name, pdg, oracle, source):
+    candidate_output = root / f"{name}-candidate.las"
+    oracle_output = root / f"{name}-oracle.las"
+    candidate_stats = root / f"{name}-candidate-stats.json"
+    candidate_pipeline = write_pipeline(
+        root / f"{name}-candidate.json", source, candidate_output)
+    oracle_pipeline = write_pipeline(
+        root / f"{name}-oracle.json", source, oracle_output)
+    candidate = run([
+        str(pdg), "resident", str(candidate_pipeline), "--stats",
+        str(candidate_stats),
+    ], exact_environment())
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == reference.returncode == 0, (
+        name, candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout, (
+        name, candidate.stdout, reference.stdout)
+    assert candidate.stderr == reference.stderr, (
+        name, candidate.stderr, reference.stderr)
+    assert candidate_output.read_bytes() == oracle_output.read_bytes(), name
+    assert las_classifications(candidate_output) != las_classifications(
+        source), f"{name} must positively exercise Classification output"
+
+    report = json.loads(candidate_stats.read_text(encoding="utf-8"))
+    execution = report["execution"]
+    assert execution["executor"] == (
+        "planner_resident_shared_index_direct_las"), execution
+    assert execution["direct_las_output"] is True, execution
+    assert execution["direct_las_resident_source"] is True, execution
+    assert execution["direct_las_record_summary"] is True, execution
+    assert execution["direct_las_host_xyz_mirror"] is False, execution
+    assert execution["boundary_accounting_matches_prediction"] is False, (
+        execution)
+    assert execution["selected_device_calibration_matches_executor"] is False, (
+        execution)
+    assert report["placement"]["reason"] == "uncalibrated_stage", report
+    assert execution["selected_regions"] == [0], execution
+    assert execution["index_builds"] == {
+        "matches_prediction": True,
+        "observed": 1,
+        "predicted": 1,
+    }, execution["index_builds"]
+    source_data = source.read_bytes()
+    _, _, point_stride, point_count = las_layout(source_data, source)
+    raw_record_bytes = point_stride * point_count
+    assert any(
+        event["kind"] == "host_to_device" and
+        event["bytes"] == raw_record_bytes
+        for event in execution["events"]), (
+            raw_record_bytes, execution["events"])
+    return report
+
+
+def main():
+    if len(sys.argv) != 4:
+        raise SystemExit(
+            "usage: resident_outlier_direct_gpu_test.py PDG PDAL INPUT")
+    pdg = pathlib.Path(sys.argv[1]).resolve()
+    oracle = pathlib.Path(sys.argv[2]).resolve()
+    source = pathlib.Path(sys.argv[3]).resolve()
+
+    with tempfile.TemporaryDirectory(
+            prefix="pdg-resident-outlier-direct-") as temporary:
+        root = pathlib.Path(temporary)
+        probe_output = root / "probe.las"
+        probe_stats = root / "probe-stats.json"
+        probe_pipeline = write_pipeline(
+            root / "probe.json", source, probe_output)
+        probe = run([
+            str(pdg), "resident", str(probe_pipeline), "--stats",
+            str(probe_stats),
+        ])
+        assert probe.returncode == 0, probe.stderr
+        placement = json.loads(
+            probe_stats.read_text(encoding="utf-8"))["placement"]
+        if (not placement["available"] and
+                placement["unavailable_reason"] == "profile_not_exact"):
+            print("exact resident placement profile is unavailable",
+                  file=sys.stderr)
+            return SKIP
+
+        exact_sources = classification_sources(root, oracle, source)
+        for name, exact_source in exact_sources:
+            run_exact_case(root, name, pdg, oracle, exact_source)
+
+        disabled_output = root / "disabled.las"
+        disabled_pipeline = write_pipeline(
+            root / "disabled.json", exact_sources[0][1], disabled_output)
+        disabled_environment = exact_environment()
+        disabled_environment["PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+        disabled = run([
+            str(pdg), "resident", str(disabled_pipeline),
+        ], disabled_environment)
+        assert disabled.returncode != 0, disabled
+        assert "required direct LAS resident source path was not used" in (
+            disabled.stderr), disabled.stderr
+        assert not disabled_output.exists()
+
+        outside_output = root / "outside.las"
+        outside_pipeline = write_pipeline(
+            root / "outside.json", exact_sources[0][1], outside_output,
+            mean_k=9)
+        outside = run([
+            str(pdg), "resident", str(outside_pipeline),
+        ], exact_environment())
+        assert outside.returncode != 0, outside
+        assert not outside_output.exists()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -445,6 +445,7 @@ TEST(LasDefaultTranslation, EmptyCloudHasCanonicalZeroBounds)
     EXPECT_EQ(translated.header().pointsByReturn,
               (std::array<std::uint64_t, 15>{}));
     EXPECT_NO_THROW(pdg::las::overlayDefaultUserData(output, {}));
+    EXPECT_NO_THROW(pdg::las::overlayDefaultClassification(output, {}));
 }
 
 TEST(LasDefaultTranslation, CallerOwnedOutputMatchesVectorApiExactly)
@@ -486,6 +487,38 @@ TEST(LasDefaultTranslation, OverlaysCanonicalUserDataWithoutChangingOtherBytes)
                  pdg::las::Error);
     output[104] = std::byte{6};
     EXPECT_THROW(pdg::las::overlayDefaultUserData(output, values),
+                 pdg::las::Error);
+}
+
+TEST(LasDefaultTranslation,
+     OverlaysCanonicalClassificationWithoutChangingOtherBytes)
+{
+    constexpr std::size_t PointCount = 3U;
+    const auto bytes = syntheticLasPoints(3, PointCount);
+    const pdg::las::FileView input(bytes);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1, 2024, pdg::las::oracleSoftwareId()};
+    auto output = pdg::las::translateDefault(input, metadata, 1);
+    auto expected = output;
+    const std::array<std::uint8_t, PointCount> values{0U, 127U, 255U};
+    std::array<std::byte, PointCount> flags{};
+    for (std::size_t point = 0; point < PointCount; ++point)
+    {
+        const std::size_t record = 375U + point * 36U;
+        flags[point] = output[record + 15U];
+        writeValue(expected, record + 16U, values[point]);
+    }
+
+    pdg::las::overlayDefaultClassification(output, values);
+    EXPECT_EQ(output, expected);
+    for (std::size_t point = 0; point < PointCount; ++point)
+        EXPECT_EQ(output[375U + point * 36U + 15U], flags[point]);
+
+    EXPECT_THROW(pdg::las::overlayDefaultClassification(
+                     output, std::span<const std::uint8_t>(values).first(2U)),
+                 pdg::las::Error);
+    output[104] = std::byte{6};
+    EXPECT_THROW(pdg::las::overlayDefaultClassification(output, values),
                  pdg::las::Error);
 }
 

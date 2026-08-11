@@ -594,6 +594,23 @@ one cheap exact Classification-overlay/source-table prototype for this
 existing boundary. Revert and close the endpoint if its complete 1M gain is
 below roughly 5--10%; do not add a kernel or automatic model first.
 
+B0068 clears that gate. Seven alternating exact 1M samples measure
+0.373325396 seconds for direct source plus Classification overlay versus
+0.646892319 seconds for the same resident region with ordinary LAS boundaries,
+a 42.289407% reduction. The new format-3 physical gate proves exact canonical
+Classification/flag handling and now also covers formats 6, 7, and 8. It
+requires direct source/output, one index build, the raw-record hydration event,
+an honest uncalibrated/boundary-mismatch report, and fail-closed rejection.
+This is retained opt-in infrastructure, not dirty-tree performance
+qualification or automatic selection. The outlier endpoint is sufficiently
+optimized for now.
+
+B0069 resumes the measured catalog with the smallest existing positive fusion
+surface: fresh-profile B0044's exact `approximatecoplanar(knn=8) ->
+Coplanar=>UserData` direct-output pipeline, then test direct LAS source reuse
+only if the profile exposes a roughly 5--10% reader/XYZ opportunity. This is an
+explicit hypothesis, not authorization for a new stage kernel.
+
 ## Rules that bite
 
 - **Measure before porting or optimizing.** Start with stock pinned PDAL and a
