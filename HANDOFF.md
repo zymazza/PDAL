@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0103/D0164 locate-coverage checkpoint.
-  D0098 is still the last new stage port; B0050 through B0103 are
+- Branch: `p3-skewness-resident`, B0104/D0165 info-coverage checkpoint.
+  D0098 is still the last new stage port; B0050 through B0104 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -35,6 +35,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   Sanitizer tools pass; its timing rows are diagnostic-only negatives.
 - B0103's five focused locate device/process gates and all four Compute
   Sanitizer tools pass; its 1M/4M timing rows are diagnostic-only negatives.
+- B0104's information device property, forced metadata process differential,
+  and all four Compute Sanitizer tools pass; its 1M/4M rows are
+  diagnostic-only negatives.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1122,12 +1125,18 @@ roughly constant 250-millisecond deficit but only reaches estimated break-even,
 and no cheap 5--10% prototype exists. Report locate as GPU-native force-only,
 not performance-qualified or selected.
 
-The single next task is B0104: physically qualify and remeasure the existing
-`filters.info` reduction, whose historical complete-pipeline diagnostic was
-0.859x. Profile before changing code and prefer reuse of the direct LAS record
-summary over a new kernel/private summary. Retain a change only for an exact
-complete-process 5--10% win; otherwise record forced native coverage and
-continue without a model or selector.
+B0104 physically qualifies the exact option-free info reduction, but current
+1M/4M complete-process rows reach only 0.525893x/0.744854x pinned PDAL. The 1M
+profile has only 0.26863 milliseconds of kernels inside 0.564460173 seconds
+candidate wall. Exact host info is just 3.259660 milliseconds/1.03986% above
+the same-binary bare translation control, so record-summary reuse cannot clear
+the 5--10% gate. Retain info as GPU-native force-only and host-selected.
+
+The single next task is B0105: physically recheck and clean-measure
+`filters.hag_nn(count=4)`, the strongest historical unqualified shared-index
+lane at roughly 1.587x in dirty diagnostic evidence. Profile the exact current
+pipeline before changing code and preserve planner-owned masked-index reuse;
+do not add a model or selector from the historical row.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

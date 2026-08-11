@@ -6412,3 +6412,63 @@ Retained evidence:
   `d64a0a9739f023d0e83b9ab033d8d878d31cddb39ebf2a4a655d36007307b637`;
 - command/input/binary/output profile manifest: 5,003 bytes at SHA-256
   `86e7813c721d401a1dc29480aca77512511f15f0a7118d00ec57d9c7667f0427`.
+
+## B0104 — Info CUDA physical qualification and negative direction gate
+
+The unchanged binary at clean commit `c1a0633e7` physically executes the
+existing option-free exact `filters.info` CUDA implementation before any new
+optimization. The 131,103-point device property and a forced complete-process
+differential covering metadata, output bytes, streams, and status pass.
+Memcheck, initcheck, racecheck, and synccheck all report zero errors or
+hazards. Point/query forms remain exact host work outside this device envelope.
+
+The directional complete pipeline is the VLR-free LAS 1.4/format-7 graph
+`readers.las -> filters.info -> writers.las` on the reference Ryzen 9 7900/RTX
+4090, driver 610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG` with SM-89 real code,
+warm ext4 cache, and frozen epoch 1704067200. At 1M points, pinned PDAL takes
+0.296845919 seconds and forced exact CUDA takes 0.564460173 seconds, or
+0.525893x. At 4M, PDAL takes 1.109951163 seconds and CUDA takes 1.490158422
+seconds, or 0.744854x. Each row is one warmup plus one alternating pair, so its
+minimum/median/maximum/p5/p95 are the displayed sample. These are directional
+diagnostics, not performance qualifications. The exact outputs are
+36,000,375 bytes at SHA-256
+`69f25352c7cd26529e157a96afae4c752e18a9d75ca4a61703ad59e76fdf4511`
+and 144,000,375 bytes at SHA-256
+`ae65a1702d43cb7aed7df42d7b0b89d8e13f4a171c051bccbb984311fc0bdad8`.
+
+The output-bound 1M Nsight Compute `basic` capture reproduces the LAS hash and
+the oracle's 4,717-byte metadata artifact at SHA-256
+`27393cda6eb9f63cfe566a56d12291a09646fa5952ffbeb558bf0a049117b7f6`.
+Eight streamed chunks launch eight block reductions totaling 0.16227
+milliseconds and eight final reductions totaling 0.10636 milliseconds:
+0.26863 milliseconds overall, only 0.047591% of 0.564460173 seconds candidate
+wall. Kernel optimization cannot materially change the endpoint.
+
+The no-code record-summary prototype is an exact lower-bound control. Forced
+PDG-host info takes 0.313470297 seconds; the same-binary reader/writer-only
+graph takes 0.310210637 seconds. Eliminating all ordinary info summary work
+could therefore save at most 3.259660 milliseconds, or 1.03986% of the host
+info control, below the 5--10% implementation gate. The much larger forced
+CUDA loss is private gather/allocation/transfer/boundary overhead, not useful
+reduction work. No implementation, model, or selector change follows.
+
+Functional support remains complete. The option-free bounds/count envelope is
+now physically GPU-native when explicitly forced, but it is not
+performance-qualified and not automatically selected. B0105 next physically
+rechecks and clean-measures `filters.hag_nn(count=4)`, the strongest historical
+unqualified shared-index lane, before any code or admission work.
+
+Retained evidence:
+
+- forced metadata differential: 2,883 bytes at SHA-256
+  `e5796a4e0384f620cabd2ae37022cc7aaa7f2b3d76e00f7fa001b6d0c4f5c24f`;
+- 1M/4M directional reports: 9,823/9,837 bytes at SHA-256
+  `3af02a3e7c8868cfd290f21e3a7357a03ed89fadb348ce315eecaea24dfad4e3` /
+  `b54ad3aad1e786107a840cb62ca6c25aea6cc7800602b06d51c97cdb0751d883`;
+- host/bare controls: 9,819/9,813 bytes at SHA-256
+  `40a4073fe31267473a25cc12bb516037075e25bdc41d0497d9c51192d78435b7` /
+  `b3b9763616db84ac91afc81ee20ab2d575e35eb21ac91ee60ef1635d4da07f1e`;
+- NCU report: 805,456 bytes at SHA-256
+  `356a079b24c267d790e215fe5eee6dc28db417f639cb0b207df120fedf39ddde`;
+- command/input/binary/output/metadata manifest: 6,780 bytes at SHA-256
+  `f1c6fe7260b90e9fe8f78c4a5582baadf57c5ff1eae8a6a9349480106897e66a`.

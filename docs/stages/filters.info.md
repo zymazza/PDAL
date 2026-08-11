@@ -1,7 +1,8 @@
 # `filters.info`
 
 Status: exact native host implementation; option-free CUDA bounds/count path
-implemented but not yet qualified for automatic use.
+physically qualified for explicit forced use, but slower and not automatically
+selected.
 
 The host implementation preserves the pinned PDAL metadata schema, dimension
 order, selected-point packing, nearest-query ordering and ties, empty input,
@@ -18,9 +19,9 @@ host backend until device point gathering and nearest selection have their own
 complete differentials.
 
 Automatic replacement is disabled. Internal `PDG_EXPERIMENTAL_CUDA_HYBRID`
-and `PDG_REQUIRE_CUDA_HYBRID` gates exist for hardware validation. Promotion
-requires an RTX 4090 process differential, memcheck, initcheck, racecheck,
-synccheck, a large local-corpus run, and a same-machine break-even result.
+and `PDG_REQUIRE_CUDA_HYBRID` gates retain explicit hardware validation. The
+option-free envelope is GPU-native but not performance-qualified; `point` and
+`query` remain exact host work and are not described as device-native.
 
 Current evidence:
 
@@ -29,6 +30,16 @@ Current evidence:
   chunk merging;
 - a 21,970,934-point host differential with exact 790,955,889-byte LAS and
   25,937-byte metadata artifacts;
-- CUDA Debug and Release compilation of a 131,103-point host/device property;
-- device runtime and performance gates remain pending because this sandbox has
-  no CUDA device node.
+- physical execution of the 131,103-point host/device property and an exact
+  forced process differential including metadata;
+- zero memcheck, initcheck, racecheck, and synccheck findings;
+- B0104 current-binary 1M/4M forced-CUDA diagnostics at only 0.526x/0.745x
+  pinned PDAL; and
+- an output-bound 1M profile with 0.26863 milliseconds across 16 kernels,
+  only 0.047591% of candidate wall. Exact PDG-host info is within 3.259660
+  milliseconds/1.03986% of the same-binary bare translation control, so
+  record-summary reuse does not meet the 5--10% implementation gate.
+
+Functional support is complete through CUDA or exact host fallback.
+GPU-native coverage is limited to the option-free forced envelope.
+Performance-qualified: no. Automatically selected: no.

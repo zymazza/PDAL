@@ -767,13 +767,24 @@ pushdown/direct executor is not a cheap prototype. Locate is therefore
 GPU-native force-only coverage, not performance-qualified or selected; the
 resident-terminal hypothesis is deferred until a stronger measured consumer.
 
-The single next smallest high-value task is B0104. Physically qualify and
-remeasure the existing `filters.info` reduction, beginning from its historical
-0.859x complete-pipeline diagnostic. The hypothesis is that direct LAS record
-summary reuse can avoid duplicate bounds/count work and may cross break-even
-without another stage kernel. Profile the complete current binary first; if
-the reusable summary path cannot clear roughly 5--10%, accept exact force-only
-coverage and continue. Do not add a selector or private summary structure.
+B0104 physically qualifies the exact option-free `filters.info` bounds/count
+CUDA envelope: its 131,103-point device property, a forced process differential
+including metadata, and all four Compute Sanitizer tools pass. Current-binary
+directional rows are only 0.525893x pinned PDAL at 1M and 0.744854x at 4M.
+The 1M profile records just 0.26863 milliseconds across 16 bounds kernels,
+0.047591% of candidate wall. A no-code control measures exact PDG-host info at
+0.313470297 seconds and the same-binary bare translation lower bound at
+0.310210637 seconds, leaving at most 3.259660 milliseconds/1.03986% for record
+summary reuse. No 5--10% opportunity exists, so info is GPU-native force-only,
+not performance-qualified or selected, and ordinary host selection remains.
+
+The single next smallest high-value task is B0105. Physically recheck and
+clean-measure the strongest historical unqualified shared-index lane,
+`filters.hag_nn(count=4)`, whose dirty diagnostic reached approximately 1.587x
+pinned PDAL. Begin with its existing exact device/process/sanitizer envelope,
+then take one bounded complete-process pair and profile before changing code.
+Prefer reuse of the planner-owned masked 2D index and resident columns; do not
+add a model or selector unless a current exact repeated gate earns it.
 
 ## Execution status — 2026-08-09
 
@@ -953,9 +964,11 @@ coverage and continue. Do not add a selector or private summary structure.
   crop, with zero errors or hazards. The current grid/BVH `CudaSpatialIndex`
   suite, device-column projectors, and complete resident consumer separately
   report zero errors under memcheck, initcheck, and synccheck and zero hazards
-  under racecheck. Ordinal, locate, stats, and info promotion remain pending
-  their complete hardware, sanitizer, and break-even gates; compilation is not
-  counted as runtime validation. Transformation, IQR, MAD, and color
+  under racecheck. Ordinal, locate, and info now pass their focused physical
+  and all-four-sanitizer gates, but negative complete-process measurements keep
+  them host-selected and force-only; only stats in that group still awaits its
+  physical, sanitizer, and break-even decision. Compilation is not counted as
+  runtime validation. Transformation, IQR, MAD, and color
   interpolation pass physical/sanitizer gates but retain host standalone
   selection after the negative clean matrix in D0042. Sort, Morton, groupby,
   returns, divider, and splitter now

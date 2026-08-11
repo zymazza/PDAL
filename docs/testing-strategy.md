@@ -1572,6 +1572,23 @@ direct LAS record summary over a new kernel or private summary. If that path
 does not clear the complete-process gate, keep exact CUDA force-only and move
 on without a model or selector.
 
+B0104's accepted record requires the 131,103-point device property, one
+forced-CUDA process differential that compares metadata as well as artifacts,
+and all four sanitizer tools. The 1M/4M directional rows remain diagnostic
+unless a repeated current-binary gate wins. The output-bound profile must
+reproduce both LAS and metadata hashes. Compare exact PDG-host info with the
+same-binary reader/writer-only graph before adding record-summary plumbing;
+that measured delta is the maximum reusable-summary value in the ordinary
+pipeline. A result below 5--10% closes the hypothesis without code or selector
+changes.
+
+B0105 next physically rechecks `filters.hag_nn(count=4)` as the strongest
+historical unqualified shared-index lane. Preserve the masked 2D index,
+ground/non-ground split, count-four ordering, exact distance-tie and incomplete
+repair, original point order, and `HeightAboveGround` bytes. Measure and
+profile the complete current pipeline before implementation; dirty historical
+speedup is only a hypothesis, never qualification or automatic admission.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

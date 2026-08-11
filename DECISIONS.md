@@ -7289,3 +7289,47 @@ their historical text.
   `d64a0a9739f023d0e83b9ab033d8d878d31cddb39ebf2a4a655d36007307b637`;
   command/input/binary/output manifest, 5,003 bytes at SHA-256
   `86e7813c721d401a1dc29480aca77512511f15f0a7118d00ec57d9c7667f0427`.
+
+## D0165 — Physically accept info CUDA coverage but keep host selection
+
+- Date: 2026-08-11
+- Status: accepted exact forced GPU-native option-free info coverage;
+  performance qualification and automatic selection rejected.
+- Validation: the existing `filters.info` device implementation passes its
+  131,103-point physical property, one forced complete-process differential
+  including metadata, and memcheck, initcheck, racecheck, and synccheck. The
+  accepted CUDA envelope remains option-free; point/query forms stay on the
+  exact host path.
+- Directional measurement: on clean commit `c1a0633e7`, the exact VLR-free
+  format-7 `readers.las -> filters.info -> writers.las` pipeline is only
+  0.525893x pinned PDAL at 1M (0.296845919 versus 0.564460173 seconds) and
+  0.744854x at 4M (1.109951163 versus 1.490158422 seconds). These
+  one-warmup/one-pair rows are directional diagnostics, not performance
+  qualification.
+- Profile and prototype: the output-bound 1M NCU capture reproduces the exact
+  36,000,375-byte LAS and 4,717-byte metadata artifacts. Eight streamed chunks
+  launch eight block and eight final reductions totaling only 0.26863
+  milliseconds, 0.047591% of candidate wall. Exact PDG-host info takes
+  0.313470297 seconds while the same-binary reader/writer-only control takes
+  0.310210637 seconds. Perfect record-summary reuse therefore has at most a
+  3.259660-millisecond/1.03986% ceiling in this ordinary pipeline, below the
+  required 5--10%; no code, private summary, placement model, or selector is
+  added.
+- Coverage: functionally supported yes; GPU-native yes for the option-free
+  exact bounds/count envelope; performance-qualified no; automatically
+  selected no. Ordinary host selection remains the measured winner.
+- Next: B0105 physically rechecks and clean-measures
+  `filters.hag_nn(count=4)`, the strongest historical unqualified shared-index
+  lane, before any implementation or selector work.
+- Evidence: forced metadata differential, 2,883 bytes at SHA-256
+  `e5796a4e0384f620cabd2ae37022cc7aaa7f2b3d76e00f7fa001b6d0c4f5c24f`;
+  1M/4M directional reports, 9,823/9,837 bytes at SHA-256
+  `3af02a3e7c8868cfd290f21e3a7357a03ed89fadb348ce315eecaea24dfad4e3` /
+  `b54ad3aad1e786107a840cb62ca6c25aea6cc7800602b06d51c97cdb0751d883`;
+  host/bare controls, 9,819/9,813 bytes at SHA-256
+  `40a4073fe31267473a25cc12bb516037075e25bdc41d0497d9c51192d78435b7` /
+  `b3b9763616db84ac91afc81ee20ab2d575e35eb21ac91ee60ef1635d4da07f1e`;
+  NCU report, 805,456 bytes at SHA-256
+  `356a079b24c267d790e215fe5eee6dc28db417f639cb0b207df120fedf39ddde`;
+  command/input/binary/output/metadata manifest, 6,780 bytes at SHA-256
+  `f1c6fe7260b90e9fe8f78c4a5582baadf57c5ff1eae8a6a9349480106897e66a`.
