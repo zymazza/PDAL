@@ -8512,3 +8512,45 @@ their historical text.
   `ffac635e29950d389cf32f418ec5f37d7809a5783560cbc0bd74254284d1da74`;
   complete manifest 13,094 bytes/
   `192914ded6ea466c0578d3e9943e007405d6b778920bf0158f19dc0359d97090`.
+
+## D0193 — Qualify explicit HAG Delaunay count three and retain its stop
+
+- Date: 2026-08-11.
+- Status: accepted a current-clean named-fixture performance qualification for
+  the existing strict explicit direct route; changed no product code and
+  retained no model or automatic selector.
+- Measure first: five exact alternating pairs from clean commit
+  `7d046059401db1c93171cecdd938bffcddbd65fe` measure 0.805184970 seconds
+  pinned PDAL and 0.365213991 seconds direct, or 2.204694x. Every process emits
+  the same 48,000,909-byte artifact at SHA-256
+  `4f4847ef2f48a18158a5ea1c5921c640f58071d3880292a7f02e4a8e9c8290e3`.
+- Proof: the candidate requires `planner_resident_shared_index_direct_las`,
+  mapped-source use, mapped-record index summary, no complete host XYZ mirror,
+  one predicted/observed planner-owned index, direct one-binary64 output,
+  matching boundary accounting, no fallback spill, and terminal-spill elision.
+- Profile and stop: the fresh current-binary exact-output NCU capture records
+  20 launches totaling 2.421952 milliseconds, only 0.663160% of candidate
+  median. Canonical publication is 0.013944619 seconds/3.818205% of wall and
+  cannot buy 5% even if eliminated. The 0.083483706-second full manager owns
+  the exact shared-index query, transfers, and result path; no independently
+  removable 5--10% component is identified. B0108 already rejects the
+  apparent startup shortcut below 5%. B0113's endpoint-stopping decision is
+  confirmed.
+- Coverage: functionally supported yes; GPU-native only for the bounded
+  count-three masked-index query and Delaunay projection while repair and
+  canonical publication remain host work; performance-qualified only for the
+  named explicit 1,000,002-point direct fixture on recorded SM89; automatically
+  selected no.
+- Next: B0133 measures and profiles pinned PDAL `hag_nn(count=5)` before
+  implementation, testing reuse of the existing mapped source, planner-owned
+  2D index, masked query, and one-binary64 publisher. No code, kernel, model,
+  selector, or calibration ladder precedes that baseline/profile.
+- Evidence: paired report 34,238 bytes/SHA-256
+  `452bb56285a0945e1b1a11a168eb6cf6775813ef6f0c9e469dc7bdc2f070a201`;
+  NCU report 1,544,621 bytes/
+  `3dbe861166e3f118246568624f7bc5c228d4d532531abb34ca6155ece7a4fa6d`;
+  profiled/unprofiled stats 10,290/10,293 bytes at
+  `82e099fe2bdb7b696b432c9eb01b5b6df48975de9a87cd2652094ff35ef94a4a` /
+  `6a10f1b63f43428f5cfa5542df008ca82fa676900972025b45b711ff2610ebeb`;
+  complete manifest 11,606 bytes/
+  `57062e777f29071274ad55421190e8a0f5bef9a0e41caa89db713342d098d8aa`.

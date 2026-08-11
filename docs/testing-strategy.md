@@ -1992,13 +1992,23 @@ zero indexes, 8 MB upload/download pair, direct sort publisher, terminal-spill
 elision, and matching boundaries. The fresh profile is output-bound under the
 same frozen UTC environment before its timeline informs the stopping decision.
 
-B0132 is measurement-only first: run one warmup plus five alternating pinned-
-PDAL/direct pairs for the already-implemented strict
-`hag_delaunay(count=3)` mapped-source/one-binary64 direct-output graph on its
-retained 1,000,002-point fixture. Reproduce B0113's output and route proofs,
-bind the current dispatcher/engine/oracle/input/pipeline hashes, and profile
-again only if current-binary qualification needs it. No code, model, selector,
-or new stage port precedes the complete-process result.
+B0132 is measurement-only. One warmup plus five alternating pinned-PDAL/direct
+pairs for the already-implemented strict `hag_delaunay(count=3)` mapped-source/
+one-binary64 direct-output graph must reproduce B0113's exact artifact and
+prove the dedicated executor, mapped source, record summary, no host XYZ
+mirror, one index, direct output, no spill, and matching boundaries. Its fresh
+current-binary NCU capture must reproduce the same output before the result is
+called performance-qualified. B0113's physical/fallback/sanitizer coverage
+remains the compatibility basis because B0132 changes no product code.
+
+B0133 measures pinned PDAL `hag_nn(count=5)` before implementation on the
+smallest deterministic fixture that makes the fifth retained candidate
+observable in output. Record a read/write/output-shaped control and a CPU
+profile that names the dominant stage cost. Only if the complete process shows
+a meaningful compute surface may a cheap explicit prototype extend the
+existing mapped-source/planner-owned-2D-index/one-binary64 direct envelope.
+No count-five code, kernel, model, selector, or calibration ladder precedes
+that evidence.
 
 ## NVIDIA architecture qualification
 

@@ -8296,3 +8296,71 @@ recorded SM89 machine; automatically selected no. B0132 next performs a
 current-binary five-pair exact acceptance measurement for the already-
 implemented explicit HAG Delaunay count-three mapped-source/direct-output
 composition before any code, model, selector, or new stage port.
+
+## B0132 — Current HAG Delaunay direct route is qualified and stopped
+
+- Recorded: 2026-08-11.
+- Source state: clean documentation checkpoint
+  `7d046059401db1c93171cecdd938bffcddbd65fe`; no product code changes.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Nsight Compute 2026.2.1, Linux 7.1.3, NVMe/ext4, `powersave`, Release
+  GCC/nvcc `-O3 -DNDEBUG`. Dispatcher/engine/oracle are
+  1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `dc8f98b62e0b2ed4ef6f427f8aa23d119276455554f268dd4fd29c9f2697a094`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained 1,000,002-point LAS 1.4 format-7/40-byte count-three
+  fixture, 40,000,701 bytes/SHA-256
+  `08ac0d86de8fdaa37e88607aa6f76e9927e013d6739172fa7b6735d4b77b5132`.
+  The graph is `readers.las -> filters.hag_delaunay(count=3) ->
+  writers.las(extra_dims=all)`.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable. All return codes are zero and
+  stdout/stderr are empty and identical. The gate and both profile executions
+  reproduce one 48,000,909-byte LAS at SHA-256
+  `4f4847ef2f48a18158a5ea1c5921c640f58071d3880292a7f02e4a8e9c8290e3`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL | 0.805184970 (0.799347290--0.819917121) | baseline |
+| Required explicit direct HAG Delaunay | 0.365213991 (0.341959006--0.395647315) | **2.204694x paired PDAL** |
+
+The route proves `planner_resident_shared_index_direct_las`, mapped source,
+record-summary index configuration, no complete host XYZ mirror, one predicted
+and observed planner-owned index, direct one-binary64 output, matching boundary
+accounting, no fallback spill, and terminal-spill elision.
+
+The fresh output-bound NCU capture reproduces the artifact and records 20
+launches totaling 2.421952 milliseconds, 0.663160% of candidate median. An
+unprofiled stats pass reconciles 0.265150902 seconds of engine command work:
+0.167222980 validation/placement/preflight, 0.083483706 rewritten manager,
+0.013944619 canonical publication, and 0.000499597 other control. Publication
+is only a 3.818205% full-elimination ceiling. The full manager is 22.858847%
+of process wall, but owns the exact shared-index query, transfers, and result
+path; the profile does not isolate a reusable removable 5--10% component.
+B0108 already rejected the apparent placement shortcut at 3.636364%. This
+confirms B0113's stopping decision while upgrading the named route from a
+directional one-pair result to current performance qualification.
+
+Retained evidence:
+
+- paired report: 34,238 bytes/SHA-256
+  `452bb56285a0945e1b1a11a168eb6cf6775813ef6f0c9e469dc7bdc2f070a201`;
+- NCU report: 1,544,621 bytes/SHA-256
+  `3dbe861166e3f118246568624f7bc5c228d4d532531abb34ca6155ece7a4fa6d`;
+- profiled/unprofiled stats: 10,290/10,293 bytes at SHA-256
+  `82e099fe2bdb7b696b432c9eb01b5b6df48975de9a87cd2652094ff35ef94a4a` /
+  `6a10f1b63f43428f5cfa5542df008ca82fa676900972025b45b711ff2610ebeb`;
+- complete command/input/binary/output/profile/stopping manifest:
+  `build/benchmarks/b0132-hag-delaunay-direct-profile-manifest.json`, 11,606
+  bytes/SHA-256
+  `57062e777f29071274ad55421190e8a0f5bef9a0e41caa89db713342d098d8aa`.
+
+Four-category record: functionally supported yes; GPU-native only for the
+bounded count-three masked-index query and Delaunay projection while exact
+repair and canonical output remain host work; performance-qualified only for
+the named explicit 1,000,002-point direct fixture on the recorded SM89
+machine; automatically selected no. B0133 next measures and profiles pinned
+PDAL `hag_nn(count=5)` before implementation, testing the explicit reuse
+hypothesis without code, a model, selector, or calibration ladder.

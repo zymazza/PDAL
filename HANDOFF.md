@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0131/D0192 exact direct-sort composition
-  checkpoint. D0098 is still the last new stage port; B0050 through B0131 are
+- Branch: `p3-skewness-resident`, B0132/D0193 measured HAG-Delaunay direct
+  checkpoint. D0098 is still the last new stage port; B0050 through B0132 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -75,6 +75,12 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   7.839807% full-elimination ceiling and the whole manager only 11.569204%; no
   clear reusable 5--10% surface remains. The endpoint is sufficiently
   optimized, explicit, and unselected.
+- B0132 changes no product code. Five current-binary exact pairs qualify the
+  existing explicit `hag_delaunay(count=3)` mapped-source/direct-output route
+  at 0.365213991 seconds versus 0.805184970 seconds pinned PDAL, or 2.204694x.
+  The fresh profile reproduces the artifact and records 20 launches totaling
+  2.421952 milliseconds/0.663160% of wall. This confirms B0113's stopping
+  decision; the route remains explicit and unselected.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1438,13 +1444,12 @@ save 5% complete wall; B0108 already rejects the apparent reusable startup
 shortcut at 3.636364%. The endpoint is sufficiently optimized, explicit, and
 unselected.
 
-The single next task is B0132: run a clean current-binary five-pair exact gate
-for the already-implemented explicit `hag_delaunay(count=3)` mapped-source/
-direct-output composition. B0113's one-pair result is positive and its endpoint
-profile is already closed, but it is not performance qualification. Measure
-stock PDAL and the complete direct process before code. Do not add a model,
-selector, kernel, or new stage port unless that evidence names a reusable
-5--10% limiter.
+The single next task is B0133: measure and profile pinned PDAL
+`hag_nn(count=5)` before implementation. This is the smallest remaining HAG
+envelope and the hypothesis is explicit reuse of the mapped source, planner-
+owned 2D index, masked query, and one-binary64 direct publisher. Do not write
+count-five code, fit a model, run a calibration ladder, or add a selector
+before the complete-pipeline baseline/profile names the dominant cost.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

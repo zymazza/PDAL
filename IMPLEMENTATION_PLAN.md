@@ -1144,12 +1144,29 @@ No clear independent 5--10% surface remains, so this explicit endpoint is
 sufficiently optimized. No model, automatic selector, new sort kernel, or
 wider sort envelope follows.
 
-The single next smallest high-value task is B0132: run a current-binary,
-five-pair exact acceptance measurement for the already-implemented explicit
-`hag_delaunay(count=3)` mapped-source/direct-output composition. Its B0113
-one-pair result and profile are positive but not performance qualification.
-Measure before code; do not add a model, selector, kernel, or new stage port
-unless the current complete-pipeline evidence names a new reusable limiter.
+B0132 changes no product code and performance-qualifies that already-
+implemented explicit `hag_delaunay(count=3)` mapped-source/direct-output
+composition from clean commit `7d0460594`. Five exact current-binary pairs
+measure 0.365213991 seconds direct versus 0.805184970 seconds pinned PDAL, or
+2.204694x, while preserving the exact 48,000,909-byte artifact and proving the
+mapped source, record summary, no host XYZ mirror, one planner-owned index,
+direct binary64 publisher, matching boundaries, and terminal-spill elision.
+
+The fresh current-binary profile records 20 launches totaling 2.421952
+milliseconds, only 0.663160% of candidate wall. Canonical publication is a
+3.818205% full-elimination ceiling. The whole manager is 22.858847%, but no
+independent removable fraction above the 5--10% gate is identified; it owns
+the exact shared-index query, transfer, and result path. B0108 already rejects
+the apparent startup shortcut below 5%. This confirms B0113's stopping
+decision: the explicit endpoint is sufficiently optimized, has no model or
+automatic selector, and now has a named current performance qualification.
+
+The single next smallest high-value task is B0133: measure and profile pinned
+PDAL `hag_nn(count=5)` before implementation. The explicit hypothesis is that
+the smallest remaining HAG-NN envelope can reuse the existing mapped source,
+planner-owned 2D index, masked query, and one-binary64 direct publisher. No
+count-five code, model, selector, calibration ladder, or new kernel precedes
+the stock complete-pipeline measurement and profile.
 
 ## Execution status — 2026-08-09
 
