@@ -86,7 +86,7 @@ and the production-default-off P1.5 placement model do not add to that count.
 | `filters.stats` | Yes | No accepted runtime claim; the device summary implementation remains pending | No; 0.468x is diagnostic only | No |
 | `filters.info` | Yes | No accepted runtime claim; the fused device bounds/count implementation remains pending | No; 0.859x is diagnostic only | No |
 | `filters.expressionstats` | Yes | Yes | Yes, B0008: 1.105x–1.212x at its work-aware thresholds | Yes, at the measured one/two/three-expression thresholds |
-| `filters.outlier` | Yes | Yes for the bounded radius and statistical envelopes | **Unmeasured** as an accepted complete stage pipeline | No |
+| `filters.outlier` | Yes | Yes for the bounded radius and statistical envelopes | **Unmeasured** as an accepted complete stage pipeline; B0065's 1M 6.450x result is directional only | No |
 | `filters.radialdensity` | Yes | Yes for finite positive-radius whole-view/tiled envelopes | No; retained 2.104x–20.228x process results are diagnostic only | No |
 | `filters.approximatecoplanar` | Yes | Yes in the bounded shared-eigensystem envelope; tied/incomplete rows repair on host | Yes in resident composition, B0017: 3.962x with `ferry` | No; the proposed standalone selector is compiled off |
 | `filters.lof` | Yes | Yes in the bounded shared-kNN envelope; incomplete closures repair on host | Yes in resident composition, B0017: 8.459x with `assign`; B0043's exact option-free 4M public pipeline is 9.597x | Yes only in B0043's exact explicit `minpts=10`/`UserData`-assign/default-LAS shape after runtime placement/preflight acceptance |

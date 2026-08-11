@@ -4228,3 +4228,64 @@ produce another 5--10% without a new algorithm. B0065 resumes the catalog by
 measuring and profiling the already-native but performance-unmeasured
 statistical `filters.outlier` pipeline and its shared-index composition before
 authorizing any new port.
+
+## B0065 — Directional statistical-outlier pipeline profile
+
+- Recorded: 2026-08-10.
+- Scope: cheap 1M prefix routing gate on clean commit `5b92f7b96`; this is not
+  a certification lane or performance qualification.
+- Machine/build: the B0064 Ryzen 9 7900/RTX 4090, driver 610.43.03, CUDA 13.3
+  Release binaries. Input is the 1M format-7 LAS prefix, 36,000,375 bytes at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+- Pipeline: `filters.outlier(method=statistical,mean_k=8,multiplier=2,class=7)`
+  between LAS read/write. The candidate is forced through the existing exact
+  CUDA hybrid path; output bytes are compared with pinned PDAL.
+
+After one warmup per variant, three alternating rough samples are:
+
+| Variant | Seconds | Median |
+| --- | --- | ---: |
+| Pinned PDAL | 4.025489664, 4.001562112, 3.993293312 | 4.001562112 |
+| Forced exact CUDA | 0.644495360, 0.601816064, 0.620354816 | 0.620354816 |
+| Pinned PDAL read/write only | 0.275133184, 0.283630336, 0.278837248 | 0.278837248 |
+
+The directional CUDA speedup is 6.450441x. Both outlier outputs are
+36,000,375 bytes at SHA-256
+`1d8b8189e18855558fa005a8a1ddd2df737af394207790f65f154f22146733d9`.
+The stock outlier pipeline has 3.722724864 seconds (93.031790%) above the I/O
+floor.
+
+A gprofng hardware-cycle sample records 4.991 exclusive CPU-cycle seconds:
+3.169 seconds (63.494290%) in nanoflann `searchLevel`, 1.320 seconds in
+PointView field reads, and 0.118 seconds in k-d-tree division. The collector
+warns that its periodic interval changed, so these proportions are directional
+and not certification evidence; they agree with the source's per-point kNN
+loop and the measured I/O subtraction.
+
+The exact CUDA Nsight Compute profile records 17 launches and only 21.557088
+milliseconds of device work. `knnGatherKernel` takes 21.257536 milliseconds
+(98.610425%); index construction and every other launch total 0.299552
+milliseconds. Device kernels are only 3.474961% of the 0.620354816-second
+candidate median. The material remaining surface is therefore the private
+PointView coordinate gather/configuration/upload, result/status return, exact
+host classification, bridge setup, ordinary LAS I/O, and CUDA/process
+startup—not device index construction.
+
+The retained CUDA report is
+`build/profiles/b0065-cuda-outlier-statistical-1m.ncu-rep`, 1,293,467 bytes at
+SHA-256
+`aa8253dbb727158e27a6964f5860f299b4b5a6765fbd48e9ceb5f3528f1722fd`.
+The timings, exact output, stock hardware-cycle files, collector warning, and
+route are bound by
+`build/benchmarks/b0065-outlier-directional-manifest.json`, 3,757 bytes at
+SHA-256
+`db00ddb0db4b821b8ec33d95da0d64e07a1b20f1a20f6c5edc9d83a9f0815725`.
+
+B0065 does not change functional support, GPU-native coverage, performance
+qualification, or automatic selection; `filters.outlier` remains unmeasured
+in the accepted complete-pipeline category. B0066 may cheaply prototype a
+planner-resident statistical-outlier adapter over the existing shared kNN
+product and preserve the pinned host classification finale. It proceeds only
+if one-index composition removes a material boundary in the complete 1M
+pipeline.

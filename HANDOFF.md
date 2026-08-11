@@ -562,6 +562,17 @@ profiling the already-native, performance-unmeasured statistical
 `filters.outlier` lane and its plausible shared-index resident composition
 before authorizing any new stage port.
 
+B0065 is complete as a directional 1M gate. Stock PDAL, forced exact CUDA, and
+read/write-only medians are 4.001562112, 0.620354816, and 0.278837248 seconds;
+the outlier outputs are byte-identical. Hardware-cycle samples name
+nanoflann's per-point search as the stock limiter. Nsight Compute finds only
+21.557088 milliseconds of device work, including 21.257536 milliseconds in the
+kNN gather and 0.299552 milliseconds in index construction plus all other
+launches. The remaining candidate wall includes CUDA/process startup and a
+material residency/bridge surface, not a new-kernel opportunity. B0066 next
+prototypes a planner-resident statistical outlier over the existing shared kNN
+product and proves one-index composition before any certified lane.
+
 ## Rules that bite
 
 - **Measure before porting or optimizing.** Start with stock pinned PDAL and a
@@ -733,10 +744,13 @@ the one-row 77.75-millisecond repair underfill with an exact
 2.232480-millisecond parallel reduction and improves the clean endpoint to
 0.623028204 seconds (28.812312x pinned PDAL). Its fresh final profile leaves
 97.3487% of kernel time in the gather already explored by B0053, so the
-endpoint is sufficiently optimized for now. B0065 next measures stock PDAL and
+endpoint is sufficiently optimized for now. B0065 then measures stock PDAL and
 profiles the already-native but performance-unmeasured statistical
-`filters.outlier` pipeline, then tests whether shared-index resident
-composition produces material complete-pipeline value before any port.
+`filters.outlier` pipeline. Its directional 1M gate measures 4.001562112
+seconds pinned PDAL, 0.620354816 seconds forced CUDA, and only 21.557088
+milliseconds of device kernels. B0066 therefore prototypes planner residency
+and one-index composition around the existing exact outlier work; it does not
+authorize a new standalone kernel or a performance claim.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

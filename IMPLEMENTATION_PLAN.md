@@ -345,14 +345,29 @@ already found no stable complete-process gain from bounded gather launch-shape
 tuning. With no clear reusable path likely to remove another 5--10% without a
 new algorithm, this endpoint is sufficiently optimized for now.
 
-The single next smallest task is B0065: resume the catalog with a measurement,
-not a port. Establish a same-machine stock-PDAL baseline and profile for the
-already GPU-native but performance-unmeasured `filters.outlier` statistical
-lane, then cheaply compare its complete resident composition with a compatible
-adjacent consumer. Name the dominant cost and proceed only if planner-owned
-shared-index/data reuse or an avoided residency boundary produces material
-pipeline value. Otherwise record the negative result and choose the next
-unmeasured shared-index or fusion candidate.
+B0065 is complete as a directional 1M prefix gate. Stock PDAL statistical
+outlier measures 4.001562112 seconds median, the existing forced-exact CUDA
+lane measures 0.620354816 seconds (6.450441x), and both produce the same
+36,000,375-byte LAS. The read/write-only median is 0.278837248 seconds, so
+93.031790% of stock wall lies above I/O. Hardware-cycle samples put 3.169 of
+4.991 exclusive CPU-cycle seconds in nanoflann `searchLevel`; the collector's
+interval warning keeps this directional rather than certification evidence.
+Nsight Compute measures only 21.557088 milliseconds of CUDA kernel work:
+21.257536 milliseconds in the kNN gather and 0.299552 milliseconds in index
+construction plus every other launch. The remaining 0.341517568 seconds above
+the I/O floor contains CUDA/process startup plus the PointView
+gather/configuration, coordinate upload, result/status return, exact host
+classification, and bridge setup. This is a measured residency opportunity,
+not a new performance qualification; `filters.outlier` remains explicitly
+unmeasured in the accepted complete-pipeline category.
+
+The single next smallest task is B0066: cheaply prototype a planner-resident
+statistical-outlier adapter over the existing shared kNN product. Preserve the
+pinned host global recurrence/classification and all incomplete-row fallback,
+but eliminate the private coordinate gather/upload/index boundary and prove
+one shared index across a compatible adjacent kNN consumer. Time the complete
+1M composition before adding a certified lane or calibration model. Revert if
+the avoided boundary is not material.
 
 ## Execution status — 2026-08-09
 

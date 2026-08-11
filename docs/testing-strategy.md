@@ -1437,6 +1437,16 @@ all four Compute Sanitizer tools, and the hash-pinned 16M v2 exact process lane
 must remain clean. No generic resident caller becomes parallel by default
 without a separate complete-pipeline gate.
 
+B0065 is a deliberately non-certified 1M direction gate for statistical
+outlier. It requires exact LAS bytes from stock PDAL and the forced CUDA lane,
+separates a read/write-only floor, samples stock hardware cycles, and records a
+basic-set CUDA profile. Three rough samples may choose B0066's prototype but
+must not change performance qualification, placement calibration, or automatic
+selection. B0066 must positively prove planner-owned index reuse, the absence
+of the private coordinate upload/index boundary, exact incomplete-row repair
+and global host classification, and a material complete-composition win before
+any certification lane starts.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

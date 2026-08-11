@@ -5999,3 +5999,33 @@ their historical text.
   profile of the already GPU-native but performance-unmeasured statistical
   `filters.outlier` lane. Test shared-index resident composition cheaply before
   authorizing any new port; proceed only for material complete-pipeline value.
+
+## D0128 — Route statistical outlier toward residency, not a new kernel
+
+- Date: 2026-08-10
+- Status: accepted directional routing decision. Functional support,
+  GPU-native coverage, performance qualification, and automatic selection are
+  unchanged; the 1M result is not a published stage speedup.
+- Evidence: B0065's rough exact 1M medians are 4.001562112 seconds pinned PDAL,
+  0.620354816 seconds forced CUDA, and 0.278837248 seconds for pinned LAS
+  read/write alone. Hardware-cycle samples identify nanoflann's per-point
+  `searchLevel` as the dominant stock function. The collector interval warning
+  makes those proportions directional, while the I/O subtraction independently
+  places 93.031790% of stock wall above read/write.
+- Device profile: the forced CUDA lane has only 21.557088 milliseconds across
+  17 kernels. The kNN gather takes 21.257536 milliseconds; index construction
+  plus every other launch takes 0.299552 milliseconds. Device work is only
+  3.474961% of candidate process wall, so another standalone kernel is the
+  wrong next investment.
+- Decision: prototype planner residency around the existing exact statistical
+  work. Reuse resident coordinates and the planner-owned shared index, retain
+  pinned incomplete-row repair and the host global recurrence/classification,
+  and target the private gather/upload/index boundary. Prove composition with
+  an adjacent compatible kNN consumer rather than optimizing the already-small
+  index kernels.
+- Gate: B0066 remains disposable until a complete exact 1M composition removes
+  a material boundary. Only then add differential expansion, sanitizers,
+  calibration, or accepted performance evidence. The retained directional
+  manifest is `build/benchmarks/b0065-outlier-directional-manifest.json` at
+  SHA-256
+  `db00ddb0db4b821b8ec33d95da0d64e07a1b20f1a20f6c5edc9d83a9f0815725`.
