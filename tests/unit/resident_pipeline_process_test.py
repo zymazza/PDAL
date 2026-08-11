@@ -74,6 +74,27 @@ def nndistance_pipeline(path: pathlib.Path, output: pathlib.Path,
     return path
 
 
+def eigen_family_pipeline(path: pathlib.Path, output: pathlib.Path,
+                          source: pathlib.Path = INPUT) -> pathlib.Path:
+    document = {
+        "pipeline": [
+            {"type": "readers.las", "filename": str(source)},
+            {"type": "filters.normal", "knn": 12, "always_up": False},
+            {"type": "filters.eigenvalues", "knn": 12, "normalize": True},
+            {"type": "filters.covariancefeatures", "knn": 12,
+             "mode": "raw", "feature_set": "dimensionality"},
+            {"type": "filters.assign", "value": [
+                "Classification = Linearity * 10",
+                "Intensity = Curvature * 1000",
+                "UserData = Eigenvalue0 * 100",
+            ]},
+            {"type": "writers.las", "filename": str(output)},
+        ]
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
 with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     root = pathlib.Path(temp)
     candidate_dir = root / "candidate"
@@ -288,6 +309,29 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert "required automatic resident LAS output path was not used" in (
         required_automatic.stderr), required_automatic.stderr
     assert not required_automatic_output.exists()
+
+    # The eigen-family public selector is placement-authoritative. Requiring
+    # it on this below-floor fixture must fail before the ordinary writer can
+    # create an artifact; silently delegating to the host would make this
+    # proof a false positive.
+    required_eigen_output = experimental_dir / "required-eigen-family.las"
+    required_eigen_environment = os.environ.copy()
+    required_eigen_environment[
+        "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT"] = "1"
+    required_eigen = subprocess.run(
+        [str(PDG), "pipeline",
+         str(eigen_family_pipeline(
+             experimental_dir / "required-eigen-family.json",
+             required_eigen_output))],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=required_eigen_environment,
+    )
+    assert required_eigen.returncode == 124, required_eigen
+    assert "required automatic eigen-family resident path was not used" in (
+        required_eigen.stderr), required_eigen.stderr
+    assert not required_eigen_output.exists()
 
     # The exact automatic JSON shape still delegates when placement declines.
     # Its ordinary and explicit-standard public CLI behavior stays upstream.

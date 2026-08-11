@@ -360,6 +360,90 @@ bool automaticResidentNnDistanceEnvelope(
     }
 }
 
+bool automaticResidentEigenFamilyEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 6U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& normal = position->at(1U);
+        const Json& eigenvalues = position->at(2U);
+        const Json& covariance = position->at(3U);
+        const Json& assign = position->at(4U);
+        const Json& writer = position->at(5U);
+        if (!reader.is_object() || reader.size() != 2U ||
+            reader.value("type", "") != "readers.las" ||
+            !reader.contains("filename") ||
+            !reader.at("filename").is_string() || !normal.is_object() ||
+            normal.size() != 3U ||
+            normal.value("type", "") != "filters.normal" ||
+            !normal.contains("knn") ||
+            !normal.at("knn").is_number_integer() ||
+            normal.at("knn").get<std::int64_t>() != 12 ||
+            !normal.contains("always_up") ||
+            !normal.at("always_up").is_boolean() ||
+            normal.at("always_up").get<bool>() || !eigenvalues.is_object() ||
+            eigenvalues.size() != 3U ||
+            eigenvalues.value("type", "") != "filters.eigenvalues" ||
+            !eigenvalues.contains("knn") ||
+            !eigenvalues.at("knn").is_number_integer() ||
+            eigenvalues.at("knn").get<std::int64_t>() != 12 ||
+            !eigenvalues.contains("normalize") ||
+            !eigenvalues.at("normalize").is_boolean() ||
+            !eigenvalues.at("normalize").get<bool>() ||
+            !covariance.is_object() || covariance.size() != 4U ||
+            covariance.value("type", "") !=
+                "filters.covariancefeatures" ||
+            !covariance.contains("knn") ||
+            !covariance.at("knn").is_number_integer() ||
+            covariance.at("knn").get<std::int64_t>() != 12 ||
+            covariance.value("mode", "") != "raw" ||
+            covariance.value("feature_set", "") != "dimensionality" ||
+            !assign.is_object() || assign.size() != 2U ||
+            assign.value("type", "") != "filters.assign" ||
+            !assign.contains("value") || !assign.at("value").is_array() ||
+            assign.at("value").size() != 3U ||
+            !std::all_of(assign.at("value").begin(),
+                         assign.at("value").end(),
+                         [](const Json& value) { return value.is_string(); }) ||
+            !writer.is_object() || writer.size() != 2U ||
+            writer.value("type", "") != "writers.las" ||
+            !writer.contains("filename") ||
+            !writer.at("filename").is_string())
+            return false;
+        std::string extension = std::filesystem::path(
+            writer.at("filename").get_ref<const std::string&>())
+                                    .extension()
+                                    .string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char value)
+                       { return static_cast<char>(std::tolower(value)); });
+        return extension == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool selectedAutomaticEigenFamilyPlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+        runtime.estimate.choice == PlacementChoice::Device &&
+        runtime.estimate.selectedRegionCount == 1U &&
+        runtime.regionCalibrations.size() == 1U &&
+        runtime.regionCalibrations.front().model == "eigen-family-compose";
+}
+
 bool experimentalResidentOutlierNnDistanceEnvelope(
     std::string_view pipelineJson) noexcept
 {
@@ -490,6 +574,8 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan)
         points = readLittleEndian<std::uint64_t>(bytes, 247U);
     }
     if (points > (std::numeric_limits<std::size_t>::max)())
+        return std::nullopt;
+    if ((readLittleEndian<std::uint8_t>(bytes, 104U) & 0x80U) != 0U)
         return std::nullopt;
     const std::uint16_t recordBytes =
         readLittleEndian<std::uint16_t>(bytes, 105U);
@@ -1553,8 +1639,17 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                   << '\n';
         return 1;
     }
+    const bool requireAutomaticEigenFamily =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT") != nullptr;
+    const bool automaticEigenFamily =
+        automaticAdmission &&
+        automaticResidentEigenFamilyEnvelope(*pipelineText);
+    if (automaticAdmission && requireAutomaticEigenFamily &&
+        !automaticEigenFamily)
+        return std::nullopt;
     if (automaticAdmission &&
-        !automaticResidentLasOutputEnvelope(*pipelineText))
+        !automaticResidentLasOutputEnvelope(*pipelineText) &&
+        !automaticEigenFamily)
         return std::nullopt;
     const bool experimentalDirectClassificationOutput =
         std::getenv("PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT") !=
@@ -1572,7 +1667,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     : std::nullopt;
         DimensionRegistry dimensions;
         const Plan plan = compilePipeline(*pipelineText, dimensions);
-        if (automaticAdmission && !supportsDirectResidentLasOutput(plan))
+        if (automaticAdmission && !automaticEigenFamily &&
+            !supportsDirectResidentLasOutput(plan))
             return std::nullopt;
         if (!statsDestination.empty())
         {
@@ -1702,6 +1798,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                                    : PipelineClass::FusedPointProgram);
             runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
         }
+        if (automaticEigenFamily &&
+            !selectedAutomaticEigenFamilyPlacement(runtime))
+            return std::nullopt;
         // B0068's exact-shape opt-in deliberately bypasses the uncalibrated
         // placement result so its reusable source/output boundary can be
         // measured and exercised. Automatic admission never reaches this
@@ -1847,7 +1946,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") !=
                     nullptr;
             const bool tryDirectResidentLasOutput =
-                automaticAdmission || requireDirectResidentLasOutput ||
+                (automaticAdmission && !automaticEigenFamily) ||
+                requireDirectResidentLasOutput ||
                 std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=
                     nullptr;
             if (tryDirectResidentLasOutput &&
@@ -1862,7 +1962,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     directResidentLasOutput = true;
                 }
             }
-            if (!directResidentLasOutput && automaticAdmission)
+            if (!directResidentLasOutput && automaticAdmission &&
+                !automaticEigenFamily)
                 return std::nullopt;
 
             const bool requireDirectResidentLasSource =
@@ -1987,6 +2088,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 if (automaticAdmission)
                     return std::nullopt;
             }
+            if (requireAutomaticEigenFamily &&
+                (!automaticEigenFamily || directResidentLasOutput ||
+                 !residentScope))
+                return std::nullopt;
 
             if (validationStarted)
             {

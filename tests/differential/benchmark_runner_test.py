@@ -45,6 +45,7 @@ required = (
     "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
     "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
     "PDG_REQUIRE_NND_PARALLEL_REPAIR",
+    "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
 )
 if any(os.environ.get(name) != "1" for name in required):
     raise SystemExit(9)
@@ -85,6 +86,7 @@ stats.write_text(json.dumps({
                 require_no_direct_las_host_xyz=True,
                 require_nnd_device_only_handoff=True,
                 require_nnd_parallel_repair=True,
+                require_automatic_eigen_family_resident=True,
             )
             self.assertTrue(result["resident"][
                 "nndistance_device_only_handoff"])

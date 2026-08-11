@@ -48,7 +48,7 @@ constexpr std::array<std::string_view, 31> CandidateStages{
     "filters.transformation",
 };
 
-constexpr std::array<std::string_view, 42> EngineEnvironmentVariables{
+constexpr std::array<std::string_view, 43> EngineEnvironmentVariables{
     "PDG_CUDA_CHUNK_POINTS",
     "PDG_CUDA_SCHEDULER_LANES",
     "PDG_DEBUG_HYBRID",
@@ -85,6 +85,7 @@ constexpr std::array<std::string_view, 42> EngineEnvironmentVariables{
     "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
     "PDG_REQUIRE_NND_HOST_RESTORE",
     "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA",
+    "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
     "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT",
     "PDG_REQUIRE_APPROXIMATECOPLANAR_HOST_FALLBACK",
     "PDG_TEST_APPROXIMATECOPLANAR_RECOVERABLE_CUDA_FAILURE",

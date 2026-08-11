@@ -76,7 +76,7 @@ def mem_available_bytes():
     raise AssertionError("MemAvailable missing from /proc/meminfo")
 
 
-def write_pipeline(path, source, destination):
+def write_pipeline(path, source, destination, mutate=None):
     stages = [
         {"type": "readers.las", "filename": str(source)},
         {"type": "filters.normal", "knn": 12, "always_up": False},
@@ -90,6 +90,8 @@ def write_pipeline(path, source, destination):
         ]},
         {"type": "writers.las", "filename": str(destination)},
     ]
+    if mutate:
+        mutate(stages)
     path.write_text(json.dumps({"pipeline": stages}), encoding="utf-8")
     return path
 
@@ -179,10 +181,69 @@ def main():
         assert execution["exact_host_repair"]["repaired_rows"] == 0, execution
         assert execution["exact_device_repair"]["repaired_rows"] == 0, (
             execution)
+
+        automatic_output = root / "automatic.las"
+        automatic_pipeline = write_pipeline(
+            root / "automatic.json", source, automatic_output)
+        automatic_environment = environment.copy()
+        automatic_environment[
+            "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT"] = "1"
+        automatic = run([
+            str(args.pdg), "pipeline", str(automatic_pipeline),
+        ], automatic_environment)
+        assert automatic.returncode == reference.returncode == 0, (
+            automatic, reference)
+        assert automatic.stdout == reference.stdout, (automatic, reference)
+        assert automatic.stderr == reference.stderr, (automatic, reference)
+        assert_identical(automatic_output, oracle_output)
+
+        option_free_output = root / "option-free.las"
+        option_free_pipeline = write_pipeline(
+            root / "option-free.json", source, option_free_output)
+        option_free = run([
+            str(args.pdg), "pipeline", str(option_free_pipeline),
+        ], os.environ.copy())
+        assert option_free.returncode == reference.returncode == 0, (
+            option_free, reference)
+        assert option_free.stdout == reference.stdout, (option_free, reference)
+        assert option_free.stderr == reference.stderr, (option_free, reference)
+        assert_identical(option_free_output, oracle_output)
+
+        def assert_rejected(name, mutate=None, inject_preflight=False):
+            rejected_output = root / f"{name}.las"
+            rejected_pipeline = write_pipeline(
+                root / f"{name}.json", source, rejected_output, mutate)
+            rejected_environment = automatic_environment.copy()
+            if inject_preflight:
+                rejected_environment[
+                    "PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE"] = "1"
+            rejected = run([
+                str(args.pdg), "pipeline", str(rejected_pipeline),
+            ], rejected_environment)
+            assert rejected.returncode == 124, rejected
+            assert ("required automatic eigen-family resident path was not "
+                    "used") in rejected.stderr, rejected.stderr
+            assert not rejected_output.exists(), rejected_output
+
+        assert_rejected(
+            "changed-normal-knn",
+            lambda stages: stages[1].__setitem__("knn", 13))
+        assert_rejected(
+            "reordered-assignment",
+            lambda stages: stages[4]["value"].reverse())
+        assert_rejected(
+            "extra-stage",
+            lambda stages: stages.insert(
+                5, {"type": "filters.ferry",
+                    "dimensions": "Classification=>UserData"}))
+        assert_rejected("injected-preflight", inject_preflight=True)
+
         print(json.dumps({
             "points": points,
             "output_bytes": candidate_output.stat().st_size,
             "output_sha256": sha256(candidate_output),
+            "automatic_output_sha256": sha256(automatic_output),
+            "option_free_output_sha256": sha256(option_free_output),
             "warning_sha256": hashlib.sha256(
                 candidate.stderr.encode("utf-8")).hexdigest(),
             "index_builds": execution["index_builds"],
