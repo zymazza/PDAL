@@ -4465,3 +4465,45 @@ does not, close this endpoint and continue the measured catalog. The retained
 routing manifest is `build/benchmarks/b0069-coplanar-profile.json`, 3,814
 bytes at SHA-256
 `5c039498874a90956325290688304f056d1b3f585fe39c61769a7f120ef4b43c`.
+
+## B0070 — Selective eigensystem repair prototype
+
+- Recorded: 2026-08-10.
+- Source state: dirty bounded prototype on clean B0069 commit `2541e3a84`;
+  the implementation and focused proof were reverted after the gate failed.
+  No public behavior, performance qualification, or automatic selection
+  changed.
+- Machine/build/input/shape: B0069's Ryzen 9 7900, RTX 4090/SM 89, driver
+  610.43.03, CUDA 13.3 Release `-O3 -DNDEBUG`, exact 1M format-7 input, and
+  `approximatecoplanar(knn=8) -> Coplanar=>UserData` direct-output pipeline.
+- Prototype: after the existing 1 MB status download, masks of at most 4,096
+  rows kept every unambiguous device eigensystem in place, recomputed selected
+  rows through the pinned KD3 path in source order, and uploaded only the
+  selected 96-byte eigensystems plus status bytes. A fail-closed proof on the
+  focused physical incomplete-row differential passed in 186 milliseconds.
+- Exactness: the 36,000,375-byte candidate remains byte-identical to B0069's
+  pinned oracle at SHA-256
+  `311e3c9f5792daff260e101d05cc3efae3aedb3acfddaedd4b5bc0dcbaff3aa6`.
+
+The real input has 2,145 tied rows and zero incomplete rows. The prototype
+reduced the exact-repair transfer from 194,000,000 bytes to 1,208,065 bytes:
+the unchanged 1 MB mask, 205,920 repaired eigensystem bytes, and 2,145 repaired
+status bytes. That 99.377286% transfer reduction did not clear the complete-
+process gate:
+
+| Interval | B0069 clean baseline | B0070 prototype | Reduction |
+| --- | ---: | ---: | ---: |
+| Shell process | 1.018 s | 1.013 s | 0.491159% |
+| Command before stats | 0.879015894 s | 0.859088249 s | 2.267040% |
+| Resident wrapper | 0.563528565 s | 0.544606826 s | 3.357725% |
+
+The selected-row host repair itself still takes 0.449844793 seconds. Pinned
+KD3 construction and ordered recomputation for 2,145 tied rows, not bulk
+eigensystem transfer, is the limiter. Revert the prototype and declare this
+endpoint sufficiently optimized for now; a replacement device tie order is
+not exact-proved and is not authorized by this negative result.
+
+The retained dirty-prototype manifest is
+`build/benchmarks/b0070-selective-eigensystem-repair-prototype.json`, 3,006
+bytes at SHA-256
+`ff921f69c3ff9546f7a1dce657840e76797b358b5e36acfd5d9111d828266c88`.

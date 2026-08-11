@@ -6158,3 +6158,30 @@ their historical text.
   `a6c57d9838c73cdff30d0cd2009dd954e5402fff98cd75f21a6d999945bb29e3`;
   the retained routing manifest is 3,814 bytes at SHA-256
   `5c039498874a90956325290688304f056d1b3f585fe39c61769a7f120ef4b43c`.
+
+## D0133 — Reject sparse transfer as the eigen-repair limiter
+
+- Date: 2026-08-10
+- Status: accepted negative prototype. The prototype was reverted; functional
+  support, GPU-native coverage, performance qualification, and automatic
+  selection are unchanged.
+- Evidence: B0070 positively exercises a bounded selective-repair path for
+  2,145 tied rows. It preserves pinned KD3 source-order recomputation and exact
+  output while reducing the repair transfer from 194,000,000 to 1,208,065
+  bytes, or 99.377286%.
+- Gate: shell wall improves only 0.491159%, command-before-stats improves
+  2.267040%, and the resident wrapper improves 3.357725%. Exact selected-row
+  host repair still takes 0.449844793 seconds. No complete-process metric
+  reaches the required roughly 5--10% threshold.
+- Decision: revert selective transfer and close the approximate-coplanar
+  endpoint for now. The remaining limiter is pinned KD3 construction and
+  ordered recomputation, and the current device tie order cannot replace it
+  under the exact contract. Do not infer permission for a private index or a
+  relaxed answer.
+- Next route: B0071 measures the existing exact composed
+  `normal -> eigenvalues -> covariancefeatures -> point-program` pipeline.
+  This is the next shared-index/eigensystem and fusion surface already covered
+  by differential tests; name its complete-process limiter before changing
+  code.
+- Evidence manifest: 3,006 bytes at SHA-256
+  `ff921f69c3ff9546f7a1dce657840e76797b358b5e36acfd5d9111d828266c88`.

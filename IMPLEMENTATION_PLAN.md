@@ -407,14 +407,22 @@ milliseconds, while the exact ambiguity path moves a 1 MB status mask and all
 rejects another coplanar kernel and defers direct-LAS source work while repair
 still needs the host PointView.
 
-The single next smallest task is B0070. Instrument the ambiguity cardinality
-and cheaply prototype sparse selective eigensystem repair in the shared
-eigen-family implementation used by normal, eigenvalues,
-covariancefeatures, and approximatecoplanar. Preserve pinned KD3 row order,
-status/error semantics, and byte-exact publication. Proceed only if the exact
-complete 1M pipeline improves by roughly 5--10%; otherwise revert the
-prototype, declare this endpoint sufficiently optimized for now, and continue
-the measured catalog queue.
+B0070 rejects that selective-transfer hypothesis. The exact 1M fixture has
+2,145 tied rows; transferring only those rows reduces the repair movement from
+194,000,000 to 1,208,065 bytes, yet shell wall improves 0.491159%, command-
+before-stats 2.267040%, and the resident wrapper 3.357725%. The remaining
+0.449844793-second repair is pinned KD3 construction plus ordered row
+recomputation. The prototype is reverted and the approximate-coplanar endpoint
+is sufficiently optimized for now.
+
+The single next smallest task is B0071. Measure pinned PDAL and the existing
+exact composed `normal(knn=12) -> eigenvalues(knn=12,normalize=true) ->
+covariancefeatures(knn=12,dimensionality) -> point-program` pipeline over the
+bounded 1M fixture, then capture a fresh profile if the complete candidate is
+positive. **Hypothesis:** one planner-owned index/eigensystem plus adjacent
+column consumers may expose a reusable projection/publication fusion or
+residency win. Name the actual limiter before changing code; do not start a new
+stage port or kernel from the hypothesis alone.
 
 ## Execution status — 2026-08-09
 

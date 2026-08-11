@@ -1080,6 +1080,16 @@ retains pinned KD3 neighbor order, covariance/eigensolver results, failure
 prefix behavior, diagnostics, and resident cache publication. Measure the
 complete process; retain the prototype only near or above the 5--10% gate.
 
+B0070 is the required negative-gate example: exact bytes and a 99.377286%
+repair-transfer reduction are not sufficient when shell, command, and wrapper
+wall improve only 0.491159%, 2.267040%, and 3.357725%. The bounded prototype
+and its proof are reverted. B0071 must begin from the checked-in composed
+normal/eigenvalues/covariancefeatures differential shape, measure complete
+pinned-PDAL and candidate processes, and profile only a positive candidate.
+Any later fusion must retain every intermediate error/diagnostic and the
+writer-visible extra-dimension contract, not merely the final point-program
+values.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

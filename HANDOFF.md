@@ -614,11 +614,18 @@ eigensystems, repairs selected rows through pinned KD3, and uploads all 97 MB
 again. Direct LAS source reuse is deferred because this path still needs the
 host PointView.
 
-B0070 is the single next task: instrument ambiguity cardinality and cheaply
-prototype sparse selective eigensystem repair in the shared normal/eigenvalue/
-covariance/coplanar path. Keep it only for a byte-exact complete-process gain
-of roughly 5--10%; otherwise revert it, close the endpoint, and continue the
-measured catalog.
+B0070 is negative and reverted. The exact 1M fixture has 2,145 tied rows;
+selective repair cuts transfer from 194,000,000 to 1,208,065 bytes but improves
+shell wall only 0.491159%, command-before-stats 2.267040%, and the resident
+wrapper 3.357725%. Pinned KD3 construction and ordered recomputation still
+take 0.449844793 seconds. The approximate-coplanar endpoint is sufficiently
+optimized for now.
+
+B0071 is the single next task: measure and, if positive, fresh-profile the
+already-exact composed `normal -> eigenvalues -> covariancefeatures -> point-
+program` pipeline on the bounded 1M fixture. It is a measured shared-index/
+eigensystem and possible projection/publication-fusion hypothesis, not
+authorization for a new stage port or kernel.
 
 ## Rules that bite
 
@@ -803,7 +810,10 @@ Classification boundary after a 42.289407% same-binary reduction. B0069 then
 profiles the existing positive approximate-coplanar composition: device work
 is only 21.592970 milliseconds, while exact ambiguity repair performs a 194 MB
 full eigensystem/status round trip. B0070 tests sparse selective repair before
-any new stage port or direct-source expansion.
+any new stage port or direct-source expansion. It removes 99.377286% of that
+transfer but improves complete wall by less than the 5--10% gate, so the
+prototype is reverted. B0071 now measures the existing composed normal/
+eigenvalue/covariance pipeline and names its limiter before code.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
