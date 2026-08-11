@@ -2010,6 +2010,20 @@ existing mapped-source/planner-owned-2D-index/one-binary64 direct envelope.
 No count-five code, kernel, model, selector, or calibration ladder precedes
 that evidence.
 
+The retained B0133 gate uses one warmup plus five alternating exact pairs for
+both the count-five graph and its output-shaped control. The optimized-oracle
+CPU phase capture runs under the same frozen UTC environment and must reproduce
+the paired output hash before it informs the path decision. It records the
+whole filter, `PointView::build2dIndex()`, and the post-index query/projection
+tail independently. The measured 0.721933898-second stage surface and
+89.906906%-of-filter post-index path clear only the cheap-prototype gate; they
+are not GPU-native or performance-qualification evidence. B0134 must add
+count-five native-success, fifth-candidate, exact-cutoff, tie/incomplete repair,
+backend, source/publisher rejection, and atomic-output cases before widening
+the explicit envelope. Its current-binary complete-process result must beat
+the existing exact delegate by at least 5--10% before retention; automatic
+selection remains out of scope.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

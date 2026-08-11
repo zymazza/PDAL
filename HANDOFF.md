@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0132/D0193 measured HAG-Delaunay direct
-  checkpoint. D0098 is still the last new stage port; B0050 through B0132 are
+- Branch: `p3-skewness-resident`, B0133/D0194 HAG-NN count-five measurement
+  checkpoint. D0098 is still the last new stage port; B0050 through B0133 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -81,6 +81,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   The fresh profile reproduces the artifact and records 20 launches totaling
   2.421952 milliseconds/0.663160% of wall. This confirms B0113's stopping
   decision; the route remains explicit and unselected.
+- B0133 changes no product code. Five exact pairs put pinned PDAL
+  `hag_nn(count=5)` at 1.011225052 seconds, and an output-shaped control at
+  0.289291154 seconds leaves 0.721933898 seconds/71.392011% of stock wall in
+  the stage. The exact-output CPU phase capture attributes only 8.419990% of
+  filter time to index construction and 89.906906% to the post-index query/
+  projection path. B0134 may cheaply reuse the existing strict shared-index
+  direct envelope; count five remains host-delegated, unqualified, and
+  unselected until that exact current-binary gate wins by at least 5--10%.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1444,12 +1452,22 @@ save 5% complete wall; B0108 already rejects the apparent reusable startup
 shortcut at 3.636364%. The endpoint is sufficiently optimized, explicit, and
 unselected.
 
-The single next task is B0133: measure and profile pinned PDAL
-`hag_nn(count=5)` before implementation. This is the smallest remaining HAG
-envelope and the hypothesis is explicit reuse of the mapped source, planner-
-owned 2D index, masked query, and one-binary64 direct publisher. Do not write
-count-five code, fit a model, run a calibration ladder, or add a selector
-before the complete-pipeline baseline/profile names the dominant cost.
+The B0133 measurement-only checkpoint is complete. Five exact alternating
+pairs put pinned PDAL `hag_nn(count=5)` at 1.011225052 seconds; the current
+default exact delegate is 1.028807390 seconds. The pinned output-shaped control
+is 0.289291154 seconds, so 0.721933898 seconds/71.392011% of stock wall remains
+in the stage. The exact-output CPU phase capture measures 0.063686914 seconds
+in index construction and 0.680035688 seconds in the post-index query/
+projection path, 8.419990% and 89.906906% of the filter respectively. This
+clears a cheap reuse prototype and identifies the dominant cost; it changes no
+coverage or selection.
+
+The single next task is B0134: tests first, then extend only the strict explicit
+HAG-NN direct envelope to count five by reusing the mapped source, planner-owned
+masked 2D index, exact repair semantics, and one-binary64 publisher. Retain it
+only if the exact current-binary complete process improves by at least 5--10%.
+Do not add a private index, new kernel family, calibration ladder, model, or
+automatic selector.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

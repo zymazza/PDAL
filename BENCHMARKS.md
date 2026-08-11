@@ -8364,3 +8364,68 @@ the named explicit 1,000,002-point direct fixture on the recorded SM89
 machine; automatically selected no. B0133 next measures and profiles pinned
 PDAL `hag_nn(count=5)` before implementation, testing the explicit reuse
 hypothesis without code, a model, selector, or calibration ladder.
+
+## B0133 — HAG-NN count five has a measured shared-query opportunity
+
+- Recorded: 2026-08-11.
+- Source state: clean commit
+  `f80fb5056a3f77edaa1784be70b1915bf047d032`; no product code changes.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Linux 7.1.3, NVMe/ext4, `powersave`, Release GCC/nvcc `-O3 -DNDEBUG`.
+  Dispatcher/engine/oracle are 1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `dc8f98b62e0b2ed4ef6f427f8aa23d119276455554f268dd4fd29c9f2697a094`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained 1,000,002-point LAS 1.4 format-7/40-byte fixture,
+  40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  The measured graph is `readers.las -> filters.hag_nn(count=5) ->
+  writers.las(extra_dims=all)`; the output-shaped control omits the filter.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable for each graph. All return codes
+  are zero and stdout/stderr are empty and identical. The count-five pairs and
+  CPU profile reproduce one 48,000,909-byte LAS at SHA-256
+  `7050b7b8fb73d7303a7986506fcd94286786a5caf4ad9a7977db3b6f39e18f73`.
+
+| Graph/route | Median (p5--p95), s | Result |
+| --- | ---: | ---: |
+| Count five, pinned PDAL | 1.011225052 (0.998842194--1.030715512) | stock baseline |
+| Count five, current default delegate | 1.028807390 (1.026346239--1.098596557) | exact fallback, 0.982910x |
+| Output control, pinned PDAL | 0.289291154 (0.286804986--0.293682270) | output-shaped baseline |
+| Output control, current default delegate | 0.312942565 (0.311340972--0.317593630) | exact fallback, 0.924423x |
+
+Subtracting the pinned output-shaped median from the pinned count-five median
+leaves 0.721933898 seconds, 71.392011% of complete stock wall. This is a
+meaningful stage surface; it is not an inferred GPU speedup.
+
+`perf` was unavailable, so the retained bounded CPU profile uses GDB symbol
+and exact instruction phase breakpoints against the optimized pinned oracle.
+Under the same frozen UTC environment it reproduces the paired output hash and
+records 0.756377590 seconds in `HagNnFilter::filter`: 0.063686914 seconds
+(8.419990%) in `PointView::build2dIndex()` and 0.680035688 seconds
+(89.906906%) after index construction through the neighborhood query,
+projection, and filter return. The dominant opportunity is therefore the
+existing masked query/projection work. Building a different index is not the
+measured path.
+
+Retained evidence:
+
+- count-five/control paired reports: 17,083/17,086 bytes at SHA-256
+  `bfc94d55bfc55cf0cee42fdd92591d59d40b6c2d2b9ebd35a10e945deaa542f6` /
+  `7befba84c7df20186a924413971b9ba05bb60e15b95765a5405d60d6df98ac0d`;
+- phase script/log: 2,417/1,706 bytes at SHA-256
+  `e9341639a2025dbf91076c51a40e3f6fbd2d04d4339a754b2b1334b8c45ce41f` /
+  `55f850bd113a7074810685ffb72b1814cfac5fd3c4ab3bccd38780141ca714eb`;
+- complete command/input/binary/output/profile/decision manifest:
+  `build/benchmarks/b0133-hag-nn-count5-measurement-profile-manifest.json`,
+  8,246 bytes/SHA-256
+  `151351f2ac0abd1618ab6d166ed5013cb54942e9deaf2c82549d75334baf1a66`.
+
+Four-category record: functionally supported yes through exact pinned-PDAL
+fallback; GPU-native no; performance-qualified no; automatically selected no.
+B0133 clears only the cheap-prototype gate. B0134 next reuses the existing
+mapped source, planner-owned masked 2D index, repair semantics, and generic
+one-binary64 publisher for a strict explicit count-five prototype, tests first.
+Retain it only for byte-exact current-binary complete-process improvement of at
+least 5--10%; do not add a model or automatic selector.

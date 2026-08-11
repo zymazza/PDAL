@@ -1161,12 +1161,25 @@ the apparent startup shortcut below 5%. This confirms B0113's stopping
 decision: the explicit endpoint is sufficiently optimized, has no model or
 automatic selector, and now has a named current performance qualification.
 
-The single next smallest high-value task is B0133: measure and profile pinned
-PDAL `hag_nn(count=5)` before implementation. The explicit hypothesis is that
-the smallest remaining HAG-NN envelope can reuse the existing mapped source,
-planner-owned 2D index, masked query, and one-binary64 direct publisher. No
-count-five code, model, selector, calibration ladder, or new kernel precedes
-the stock complete-pipeline measurement and profile.
+B0133 changes no product code. Five alternating exact pairs measure pinned
+PDAL `hag_nn(count=5)` at 1.011225052 seconds on the 1,000,002-point fixture;
+the current `pdg` default correctly delegates at 1.028807390 seconds. A
+separate output-shaped pinned-PDAL control is 0.289291154 seconds, leaving
+0.721933898 seconds, or 71.392011% of stock wall, attributable to the stage.
+The exact-output CPU phase capture measures 0.756377590 seconds in the filter:
+only 0.063686914 seconds/8.419990% builds the 2D index, while the post-index
+query/projection path owns 0.680035688 seconds/89.906906%. The dominant cost
+therefore supports a cheap reuse prototype, not a private index, new kernel
+family, model, or selector. Count five remains pinned-host delegated and
+unmeasured as acceleration until that prototype passes its current-binary
+gate.
+
+The single next smallest high-value task is B0134: write the count-five
+differential/proof cases first, then extend only the strict explicit HAG-NN
+direct envelope by reusing the mapped source, planner-owned masked 2D index,
+existing exact repair semantics, and generic one-binary64 publisher. Retain
+the prototype only if it is byte exact and improves the current complete
+pipeline by at least 5--10%. Do not fit a model or add automatic selection.
 
 ## Execution status — 2026-08-09
 
