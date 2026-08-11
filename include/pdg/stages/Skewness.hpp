@@ -19,6 +19,9 @@ struct SkewnessResult
     std::size_t otherPoints = 0U;
 };
 
+inline constexpr std::size_t SkewnessExactDeviceScratchBytesPerPoint =
+    sizeof(double) + sizeof(std::uint64_t);
+
 [[nodiscard]] bool
 skewnessProgramValid(const SkewnessProgram& program) noexcept;
 

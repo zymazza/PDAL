@@ -50,12 +50,14 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
 // no output side effects; publication is atomic and throws after cleaning its
 // temporary.
 [[nodiscard]] bool supportsDirectResidentLasOutput(
-    const Plan& plan, bool allowSingleStageCanonicalFilter = false);
+    const Plan& plan, bool allowSingleStageCanonicalFilter = false,
+    bool allowPermutedClassification = false);
 [[nodiscard]] bool
 supportsDirectResidentExtraDoubleOutput(const Plan& plan);
 void publishDirectResidentLasOutput(const Plan& plan,
                                     const pdal::PointView& view,
                                     bool allowSingleStageCanonicalFilter =
-                                        false);
+                                        false,
+                                    bool allowPermutedClassification = false);
 
 } // namespace pdg::cli

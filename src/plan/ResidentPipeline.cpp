@@ -84,6 +84,11 @@ bool isElmProducer(const StagePayload& payload) noexcept
     return std::holds_alternative<ElmProgram>(payload);
 }
 
+bool isSkewnessProducer(const StagePayload& payload) noexcept
+{
+    return std::holds_alternative<SkewnessProgram>(payload);
+}
+
 bool sameOptionalJson(const Json& left, const Json& right, const char* name)
 {
     const auto leftValue = left.find(name);
@@ -415,6 +420,51 @@ ResidentPipelineRewrite emitGridRegion(const Plan& plan, const Json& pipeline,
     return emitted;
 }
 
+ResidentPipelineRewrite
+emitSkewnessRegion(const Plan& plan, const Json& pipeline,
+                   const std::vector<bool>& selectedStage, std::size_t region,
+                   std::size_t& index, Json& rewritten,
+                   ResidentPipelineRewrite& result)
+{
+    const PlannedStage& stage = plan.stages()[index];
+    const auto* program = std::get_if<SkewnessProgram>(&stage.payload);
+    if (!program || !selectedStage[index] || stage.residentRegion != region ||
+        !stage.native || stage.preferredResidency != MemoryKind::Device ||
+        stage.descriptor.kind != StageKind::Global ||
+        stage.descriptor.index.kind != IndexKind::None ||
+        !stage.descriptor.fusion.pure ||
+        !stage.descriptor.fusion.cardinalityPreserving ||
+        !stage.descriptor.fusion.deterministicSafe ||
+        stage.descriptor.preservesOrder || stage.descriptor.mutatesCoordinates ||
+        stage.descriptor.fusion.hasWhere ||
+        stage.descriptor.fusion.whereMerge != WhereMergeMode::NotApplicable ||
+        !skewnessProgramValid(*program))
+        return unavailable(
+            "selected resident skewness region is outside the declared exact "
+            "envelope");
+    if (!pipeline.at(index).is_object())
+        return unavailable(
+            "selected resident skewness stage is not an object");
+    if (region > (std::numeric_limits<std::uint64_t>::max)())
+        return unavailable("resident region identifier exceeds uint64");
+    if (index + 1U < plan.stages().size() && selectedStage[index + 1U] &&
+        plan.stages()[index + 1U].residentRegion == region)
+        return unavailable(
+            "selected resident skewness region has no composable bridge");
+
+    Json replacement = pipeline.at(index);
+    replacement["type"] = HybridSkewnessStage;
+    replacement["pdg_resident_context"] = true;
+    replacement["pdg_execution_region"] =
+        static_cast<std::uint64_t>(region);
+    rewritten.push_back(std::move(replacement));
+    result.selectedStageIds.push_back(index);
+    ++index;
+    ResidentPipelineRewrite emitted;
+    emitted.executable = true;
+    return emitted;
+}
+
 Json boundaryMarker(std::size_t id, const ResidencyBoundary& boundary,
                     std::size_t residentRegion)
 {
@@ -585,6 +635,15 @@ rewriteResidentPlacement(std::string_view pipelineJson, const Plan& plan,
             const ResidentPipelineRewrite emitted =
                 emitGridRegion(plan, *pipeline, selectedStage, region, index,
                                rewritten, result);
+            if (!emitted.executable)
+                return emitted;
+            continue;
+        }
+        if (isSkewnessProducer(plan.stages()[index].payload))
+        {
+            const ResidentPipelineRewrite emitted = emitSkewnessRegion(
+                plan, *pipeline, selectedStage, region, index, rewritten,
+                result);
             if (!emitted.executable)
                 return emitted;
             continue;

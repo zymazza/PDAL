@@ -678,6 +678,30 @@ TEST(ResidentPipeline, MaterializesAnElmGridBridge)
               assign.at("pdg_execution_region"));
 }
 
+TEST(ResidentPipeline, MaterializesAStandaloneSkewnessGlobalRegion)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.skewnessbalancing"},
+      {"type":"writers.las","filename":"out.las","extra_dims":"all"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 0U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds, (std::vector<std::size_t>{1U}));
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 5U);
+    EXPECT_EQ(stages.at(1U).at("pdg_boundary_kind"), "upload");
+    const Json& skewness = stages.at(2U);
+    EXPECT_EQ(skewness.at("type"), pdg::HybridSkewnessStage);
+    EXPECT_TRUE(skewness.at("pdg_resident_context").get<bool>());
+    EXPECT_EQ(skewness.at("pdg_execution_region"), 0U);
+    EXPECT_EQ(stages.at(3U).at("pdg_boundary_kind"), "spill");
+}
+
 TEST(ResidentPipeline, LabelingCanPrecedeAPlannerOwnedSharedIndex)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[

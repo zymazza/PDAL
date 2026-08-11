@@ -40,6 +40,16 @@ void overlayDefaultUserData(std::span<std::byte> canonicalOutput,
                             std::span<const std::uint8_t> values);
 void overlayDefaultClassification(std::span<std::byte> canonicalOutput,
                                   std::span<const std::uint8_t> values);
+// Publishes the same canonical image as translateDefaultInto, but writes
+// records in caller-proved source order and overlays the final Classification
+// byte in destination order. The source order must be a complete permutation;
+// this keeps the primitive reusable for exact global-order filters without
+// allowing accidental duplication or cardinality changes.
+void translateDefaultPermutedClassificationInto(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    std::span<const std::uint64_t> sourceOrder,
+    std::span<const std::uint8_t> classification,
+    std::span<std::byte> output, std::size_t maximumWorkers = 0);
 [[nodiscard]] std::vector<std::byte>
 translateDefault(const FileView& input,
                  const DefaultTranslationMetadata& metadata,

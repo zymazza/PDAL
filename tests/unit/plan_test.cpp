@@ -1202,7 +1202,7 @@ TEST(PipelinePlan, CompilesBoundedExactElmGridContract)
     }
 }
 
-TEST(PipelinePlan, DeclaresSkewnessBalancingAsAHostGlobalOrderingBoundary)
+TEST(PipelinePlan, DeclaresSkewnessBalancingAsADeviceGlobalOrderingBoundary)
 {
     pdg::DimensionRegistry dimensions;
     const pdg::Plan plan = pdg::compilePipeline(
@@ -1213,11 +1213,16 @@ TEST(PipelinePlan, DeclaresSkewnessBalancingAsAHostGlobalOrderingBoundary)
 
     ASSERT_EQ(plan.stages().size(), 3U);
     const pdg::PlannedStage& stage = plan.stages()[1];
-    EXPECT_FALSE(stage.native);
-    EXPECT_TRUE(std::holds_alternative<pdg::FallbackStagePlan>(stage.payload));
+    EXPECT_TRUE(stage.native);
+    ASSERT_TRUE(std::holds_alternative<pdg::SkewnessProgram>(stage.payload));
+    const pdg::SkewnessProgram& program =
+        std::get<pdg::SkewnessProgram>(stage.payload);
+    EXPECT_EQ(program.groundClass, 3U);
+    EXPECT_EQ(program.otherClass, 9U);
+    EXPECT_FALSE(program.onlyGround);
     EXPECT_EQ(stage.descriptor.kind, pdg::StageKind::Global);
     EXPECT_FALSE(stage.descriptor.preservesOrder);
-    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Host);
+    EXPECT_EQ(stage.preferredResidency, pdg::MemoryKind::Device);
     EXPECT_EQ(stage.descriptor.index.kind, pdg::IndexKind::None);
     EXPECT_EQ(stage.descriptor.deviceToHostBytesPerInputPoint,
               sizeof(std::uint64_t));
@@ -1229,13 +1234,20 @@ TEST(PipelinePlan, DeclaresSkewnessBalancingAsAHostGlobalOrderingBoundary)
     EXPECT_TRUE(
         contains(stage.descriptor.reads,
                  pdg::DimensionId(pdg::StandardDimension::Classification)));
-    // A host fallback that permutes PointView indices is conservatively
-    // widened to every touched column so the full record crosses the boundary.
-    EXPECT_TRUE(contains(stage.descriptor.writes,
-                         pdg::DimensionId(pdg::StandardDimension::Z)));
-    EXPECT_TRUE(
-        contains(stage.descriptor.writes,
-                 pdg::DimensionId(pdg::StandardDimension::Classification)));
+    EXPECT_FALSE(contains(stage.descriptor.writes,
+                          pdg::DimensionId(pdg::StandardDimension::Z)));
+    EXPECT_TRUE(contains(
+        stage.descriptor.writes,
+        pdg::DimensionId(pdg::StandardDimension::Classification)));
+
+    pdg::DimensionRegistry fallbackDimensions;
+    const pdg::Plan fallback = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.skewnessbalancing",
+             "where":"Classification != 7"}, "out.las"])",
+        fallbackDimensions);
+    EXPECT_FALSE(fallback.stages()[1U].native);
+    EXPECT_TRUE(std::holds_alternative<pdg::FallbackStagePlan>(
+        fallback.stages()[1U].payload));
 }
 
 TEST(PipelinePlan, CompilesMortonOrderingAndDelegatesOptionRichForms)

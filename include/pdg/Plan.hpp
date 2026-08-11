@@ -19,6 +19,7 @@
 #include <pdg/stages/Partition.hpp>
 #include <pdg/stages/Pmf.hpp>
 #include <pdg/stages/Robust.hpp>
+#include <pdg/stages/Skewness.hpp>
 #include <pdg/stages/Smrf.hpp>
 #include <pdg/stages/Summary.hpp>
 #include <pdg/stages/Transformation.hpp>
@@ -245,7 +246,7 @@ using StagePayload = std::variant<
     PmfProgram, CsfProgram, ElmProgram, NormalProgram,
     ApproximateCoplanarProgram, EigenvaluesProgram, CovarianceFeaturesProgram,
     EstimateRankProgram, OptimalNeighborhoodProgram, NeighborClassifierProgram,
-    FallbackStagePlan>;
+    SkewnessProgram, FallbackStagePlan>;
 
 struct PlannedStage
 {

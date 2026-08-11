@@ -617,6 +617,24 @@ void ResidentPointViewAccess::clear(PointView& view)
     view.m_pdgResidentProduct.reset();
 }
 
+PointId ResidentPointViewAccess::tableId(const PointView& view, PointId point)
+{
+    if (point >= view.size())
+        throw pdal_error("Point view source identity index out of range.");
+    return view.m_index.at(static_cast<std::size_t>(point));
+}
+
+std::span<const std::byte> activeCudaLasSource() noexcept
+{
+    return ActiveLasSource;
+}
+
+void markActiveCudaLasSourceUsed() noexcept
+{
+    if (ActiveLasSourceUsed)
+        *ActiveLasSourceUsed = true;
+}
+
 void clearCudaNeighborhood(PointView& view)
 {
     ResidentPointViewAccess::clear(view);

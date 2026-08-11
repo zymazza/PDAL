@@ -1,9 +1,15 @@
 #include <pdg/Cuda.hpp>
+#include <pdg/ExecutionStats.hpp>
 #include <pdg/Hybrid.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/PointBatch.hpp>
 #include <pdg/stages/Ordering.hpp>
 #include <pdg/stages/Skewness.hpp>
+#include <pdg/io/Las.hpp>
+#include <pdg/io/LasTranslate.hpp>
+
+#include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <pdal/Filter.hpp>
 #include <pdal/PointView.hpp>
@@ -68,6 +74,14 @@ private:
                  "Set to true to only modify the CLassification"
                  " value of detected ground points. [Default: false]",
                  m_program.onlyGround, false);
+        args.add("pdg_resident_context",
+                 "Internal planner-owned resident execution marker",
+                 m_residentContext, false)
+            .setHidden();
+        args.add("pdg_execution_region",
+                 "Internal planner-owned execution region identifier",
+                 m_executionRegion, std::uint64_t(0))
+            .setHidden();
     }
 
     void addDimensions(PointLayoutPtr layout) override
@@ -85,6 +99,19 @@ private:
 
     void prerun(const PointViewSet& views) override
     {
+        if (m_residentContext)
+        {
+            if (views.size() == 1U && (*views.begin())->empty())
+            {
+                pdg_detail::ResidentExecutionContext& context =
+                    pdg_detail::requireResidentExecutionContext();
+                const std::size_t region =
+                    static_cast<std::size_t>(m_executionRegion);
+                context.beginDelegatedRegion(**views.begin(), region);
+                context.endDelegatedRegion(**views.begin(), region);
+            }
+            return;
+        }
         if (!std::getenv("PDG_REQUIRE_CUDA_HYBRID"))
             return;
         for (const PointViewPtr& view : views)
@@ -113,12 +140,42 @@ private:
         host.materialize(zId, pdg::DimensionType::Double);
         host.setSize(static_cast<std::size_t>(view.size()));
         double* z = host.data<double>(zId);
-        for (PointId point = 0U; point < view.size(); ++point)
+        const std::span<const std::byte> mapped =
+            pdg_detail::activeCudaLasSource();
+        if (!mapped.empty())
         {
-            z[static_cast<std::size_t>(point)] =
-                view.getFieldAs<double>(Dimension::Id::Z, point);
-            if (!std::isfinite(z[static_cast<std::size_t>(point)]))
+            const pdg::las::FileView input(mapped);
+            if (!pdg::las::supportsDefaultTranslation(input) ||
+                input.header().pointCount != view.size())
                 return false;
+            const pdg::CoordinateEncoding inputEncoding =
+                input.header().coordinateEncoding();
+            std::vector<std::uint8_t> seen(
+                static_cast<std::size_t>(view.size()), 0U);
+            for (PointId point = 0U; point < view.size(); ++point)
+            {
+                const PointId source =
+                    pdg_detail::ResidentPointViewAccess::tableId(view, point);
+                if (source >= view.size() ||
+                    seen[static_cast<std::size_t>(source)] != 0U)
+                    return false;
+                seen[static_cast<std::size_t>(source)] = 1U;
+                z[static_cast<std::size_t>(point)] = inputEncoding.decode(
+                    2U, input.rawCoordinate(static_cast<std::size_t>(source),
+                                            2U));
+                if (!std::isfinite(z[static_cast<std::size_t>(point)]))
+                    return false;
+            }
+        }
+        else
+        {
+            for (PointId point = 0U; point < view.size(); ++point)
+            {
+                z[static_cast<std::size_t>(point)] =
+                    view.getFieldAs<double>(Dimension::Id::Z, point);
+                if (!std::isfinite(z[static_cast<std::size_t>(point)]))
+                    return false;
+            }
         }
 
         pdg::OrderingProgram ordering;
@@ -137,6 +194,10 @@ private:
         PDG_CUDA_CHECK(cudaMemcpyAsync(device.rawData(zId), host.rawData(zId),
                                        host.size() * sizeof(double),
                                        cudaMemcpyHostToDevice, stream));
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::HostToDevice,
+            static_cast<std::size_t>(m_executionRegion),
+            host.size() * sizeof(double));
         std::unique_ptr<pdg::Allocation> devicePermutation =
             deviceMemory->allocate(host.size() * sizeof(std::uint64_t),
                                    alignof(std::uint64_t));
@@ -150,7 +211,13 @@ private:
                                        devicePermutation->data(),
                                        host.size() * sizeof(std::uint64_t),
                                        cudaMemcpyDeviceToHost, stream));
+        pdg::ExecutionObservationScope::record(
+            pdg::ExecutionEventKind::DeviceToHost,
+            static_cast<std::size_t>(m_executionRegion),
+            host.size() * sizeof(std::uint64_t));
         PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        if (!mapped.empty())
+            pdg_detail::markActiveCudaLasSourceUsed();
         return true;
     }
 #endif
@@ -182,7 +249,12 @@ private:
         if (view->empty())
             return result;
 
-        const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        if (m_residentContext)
+            pdg_detail::requireResidentExecutionContext().beginDelegatedRegion(
+                *view, static_cast<std::size_t>(m_executionRegion));
+
+        const bool requireCuda =
+            m_residentContext || std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
             (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
@@ -212,11 +284,16 @@ private:
         else
             view->sort(Dimension::Id::Z);
         classifySorted(*view);
+        if (m_residentContext)
+            pdg_detail::requireResidentExecutionContext().endDelegatedRegion(
+                *view, static_cast<std::size_t>(m_executionRegion));
         return result;
     }
 
     pdg::SkewnessProgram m_program;
     Dimension::Type m_zType = Dimension::Type::None;
+    bool m_residentContext = false;
+    std::uint64_t m_executionRegion = 0U;
     static constexpr const char* RequiredCudaError =
         "required exact CUDA hybrid skewnessbalancing path was not used";
 };

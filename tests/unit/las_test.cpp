@@ -601,6 +601,54 @@ TEST(LasDefaultTranslation,
                  pdg::las::Error);
 }
 
+TEST(LasDefaultTranslation,
+     PermutedClassificationPublisherPreservesEveryOtherRecordByte)
+{
+    constexpr std::size_t PointCount = 3U;
+    const auto bytes = syntheticLasPoints(7U, PointCount);
+    const pdg::las::FileView input(bytes);
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1U, 2024U, pdg::las::oracleSoftwareId()};
+    const auto canonical = pdg::las::translateDefault(input, metadata, 1U);
+    const std::array<std::uint64_t, PointCount> order{2U, 0U, 1U};
+    const std::array<std::uint8_t, PointCount> classification{9U, 7U, 3U};
+    auto expected = canonical;
+    for (std::size_t destination = 0U; destination < PointCount;
+         ++destination)
+    {
+        const std::size_t destinationOffset = 375U + destination * 36U;
+        const std::size_t sourceOffset =
+            375U + static_cast<std::size_t>(order[destination]) * 36U;
+        std::copy_n(canonical.begin() + sourceOffset, 36U,
+                    expected.begin() + destinationOffset);
+        expected[destinationOffset + 16U] =
+            static_cast<std::byte>(classification[destination]);
+    }
+
+    std::vector<std::byte> actual(expected.size(), std::byte{0xff});
+    pdg::las::translateDefaultPermutedClassificationInto(
+        input, metadata, order, classification, actual, 1U);
+    EXPECT_EQ(actual, expected);
+
+    const std::array<std::uint64_t, PointCount> duplicate{2U, 0U, 2U};
+    EXPECT_THROW(pdg::las::translateDefaultPermutedClassificationInto(
+                     input, metadata, duplicate, classification, actual, 1U),
+                 pdg::las::Error);
+    const std::array<std::uint64_t, PointCount> outside{2U, 0U, 3U};
+    EXPECT_THROW(pdg::las::translateDefaultPermutedClassificationInto(
+                     input, metadata, outside, classification, actual, 1U),
+                 pdg::las::Error);
+    EXPECT_THROW(pdg::las::translateDefaultPermutedClassificationInto(
+                     input, metadata,
+                     std::span<const std::uint64_t>(order).first(2U),
+                     classification, actual, 1U),
+                 pdg::las::Error);
+    actual.pop_back();
+    EXPECT_THROW(pdg::las::translateDefaultPermutedClassificationInto(
+                     input, metadata, order, classification, actual, 1U),
+                 pdg::las::Error);
+}
+
 TEST(LasDefaultTranslation, WorkerCountCannotChangeOutputBytes)
 {
     constexpr std::size_t PointCount = 131073;

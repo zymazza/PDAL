@@ -382,6 +382,33 @@ public:
                                    pdg::elmExactDeviceScratchBytes(
                                        m_pointCount));
                 }
+                else if (const auto* skewness =
+                             std::get_if<pdg::SkewnessProgram>(
+                                 &stage->payload))
+                {
+                    // The bounded whole-view lane owns one binary64 Z staging
+                    // column and one uint64 source permutation at peak. The
+                    // pinned recurrence then owns sorted Z, Classification,
+                    // and source-order host columns after the device scratch
+                    // has been released.
+                    if (stage->descriptor.kind != pdg::StageKind::Global ||
+                        stage->descriptor.index.kind != pdg::IndexKind::None ||
+                        stage->descriptor.preservesOrder ||
+                        !stage->descriptor.fusion.cardinalityPreserving ||
+                        !pdg::skewnessProgramValid(*skewness))
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the exact "
+                            "skewness ordering envelope");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   pdg::
+                                       SkewnessExactDeviceScratchBytesPerPoint);
+                    delegatedHostBytesPerPoint =
+                        (std::max)(delegatedHostBytesPerPoint,
+                                   sizeof(double) + sizeof(std::uint8_t) +
+                                       sizeof(std::uint64_t));
+                }
                 else if (std::holds_alternative<
                              pdg::ApproximateCoplanarProgram>(stage->payload))
                 {

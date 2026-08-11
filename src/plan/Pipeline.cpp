@@ -1355,6 +1355,28 @@ ElmProgram compileElmStage(const Json& node, StageDescriptor& descriptor)
     return program;
 }
 
+SkewnessProgram compileSkewnessStage(const Json& node,
+                                     StageDescriptor& descriptor)
+{
+    SkewnessProgram program;
+    program.groundClass = node.contains("ground_class")
+                              ? node.at("ground_class").get<std::uint8_t>()
+                              : std::uint8_t(2U);
+    program.otherClass = node.contains("other_class")
+                             ? node.at("other_class").get<std::uint8_t>()
+                             : std::uint8_t(1U);
+    program.onlyGround = node.contains("only_ground")
+                             ? node.at("only_ground").get<bool>()
+                             : false;
+    descriptor.reads = {DimensionId(StandardDimension::Z),
+                        DimensionId(StandardDimension::Classification)};
+    descriptor.writes = {
+        DimensionId(StandardDimension::Classification)};
+    descriptor.preservesOrder = false;
+    declarePureStage(descriptor, true);
+    return program;
+}
+
 MortonProgram compileMortonStage(const Json& node, StageDescriptor& descriptor)
 {
     MortonProgram program;
@@ -3330,22 +3352,55 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
         }
         else if (type == "filters.skewnessbalancing")
         {
-            // The first exact lane accelerates only the unique finite Z sort;
-            // the arithmetic-sensitive recurrence and full-record permutation
-            // remain host work. Keep resident/native placement disabled while
-            // still declaring the stage's true global-ordering contract.
             stage.descriptor.kind = StageKind::Global;
-            stage.descriptor.reads = {
-                DimensionId(StandardDimension::Z),
-                DimensionId(StandardDimension::Classification)};
-            stage.descriptor.writes = {
-                DimensionId(StandardDimension::Classification)};
-            stage.descriptor.preservesOrder = false;
-            stage.descriptor.deviceToHostBytesPerInputPoint =
-                sizeof(std::uint64_t);
-            declarePureStage(stage.descriptor, true);
-            stage.preferredResidency = MemoryKind::Host;
-            stage.payload = FallbackStagePlan{sourceNode.dump()};
+            const auto validClass = [&](const char* name)
+            {
+                return !node.contains(name) ||
+                       (isUnsignedInteger(node.at(name)) &&
+                        node.at(name).get<std::uint64_t>() <= 255U);
+            };
+            const bool supportedOptions =
+                hasOnlyOptions(node, {"type", "tag", "inputs",
+                                      "ground_class", "other_class",
+                                      "only_ground"}) &&
+                validClass("ground_class") && validClass("other_class") &&
+                (!node.contains("only_ground") ||
+                 node.at("only_ground").is_boolean());
+            if (supportedOptions)
+            {
+                const SkewnessProgram program =
+                    compileSkewnessStage(node, stage.descriptor);
+                if (skewnessProgramValid(program))
+                {
+                    // The device returns only the exact unique-Z source
+                    // permutation. The pinned recurrence and Classification
+                    // publication remain host work behind the wrapper.
+                    stage.payload = program;
+                    stage.descriptor.deviceToHostBytesPerInputPoint =
+                        sizeof(std::uint64_t);
+                    stage.preferredResidency = MemoryKind::Device;
+                    stage.native = true;
+                }
+                else
+                {
+                    stage.preferredResidency = MemoryKind::Host;
+                    stage.payload = FallbackStagePlan{sourceNode.dump()};
+                }
+            }
+            else
+            {
+                // Preserve the true ordering contract even when option-rich
+                // forms delegate to the pinned implementation.
+                stage.descriptor.reads = {
+                    DimensionId(StandardDimension::Z),
+                    DimensionId(StandardDimension::Classification)};
+                stage.descriptor.writes = {
+                    DimensionId(StandardDimension::Classification)};
+                stage.descriptor.preservesOrder = false;
+                declarePureStage(stage.descriptor, true);
+                stage.preferredResidency = MemoryKind::Host;
+                stage.payload = FallbackStagePlan{sourceNode.dump()};
+            }
         }
         else if (type == "filters.groupby")
         {

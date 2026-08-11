@@ -130,7 +130,16 @@ public:
     [[nodiscard]] static std::shared_ptr<void> get(const PointView& view);
     static void set(PointView& view, std::shared_ptr<void> product);
     static void clear(PointView& view);
+    // Stable backing-table identity for exact permutation-aware publishers.
+    // The value is source identity, not the current logical PointView index.
+    [[nodiscard]] static PointId tableId(const PointView& view, PointId point);
 };
+
+// Read-only access to the CLI-owned mapped LAS source on the current execution
+// thread. A bounded non-neighborhood wrapper may consume it only after its own
+// exact layout/cardinality validation, then mark the same source proof used.
+[[nodiscard]] std::span<const std::byte> activeCudaLasSource() noexcept;
+void markActiveCudaLasSourceUsed() noexcept;
 
 // Bounded CLI-owned source scope for the exact direct-LAS resident endpoint.
 // The mapped bytes outlive the scope; neighborhood construction consumes them

@@ -82,7 +82,8 @@ def parse_args() -> argparse.Namespace:
         choices=("planner_resident_boundary_batch",
                  "planner_resident_shared_index", "direct_fused_las",
                  "direct_ordered_las",
-                 "planner_resident_shared_index_direct_las"),
+                 "planner_resident_shared_index_direct_las",
+                 "planner_resident_global_order_direct_las"),
         help=(
             "fail unless every resident candidate run reports this executor "
             "with device placement and an accepted preflight"
@@ -175,6 +176,14 @@ def parse_args() -> argparse.Namespace:
         help=(
             "enable and fail unless a resident candidate publishes its "
             "exact single binary64 Extra Bytes column directly"
+        ),
+    )
+    parser.add_argument(
+        "--require-direct-skewness-composition",
+        action="store_true",
+        help=(
+            "enable and fail unless a resident candidate uses the exact "
+            "mapped-source skewness permutation and direct LAS publisher"
         ),
     )
     parser.add_argument(
@@ -582,6 +591,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
         "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT",
         "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
+        "PDG_EXPERIMENTAL_DIRECT_SKEWNESS_COMPOSITION",
+        "PDG_REQUIRE_DIRECT_SKEWNESS_COMPOSITION",
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
         "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
@@ -604,6 +615,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_TEST_AUTOMATIC_RADIUS_COMPOSITION_PROOF_FAILURE",
         "PDG_TEST_AUTOMATIC_RADIUSASSIGN_PROOF_FAILURE",
         "PDG_TEST_AUTOMATIC_COPLANAR_PROOF_FAILURE",
+        "PDG_TEST_DIRECT_SKEWNESS_PROOF_FAILURE",
+        "PDG_TEST_DIRECT_SKEWNESS_PREFLIGHT_FAILURE",
     ):
         result.pop(name, None)
     return result
@@ -690,6 +703,7 @@ def validate_resident_stats(stats_path: Path,
                             require_outlier_parallel_repair: bool = False,
                             require_approximate_coplanar_host_repair: bool = False,
                             require_direct_extra_double_output: bool = False,
+                            require_direct_skewness_composition: bool = False,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -719,7 +733,8 @@ def validate_resident_stats(stats_path: Path,
         if required_executor in (
                 "planner_resident_boundary_batch",
                 "planner_resident_shared_index",
-                "planner_resident_shared_index_direct_las"):
+                "planner_resident_shared_index_direct_las",
+                "planner_resident_global_order_direct_las"):
             preflight = execution.get("resident_preflight", {})
             if (execution.get("rewrite_executable") is not True
                     or preflight.get("accepted") is not True):
@@ -748,6 +763,13 @@ def validate_resident_stats(stats_path: Path,
                     "direct LAS resident schedule class was "
                     + str(schedule.get("pipeline_class"))
                 )
+        if required_executor == "planner_resident_global_order_direct_las":
+            schedule = execution.get("schedule", {})
+            if schedule.get("pipeline_class") != "whole_view_global_order":
+                raise BenchmarkError(
+                    "direct LAS global-order schedule class was "
+                    + str(schedule.get("pipeline_class"))
+                )
     if (require_direct_las_resident_source
             and execution.get("direct_las_resident_source") is not True):
         raise BenchmarkError(
@@ -770,6 +792,62 @@ def validate_resident_stats(stats_path: Path,
             raise BenchmarkError(
                 "required direct Extra Bytes binary64 output was not "
                 "observed"
+            )
+    if require_direct_skewness_composition:
+        schedule = execution.get("schedule")
+        index_builds = execution.get("index_builds")
+        events = execution.get("events")
+        item_count = (
+            schedule.get("item_count") if isinstance(schedule, dict)
+            else None
+        )
+        observed_count = (
+            schedule.get("observed_output_item_count")
+            if isinstance(schedule, dict) else None
+        )
+        host_to_device = [
+            event.get("bytes") for event in events
+            if isinstance(event, dict)
+            and event.get("kind") == "host_to_device"
+        ] if isinstance(events, list) else None
+        device_to_host = [
+            event.get("bytes") for event in events
+            if isinstance(event, dict)
+            and event.get("kind") == "device_to_host"
+        ] if isinstance(events, list) else None
+        expected_transfer = (
+            item_count * 8 if type(item_count) is int and item_count > 0
+            else None
+        )
+        if (execution.get("executor") !=
+                "planner_resident_global_order_direct_las"
+                or execution.get("direct_las_output") is not True
+                or execution.get("direct_las_resident_source") is not True
+                or execution.get(
+                    "direct_permuted_classification_output") is not True
+                or execution.get("direct_las_record_summary") is not False
+                or execution.get("direct_las_host_xyz_mirror") is not False
+                or execution.get("terminal_spill_elided") is not True
+                or execution.get(
+                    "boundary_accounting_matches_prediction") is not True
+                or not isinstance(schedule, dict)
+                or schedule.get("pipeline_class") !=
+                    "whole_view_global_order"
+                or expected_transfer is None
+                or type(observed_count) is not int
+                or observed_count != item_count
+                or execution.get("selected_regions") != [0]
+                or execution.get("selected_stage_ids") != [1]
+                or not isinstance(index_builds, dict)
+                or index_builds.get("matches_prediction") is not True
+                or type(index_builds.get("predicted")) is not int
+                or index_builds.get("predicted") != 0
+                or type(index_builds.get("observed")) is not int
+                or index_builds.get("observed") != 0
+                or host_to_device != [expected_transfer]
+                or device_to_host != [expected_transfer]):
+            raise BenchmarkError(
+                "required direct skewness composition was not observed"
             )
     if require_nnd_device_only_handoff:
         if execution.get("nndistance_device_only_handoff") is not True:
@@ -975,6 +1053,8 @@ def validate_resident_stats(stats_path: Path,
             "direct_las_host_xyz_mirror"),
         "direct_extra_double_output": execution.get(
             "direct_extra_double_output"),
+        "direct_permuted_classification_output": execution.get(
+            "direct_permuted_classification_output"),
         "terminal_spill_elided": execution.get("terminal_spill_elided"),
         "nndistance_device_only_handoff": execution.get(
             "nndistance_device_only_handoff"),
@@ -1032,6 +1112,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              experimental_direct_classification_output: bool = False,
              require_direct_extra_double_output: bool = False,
              require_radius_outlier_radialdensity_composition: bool = False,
+             require_direct_skewness_composition: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -1095,6 +1176,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env[
                 "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION"
             ] = "1"
+        if require_direct_skewness_composition:
+            env["PDG_REQUIRE_DIRECT_SKEWNESS_COMPOSITION"] = "1"
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_nnd_parallel_repair:
@@ -1171,6 +1254,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_outlier_parallel_repair,
             require_approximate_coplanar_host_repair,
             require_direct_extra_double_output,
+            require_direct_skewness_composition,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -1309,6 +1393,16 @@ def validate_paths(args: argparse.Namespace) -> None:
         raise BenchmarkError(
             "--require-direct-extra-double-output requires a resident "
             "pipeline"
+        )
+    if (args.require_direct_skewness_composition
+            and (args.candidate_mode != "resident"
+                 or args.pipeline is None
+                 or args.require_resident_executor !=
+                    "planner_resident_global_order_direct_las")):
+        raise BenchmarkError(
+            "--require-direct-skewness-composition requires a resident "
+            "pipeline and --require-resident-executor "
+            "planner_resident_global_order_direct_las"
         )
     if (args.require_radius_outlier_radialdensity_composition
             and (args.candidate_mode != "resident"
@@ -1482,6 +1576,7 @@ def main() -> int:
                             args.experimental_direct_classification_output,
                             args.require_direct_extra_double_output,
                             args.require_radius_outlier_radialdensity_composition,
+                            args.require_direct_skewness_composition,
                         )
                         result.update(
                             {
@@ -1538,6 +1633,7 @@ def main() -> int:
                     args.experimental_direct_classification_output,
                     args.require_direct_extra_double_output,
                     args.require_radius_outlier_radialdensity_composition,
+                    args.require_direct_skewness_composition,
                 )
                 if expected is None or exact_signature(proof) != expected:
                     raise BenchmarkError(
@@ -1671,6 +1767,8 @@ def main() -> int:
                     args.experimental_direct_classification_output,
                 "direct_extra_double_output_required":
                     args.require_direct_extra_double_output,
+                "direct_skewness_composition_required":
+                    args.require_direct_skewness_composition,
                 "radius_outlier_radialdensity_composition_required":
                     args.require_radius_outlier_radialdensity_composition,
                 "nnd_device_repair_required":

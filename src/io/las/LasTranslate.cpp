@@ -777,4 +777,51 @@ void overlayDefaultClassification(std::span<std::byte> canonicalOutput,
             static_cast<std::byte>(values[point]);
 }
 
+void translateDefaultPermutedClassificationInto(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    std::span<const std::uint64_t> sourceOrder,
+    std::span<const std::uint8_t> classification,
+    std::span<std::byte> output, std::size_t maximumWorkers)
+{
+    const std::size_t outputBytes = defaultTranslationSize(input);
+    const std::size_t pointCount =
+        static_cast<std::size_t>(input.header().pointCount);
+    if (sourceOrder.size() != pointCount ||
+        classification.size() != pointCount)
+        throw Error("permuted LAS publication columns do not match the "
+                    "input cardinality");
+    if (output.size() != outputBytes)
+        throw Error("permuted LAS publication output span has the wrong "
+                    "size");
+
+    std::vector<std::uint8_t> seen(pointCount, 0U);
+    for (const std::uint64_t source : sourceOrder)
+    {
+        if (source >= input.header().pointCount ||
+            seen[static_cast<std::size_t>(source)] != 0U)
+            throw Error("permuted LAS publication requires a complete "
+                        "source permutation");
+        seen[static_cast<std::size_t>(source)] = 1U;
+    }
+
+    std::vector<std::byte> canonical(outputBytes);
+    translateDefaultInto(input, metadata, canonical, maximumWorkers);
+    std::copy_n(canonical.begin(), OutputHeaderBytes, output.begin());
+    constexpr std::size_t ClassificationOffset = 16U;
+    for (std::size_t destination = 0U; destination < pointCount;
+         ++destination)
+    {
+        const std::size_t source =
+            static_cast<std::size_t>(sourceOrder[destination]);
+        const std::size_t destinationOffset =
+            OutputHeaderBytes + destination * OutputPointBytes;
+        const std::size_t sourceOffset =
+            OutputHeaderBytes + source * OutputPointBytes;
+        std::copy_n(canonical.begin() + sourceOffset, OutputPointBytes,
+                    output.begin() + destinationOffset);
+        output[destinationOffset + ClassificationOffset] =
+            static_cast<std::byte>(classification[destination]);
+    }
+}
+
 } // namespace pdg::las
