@@ -6185,3 +6185,30 @@ their historical text.
   code.
 - Evidence manifest: 3,006 bytes at SHA-256
   `ff921f69c3ff9546f7a1dce657840e76797b358b5e36acfd5d9111d828266c88`.
+
+## D0134 — Advance compatible eigen-family region calibration
+
+- Date: 2026-08-10
+- Status: accepted routing decision. Exact forced composition is positive;
+  performance qualification and automatic selection remain unchanged.
+- Evidence: B0071's public-shaped 1M composition is byte-identical at 14.591
+  seconds pinned PDAL and 1.226 seconds forced shared residency, or 11.901305x.
+  The proof requires one index and the 13-neighbor eigensystem cache to survive
+  normal, eigenvalues, covariancefeatures, and their adjacent point program.
+- Profile: all 22 launches total 41.533930 milliseconds. One kNN gather and
+  one eigensystem build take 40.870000 milliseconds; the three projections and
+  point program together take only 0.372130 milliseconds. Do not build a fused
+  projection kernel from this profile.
+- Planner gap: the ordinary resident request correctly falls back with
+  `mixed_calibration_models` and takes 14.908 seconds. Existing per-stage
+  calibration models may not be silently treated as additive or aliased to one
+  anchor because they each include different measured residuals.
+- Decision: B0072 measures a bounded forced-composition ladder and fits a
+  separately named compatible eigen-family region model. Only after that model
+  has clean provenance may runtime placement admit the exact same-k option
+  shape. Keep all other mixed-model regions fail-closed. No new stage port,
+  private index, or kernel is authorized.
+- Evidence: the profile report is 1,611,745 bytes at SHA-256
+  `812ffb28a4ce8610154f4f96baf530eea20ad32187b4622d26a7118b5955504f`;
+  the retained manifest is 3,523 bytes at SHA-256
+  `46ec51fac00bec11fe03e5efbde7d6f5970345e6fdf0e493c383e7167a7d3ec7`.

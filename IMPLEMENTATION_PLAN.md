@@ -415,14 +415,22 @@ before-stats 2.267040%, and the resident wrapper 3.357725%. The remaining
 recomputation. The prototype is reverted and the approximate-coplanar endpoint
 is sufficiently optimized for now.
 
-The single next smallest task is B0071. Measure pinned PDAL and the existing
-exact composed `normal(knn=12) -> eigenvalues(knn=12,normalize=true) ->
-covariancefeatures(knn=12,dimensionality) -> point-program` pipeline over the
-bounded 1M fixture, then capture a fresh profile if the complete candidate is
-positive. **Hypothesis:** one planner-owned index/eigensystem plus adjacent
-column consumers may expose a reusable projection/publication fusion or
-residency win. Name the actual limiter before changing code; do not start a new
-stage port or kernel from the hypothesis alone.
+B0071 confirms a large reusable composition win. The exact public-shaped 1M
+pipeline takes 14.591 seconds pinned PDAL and 1.226 seconds when forced through
+one shared index/eigensystem region, or 11.901305x. Ordinary resident placement
+falls back with `mixed_calibration_models` and takes 14.908 seconds. The fresh
+profile records only 41.533930 milliseconds across 22 kernels; all three
+projections plus the point program total 0.372130 milliseconds. Kernel fusion
+is rejected. The missing value is a truthful composition model that lets the
+planner select the already-fast executor.
+
+The single next smallest task is B0072. Run a bounded 50K-through-16M forced-
+composition ladder for the exact same-k public shape, retain complete-process
+and exact-output evidence, and fit a separately named compatible eigen-family
+region calibration. Do not alias or sum the existing normal/eigenvalue/
+covariance models. Only after the ladder supports the model may runtime
+placement admit this exact composition; unrelated mixed-model regions remain
+fail-closed.
 
 ## Execution status — 2026-08-09
 

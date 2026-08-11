@@ -4507,3 +4507,56 @@ The retained dirty-prototype manifest is
 `build/benchmarks/b0070-selective-eigensystem-repair-prototype.json`, 3,006
 bytes at SHA-256
 `ff921f69c3ff9546f7a1dce657840e76797b358b5e36acfd5d9111d828266c88`.
+
+## B0071 — Composed eigen-family pipeline profile
+
+- Recorded: 2026-08-10.
+- Source state: clean B0070 checkpoint `ce30b119c`; this is routing evidence,
+  not performance qualification or an automatic-selection change.
+- Machine/build/input: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3 Release `-O3 -DNDEBUG`, and the exact 1M format-7 LAS at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+- Public shape: `normal(knn=12,always_up=false) ->
+  eigenvalues(knn=12,normalize=true) ->
+  covariancefeatures(knn=12,raw,dimensionality) ->` three exact assignments to
+  Classification/Intensity/UserData -> default LAS. The forced hybrid proof
+  requires both neighborhood and 13-neighbor eigensystem reuse.
+
+The clean one-shot processes are exact and strongly positive:
+
+| Variant | Seconds | Executor/result |
+| --- | ---: | --- |
+| Pinned PDAL | 14.591 | Oracle |
+| Forced shared index/eigensystem | 1.226 | **11.901305x**, byte-identical |
+| Ordinary resident request | 14.908 | Exact host fallback |
+
+Every 36,000,375-byte output has SHA-256
+`69a839539b951f62aaa4172e22163a8da6bb75c51766f0180fc2fda905730c12`.
+The ordinary resident stats correctly report `pdal_standard_host`, no
+preflight, and placement unavailable because of `mixed_calibration_models`.
+Thus the current planner does not automatically expose the already-working
+composition.
+
+Nsight Compute 2026.2.1.0 records 22 launches and 41.533930 milliseconds:
+38.410000 milliseconds in the one kNN gather, 2.460000 milliseconds in the
+one reused eigensystem build, 0.372130 milliseconds across normal/eigenvalue/
+covariance projections plus the point program, and 0.291800 milliseconds in
+all other kernels. Kernels are only 3.387759% of the forced process; projection
+kernel fusion has no material complete-wall ceiling. The exact profile report
+is `build/profiles/b0071-public-eigen-family-compose-1m.ncu-rep`, 1,611,745
+bytes at SHA-256
+`812ffb28a4ce8610154f4f96baf530eea20ad32187b4622d26a7118b5955504f`.
+
+An auxiliary `extra_dims=all` shape is also byte-identical and positive at
+1.343 seconds versus 14.656 seconds pinned PDAL; its 124,002,541-byte output
+has SHA-256
+`b1f6f8ef57590d8ba5bb0ce606b625f82e396a2f25580f04896a8875592c5321`,
+and a schema-preserving read/write floor takes 0.537 seconds. This reinforces
+that the next task is region placement/calibration, not another stage kernel.
+
+B0072 measures a bounded forced-composition ladder and fits a distinct
+compatible eigen-family region model before changing runtime placement. The
+retained B0071 manifest is
+`build/benchmarks/b0071-eigen-family-compose-profile.json`, 3,523 bytes at
+SHA-256
+`46ec51fac00bec11fe03e5efbde7d6f5970345e6fdf0e493c383e7167a7d3ec7`.

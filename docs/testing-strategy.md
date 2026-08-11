@@ -1090,6 +1090,16 @@ Any later fusion must retain every intermediate error/diagnostic and the
 writer-visible extra-dimension contract, not merely the final point-program
 values.
 
+B0071 proves the executor before changing placement. The forced public-shaped
+composition must require both neighborhood and same-k eigensystem reuse, match
+the pinned warning/output bytes, and bind the fresh profile to that output.
+The ordinary resident probe must continue to report
+`mixed_calibration_models` until a separate composition calibration exists.
+B0072's ladder spans the retained 50K, 250K, 1M, 2M, 4M, 8M, and 16M inputs;
+every candidate must exercise the forced shared region and remain byte-exact.
+Fit and validate a separately named region model—never synthesize a match by
+relabeling one per-stage model—and keep unrelated mixed-model cases negative.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

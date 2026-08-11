@@ -621,11 +621,16 @@ wrapper 3.357725%. Pinned KD3 construction and ordered recomputation still
 take 0.449844793 seconds. The approximate-coplanar endpoint is sufficiently
 optimized for now.
 
-B0071 is the single next task: measure and, if positive, fresh-profile the
-already-exact composed `normal -> eigenvalues -> covariancefeatures -> point-
-program` pipeline on the bounded 1M fixture. It is a measured shared-index/
-eigensystem and possible projection/publication-fusion hypothesis, not
-authorization for a new stage port or kernel.
+B0071 is strongly positive. The exact public-shaped 1M composition takes
+14.591 seconds pinned PDAL and 1.226 seconds when forced through one shared
+index/eigensystem region, or 11.901305x. Ordinary resident placement correctly
+falls back with `mixed_calibration_models` and takes 14.908 seconds. All 22
+kernels total 41.533930 milliseconds; the three projections and point program
+together are only 0.372130 milliseconds, so kernel fusion is rejected.
+
+B0072 is the single next task: measure the exact same-k forced composition from
+50K through 16M and fit a distinct compatible eigen-family region calibration.
+Do not alias existing per-stage models or widen unrelated mixed-model regions.
 
 ## Rules that bite
 
@@ -813,7 +818,10 @@ full eigensystem/status round trip. B0070 tests sparse selective repair before
 any new stage port or direct-source expansion. It removes 99.377286% of that
 transfer but improves complete wall by less than the 5--10% gate, so the
 prototype is reverted. B0071 now measures the existing composed normal/
-eigenvalue/covariance pipeline and names its limiter before code.
+eigenvalue/covariance pipeline. It is exact at 11.901305x pinned PDAL; the
+planner's truthful `mixed_calibration_models` rejection, not device work, is
+the integration gap. B0072 owns the bounded composition ladder and separate
+region model before any selection change.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
