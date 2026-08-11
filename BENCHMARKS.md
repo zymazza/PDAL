@@ -7664,3 +7664,97 @@ for rejected rows; performance-qualified only for the named explicit 1M
 forced-hybrid and direct routes; automatically selected no. B0125 next measures
 the already-native standalone radius-outlier graph before any reuse of this
 strict publisher; no new stage port is authorized.
+
+## B0125 — Qualify the direct standalone radius-outlier endpoint
+
+The current-clean fixture is
+`build/bench-data/download-3101-prefix-1m.las`, 1,000,000 LAS 1.4/format-7
+points in 36,000,375 bytes at SHA-256
+`e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+The pipeline is the strict three-stage
+`readers.las -> filters.outlier(method=radius,radius=1,min_k=2,class=7) ->
+writers.las` graph. The 278-byte template is SHA-256
+`03caf01432cf8b9712ae68651f308e7bbadf532a8ec48eebdbb7f09c59760ac5`;
+the materialized pipeline is SHA-256
+`97a2b1d015b4673ac6e5972bea151e0f2ae46277d996e287aa3ad3efc5226f3b`.
+The machine is the Ryzen 9 7900/RTX 4090 SM 89 reference with driver
+610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen UTC
+epoch 1704067200.
+
+The measure-first clean forced-hybrid gate at commit `f1a6decd0` records:
+
+| Route | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL | 3.138156742, 3.266570602, 3.091121142, 3.083239713, 3.079527653 | 3.091121142 | 3.080270065 | 3.240887830 |
+| Required exact hybrid CUDA | 0.636290952, 0.588814425, 0.624957502, 0.580114389, 0.655037551 | 0.624957502 | 0.581854396 | 0.651288231 |
+
+That is 4.946130x pinned PDAL. The 16,844-byte report is SHA-256
+`1e6875148897d0daedd4a6d086410345a5bfaeed4babee789b05e1aaab7e4f29`.
+Its fresh exact-output Nsight Compute 2026.2.1 capture records 16 launches and
+2.910440 milliseconds/0.465704% of median in all kernels;
+`radiusCountsKernel` is 2.640000 milliseconds/0.422429%. A directional pinned-
+PDAL hardware-cycle capture attributes 1.739 of 2.927 exclusive seconds to
+nanoflann search-level traversal. The collector interval warning keeps that
+CPU profile directional, but both profiles agree that the viable prototype is
+the source/publication boundary rather than another radius kernel. The
+1,285,932-byte hybrid NCU report is SHA-256
+`bb121a3da5b80c82a2b69e89682bf1fd443ca2bf2ea57dfe57ef651c516e85d6`.
+
+B0125 therefore extends the existing explicit direct Classification publisher
+only to that exact standalone graph. It requires mapped LAS source facts and
+record-summary index configuration, keeps no host XYZ mirror, executes one
+whole-view neighborhood region and one planner-owned 3D radius index,
+downloads exactly one 32-bit neighbor count per point for the pinned
+`count > min_k`/all-outlier host finale, spills only the resulting one-byte
+Classification boundary, and publishes canonical LAS atomically. Planner
+query/result accounting declares the full four bytes per point. It adds no
+placement model or automatic selector. Changed method, radius, `min_k`, class,
+added filter options, or unsupported source/output shapes decline or fail
+closed before publication.
+
+Five clean direct pairs at implementation commit `1ec2f724e` record:
+
+| Route | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL | 3.086940966, 3.179368472, 3.171126282, 3.101282835, 3.065857632 | 3.101282835 | 3.070074299 | 3.177720034 |
+| Required direct resident | 0.382528055, 0.329070746, 0.401326520, 0.319577608, 0.398005140 | 0.382528055 | 0.321476236 | 0.400662244 |
+
+The direct endpoint is 8.107334x pinned PDAL and 1.633756x/38.791349% below
+the clean hybrid median. The 32,999-byte report is SHA-256
+`1a74ee36f3d1bf9eb861bdb9c8c048b8b7eeb1271cb53140e612c6b3ea58fa6b`.
+Every benchmark and profile route produces the exact 36,000,375-byte pinned-
+PDAL artifact at SHA-256
+`bb932237b43270ea8ce2e2ee1152eb6bb4a49be8b24014879933d1529256d384`.
+Stats prove the direct executor, accepted preflight, matching boundary
+accounting, one planned/observed index, mapped record summary, no host XYZ
+mirror, one 4,000,000-byte radius-count download, one 1,000,000-byte
+Classification spill, and zero fallback.
+
+The fresh direct exact-output profile records 18 launches totaling 2.972310
+milliseconds/0.777018% of direct median. Record decode/coordinate expansion
+is 0.059360 milliseconds, index/support work is 0.272950 milliseconds, and
+the radius query is 2.640000 milliseconds/0.690145%; all non-radius kernels
+total only 0.086872% of median. The 1,398,545-byte NCU report is SHA-256
+`11087fce05a381c76e6ced9e29d843612b8fb807cd29735a25deb7f33068282c`.
+Unprofiled stats record canonical publication at 14.583399 milliseconds/
+3.812374%, direct coordinate hydration at 2.556435%, row-table materialization
+at 2.514113%, and a 4.383453% residual resident-wrapper ceiling after
+subtracting the queued radius query. Device/profile plus initial placement
+contains required first CUDA context/device setup.
+
+The focused physical formats 3/6/7/8 process, positive Classification
+mutation, strict-radius boundary, source/output/option rejection, and atomic
+cleanup pass. The 92 focused planner/rewrite tests and the resident process
+gate pass. Host ASan/UBSan and memcheck, initcheck, racecheck, and synccheck
+are clean. The complete retained manifest is 16,354 bytes at SHA-256
+`630337e2d18a5bcfd08fef8494af7fdc4449627047ed0ba456b3dafcb16fc96b`.
+
+Stopping decision: all device work is below 1% of direct wall and every
+separately attributable reusable boundary remains below the 5--10% gate. The
+endpoint is sufficiently optimized for now. Functionally supported yes;
+GPU-native for the bounded shared-index radius count, with the exact comparison
+and Classification finale on host; performance-qualified only for the named
+explicit 1M forced-hybrid and direct routes; automatically selected no. B0126
+next measures the exact same-radius `outlier -> radialdensity -> assign`
+composition to test one-index/one-lifetime reuse before any dual-column direct
+publisher. No new stage port or selector is authorized.

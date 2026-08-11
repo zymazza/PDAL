@@ -1866,11 +1866,31 @@ hydration, row materialization, and the residual wrapper ceiling after the
 gather are each below 5%. Stop the explicit endpoint and add no standalone
 selector.
 
-B0125 next applies the measure-first protocol to the already-native
-radius-outlier standalone graph. The older dirty 250K 2.072x row is only a
-hypothesis that B0124's strict source/Classification publisher may be reusable.
-Run a current-clean exact gate and profile before extending that envelope; do
-not start a new stage port or placement fit.
+B0125 applies the measure-first protocol to the already-native standalone
+`outlier(method=radius,radius=1,min_k=2,class=7)` graph. One warmup and five
+alternating exact pairs bind both the pre-change forced-hybrid control and the
+clean implementation route to pinned PDAL. The direct proof requires one
+planner-owned 3D radius index, mapped record summary, no host XYZ mirror, an
+exact four-byte-per-point count result, a one-byte Classification spill,
+matching boundary accounting, zero fallback, and atomic canonical output.
+Formats 3/6/7/8, positive mutation, the strict distance boundary, source and
+option rejection, host ASan/UBSan, and all four Compute Sanitizer tools form
+the acceptance lane.
+
+The output-bound direct profile must reproduce the retained output hash. It
+records 2.972310 milliseconds across all 18 launches, only 0.777018% of the
+0.382528055-second candidate median; the radius query itself is 0.690145%.
+The matching unprofiled stats record publication, hydration, row
+materialization, and the residual wrapper ceiling separately. Each remains
+below 5%, so B0125 stops as sufficiently optimized and adds no selector.
+
+B0126 next measures the exact 1M same-radius composition
+`outlier(radius=1.01,min_k=2,class=7) -> radialdensity(radius=1.01) ->
+assign(UserData=1 where RadialDensity>=0.2)`. The hypothesis is shared-index
+and resident-lifetime reuse, not another radius kernel. Capture pinned PDAL,
+the existing exact routes, output/diagnostic equality, physical index counts,
+transfers, and a fresh profile before prototyping any dual-column direct
+publisher. Retain work only for a reusable 5--10% complete-process gain.
 
 ## NVIDIA architecture qualification
 

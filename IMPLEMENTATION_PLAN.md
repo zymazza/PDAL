@@ -1021,13 +1021,33 @@ whose bounded launch tuning B0053 already rejected; changing it now would
 require a new algorithm. Stop this explicit, uncalibrated endpoint as
 sufficiently optimized.
 
-The single next smallest high-value task is B0125: run a current-clean exact
-radius-outlier standalone gate and fresh profile before any product edit. This
-is another already-native shared-radius consumer, and an older dirty 250K row
-supplies only a 2.072x hypothesis. Measure whether the strict B0124 mapped
-source/Classification publisher can remove a reusable boundary; do not extend
-it, fit a selector, or start a new stage port unless the clean complete-process
-gate justifies the work.
+B0125 current-clean qualifies the already-native standalone
+`filters.outlier(method=radius,radius=1,min_k=2,class=7)` 1M lane at
+4.946130x pinned PDAL in forced hybrid and 8.107334x through the strict mapped
+source and direct Classification publisher. Direct median is 0.382528055
+seconds, 38.791349% below the clean 0.624957502-second hybrid median. The
+explicit route proves one region/index, mapped record summary, no host XYZ
+mirror, the exact four-byte-per-point radius-count download, one-byte-per-point
+Classification spill, boundary accounting, strict-radius semantics, atomic
+publication, and zero fallback. All four Compute Sanitizer tools and focused
+host ASan/UBSan are clean.
+
+The fresh direct profile totals 2.972310 milliseconds/0.777018% of wall;
+`radiusCountsKernel` accounts for 2.640000 milliseconds/0.690145%, and every
+other kernel totals 0.086872%. Canonical publication is 3.812374%, coordinate
+hydration 2.556435%, row materialization 2.514113%, and the residual wrapper
+ceiling after the radius query is 4.383453%. No bounded reusable 5--10% surface
+remains, so stop this explicit, uncalibrated endpoint as sufficiently
+optimized.
+
+The single next smallest high-value task is B0126: measure and profile the
+exact 1M same-radius composition `outlier(radius=1.01,min_k=2,class=7) ->
+radialdensity(radius=1.01) -> assign(UserData=1 where RadialDensity>=0.2)`
+before any product edit. This is an explicit hypothesis that two already-native
+radius consumers can share one planner-owned 3D radius index and one resident
+source/publication lifetime. Prototype a dual-column direct endpoint only if
+the complete-process profile exposes reusable 5--10% value; do not fit a
+selector or begin a new stage port.
 
 ## Execution status — 2026-08-09
 

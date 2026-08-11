@@ -8153,3 +8153,64 @@ their historical text.
   `66dff00477f189db9884a223a6758a82c6d0dd9a1950e8f5cc0e335261d3b8c6`;
   manifest 14,799 bytes at SHA-256
   `c836d6040007673c3c09985985ebe067fb539fad4b444d7bf7b93797698d1337`.
+
+## D0186 — Qualify direct standalone radius outlier and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact explicit standalone radius-outlier mapped-source/
+  direct-Classification composition and named performance qualification;
+  rejected automatic selection and further bounded endpoint tuning.
+- Measure first: clean commit `f1a6decd0` measures five exact forced-hybrid
+  pairs at 3.091121142 seconds pinned PDAL and 0.624957502 seconds candidate,
+  or 4.946130x. A fresh output-bound profile totals 2.910440 milliseconds/
+  0.465704% of candidate wall and attributes 2.640000 milliseconds to the
+  existing exact radius-count kernel. A directional pinned-PDAL hardware-cycle
+  capture names nanoflann traversal as its dominant CPU cost. That evidence
+  chooses source/publication reuse, not a new radius kernel.
+- Decision and proof: extend the existing explicit direct Classification
+  publisher only to the exact three-stage radius graph with `radius=1`,
+  `min_k=2`, and `class=7`. Require accepted whole-view-neighborhood preflight,
+  exactly one planned/observed 3D radius index, mapped source/record summary,
+  no host XYZ mirror, the exact four-byte-per-point count download for pinned
+  `count > min_k` and all-outlier handling, one one-byte-per-point
+  Classification boundary spill, matching boundary accounting, atomic
+  canonical LAS publication, and zero fallback. Changed options and
+  unsupported source/output shapes decline or fail closed before output.
+- Performance: clean implementation commit `1ec2f724e` measures five direct
+  pairs at 3.101282835 seconds pinned PDAL and 0.382528055 seconds candidate,
+  or 8.107334x. Direct wall is 38.791349% below the clean hybrid median. Every
+  route produces 36,000,375 bytes at SHA-256
+  `bb932237b43270ea8ce2e2ee1152eb6bb4a49be8b24014879933d1529256d384`.
+- Stop: 18 fresh-profile kernels total 2.972310 milliseconds/0.777018% of
+  median; the radius query is 2.640000 milliseconds/0.690145%, while all other
+  kernels total 0.086872%. Publication, hydration, row materialization, and
+  the residual wrapper ceiling after the radius query are 3.812374%,
+  2.556435%, 2.514113%, and 4.383453%. No bounded reusable surface reaches the
+  5--10% gate, so the endpoint is sufficiently optimized.
+- Validation: the focused physical formats 3/6/7/8 matrix, positive mutation,
+  strict-radius boundary, strict rejection, and atomic cleanup pass. Planner/
+  rewrite and resident process gates pass. Host ASan/UBSan and all four
+  Compute Sanitizer tools are clean.
+- Coverage: functionally supported yes; GPU-native for the bounded
+  shared-index radius count, while the exact comparison and Classification
+  finale are host; performance-qualified only for the named explicit 1M
+  forced-hybrid/direct routes; automatically selected no because there is no
+  standalone placement model and the measured envelope is deliberately exact
+  and narrow.
+- Next: B0126 measures and profiles the exact 1M same-radius composition
+  `outlier(radius=1.01,min_k=2,class=7) -> radialdensity(radius=1.01) ->
+  assign(UserData=1 where RadialDensity>=0.2)`. The explicit hypothesis is one
+  planner-owned 3D radius index and one resident source/publication lifetime
+  across two already-native consumers. Prototype a dual-column direct route
+  only for reusable 5--10% complete-process value; no selector or new stage
+  port is authorized.
+- Evidence: hybrid report 16,844 bytes at SHA-256
+  `1e6875148897d0daedd4a6d086410345a5bfaeed4babee789b05e1aaab7e4f29`;
+  direct report 32,999 bytes at SHA-256
+  `1a74ee36f3d1bf9eb861bdb9c8c048b8b7eeb1271cb53140e612c6b3ea58fa6b`;
+  hybrid NCU report 1,285,932 bytes at SHA-256
+  `bb121a3da5b80c82a2b69e89682bf1fd443ca2bf2ea57dfe57ef651c516e85d6`;
+  direct NCU report 1,398,545 bytes at SHA-256
+  `11087fce05a381c76e6ced9e29d843612b8fb807cd29735a25deb7f33068282c`;
+  manifest 16,354 bytes at SHA-256
+  `630337e2d18a5bcfd08fef8494af7fdc4449627047ed0ba456b3dafcb16fc96b`.

@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0124/D0185 direct standalone-outlier
-  checkpoint. D0098 is still the last new stage port; B0050 through B0124 are
+- Branch: `p3-skewness-resident`, B0125/D0186 direct standalone radius-outlier
+  checkpoint. D0098 is still the last new stage port; B0050 through B0125 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -40,6 +40,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   diagnostic-only negatives.
 - B0105's 12 focused count-four HAG/index/lifecycle tests and all four Compute
   Sanitizer lanes pass; its five-pair named fixture is exact at 1.562755x.
+- B0125's focused formats 3/6/7/8 direct radius-outlier process, strict-radius
+  boundary, planner/rewrite and resident process gates, host ASan/UBSan, and
+  all four Compute Sanitizer tools pass. Its named 1M direct route is exact at
+  8.107334x pinned PDAL.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1346,12 +1350,23 @@ milliseconds/0.841963%, publication is 3.543095%, and no remaining bounded
 surface clears the 5--10% gate. The endpoint is sufficiently optimized and
 remains explicit/unselected.
 
-The single next task is B0125: run a current-clean exact standalone radius-
-outlier gate and fresh profile before any direct-envelope edit. Its shared-
-radius CUDA work is already implemented; the older dirty 250K 2.072x row is
-only a hypothesis that B0124's strict mapped-source/Classification publisher
-may transfer. Measure before any prototype or selector. Do not begin a new
-stage port.
+B0125 current-clean qualifies the named exact 1M standalone radius-outlier
+lane at 4.946130x pinned PDAL in forced hybrid and 8.107334x through the strict
+mapped-source/direct-Classification route. Direct median is 38.791349% below
+hybrid and proves one planner-owned 3D radius index, the exact four-byte count
+download, one-byte Classification spill, record summary, no host XYZ mirror,
+matching boundaries, zero fallback, and atomic output. The fresh profile totals
+2.972310 milliseconds/0.777018% of wall; publication, hydration, row
+materialization, and the residual wrapper ceiling are each below 5%. The
+endpoint is sufficiently optimized and remains explicit/unselected.
+
+The single next task is B0126: first measure and profile the exact 1M
+same-radius `outlier(radius=1.01,min_k=2,class=7) ->
+radialdensity(radius=1.01) -> assign(UserData=1 where RadialDensity>=0.2)`
+composition. The hypothesis is one shared planner-owned radius index and one
+resident source/publication lifetime across two already-native consumers.
+Prototype a dual-column direct endpoint only if the measured complete process
+shows reusable 5--10% value. Do not begin a new stage port or selector.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
