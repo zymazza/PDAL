@@ -1391,14 +1391,25 @@ records 5.654080 milliseconds across 20 launches, 93.724602% in the same two
 already-stopped radius-count kernels. The selector exposes no new reusable
 5--10% surface, so this endpoint is sufficiently optimized.
 
-The single next task is B0128: remeasure the already-implemented exact
-comparator-unique 1M `filters.skewnessbalancing` pipeline from the current clean
-binary against pinned PDAL. Capture a fresh exact-output profile only if it
-remains positive. B0025's dirty 1.150x result supplies the explicit hypothesis
-that the host recurrence/full-record permutation/publication boundary, not
-device sorting, may make a later adjacent point-program resident composition
-valuable. Do not prototype fusion, fit a model, change selection, or begin a
-new stage port until the clean profile proves a reusable 5--10% surface.
+B0128 is complete from clean commit `a3e2f68fd`. The exact comparator-unique
+1M forced hybrid measures 1.310245631/1.098422804 seconds pinned PDAL/PDG, or
+1.192843x. Its exact-output NCU capture has 13 launches/about 0.258730
+milliseconds. A bounded Release-symbol phase profile measures the filter at
+245.294974 milliseconds, but the PointView permutation and exact recurrence
+consume only 6.222473 and 12.672796 milliseconds; 92.296920% remains in
+repeated PointView extraction, staging/setup, and Classification publication.
+The separate exact read/write control is 0.300782159 seconds. This is a clear
+reusable host-boundary opportunity above 5--10%, not a reason for another
+kernel.
+
+The single next task is B0129: differential-first, explicit-only direct
+composition for the strict format-7/36-byte comparator-unique skewness graph.
+Reuse the mapped LAS source and existing CUDA order, retain the pinned host
+recurrence, and add a permutation-aware canonical LAS publisher reusable by
+other global-order filters. Retain only if a current-clean complete-process
+pair beats B0128's 1.098422804-second forced-hybrid median by at least 5%.
+No automatic selection or model fit without a separate 10% gate and bounded
+cardinality ladder; do not start a new stage port first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

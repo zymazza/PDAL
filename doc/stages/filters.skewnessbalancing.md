@@ -64,4 +64,8 @@ Equal or nonfinite Z values, other physical Z types, `where`, multi-view or
 order-unsafe graphs, and unsupported options retain the unchanged upstream
 path. The current lane is not selected automatically, does not retain a
 resident device product, and is not a claim that the complete filter is
-GPU-native.
+GPU-native. B0128 performance-qualifies only the exact forced
+comparator-unique 1,000,000-point format-7 fixture on the recorded SM89
+machine at 1.192843x pinned PDAL. Its device kernels are only about 0.023555%
+of complete-process wall time; broader data and automatic selection remain
+unqualified.

@@ -1077,15 +1077,26 @@ that device time. This is the same already-stopped B0126 kernel shape, and the
 selector exposes no new reusable 5--10% non-kernel surface. The endpoint is
 sufficiently optimized for now.
 
-The single next smallest high-value task is B0128: rerun the already-
-implemented comparator-unique 1M `filters.skewnessbalancing` pipeline from a
-clean current binary against pinned PDAL, then capture a fresh exact-output
-profile only if the paired result remains positive. B0025's dirty 1.150x row
-is a hypothesis, not qualification: the expected limiter is the exact host
-recurrence/full-record permutation/publication boundary, which could make a
-resident adjacent point-program composition useful. Do not prototype that
-fusion, fit a model, or change selection until the clean complete-process
-measurement and profile establish a reusable 5--10% surface.
+B0128 replaces B0025's dirty hypothesis with a clean current-binary result.
+The exact comparator-unique 1M forced hybrid measures 1.310245631 seconds
+pinned PDAL and 1.098422804 seconds PDG, or 1.192843x. Its exact-output NCU
+capture records only 13 launches/about 0.258730 milliseconds, 0.023555% of
+candidate wall. A directional Release-symbol phase profile measures the
+filter at 245.294974 milliseconds, but only 6.222473 milliseconds is the
+PointView permutation and 12.672796 milliseconds is the pinned recurrence;
+92.296920% remains in repeated PointView extraction, staging/setup, and
+Classification publication. A separate exact read/write control is
+0.300782159 seconds. Those controls establish a reusable host-boundary
+surface well above 5--10%, so this endpoint is not stopped.
+
+The single next smallest high-value task is B0129: prototype an explicit-only
+strict direct composition that reuses the mapped LAS source, the existing
+exact unique-Z CUDA ordering, the unchanged host recurrence, and a new
+permutation-aware canonical LAS publisher. Keep the publisher contract
+reusable by other global-order stages. Write the differential and fail-closed
+guards first; retain the code only if a current-clean complete-process pair is
+at least 5% below B0128's 1.098422804-second forced-hybrid median. Require a
+separate 10% gate and cardinality ladder before any automatic-selection work.
 
 ## Execution status — 2026-08-09
 

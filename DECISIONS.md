@@ -8334,3 +8334,44 @@ their historical text.
   `2e8cc9298fbfff408e4cea22f575e388c67421faab2eccf16b38fe58618a7547`;
   the bound manifest is 13,928 bytes/SHA-256
   `60266e8fa1b31da147b2b2ad89f9738191886fe81e83ea168ed72a4ad77f90b1`.
+
+## D0189 — Pursue a direct skewness boundary after clean profile evidence
+
+- Date: 2026-08-11
+- Status: accepted current-clean forced-hybrid performance qualification and
+  one explicit direct-boundary prototype; rejected a new skewness kernel,
+  automatic selection, and any broad resident claim.
+- Measure first: the exact comparator-unique 1M format-7 graph measures
+  1.310245631 seconds pinned PDAL and 1.098422804 seconds forced CUDA, or
+  1.192843x. B0025's dirty 1.150x row is now historical rather than the
+  qualification basis.
+- Profile: the fresh exact-output NCU capture has 13 launches totaling about
+  0.258730 milliseconds from rounded summaries, only 0.023555% of candidate
+  wall. A directional Release-symbol phase profile measures the filter call at
+  245.294974 milliseconds, `PointView::applyPermutation` at 6.222473
+  milliseconds, and the unchanged exact recurrence at 12.672796 milliseconds.
+  The remaining 226.399705 milliseconds contains repeated PointView
+  extraction, staging/setup, and Classification publication and is the named
+  limiter. A separate exact bare read/write control is 0.300782159 seconds;
+  its difference from the stage-bearing graph is a direction/ceiling, not an
+  additive decomposition.
+- Decision: B0129 may implement one strict, explicit-only composition that
+  reuses the mapped LAS source, existing exact unique-Z CUDA ordering, and
+  unchanged sequential host recurrence, plus a permutation-aware canonical
+  LAS publisher designed for reuse by other exact global-order filters. The
+  differential/fail-closed contract precedes code. Retain only after a clean
+  complete-process result at least 5% below B0128's forced-hybrid median.
+  Require a separate 10% gate and cardinality ladder before fitting or
+  automatically selecting anything.
+- Coverage: functionally supported yes; only the bounded order substep is
+  GPU-native; B0128 performance-qualifies the named forced 1M fixture;
+  automatic selection remains no. No new stage port begins before B0129's
+  retention decision.
+- Evidence: paired report 16,965 bytes/SHA-256
+  `4f19a050a78fa5badbb2f9b81825b77834d2ffb38a12bfbe52baf8aaa64bfb76`;
+  NCU report 2,654,035 bytes/
+  `41433148d7c5ae94326e1a9a007e579ddf72453f2a290c525b0eb1bb7dc5b7c3`;
+  phase log 3,306 bytes/
+  `e494669c4722e835d022baee37706602eb7ab373248609571e67c91e0b925293`;
+  manifest 12,287 bytes/
+  `11f00b2cdce2f05f53322d8a47c9a13948a85823915518730882668b35f02422`.

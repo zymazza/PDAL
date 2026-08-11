@@ -1919,14 +1919,28 @@ launches/5.654080 milliseconds, of which the two radius-count kernels consume
 5.299264 milliseconds/93.724602%. Because this is the already-stopped B0126
 device shape and no new reusable 5--10% surface appears, stop endpoint tuning.
 
-B0128 begins with a current-clean pinned-PDAL/forced-CUDA paired process for
-the existing comparator-unique 1M `filters.skewnessbalancing` pipeline. B0025's
-dirty 1.150x result is only the hypothesis. Profile only a positive, exact
-current result, binding the capture to the full LAS output, stdout, stderr,
-status, binaries, input, pipeline, and frozen time. Name the dominant device
-or host boundary before any adjacent point-program fusion prototype. Retain
-code or fit selection only if the profile and a cheap same-binary control show
-a reusable 5--10% complete-process opportunity.
+B0128 runs one warmup and five alternating current-clean pairs for the exact
+comparator-unique 1M `filters.skewnessbalancing` pipeline. The retained report
+must bind full LAS output, stdout, stderr, status, binaries, input, materialized
+pipeline, and frozen time. Because the exact route remains positive, its NCU
+capture must reproduce the accepted artifact. A separate forced-host control,
+bare read/write control, and bounded Release-symbol phase profile distinguish
+device ordering from host boundary cost; the controls are directional and
+must not be represented as an additive wall-time decomposition. B0128 meets
+this gate at 1.192843x pinned PDAL, about 0.258730 milliseconds of kernels,
+and a 245.294974-millisecond filter call whose recurrence and PointView
+permutation consume only 18.895269 milliseconds combined.
+
+B0129 may prototype only the strict format-7/36-byte comparator-unique graph
+through an explicit required path. It must reuse the mapped source and provide
+a permutation-aware canonical LAS publisher while retaining the existing CUDA
+ordering and byte-for-byte host recurrence. Differential cases must cover the
+accepted permutation and Classification bytes plus ties, nonfinite Z,
+unsupported options/layouts, source/output aliases, existing/symlink output,
+disabled source, injected proof failure, and atomic cleanup. Keep the code
+only after a current-clean complete-process pair is at least 5% below
+B0128's 1.098422804-second forced-hybrid median. Do not fit or automatically
+select it without a separate 10% gate and bounded cardinality ladder.
 
 ## NVIDIA architecture qualification
 

@@ -7946,3 +7946,95 @@ composition on the calibrated SM89 profile; automatically selected only for
 that strict envelope. B0128 next obtains a clean current-binary pair and, only
 if positive, a fresh exact-output profile for the existing comparator-unique
 1M skewness-balancing pipeline before any fusion or selector work.
+
+## B0128 — Clean skewness profile selects the direct boundary, not a new kernel
+
+- Recorded: 2026-08-11.
+- Source state: clean commit
+  `a3e2f68fd79b18c0abba9a450f27458c679c3ac4`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2` (PDAL 2.10.0).
+- Machine/build: AMD Ryzen 9 7900, 24 allowed CPUs, NVIDIA GeForce RTX
+  4090/SM89, driver 610.43.03, CUDA 13.3.73, Linux 7.1.3, 64 GB RAM,
+  NVMe/ext4, `powersave`; exact Release GCC/nvcc `-O3 -DNDEBUG`. Dispatcher is
+  1,838,896 bytes/SHA-256
+  `b605e773a3e798f956944e32d5ce8c4cd12601ab097b981fa49ee851a0d5d566`,
+  engine is 11,391,544 bytes/
+  `f66082e5638b954464a687ee9b66c8c678b255c035ac3f899cf465c5435c53c8`,
+  and oracle is 286,832 bytes/
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: exact LAS 1.4 format-7/36-byte, 1,000,000-point finite physical
+  binary64/comparator-unique Z fixture, 36,000,375 bytes/SHA-256
+  `4851c11fdd15505c3c4381dc5b67e9acb9b1fe7778c8c23be130cf8225e793c9`.
+  The graph is `readers.las -> filters.skewnessbalancing ->
+  writers.las(extra_dims=all)`; template SHA-256 is
+  `62d2e3479d3692569eb88373d7369a95524ef376265a642caf144d693b34161d`
+  and materialized SHA-256 is
+  `35f5a02cd65bf006c9063ef588a1e10d2c9369a92692e8d52734c6d2423f6a80`.
+- Protocol: frozen UTC epoch 1704067200, warm cache after one untimed run,
+  one warmup plus five alternating measured samples per executable, and
+  candidate mode `hybrid-cuda`. That mode requires hybrid execution and the
+  exact CUDA ordering path; missed proof cannot silently benchmark host
+  fallback. Every process returns zero with empty exact stdout/stderr, and
+  every output is 36,000,375 bytes/SHA-256
+  `bdfaabcd16921cf95c66a8000611926a3bf587a810185112526eb25c1f61df80`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL | 1.310245631 (1.211810055--1.523321386) | baseline |
+| Forced exact CUDA hybrid | 1.098422804 (1.034558969--1.142230590) | **1.192843x PDAL** |
+| Same-binary exact host skewness control | 1.474278966 (1.309872456--1.500037431) | directional; CUDA route is 25.494236% lower |
+| Same-binary exact bare read/write control | 0.300782159 (0.298361307--0.310687793) | different-graph directional floor |
+
+The host and bare controls were separately interleaved against pinned PDAL;
+they are not paired with one another and are not an additive phase
+decomposition. The 0.797640645-second/72.616905% difference between the
+forced-CUDA skewness median and the bare read/write median is a directional
+ceiling for stage/boundary work, not a claimed removable duration.
+
+The fresh output-bound Nsight Compute capture reproduces the accepted LAS. Its
+2,654,035-byte report at SHA-256
+`41433148d7c5ae94326e1a9a007e579ddf72453f2a290c525b0eb1bb7dc5b7c3`
+contains 13 launches. Summing NCU's rounded two-decimal microsecond summaries
+gives about 0.258730 milliseconds, only 0.023555% of median process wall:
+eight radix one-sweep launches average 26.07 microseconds; gather keys is
+18.66 microseconds; histogram is 14.46; adjacent-equivalence proof is 10.27;
+the remaining initialization/exclusive-sum work is 6.78 microseconds.
+
+Because `perf` is absent on this machine, one bounded GDB Python
+entry/finish profile times existing Release symbols without changing the
+binary. Debugger timings are directional. The filter call is 245.294974
+milliseconds; `PointView::applyPermutation` is 6.222473 milliseconds and the
+unchanged `classifySkewnessSorted` recurrence is 12.672796 milliseconds. The
+remaining 226.399705 milliseconds/92.296920% of the filter contains repeated
+PointView field extraction, CUDA host/device staging/setup, and Classification
+publication. The exact recurrence and view-index permutation are not the
+limiter.
+
+The selected B0129 direction is therefore an explicit-only strict direct
+composition: reuse the mapped LAS source and existing exact CUDA order, retain
+the original host recurrence, and add a permutation-aware canonical LAS
+publisher reusable by other global-order stages. Retain it only if a clean
+complete-process pair is at least 5% below the 1.098422804-second forced-hybrid
+median. Automatic selection requires a separate 10% gate and cardinality
+ladder.
+
+Retained evidence:
+
+- paired CUDA report: 16,965 bytes/SHA-256
+  `4f19a050a78fa5badbb2f9b81825b77834d2ffb38a12bfbe52baf8aaa64bfb76`;
+- same-binary host report: 16,970 bytes/
+  `ec5e1a20c211565d27324c47d2086843b10fa5b51b81567838120e8419074f98`;
+- bare read/write report: 16,979 bytes/
+  `def63661be4b4c886b703d97ef479da8b9f9000419ba78029adf6fefbf19a679`;
+- GDB timing log: 3,306 bytes/
+  `e494669c4722e835d022baee37706602eb7ab373248609571e67c91e0b925293`;
+- complete manifest:
+  `build/benchmarks/b0128-skewness-current-clean-profile-manifest.json`,
+  12,287 bytes/SHA-256
+  `11f00b2cdce2f05f53322d8a47c9a13948a85823915518730882668b35f02422`.
+
+Four-category record: functionally supported yes; GPU-native only for the
+bounded exact unique-Z ordering substep, with the full-record ordering,
+sequential recurrence, Classification writes, and LAS publication on host;
+performance-qualified only for this named forced comparator-unique 1M
+format-7 fixture on the recorded SM89 machine; automatically selected no.
