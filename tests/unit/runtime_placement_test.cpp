@@ -18,6 +18,17 @@ constexpr std::string_view FusedPointProgramPipeline = R"(["in.las",
     "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]},
   "out.las"])";
 
+constexpr std::string_view EigenFamilyComposePipeline = R"(["in.las",
+  {"type":"filters.normal","knn":12,"always_up":false},
+  {"type":"filters.eigenvalues","knn":12,"normalize":true},
+  {"type":"filters.covariancefeatures","knn":12,"mode":"raw",
+   "feature_set":"dimensionality"},
+  {"type":"filters.assign","value":[
+    "Classification = Linearity * 10",
+    "Intensity = Curvature * 1000",
+    "UserData = Eigenvalue0 * 100"]},
+  "out.las"])";
+
 const pdg::PlacementCalibrationProfile& sm89Profile()
 {
     const pdg::PlacementCalibrationProfile* profile =
@@ -514,6 +525,77 @@ TEST(RuntimePlacement, AnchorsAComposedNeighborhoodRegionOnItsMeasuredModel)
     EXPECT_FALSE(mixedResult.available());
     EXPECT_EQ(mixedResult.unavailableReason,
               pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels);
+}
+
+TEST(RuntimePlacement, UsesOnlyTheMeasuredEigenFamilyCompositionModel)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan =
+        pdg::compilePipeline(EigenFamilyComposePipeline, dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 1'000'000U), sm89Profile());
+    ASSERT_TRUE(result.available());
+    ASSERT_EQ(result.regionCalibrations.size(), 1U);
+    EXPECT_EQ(result.regionCalibrations[0].model, "eigen-family-compose");
+    EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(result.estimate.selectedRegionCount, 1U);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostNanosecondsPerPoint,
+                     14812.948623061053);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceFixedNanoseconds,
+                     185808307.7237236);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceNanosecondsPerPoint,
+                     1005.4255825490451);
+    for (std::size_t stage : {2U, 3U, 4U})
+    {
+        EXPECT_TRUE(result.request.stageCosts[stage].calibrated);
+        EXPECT_DOUBLE_EQ(
+            result.request.stageCosts[stage].hostNanosecondsPerPoint, 0.0);
+        EXPECT_DOUBLE_EQ(
+            result.request.stageCosts[stage].deviceNanosecondsPerPoint, 0.0);
+    }
+
+    const pdg::RuntimePlacementResult small = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 50'000U), sm89Profile());
+    ASSERT_TRUE(small.available());
+    EXPECT_EQ(small.estimate.choice, pdg::PlacementChoice::Host);
+    const pdg::RuntimePlacementResult beyondMeasuredMaximum =
+        pdg::buildRuntimePlacement(plan, factsFor(plan, 20'000'000U),
+                                   sm89Profile());
+    ASSERT_TRUE(beyondMeasuredMaximum.available());
+    EXPECT_EQ(beyondMeasuredMaximum.estimate.choice,
+              pdg::PlacementChoice::Host);
+
+    const std::vector<std::string_view>
+        outsideEnvelope{
+            R"(["in.las",{"type":"filters.normal","knn":11,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":11,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":11,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":true},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":false},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"sqrt","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"linearity"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 11","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Intensity = Curvature * 1000","Classification = Linearity * 10","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100","PointSourceId = Planarity * 10"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.assign","value":["Classification = NormalX * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+            R"(["in.las",{"type":"filters.normal","knn":12,"always_up":false},{"type":"filters.eigenvalues","knn":12,"normalize":true},{"type":"filters.covariancefeatures","knn":12,"mode":"raw","feature_set":"dimensionality"},{"type":"filters.approximatecoplanar","knn":12},{"type":"filters.assign","value":["Classification = Linearity * 10","Intensity = Curvature * 1000","UserData = Eigenvalue0 * 100"]},"out.las"])",
+        };
+    for (std::string_view pipeline : outsideEnvelope)
+    {
+        pdg::DimensionRegistry rejectedDimensions;
+        const pdg::Plan rejected =
+            pdg::compilePipeline(pipeline, rejectedDimensions);
+        const pdg::RuntimePlacementResult rejectedResult =
+            pdg::buildRuntimePlacement(rejected, factsFor(rejected, 1'000'000U),
+                                       sm89Profile());
+        EXPECT_FALSE(rejectedResult.available()) << pipeline;
+        EXPECT_EQ(
+            rejectedResult.unavailableReason,
+            pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels)
+            << pipeline;
+    }
 }
 
 TEST(RuntimePlacement, RejectsMissingAndMixedDescriptorModels)

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <optional>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -114,6 +115,95 @@ bool fusedPointProgramCalibrationEnvelope(const AssignProgram& program)
            assignSupportsExactDevice(program);
 }
 
+bool sameInstruction(const ExpressionInstruction& left,
+                     const ExpressionInstruction& right) noexcept
+{
+    return left.op == right.op && left.dimension == right.dimension &&
+           left.immediate == right.immediate;
+}
+
+bool sameExpression(const CompiledExpression& left,
+                    const CompiledExpression& right) noexcept
+{
+    return left.reads == right.reads &&
+           left.maximumStackDepth == right.maximumStackDepth &&
+           left.boolean == right.boolean &&
+           left.instructions.size() == right.instructions.size() &&
+           std::equal(left.instructions.begin(), left.instructions.end(),
+                      right.instructions.begin(), sameInstruction);
+}
+
+bool sameAssignProgram(const AssignProgram& left, const AssignProgram& right)
+{
+    if (left.reads != right.reads || left.writes != right.writes ||
+        left.assignments.size() != right.assignments.size())
+        return false;
+    for (std::size_t index = 0U; index < left.assignments.size(); ++index)
+    {
+        const PointAssignment& actual = left.assignments[index];
+        const PointAssignment& expected = right.assignments[index];
+        if (actual.destination != expected.destination ||
+            actual.destinationCreated != expected.destinationCreated ||
+            !sameExpression(actual.value, expected.value) ||
+            !sameExpression(actual.condition, expected.condition))
+            return false;
+    }
+    return true;
+}
+
+const AssignProgram& measuredEigenFamilyAssignments()
+{
+    static const AssignProgram program = []
+    {
+        DimensionRegistry dimensions;
+        const std::vector<std::string> specifications{
+            "Classification = Linearity * 10", "Intensity = Curvature * 1000",
+            "UserData = Eigenvalue0 * 100"};
+        return compileAssignments(specifications, dimensions);
+    }();
+    return program;
+}
+
+std::optional<std::size_t> measuredEigenFamilyRegion(const Plan& plan)
+{
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 6U || plan.summary().residentRegions != 1U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* normal = std::get_if<NormalProgram>(&stages[1].payload);
+    const auto* eigenvalues =
+        std::get_if<EigenvaluesProgram>(&stages[2].payload);
+    const auto* covariance =
+        std::get_if<CovarianceFeaturesProgram>(&stages[3].payload);
+    const auto* assignments = std::get_if<AssignProgram>(&stages[4].payload);
+    if (!normal || !eigenvalues || !covariance || !assignments ||
+        stages[1].descriptor.type != "filters.normal" ||
+        stages[2].descriptor.type != "filters.eigenvalues" ||
+        stages[3].descriptor.type != "filters.covariancefeatures" ||
+        stages[4].descriptor.type != "filters.assign" ||
+        normal->neighbors != 12 || normal->alwaysUp ||
+        eigenvalues->neighbors != 12 || !eigenvalues->normalize ||
+        covariance->neighbors != 12 ||
+        covariance->mode != EigenvalueMode::Raw ||
+        covariance->features != CovarianceDimensionality ||
+        !sameAssignProgram(*assignments, measuredEigenFamilyAssignments()))
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    for (std::size_t index = 1U; index <= 4U; ++index)
+        if (!stages[index].native ||
+            stages[index].preferredResidency != MemoryKind::Device ||
+            stages[index].residentRegion != region)
+            return std::nullopt;
+    return region;
+}
+
 } // unnamed namespace
 
 RuntimePlacementResult
@@ -152,6 +242,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
                                    NonCardinalityPreservingStage);
     }
 
+    const std::optional<std::size_t> eigenFamilyRegion =
+        measuredEigenFamilyRegion(plan);
     std::vector<std::string_view> regionModels(plan.summary().residentRegions,
                                                std::string_view{});
     std::vector<AssignProgram> pointPrograms(plan.summary().residentRegions);
@@ -181,7 +273,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         // rejection.
         if (!model.empty() && model != stage.descriptor.placementModel &&
             model != "point-program" &&
-            stage.descriptor.placementModel != "point-program")
+            stage.descriptor.placementModel != "point-program" &&
+            (!eigenFamilyRegion || stage.residentRegion != *eigenFamilyRegion))
             return unavailable(
                 RuntimePlacementUnavailableReason::MixedCalibrationModels);
         if (model.empty() || model == "point-program")
@@ -216,6 +309,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     if (!hasDeviceCandidate)
         return unavailable(
             RuntimePlacementUnavailableReason::NoDeviceCandidate);
+
+    if (eigenFamilyRegion)
+        regionModels[*eigenFamilyRegion] = "eigen-family-compose";
 
     for (std::size_t region = 0U; region < regionModels.size(); ++region)
     {
