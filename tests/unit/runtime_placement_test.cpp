@@ -51,6 +51,11 @@ constexpr std::string_view DirectOutlierNnDistancePipeline = R"(["in.las",
   {"type":"filters.nndistance","mode":"kth","k":10},
   "out.las"])";
 
+constexpr std::string_view DirectApproximateCoplanarPipeline = R"(["in.las",
+  {"type":"filters.approximatecoplanar","knn":8},
+  {"type":"filters.ferry","dimensions":"Coplanar=>UserData"},
+  "out.las"])";
+
 const pdg::PlacementCalibrationProfile& sm89Profile()
 {
     const pdg::PlacementCalibrationProfile* profile =
@@ -121,7 +126,109 @@ pdg::RuntimePlacementFacts directOutlierNnDistanceFactsFor(
     }
     return facts;
 }
+
+pdg::RuntimePlacementFacts directApproximateCoplanarFactsFor(
+    const pdg::Plan& plan, std::size_t pointCount)
+{
+    pdg::RuntimePlacementFacts facts = factsFor(plan, pointCount);
+    facts.inputRecordBytes = 36U;
+    facts.directApproximateCoplanarOutputExecutor = true;
+    return facts;
+}
 } // unnamed namespace
+
+TEST(RuntimePlacement, SelectsOnlyMeasuredDirectApproximateCoplanarComposition)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        DirectApproximateCoplanarPipeline, dimensions);
+
+    const pdg::RuntimePlacementResult selected = pdg::buildRuntimePlacement(
+        plan, directApproximateCoplanarFactsFor(plan, 250'000U),
+        sm89Profile());
+    ASSERT_TRUE(selected.available());
+    ASSERT_EQ(selected.regionCalibrations.size(), 1U);
+    EXPECT_EQ(selected.regionCalibrations[0].model,
+              "approximatecoplanar-direct-compose");
+    EXPECT_EQ(selected.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(selected.estimate.selectedRegionCount, 1U);
+    EXPECT_FALSE(selected.request.intrinsicSingleLaneExecutor);
+    EXPECT_NEAR(selected.estimate.allHostPlacement.totalNanoseconds,
+                933856785.6592948, 0.01);
+    EXPECT_NEAR(selected.estimate.selectedPlacement.totalNanoseconds,
+                239765579.61658925, 0.01);
+    EXPECT_EQ(selected.estimate.hostToDeviceBytes, 25U * 250'000U);
+    EXPECT_EQ(selected.estimate.deviceToHostBytes, 2U * 250'000U);
+    EXPECT_EQ(selected.estimate.packingBytes, 72U * 250'000U);
+    EXPECT_EQ(selected.estimate.indexBuildBytes, 112U * 250'000U);
+
+    const pdg::RuntimePlacementResult below = pdg::buildRuntimePlacement(
+        plan, directApproximateCoplanarFactsFor(plan, 50'000U), sm89Profile());
+    ASSERT_TRUE(below.available());
+    EXPECT_EQ(below.estimate.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(below.estimate.reason,
+              pdg::PlacementReason::OutsideCalibrationEnvelope);
+
+    const pdg::RuntimePlacementResult beyond = pdg::buildRuntimePlacement(
+        plan, directApproximateCoplanarFactsFor(plan, 20'000'000U),
+        sm89Profile());
+    ASSERT_TRUE(beyond.available());
+    EXPECT_EQ(beyond.estimate.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(beyond.estimate.reason,
+              pdg::PlacementReason::OutsideCalibrationEnvelope);
+
+    const pdg::RuntimePlacementResult ordinary = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 1'000'000U), sm89Profile());
+    ASSERT_TRUE(ordinary.available());
+    ASSERT_EQ(ordinary.regionCalibrations.size(), 1U);
+    EXPECT_EQ(ordinary.regionCalibrations[0].model, "approximatecoplanar");
+}
+
+TEST(RuntimePlacement, RejectsDirectApproximateCoplanarShapeAndLayoutDrift)
+{
+    for (const std::string_view pipeline : {
+             R"(["in.las",{"type":"filters.approximatecoplanar","knn":9},{"type":"filters.ferry","dimensions":"Coplanar=>UserData"},"out.las"])",
+             R"(["in.las",{"type":"filters.approximatecoplanar","knn":8,"thresh1":24.0},{"type":"filters.ferry","dimensions":"Coplanar=>UserData"},"out.las"])",
+             R"(["in.las",{"type":"filters.approximatecoplanar","knn":8,"thresh2":5.0},{"type":"filters.ferry","dimensions":"Coplanar=>UserData"},"out.las"])",
+             R"(["in.las",{"type":"filters.approximatecoplanar","knn":8},{"type":"filters.ferry","dimensions":"Coplanar=>Classification"},"out.las"])",
+             R"(["in.las",{"type":"filters.approximatecoplanar","knn":8},"out.las"])",
+         })
+    {
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan = pdg::compilePipeline(pipeline, dimensions);
+        const pdg::RuntimePlacementResult rejected =
+            pdg::buildRuntimePlacement(
+                plan, directApproximateCoplanarFactsFor(plan, 1'000'000U),
+                sm89Profile());
+        EXPECT_FALSE(rejected.available()) << pipeline;
+        EXPECT_EQ(rejected.unavailableReason,
+                  pdg::RuntimePlacementUnavailableReason::
+                      OutsideCalibrationEnvelope)
+            << pipeline;
+    }
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        DirectApproximateCoplanarPipeline, dimensions);
+    pdg::RuntimePlacementFacts wrongLayout =
+        directApproximateCoplanarFactsFor(plan, 1'000'000U);
+    wrongLayout.inputRecordBytes = 34U;
+    EXPECT_EQ(
+        pdg::buildRuntimePlacement(plan, wrongLayout, sm89Profile())
+            .unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+
+    std::vector<pdg::PlannedStage> wrongIndexStages = plan.stages();
+    wrongIndexStages[1].deviceIndexBuildBytesPerPoint = 111U;
+    const pdg::Plan wrongIndexPlan(std::move(wrongIndexStages), plan.summary());
+    EXPECT_EQ(
+        pdg::buildRuntimePlacement(
+            wrongIndexPlan,
+            directApproximateCoplanarFactsFor(wrongIndexPlan, 1'000'000U),
+            sm89Profile())
+            .unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+}
 
 TEST(RuntimePlacement, SelectsOnlyMeasuredDirectOutlierNnDistanceComposition)
 {

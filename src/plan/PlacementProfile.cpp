@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 33> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 34> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -95,6 +95,18 @@ constexpr std::array<PlacementStageCalibration, 33> Sm89StageModels{{
       .hostNanosecondsPerPoint = 4256.005557780218,
       .deviceNanosecondsPerPoint = 1019.5148811130455,
       .minimumDevicePointCount = 131072U,
+      .calibrated = true}},
+    // B0096 exact direct-output composition ladder. The residual is fitted
+    // to the six paired current-binary device-minus-host medians after the
+    // planner-owned 239.214 ms cold start, 25 B/point upload, 2 B/point
+    // spill, 72 B/point packing, 112 B/point shared-index build, and two
+    // synchronizations. RuntimePlacement admits it only for the measured
+    // knn=8 -> Coplanar=>UserData shape under required direct output.
+    {"approximatecoplanar-direct-compose",
+     {.hostFixedNanoseconds = 87387779.74090123,
+      .hostNanosecondsPerPoint = 3385.876023673574,
+      .minimumDevicePointCount = 250000U,
+      .maximumDevicePointCount = 16000000U,
       .calibrated = true}},
     {"lof",
      {.deviceFixedNanoseconds = 121343390.77881624,

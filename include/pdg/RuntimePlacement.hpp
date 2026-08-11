@@ -64,6 +64,12 @@ struct RuntimePlacementFacts
     // an intrinsic whole-view single-lane executor with its own calibration;
     // it must never be inferred for a standalone outlier or NNDistance stage.
     bool directOutlierNnDistanceBoundaryExecutor = false;
+    // The caller has proved the strict B0096 approximate-coplanar(knn=8) ->
+    // ferry(Coplanar=>UserData) shape and required the direct LAS output
+    // boundary. This route deliberately retains the PointView source because
+    // exact ambiguous-row repair is owned by pinned upstream KD3; it is not a
+    // direct-source or automatic-admission capability.
+    bool directApproximateCoplanarOutputExecutor = false;
 };
 
 struct RuntimePlacementResult

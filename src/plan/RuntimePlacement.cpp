@@ -63,8 +63,11 @@ bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
     const bool intrinsicSingleLane =
         facts.directRadiusAssignBoundaryExecutor ||
         facts.directOutlierNnDistanceBoundaryExecutor;
-    if (facts.directRadiusAssignBoundaryExecutor &&
-        facts.directOutlierNnDistanceBoundaryExecutor)
+    const std::size_t specializedExecutors =
+        (facts.directRadiusAssignBoundaryExecutor ? 1U : 0U) +
+        (facts.directOutlierNnDistanceBoundaryExecutor ? 1U : 0U) +
+        (facts.directApproximateCoplanarOutputExecutor ? 1U : 0U);
+    if (specializedExecutors > 1U)
         return false;
     if (facts.boundaryExecutionFacts.empty())
         return !facts.directRadiusAssignBoundaryExecutor &&
@@ -351,6 +354,66 @@ measuredDirectOutlierNnDistanceRegion(const Plan& plan)
     return region;
 }
 
+std::optional<std::size_t>
+measuredDirectApproximateCoplanarRegion(const Plan& plan)
+{
+    constexpr std::size_t IndexBuildBytesPerPoint = 112U;
+    constexpr std::size_t UploadBytesPerPoint = 25U;
+    constexpr std::size_t SpillBytesPerPoint = 2U;
+
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 4U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 1U ||
+        plan.summary().residencyBoundaries.size() != 2U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* approximate =
+        std::get_if<ApproximateCoplanarProgram>(&stages[1].payload);
+    const auto* ferry = std::get_if<FerryProgram>(&stages[2].payload);
+    if (!approximate || !ferry ||
+        stages[1].descriptor.type != "filters.approximatecoplanar" ||
+        stages[1].descriptor.placementModel != "approximatecoplanar" ||
+        approximate->neighbors != 8 || approximate->threshold1 != 25.0 ||
+        approximate->threshold2 != 6.0 ||
+        stages[1].deviceIndexBuildBytesPerPoint !=
+            IndexBuildBytesPerPoint ||
+        stages[2].descriptor.type != "filters.ferry" ||
+        stages[2].descriptor.placementModel != "point-program" ||
+        ferry->copies.size() != 1U)
+        return std::nullopt;
+
+    const FerryCopy& copy = ferry->copies.front();
+    if (!copy.hasSource || copy.destinationCreated ||
+        copy.source != DimensionId(StandardDimension::Coplanar) ||
+        copy.destination != DimensionId(StandardDimension::UserData))
+        return std::nullopt;
+
+    const ResidencyBoundary& upload = plan.summary().residencyBoundaries[0];
+    const ResidencyBoundary& spill = plan.summary().residencyBoundaries[1];
+    if (upload.kind != ResidencyBoundaryKind::Upload ||
+        upload.producer != 0U || upload.consumer != 1U ||
+        upload.bytesPerPoint != UploadBytesPerPoint ||
+        spill.kind != ResidencyBoundaryKind::Spill ||
+        spill.producer != 2U || spill.consumer != 3U ||
+        spill.bytesPerPoint != SpillBytesPerPoint ||
+        spill.repackBytesPerPoint != SpillBytesPerPoint)
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    for (std::size_t index = 1U; index <= 2U; ++index)
+        if (!stages[index].native ||
+            stages[index].preferredResidency != MemoryKind::Device ||
+            stages[index].residentRegion != region)
+            return std::nullopt;
+    return region;
+}
+
 } // unnamed namespace
 
 RuntimePlacementResult
@@ -414,6 +477,18 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
             : std::nullopt;
     if (facts.directOutlierNnDistanceBoundaryExecutor &&
         !directOutlierNnDistanceRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    if (facts.directApproximateCoplanarOutputExecutor &&
+        facts.inputRecordBytes != 36U)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directApproximateCoplanarRegion =
+        facts.directApproximateCoplanarOutputExecutor
+            ? measuredDirectApproximateCoplanarRegion(plan)
+            : std::nullopt;
+    if (facts.directApproximateCoplanarOutputExecutor &&
+        !directApproximateCoplanarRegion)
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
     std::vector<std::string_view> regionModels(plan.summary().residentRegions,
@@ -494,6 +569,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     if (directOutlierNnDistanceRegion)
         regionModels[*directOutlierNnDistanceRegion] =
             "outlier-nndistance-direct-compose";
+    if (directApproximateCoplanarRegion)
+        regionModels[*directApproximateCoplanarRegion] =
+            "approximatecoplanar-direct-compose";
 
     for (std::size_t region = 0U; region < regionModels.size(); ++region)
     {

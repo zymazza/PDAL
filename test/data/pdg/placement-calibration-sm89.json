@@ -1,7 +1,7 @@
 {
  "schema": "pdg-placement-calibration-v1",
  "calibration_id": "sm89-2026-08-07-pre-p1.5-matrix",
- "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through B0092 with separately named exact direct-LAS radiusassign and outlier/NNDistance composition ladders; the ordinary shared-index stage rows and coefficients remain unchanged.",
+ "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through B0096 with separately named exact direct-output approximate-coplanar, direct-LAS radiusassign, and direct-LAS outlier/NNDistance composition ladders; the ordinary shared-index stage rows and coefficients remain unchanged.",
  "device": {
   "name": "NVIDIA GeForce RTX 4090",
   "compute_capability": "8.9",
@@ -140,6 +140,14 @@
    "host_ns_per_point": 4256.005557780218,
    "device_ns_per_point": 1019.5148811130455,
    "minimum_device_points": 131072
+  },
+  "approximatecoplanar-direct-compose": {
+   "host_fixed_ns": 87387779.74090123,
+   "device_fixed_ns": 0.0,
+   "host_ns_per_point": 3385.876023673574,
+   "device_ns_per_point": 0.0,
+   "minimum_device_points": 250000,
+   "maximum_device_points": 16000000
   },
   "ordered-point-program": {
    "host_fixed_ns": 9733181.294258118,
@@ -441,6 +449,18 @@
    {
     "type": "filters.approximatecoplanar",
     "knn": 8
+   },
+   "output.las"
+  ],
+  "approximatecoplanar-direct-compose": [
+   "input.las",
+   {
+    "type": "filters.approximatecoplanar",
+    "knn": 8
+   },
+   {
+    "type": "filters.ferry",
+    "dimensions": "Coplanar=>UserData"
    },
    "output.las"
   ],
@@ -2929,6 +2949,118 @@
     "path": "build/benchmarks/b0089-outlier-nndistance-direct-16m-f5d0140fc.json",
     "sha256": "c667f7b1b57ab3e0580b1284b0bf647f70010c1590435ed46d20cd8569cab939",
     "status": "clean-direct-composition-repaired-calibration"
+   }
+  },
+  {
+   "id": "direct-approximatecoplanar-compose-50k-host-control",
+   "model": "approximatecoplanar-direct-compose",
+   "pipeline": "approximatecoplanar-direct-compose",
+   "input_points": 50000,
+   "output_points": 50000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 0.214227930,
+   "device_seconds": 0.442069327,
+   "report": {
+    "path": "build/benchmarks/b0096-coplanar-direct-50k-bd4c65a50.json",
+    "sha256": "72549fefd2e2a8e2d60a992defc72da21796aca0aa8d931c6ba29eaafcd1baf6",
+    "status": "clean-direct-output-composition-host-control"
+   }
+  },
+  {
+   "id": "direct-approximatecoplanar-compose-250k",
+   "model": "approximatecoplanar-direct-compose",
+   "pipeline": "approximatecoplanar-direct-compose",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 1.012767812,
+   "device_seconds": 0.408924223,
+   "report": {
+    "path": "build/benchmarks/b0096-coplanar-direct-250k-bd4c65a50.json",
+    "sha256": "97fa9c9b0eb55401ec5396afa076b152f272437f6aa50ec7be4f98ab2b6c80ab",
+    "status": "clean-direct-output-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-approximatecoplanar-compose-1m",
+   "model": "approximatecoplanar-direct-compose",
+   "pipeline": "approximatecoplanar-direct-compose",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 4.105950924,
+   "device_seconds": 0.966533809,
+   "report": {
+    "path": "build/benchmarks/b0096-coplanar-direct-1m-bd4c65a50.json",
+    "sha256": "bd57aa7b45d5b7a3391d074b80be5871dee63e5ef8a8929043130bd74f5dce1e",
+    "status": "clean-direct-output-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-approximatecoplanar-compose-2m",
+   "model": "approximatecoplanar-direct-compose",
+   "pipeline": "approximatecoplanar-direct-compose",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 8.335641588,
+   "device_seconds": 1.690520031,
+   "report": {
+    "path": "build/benchmarks/b0096-coplanar-direct-2m-bd4c65a50.json",
+    "sha256": "95de8065e3ddd9597ceeb5f91c88b0a33adac165229d5a74e3af3217e9d419db",
+    "status": "clean-direct-output-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-approximatecoplanar-compose-4m",
+   "model": "approximatecoplanar-direct-compose",
+   "pipeline": "approximatecoplanar-direct-compose",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 16.870793486,
+   "device_seconds": 3.347157741,
+   "report": {
+    "path": "build/benchmarks/b0096-coplanar-direct-4m-bd4c65a50.json",
+    "sha256": "9c413bf647be1a23db54a6cfee4f14d6692e355d59106c4455dabc374bf2b3d1",
+    "status": "clean-direct-output-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-approximatecoplanar-compose-8m",
+   "model": "approximatecoplanar-direct-compose",
+   "pipeline": "approximatecoplanar-direct-compose",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 33.736672415,
+   "device_seconds": 6.730872188,
+   "report": {
+    "path": "build/benchmarks/b0096-coplanar-direct-8m-bd4c65a50.json",
+    "sha256": "b333f291fec0d55229ec23d06240df64474cc649255b96867c6eeab0bbac391f",
+    "status": "clean-direct-output-composition-calibration"
+   }
+  },
+  {
+   "id": "direct-approximatecoplanar-compose-16m",
+   "model": "approximatecoplanar-direct-compose",
+   "pipeline": "approximatecoplanar-direct-compose",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 67.227446891,
+   "device_seconds": 13.316071118,
+   "report": {
+    "path": "build/benchmarks/b0096-coplanar-direct-16m-bd4c65a50.json",
+    "sha256": "7407e524b86a3eb518cda57fe399c550f98cd679a9f49ca75c036b2d0e5a4a38",
+    "status": "clean-direct-output-composition-calibration"
    }
   }
  ]

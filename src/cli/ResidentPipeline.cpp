@@ -665,6 +665,26 @@ bool selectedAutomaticRadiusAssignPlacement(
         runtime.regionCalibrations.front().model == "radiusassign-direct";
 }
 
+bool directApproximateCoplanarComposition(const Plan& plan) noexcept
+{
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 4U || plan.summary().residentRegions != 1U ||
+        stages.front().descriptor.type != "readers.las" ||
+        stages.back().descriptor.type != "writers.las")
+        return false;
+    const auto* approximate =
+        std::get_if<ApproximateCoplanarProgram>(&stages[1].payload);
+    const auto* ferry = std::get_if<FerryProgram>(&stages[2].payload);
+    if (!approximate || !ferry || approximate->neighbors != 8 ||
+        approximate->threshold1 != 25.0 || approximate->threshold2 != 6.0 ||
+        ferry->copies.size() != 1U)
+        return false;
+    const FerryCopy& copy = ferry->copies.front();
+    return copy.hasSource && !copy.destinationCreated &&
+        copy.source == DimensionId(StandardDimension::Coplanar) &&
+        copy.destination == DimensionId(StandardDimension::UserData);
+}
+
 struct LasHeaderFacts
 {
     std::size_t pointCount = 0;
@@ -1430,18 +1450,30 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
         const bool globalGrid = planDeclaresGridRegion(plan);
         const bool directCalibrationMatches =
-            directResidentLasOutput && directResidentLasSource &&
-            directLasRecordSummary && !directLasHostXyzMirror &&
+            directResidentLasOutput &&
             runtime.estimate.reason != PlacementReason::UncalibratedStage &&
             !runtime.regionCalibrations.empty() &&
-            std::all_of(runtime.regionCalibrations.begin(),
-                        runtime.regionCalibrations.end(),
-                        [](const PlacementRegionCalibration& calibration)
-                        {
-                            return calibration.model == "radiusassign-direct" ||
-                                calibration.model ==
-                                    "outlier-nndistance-direct-compose";
-                        });
+            ((directResidentLasSource && directLasRecordSummary &&
+              !directLasHostXyzMirror &&
+              std::all_of(
+                  runtime.regionCalibrations.begin(),
+                  runtime.regionCalibrations.end(),
+                  [](const PlacementRegionCalibration& calibration)
+                  {
+                      return calibration.model == "radiusassign-direct" ||
+                          calibration.model ==
+                              "outlier-nndistance-direct-compose";
+                  })) ||
+             (!directResidentLasSource && !directLasRecordSummary &&
+              !directLasHostXyzMirror &&
+              std::all_of(
+                  runtime.regionCalibrations.begin(),
+                  runtime.regionCalibrations.end(),
+                  [](const PlacementRegionCalibration& calibration)
+                  {
+                      return calibration.model ==
+                          "approximatecoplanar-direct-compose";
+                  })));
         const bool calibrationMatchesExecutor =
             sharedIndex &&
             (directResidentLasOutput
@@ -1990,6 +2022,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     const bool exactDirectOutlierNnDistanceExecutor =
         automaticOutlierNnDistance ||
         requiredDirectOutlierNnDistanceExecutor;
+    const bool requiredDirectApproximateCoplanarExecutor =
+        !automaticAdmission &&
+        std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr;
     if (automaticAdmission && requireAutomaticEigenFamily &&
         !automaticEigenFamily)
         return std::nullopt;
@@ -2110,6 +2145,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     plan.stages().size(), 0U);
                 runtimeFacts->deviceMemoryBudgetBytes =
                     freeDeviceBytes - freeDeviceBytes / 4U;
+                runtimeFacts->directApproximateCoplanarOutputExecutor =
+                    requiredDirectApproximateCoplanarExecutor &&
+                    directApproximateCoplanarComposition(plan);
                 if (exactDirectRadiusAssignExecutor)
                 {
                     runtimeFacts->tilePointCapacity = las->pointCount;
