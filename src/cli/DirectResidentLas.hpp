@@ -48,8 +48,10 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
 // region through PDAL, then publish its final UserData column through the
 // canonical default LAS image. Static support checks have no output side
 // effects; publication is atomic and throws after cleaning its temporary.
-[[nodiscard]] bool supportsDirectResidentLasOutput(const Plan& plan);
+[[nodiscard]] bool supportsDirectResidentLasOutput(
+    const Plan& plan, bool allowSingleStageRadiusAssign = false);
 void publishDirectResidentLasOutput(const Plan& plan,
-                                    const pdal::PointView& view);
+                                    const pdal::PointView& view,
+                                    bool allowSingleStageRadiusAssign = false);
 
 } // namespace pdg::cli

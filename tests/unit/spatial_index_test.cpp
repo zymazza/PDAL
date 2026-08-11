@@ -918,6 +918,8 @@ TEST(SpatialIndex, KnnCoordinateSummaryMatchesEveryPointBatchBuilder)
     {
         const pdg::KnnConfigSummary summary =
             summarizeBatch(batch, dimensions);
+        expectSameConfig(pdg::makeUniformGridConfig(summary, 1.25),
+                         pdg::makeUniformGridConfig(batch, dimensions, 1.25));
         expectSameConfig(pdg::makeKnnGridConfig(summary, 16U),
                          pdg::makeKnnGridConfig(batch, dimensions, 16U));
         expectSameConfig(pdg::makeMortonBvhConfig(summary),
@@ -934,13 +936,26 @@ TEST(SpatialIndex, KnnCoordinateSummaryMatchesEveryPointBatchBuilder)
     invalid = summarizeBatch(batch, 3U);
     invalid.minimum[0] =
         (std::numeric_limits<double>::quiet_NaN)();
+    EXPECT_THROW(static_cast<void>(pdg::makeUniformGridConfig(invalid, 1.25)),
+                 std::invalid_argument);
     EXPECT_THROW(static_cast<void>(pdg::makeKnnGridConfig(invalid, 16U)),
+                 std::invalid_argument);
+    invalid = summarizeBatch(batch, 3U);
+    invalid.maximum[1] = invalid.minimum[1] - 1.0;
+    EXPECT_THROW(static_cast<void>(pdg::makeUniformGridConfig(invalid, 1.25)),
                  std::invalid_argument);
     invalid = summarizeBatch(batch, 3U);
     invalid.probes[0][2] =
         (std::numeric_limits<double>::infinity)();
     EXPECT_THROW(static_cast<void>(pdg::makeMortonBvhConfig(invalid)),
                  std::invalid_argument);
+    invalid = summarizeBatch(batch, 3U);
+    EXPECT_THROW(static_cast<void>(pdg::makeUniformGridConfig(invalid, 0.0)),
+                 std::invalid_argument);
+    invalid.pointCount = 0U;
+    expectSameConfig(pdg::makeUniformGridConfig(invalid, 1.25),
+                     pdg::makeUniformGridConfig(
+                         fixture.makeBatch({}), 3U, 1.25));
     EXPECT_THROW(static_cast<void>(pdg::knnConfigProbePoint(0U, 0U)),
                  std::out_of_range);
 }

@@ -158,6 +158,8 @@ struct KnnConfigSummary
 [[nodiscard]] UniformGridConfig
 makeUniformGridConfig(const PointBatch& hostBatch, std::uint8_t dimensions,
                       double cellSize);
+[[nodiscard]] UniformGridConfig
+makeUniformGridConfig(const KnnConfigSummary& summary, double cellSize);
 
 // Chooses a bounded uniform-grid frame for an exact k-nearest candidate
 // search. The current primitive supports one through 64 requested neighbors.

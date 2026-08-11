@@ -189,6 +189,25 @@ TEST(LasFileView, ParsesLas14VlrAndExtendedCount)
     EXPECT_EQ(file.vlrs()[1].userId, "liblas");
 }
 
+TEST(LasFileView, DecodesLegacyAndModernReturnNumberWidths)
+{
+    for (const std::uint8_t pointFormat : {std::uint8_t{3}, std::uint8_t{7}})
+    {
+        std::vector<std::byte> bytes = syntheticLasPoints(pointFormat, 2U);
+        const std::size_t headerSize = pointFormat >= 6U ? 375U : 227U;
+        const std::size_t recordLength =
+            pdg::las::minimumPointRecordLength(pointFormat);
+        bytes[headerSize + 14U] = std::byte{0x09U};
+        bytes[headerSize + recordLength + 14U] = std::byte{0x0fU};
+
+        const pdg::las::FileView file(bytes);
+        EXPECT_EQ(file.returnNumber(0U), pointFormat <= 5U ? 1U : 9U);
+        EXPECT_EQ(file.returnNumber(1U), pointFormat <= 5U ? 7U : 15U);
+        EXPECT_THROW(static_cast<void>(file.returnNumber(2U)),
+                     std::out_of_range);
+    }
+}
+
 TEST(LasFileView, DescribesHeaderVlrAndPointDifferences)
 {
     const auto bytes = readFixture("las/test1_4.las");

@@ -1147,8 +1147,7 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     resident->pinnedMemory = pdg::makeCudaPinnedMemoryResource();
     const bool directLasSource = !ActiveLasSource.empty();
     if (directLasSource &&
-        (!resident->indexRequired || resident->radiusIndex ||
-         resident->spatialDimensions != 3U))
+        (!resident->indexRequired || resident->spatialDimensions != 3U))
         throw NeighborhoodProofFailure(
             "direct resident LAS source reached an incompatible region");
     if (resident->indexRequired && !directLasSource)
@@ -1189,8 +1188,13 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
             ResidentManagerDetailTimer selectionTimer(
                 &ResidentManagerDetailSeconds::indexConfigSelection);
             if (directLasSummary)
-                config = selectCudaKnnConfig(*directLasSummary,
-                                             resident->maximumNeighbors);
+                config = resident->radiusIndex
+                             ? pdg::makeUniformGridConfig(
+                                   *directLasSummary,
+                                   resident->maximumRadius)
+                             : selectCudaKnnConfig(
+                                   *directLasSummary,
+                                   resident->maximumNeighbors);
             else
                 config =
                     resident->radiusIndex
@@ -1227,7 +1231,9 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
         {
             ResidentManagerDetailTimer validationTimer(
                 &ResidentManagerDetailSeconds::indexEnvelopeValidation);
-            if (!pdg::uniformGridMaySupportExactDevice(*resident->host,
+            const pdg::PointBatch& validationBatch =
+                directLasSummary ? *resident->device : *resident->host;
+            if (!pdg::uniformGridMaySupportExactDevice(validationBatch,
                                                        config))
                 return {};
         }

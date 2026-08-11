@@ -1208,11 +1208,12 @@ bool canonicalLasDimension(pdg::DimensionId id) noexcept
                        { return id == pdg::DimensionId(candidate); });
 }
 
-bool directResidentLasOutputPlan(const pdg::Plan& plan)
+bool directResidentLasOutputPlan(const pdg::Plan& plan,
+                                 bool allowSingleStageRadiusAssign)
 {
     const std::vector<pdg::PlannedStage>& stages = plan.stages();
     if (!plan.summary().allStagesNative ||
-        plan.summary().residentRegions != 1U || stages.size() < 4U ||
+        plan.summary().residentRegions != 1U || stages.size() < 3U ||
         stages.front().role != pdg::StageRole::Reader ||
         stages.front().descriptor.type != "readers.las" ||
         !stages.front().inputs.empty() ||
@@ -1220,6 +1221,10 @@ bool directResidentLasOutputPlan(const pdg::Plan& plan)
         stages.back().descriptor.type != "writers.las" ||
         stages.back().inputs !=
             std::vector<std::size_t>{stages.size() - 2U})
+        return false;
+    if (stages.size() == 3U &&
+        (!allowSingleStageRadiusAssign ||
+         stages[1U].descriptor.type != "filters.radiusassign"))
         return false;
 
     const auto* reader =
@@ -1279,9 +1284,10 @@ bool directResidentLasOutputPlan(const pdg::Plan& plan)
 }
 
 void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
-                                        const pdal::PointView& view)
+                                        const pdal::PointView& view,
+                                        bool allowSingleStageRadiusAssign)
 {
-    if (!directResidentLasOutputPlan(plan))
+    if (!directResidentLasOutputPlan(plan, allowSingleStageRadiusAssign))
         throw pdg::las::Error(
             "resident LAS output is outside the exact direct envelope");
     const std::vector<pdg::PlannedStage>& stages = plan.stages();
@@ -1430,11 +1436,13 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
                                     deviceMemoryBudgetBytes);
 }
 
-bool supportsDirectResidentLasOutput(const Plan& plan)
+bool supportsDirectResidentLasOutput(const Plan& plan,
+                                     bool allowSingleStageRadiusAssign)
 {
     try
     {
-        return directResidentLasOutputPlan(plan);
+        return directResidentLasOutputPlan(plan,
+                                           allowSingleStageRadiusAssign);
     }
     catch (const std::exception&)
     {
@@ -1443,9 +1451,11 @@ bool supportsDirectResidentLasOutput(const Plan& plan)
 }
 
 void publishDirectResidentLasOutput(const Plan& plan,
-                                    const pdal::PointView& view)
+                                    const pdal::PointView& view,
+                                    bool allowSingleStageRadiusAssign)
 {
-    publishDirectResidentLasOutputImpl(plan, view);
+    publishDirectResidentLasOutputImpl(plan, view,
+                                       allowSingleStageRadiusAssign);
 }
 
 } // namespace pdg::cli

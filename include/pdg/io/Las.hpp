@@ -74,6 +74,7 @@ public:
     [[nodiscard]] std::span<const std::byte> bytes() const noexcept;
     [[nodiscard]] std::span<const std::byte>
     pointRecord(std::uint64_t index) const;
+    [[nodiscard]] std::uint8_t returnNumber(std::uint64_t index) const;
     [[nodiscard]] std::int32_t rawCoordinate(std::uint64_t index,
                                              std::size_t axis) const;
     [[nodiscard]] std::string describeOffset(std::size_t offset) const;

@@ -78,12 +78,14 @@ class DirectResidentPointTable final : public pdal::BasePointTable
 {
 public:
     explicit DirectResidentPointTable(const pdg::las::FileView& input,
-                                      bool includeClassification = false)
+                                      bool includeClassification = false,
+                                      bool includeReturnNumber = false)
         : pdal::BasePointTable(m_layout), m_input(input),
           m_encoding(input.header().coordinateEncoding()),
           m_userData(static_cast<std::size_t>(input.header().pointCount)),
           m_classification(
-              includeClassification ? m_userData.size() : 0U)
+              includeClassification ? m_userData.size() : 0U),
+          m_returnNumber(includeReturnNumber ? m_userData.size() : 0U)
     {
         const pdg::las::Header& header = input.header();
         const std::span<const std::byte> bytes = input.bytes();
@@ -116,6 +118,8 @@ public:
                 }
                 m_classification[point] = classification;
             }
+            if (!m_returnNumber.empty())
+                m_returnNumber[point] = input.returnNumber(point);
             m_userData[point] = static_cast<std::uint8_t>(
                 record[17U]);
         }
@@ -200,6 +204,15 @@ private:
             std::memcpy(value, &nnDistance, sizeof(nnDistance));
             return;
         }
+        if (id == pdal::Dimension::Id::ReturnNumber)
+        {
+            if (m_returnNumber.empty())
+                throw pdal::pdal_error(
+                    "direct resident LAS ReturnNumber was not requested");
+            std::memcpy(value, m_returnNumber.data() + point,
+                        sizeof(std::uint8_t));
+            return;
+        }
         std::size_t axis = 0U;
         if (id == pdal::Dimension::Id::X)
             axis = 0U;
@@ -226,6 +239,7 @@ private:
     pdg::CoordinateEncoding m_encoding;
     std::vector<std::uint8_t> m_userData;
     std::vector<std::uint8_t> m_classification;
+    std::vector<std::uint8_t> m_returnNumber;
     std::vector<double> m_nnDistance;
     pdal::PointId m_pointCount = 0;
 };
@@ -268,7 +282,8 @@ withoutTerminalLasWriter(std::string_view pipelineJson)
 }
 
 std::optional<std::string> withDirectResidentLasSourceReader(
-    std::string_view pipelineJson, std::size_t pointCount)
+    std::string_view pipelineJson, std::size_t pointCount,
+    bool includeReturnNumber = false)
 {
     Json document = Json::parse(pipelineJson, nullptr, false);
     if (document.is_discarded())
@@ -285,9 +300,12 @@ std::optional<std::string> withDirectResidentLasSourceReader(
     if (!stages || stages->empty() || !stages->front().is_object() ||
         stages->front().value("type", "") != "readers.las")
         return std::nullopt;
-    stages->front() = Json{
+    Json source = Json{
         {"type", std::string(pdg::HybridResidentLasSourceStage)},
         {"count", pointCount}};
+    if (includeReturnNumber)
+        source["return_number"] = true;
+    stages->front() = std::move(source);
     return document.dump();
 }
 
@@ -336,6 +354,45 @@ bool automaticResidentLasOutputEnvelope(std::string_view pipelineJson) noexcept
             producer.at("k").get<std::int64_t>() == 10 &&
             assignment == "UserData = 1 WHERE NNDistance >= 0.4";
         return lofEnvelope || nnDistanceEnvelope;
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool directRadiusAssignEnvelope(std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 3U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& radius = position->at(1U);
+        const Json& writer = position->at(2U);
+        return reader.is_object() && reader.size() == 2U &&
+            reader.value("type", "") == "readers.las" &&
+            reader.contains("filename") &&
+            reader.at("filename").is_string() && radius.is_object() &&
+            radius.size() == 6U &&
+            radius.value("type", "") == "filters.radiusassign" &&
+            radius.contains("radius") && radius.at("radius").is_number() &&
+            radius.at("radius").get<double>() == 2.0 &&
+            radius.value("src_domain", "") == "ReturnNumber[1:1]" &&
+            radius.value("reference_domain", "") ==
+                "ReturnNumber[2:15]" &&
+            radius.contains("is3d") && radius.at("is3d").is_boolean() &&
+            radius.at("is3d").get<bool>() &&
+            radius.value("update_expression", "") == "UserData = 9" &&
+            writer.is_object() && writer.size() == 2U &&
+            writer.value("type", "") == "writers.las" &&
+            writer.contains("filename") && writer.at("filename").is_string();
     }
     catch (const std::exception&)
     {
@@ -1725,6 +1782,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     const bool automaticRankOptimal =
         automaticAdmission &&
         automaticResidentRankOptimalEnvelope(*pipelineText);
+    const bool directRadiusAssign =
+        directRadiusAssignEnvelope(*pipelineText);
     if (automaticAdmission && requireAutomaticEigenFamily &&
         !automaticEigenFamily)
         return std::nullopt;
@@ -2041,7 +2100,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     nullptr;
             if (tryDirectResidentLasOutput &&
                 !rewrite.selectedRegions.empty() &&
-                supportsDirectResidentLasOutput(plan))
+                supportsDirectResidentLasOutput(plan, directRadiusAssign))
             {
                 const std::optional<std::string> withoutWriter =
                     withoutTerminalLasWriter(rewrite.json);
@@ -2075,7 +2134,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                      nullptr);
             if (tryDirectResidentLasSource && directResidentLasOutput && las &&
                 (automaticResidentNnDistanceEnvelope(*pipelineText) ||
-                 experimentalDirectClassificationOutput))
+                 experimentalDirectClassificationOutput ||
+                 directRadiusAssign))
             {
                 try
                 {
@@ -2098,7 +2158,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                             "translation envelope");
                     const std::optional<std::string> withSource =
                         withDirectResidentLasSourceReader(rewrite.json,
-                                                          las->pointCount);
+                                                          las->pointCount,
+                                                          directRadiusAssign);
                     if (!withSource)
                         throw pdal::pdal_error(
                             "direct resident LAS source rewrite failed");
@@ -2244,7 +2305,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     executionTable =
                         std::make_unique<DirectResidentPointTable>(
                             *directSourceFile,
-                            experimentalDirectClassificationOutput);
+                            experimentalDirectClassificationOutput,
+                            directRadiusAssign);
                 }
                 else
                     executionTable = std::make_unique<pdal::PointTable>();
@@ -2340,7 +2402,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                                       ResidentCommandClock::time_point>(
                                       ResidentCommandClock::now())
                                 : std::nullopt;
-                    publishDirectResidentLasOutput(plan, **outputViews.begin());
+                    publishDirectResidentLasOutput(
+                        plan, **outputViews.begin(), directRadiusAssign);
                     if (publicationStarted)
                         commandPhases->canonicalLasPublication =
                             elapsedSeconds(*publicationStarted);

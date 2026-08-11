@@ -6490,3 +6490,43 @@ their historical text.
   `9c515a021d67bb740efd95a291c564b3997dc3ffa40a7399b06793ae130a157f`;
   stats SHA-256
   `cfac0b97ccc00c506af610eb034f5c6601f75933e4766d9c01aa6c2d95cefb0c`.
+
+## D0145 — Retain the exact direct-LAS radiusassign boundary
+
+- Date: 2026-08-11
+- Status: accepted directional prototype and exact opt-in coverage; not
+  performance-qualified, calibrated, or automatically selected.
+- Evidence: B0082 alternates seven 1M samples of the ordinary and direct
+  resident endpoints through the same binary. Exact median wall falls from
+  0.641774202 to 0.316225432 seconds, a 2.029483201x same-binary boundary
+  ratio and 50.726372139% reduction, while status, diagnostics, artifact count,
+  and LAS bytes remain identical. This is not a pinned-PDAL speedup claim.
+- Implementation: admit only the exact three-stage B0081 shape when direct
+  output/source is explicitly requested. The sparse resident table decodes
+  ReturnNumber from mapped LAS records using the format-0--5 three-bit and
+  format-6+ four-bit fields. A summary overload constructs the same exact
+  radius grid without a host XYZ mirror; canonical publication overlays the
+  final UserData column. The planner-owned radius index and existing exact
+  host assignment semantics are unchanged.
+- Exactness/safety: the physical gate covers LAS formats 7 and 3, positively
+  changes UserData, and matches the pinned oracle byte-for-byte. Radius or
+  domain drift and source disablement fail before output. The summary builder
+  is bit-compared with the PointBatch builder and rejects invalid envelopes.
+  A non-skippable unit distinguishes raw return bytes 9 and 15 under legacy
+  three-bit and modern four-bit masks. Memcheck, racecheck, initcheck, and
+  synccheck are clean.
+- Correction: D0144/B0081's reuse requirement was a no-op because the exact
+  endpoint has one neighborhood consumer and the rewrite sets reuse false. Its
+  valid proof is one planner-owned index build, not cross-stage reuse. B0082
+  removes that requirement and claim.
+- Decision: retain this boundary because it greatly exceeds the 5--10%
+  viability threshold and reuses the direct-LAS architecture. Keep automatic
+  admission off and keep both calibration-provenance diagnostics false. B0083
+  runs a clean pinned/direct 50K-through-16M ladder and may fit only a
+  separately named direct-executor residual if all selected rows remain exact
+  and positive. Do not borrow B0019's ordinary-resident model or start another
+  stage port first.
+- Evidence: B0082 aggregate, 4,921 bytes, SHA-256
+  `91c49cb1a9313acbd455db2f5fa9092968446553ca1880715659f49ac6191814`;
+  direct stats SHA-256
+  `c646b5d044afcd4ee16b7d4db1a28f694d2aad7d01445e994d6199e2d411d333`.

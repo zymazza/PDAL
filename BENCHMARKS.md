@@ -5072,3 +5072,76 @@ Retained evidence:
   `9c515a021d67bb740efd95a291c564b3997dc3ffa40a7399b06793ae130a157f`;
 - ordinary stats trace: 9,381 bytes, SHA-256
   `cfac0b97ccc00c506af610eb034f5c6601f75933e4766d9c01aa6c2d95cefb0c`.
+
+## B0082 — Direct-LAS radiusassign boundary prototype
+
+- Recorded: 2026-08-11.
+- Source state: uncommitted prototype over clean B0081 commit
+  `f6c05048179dfbd210c3d17d8be8e42e9f49e109`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. This is a same-binary
+  viability comparison, not performance qualification or public admission.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, warm tmpfs, `powersave` governor,
+  and frozen epoch 1704067200. Dispatcher, engine, and pinned-oracle SHA-256s
+  are `f9770d77cfa751ef51c0dd61a7148e10177cb21273468260b0a508c13822352a`,
+  `30dc67fecf17f1f8f1e326f22044f68fe3271e09b4355f2130979bcd36387fa5`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/shape: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact B0081 radius 2.0, 3D, ReturnNumber 1 source, ReturnNumber 2--15
+  reference, and `UserData = 9` update. Ordinary, direct, and pinned-oracle
+  materialized pipeline SHA-256s are
+  `665d6632805ce2d7f1b54a55d5f0e21e4a07a805386d57dd7a58acb1baecc74d`,
+  `c8eafb9eafd37b4433a352b94c6b65cefc3286cb6d26faca7bb3f45a362ab067`,
+  and `86c387fea1361cdc3bae66f7c63ee72f683dff24cd56189655ba03e8e9b0bffb`.
+- Protocol: one warmup per path followed by seven samples in alternating
+  ordinary-resident/direct-resident order using the same binary and pipeline.
+  The direct path fail-closes unless it observes mapped LAS source, record-
+  summary grid configuration, no host XYZ mirror, canonical UserData output,
+  and one planner-owned index. Status, empty stdout/
+  stderr, artifact count, and all LAS bytes match.
+
+| Path | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Ordinary resident | 0.656345151, 0.615321493, 0.658644169, 0.678811348, 0.641774202, 0.634000646, 0.615487534 | 0.641774202 s | 0.615371305 / 0.672761194 s |
+| Direct resident | 0.309710432, 0.319735855, 0.305578883, 0.326535849, 0.316225432, 0.307365035, 0.353074864 | 0.316225432 s | 0.306114729 / 0.345113159 s |
+
+The exact same-binary boundary ratio is **2.029483201x**, removing
+**50.726372139%**
+of complete wall. Both final artifacts are 36,000,375 bytes at SHA-256
+`c277540a09cbd6af0b63ff7bdce60619a4250046712599370d5a20d0385ffecc`.
+An independent pinned-upstream physical gate covers input formats 7 and 3,
+positively changes UserData through each ReturnNumber encoding, and yields
+exact output hashes `c277540a...` and `455782776b...`. Changed radius/domain
+and disabled source cases fail before output. A non-skippable unit fixes raw
+return bytes 9 and 15 and proves the legacy three-bit versus modern four-bit
+masks. The single neighborhood consumer proves one index build, not reuse;
+the runner's reuse switch was a no-op. This same-binary diagnostic has no
+pinned-PDAL timing baseline and is not a PDAL speedup claim.
+
+The final helper-extracted engine is SHA-256
+`f67560b19a18f17a5e833bd8516ab9ebcbe1488435d339a97ca29ac44f934d4d`.
+It reproduces both pinned-oracle output hashes and is the binary used for the
+final four sanitizer passes; the timing table remains bound to the prototype
+engine hash recorded above.
+
+Direct stats reduce rewritten manager execution from B0081's 0.390594913
+seconds to 0.064854912 seconds. The new path spends 0.008427086 seconds in
+coordinate hydration, 0.001834017 seconds in index build, 0.000002600 seconds
+in index configuration, 0.012281099 seconds in canonical publication, and
+0.248352535 seconds before stats publication. The remaining 0.170868348-
+second validation/placement/preflight interval is unchanged in disposition.
+Memcheck, racecheck, initcheck, and synccheck are clean on the required direct
+endpoint.
+
+Retain the narrow prototype, but keep it opt-in. Both
+`selected_device_calibration_matches_executor` and
+`boundary_accounting_matches_prediction` remain false because the direct
+executor has no calibration ladder. B0083 must measure the direct executor
+across the bounded cardinalities before model or public-selection work.
+
+The retained aggregate is 4,921 bytes at SHA-256
+`91c49cb1a9313acbd455db2f5fa9092968446553ca1880715659f49ac6191814`;
+the raw direct stats trace is 10,446 bytes at SHA-256
+`c646b5d044afcd4ee16b7d4db1a28f694d2aad7d01445e994d6199e2d411d333`.

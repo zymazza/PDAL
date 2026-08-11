@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0081/D0144 radiusassign routing
+- Branch: `p3-skewness-resident`, B0082/D0145 direct radiusassign boundary
   checkpoint. D0098 is still the last code/stage port; B0050 through B0080 are
   measured optimizations, calibration, composition, or admission work on
   already-implemented paths. Nothing from this branch has been merged, and the
@@ -40,8 +40,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   now. No new aggregate suite count is claimed.
 - B0081 cleanly revalidates the exact 1M radiusassign resident endpoint at a
   directional 2.752316x and profiles only 1.899456 milliseconds of device
-  work. B0082 is a disposable direct-LAS source/output-boundary hypothesis,
-  not permission for a new kernel, calibration, selector, or stage port.
+  work. B0082 retains the exact direct-LAS source/output boundary after a
+  50.726372% same-binary reduction and pinned format-7/format-3 physical proof.
+  It remains opt-in, uncalibrated, and unqualified; no public selector changes.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -704,17 +705,27 @@ is selected from measured existing-stage composition value.
 
 B0081 is complete as a directional gate. The clean zero-warmup 1M pair is exact
 at 1.921081414 seconds pinned PDAL versus 0.697987348 seconds resident, or
-2.752316x, with the shared-index executor/reuse observed. All 16 kernels total
-1.899456 milliseconds and perfect radius-query removal is only 0.234172% of
-process wall. Ordinary stats put 0.390594913 seconds in rewritten manager
-execution and 0.178538164 seconds in the already-dispositioned runtime
+2.752316x, with the shared-index executor and one index build observed. The
+single consumer cannot prove reuse; the runner's reuse switch was a no-op. All
+16 kernels total 1.899456 milliseconds and perfect radius-query removal is only
+0.234172% of process wall. Ordinary stats put 0.390594913 seconds in rewritten
+manager execution and 0.178538164 seconds in the already-dispositioned runtime
 placement/setup path. Do not optimize the kernel.
 
-B0082 is next: cheaply adapt the existing exact direct-LAS source, record
-summary, no-host-XYZ path, and UserData output overlay to only this radiusassign
-shape. Compare it with the ordinary resident endpoint in alternating 1M
-same-binary samples. Retain it only if all proof flags and exact bytes pass and
-complete wall improves by roughly 5--10% or more; otherwise revert and move on.
+B0082 is complete as an accepted directional prototype. Seven alternating 1M
+same-binary samples measure 0.641774202 seconds ordinary resident versus
+0.316225432 seconds direct resident, or 2.029483x/50.726372% less complete
+wall. The pinned physical gate is byte- and diagnostic-exact for LAS formats 7
+and 3, positively exercises ReturnNumber-driven UserData output, observes one
+shared index and every source/summary/no-host-XYZ proof, and rejects shape drift
+or a disabled source before output. All four Compute Sanitizer tools are clean.
+The executor and boundary provenance flags remain truthfully false.
+
+B0083 is next: run a clean pinned-PDAL/direct 50K-through-16M ladder for only
+this exact shape and fit a separately named direct-executor residual if every
+selected row remains exact and wins. Keep 50K as the below-floor host control.
+Do not borrow the ordinary resident model, enable automatic admission, or port
+a new stage from B0082 alone.
 
 ## Rules that bite
 

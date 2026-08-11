@@ -400,6 +400,34 @@ UniformGridConfig makeUniformGridConfig(const PointBatch& hostBatch,
     return config;
 }
 
+UniformGridConfig makeUniformGridConfig(const KnnConfigSummary& summary,
+                                        double cellSize)
+{
+    UniformGridConfig config;
+    config.dimensions = summary.dimensions;
+    config.cellSize = cellSize;
+    validateConfigShape(config);
+    if (summary.pointCount >
+        static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::invalid_argument(
+            "uniform spatial index currently supports at most INT_MAX points");
+    if (summary.pointCount == 0U)
+        return config;
+    for (std::uint8_t axis = 0; axis < summary.dimensions; ++axis)
+    {
+        const double minimum = summary.minimum[axis];
+        const double maximum = summary.maximum[axis];
+        if (!std::isfinite(minimum) || !std::isfinite(maximum) ||
+            maximum < minimum)
+            throw std::invalid_argument(
+                "uniform spatial index coordinates must be finite");
+        config.origin[axis] = minimum;
+        config.maximumCell[axis] =
+            cellCoordinate(maximum, minimum, cellSize);
+    }
+    return config;
+}
+
 UniformGridConfig makeKnnGridConfig(const PointBatch& hostBatch,
                                     std::uint8_t dimensions,
                                     std::uint32_t neighbors)

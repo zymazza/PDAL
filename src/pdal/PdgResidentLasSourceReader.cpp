@@ -2,6 +2,7 @@
 
 #include <pdal/Reader.hpp>
 #include <pdal/StageFactory.hpp>
+#include <pdal/util/ProgramArgs.hpp>
 
 #include <string>
 
@@ -24,11 +25,21 @@ public:
     }
 
 private:
+    void addArgs(ProgramArgs& args) override
+    {
+        args.add("return_number",
+                 "Internal mapped LAS ReturnNumber compatibility field",
+                 m_returnNumber, false)
+            .setHidden();
+    }
+
     void addDimensions(PointLayoutPtr layout) override
     {
         layout->registerDims(
             {Dimension::Id::X, Dimension::Id::Y, Dimension::Id::Z,
              Dimension::Id::Classification, Dimension::Id::UserData});
+        if (m_returnNumber)
+            layout->registerDim(Dimension::Id::ReturnNumber);
     }
 
     point_count_t read(PointViewPtr view, point_count_t count) override
@@ -39,6 +50,8 @@ private:
             static_cast<void>(view->point(point));
         return count;
     }
+
+    bool m_returnNumber = false;
 };
 
 static StaticPluginInfo const s_info{

@@ -338,6 +338,14 @@ std::int32_t FileView::rawCoordinate(std::uint64_t index,
                               "point coordinate");
 }
 
+std::uint8_t FileView::returnNumber(std::uint64_t index) const
+{
+    const std::uint8_t returns =
+        static_cast<std::uint8_t>(pointRecord(index)[14U]);
+    return static_cast<std::uint8_t>(
+        returns & (m_header.pointFormat <= 5U ? 0x07U : 0x0fU));
+}
+
 std::string FileView::describeOffset(std::size_t offset) const
 {
     if (offset >= m_bytes.size())

@@ -1204,20 +1204,37 @@ Future work must return to a measured existing-stage composition or residency
 boundary before considering another stage port.
 
 B0081 completes that first gate. The clean one-pair 1M process is exact and
-2.752316x pinned PDAL with the required shared executor/reuse. The basic NCU
+2.752316x pinned PDAL with the required shared executor and one index build.
+Because radiusassign is the sole neighborhood consumer, the old reuse proof
+switch was a no-op and does not establish cross-stage reuse. The basic NCU
 profile records 16 launches and 1.899456 milliseconds; the radius query is
 only 0.234172% of complete wall. Ordinary stats instead identify 0.390594913
 seconds of rewritten manager execution and 0.178538164 seconds of runtime
 placement/setup. B0019's dirty ladder remains directional prior evidence, not
 a current performance claim.
 
-B0082 may change only the source/output boundary for the exact B0081 shape.
-Its focused process proof must require direct mapped LAS source, record-summary
+B0082 changes only the source/output boundary for the exact B0081 shape. Its
+focused physical process gate requires direct mapped LAS source, record-summary
 index configuration, no full host XYZ mirror, canonical UserData output,
-shared-index execution, and reuse. An alternating same-binary 1M comparison is
-a disposable viability gate; retain the code only for exact output and roughly
-5--10% or better complete-wall reduction. No calibration or public admission
-follows from the prototype.
+shared-index execution, and exactly one index build. It runs both format-7 and
+derived format-3 inputs so the four-bit and legacy three-bit ReturnNumber
+encodings positively change UserData, then compares status, diagnostics, and
+every output byte with the pinned oracle. Radius/domain drift and a disabled
+source must fail before an artifact. The summary-based radius-grid builder is
+independently bit-
+compared with the PointBatch builder, including invalid and empty summaries.
+A non-skippable LAS unit uses raw return bytes 9 and 15 to prove the legacy
+three-bit and modern four-bit masks independently of the physical fixture.
+
+Seven alternating same-binary 1M samples reduce exact median wall from
+0.641774202 to 0.316225432 seconds (50.726372%). Memcheck, racecheck,
+initcheck, and synccheck are clean on the required direct endpoint. Retaining
+the prototype does not make it calibrated, performance-qualified, or public:
+the process gate must continue to observe false executor-calibration and
+boundary-accounting provenance until a direct-executor ladder replaces them.
+B0083 owns that pinned-PDAL 50K-through-16M ladder and may fit only a separately
+named exact-shape model; public admission remains a later gate.
+This is a boundary diagnostic, not a pinned-PDAL speedup or qualification.
 
 ## NVIDIA architecture qualification
 

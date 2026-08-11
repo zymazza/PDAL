@@ -509,23 +509,35 @@ candidates.
 B0081 revalidates the already-implemented exact radiusassign resident endpoint
 on the clean current tree. The zero-warmup 1M pair is byte- and diagnostic-
 exact at 1.921081414 seconds pinned PDAL versus 0.697987348 seconds resident,
-or 2.752316x, with shared-index execution, reuse, accepted preflight, and
-executor provenance observed. The fresh profile records only 1.899456
+or 2.752316x, with shared-index execution, accepted preflight, and
+executor provenance observed. The single consumer proves one planner-owned
+index build, not cross-stage neighborhood reuse; the reuse requirement in the
+directional runner was a no-op. The fresh profile records only 1.899456
 milliseconds across all kernels; perfect query removal is 0.234172% of process
 wall. The dominant named interval is 0.390594913 seconds of rewritten manager
 execution, while the separately dispositioned placement/setup interval is
 0.178538164 seconds. B0081 remains directional and does not promote B0019's
 dirty ladder or alter selection.
 
-The single next smallest task is B0082: a disposable prototype that adapts the
-existing exact direct-LAS source, mapped-record summary, and UserData output
-overlay to only the measured radiusassign shape. Compare it with the ordinary
-resident endpoint in alternating same-binary 1M samples and positively require
-the direct source, record summary, no host XYZ mirror, output overlay, shared
-index, and reuse. Keep it only if exact complete wall improves by roughly
-5--10% or more. Otherwise revert the prototype, record the negative result,
-and move to the next measured existing resident consumer. No new stage port,
-kernel, calibration ladder, or public selector is authorized yet.
+B0082 retains that exact boundary prototype after seven alternating same-binary
+1M samples. Ordinary resident median is 0.641774202 seconds and direct resident
+median is 0.316225432 seconds, a **2.029483x** same-binary boundary ratio and
+50.726372% complete-wall reduction. Pinned-oracle physical gates over LAS
+formats 7 and 3 prove the
+ReturnNumber masks, positive UserData publication, exact bytes/diagnostics, one
+shared index, record-summary configuration, no host XYZ mirror, and fail-closed
+option/source rejection. All four focused Compute Sanitizer tools are clean.
+This is directional prototype evidence only: boundary accounting and executor-
+calibration provenance truthfully remain false, so there is no performance-
+qualification or automatic-selection change.
+
+The single next smallest task is B0083: measure a clean 50K/250K/1M/2M/4M/
+8M/16M pinned-PDAL versus explicit-direct ladder for only the B0082 shape.
+Require the direct executor, source/summary/no-host-XYZ/output proofs, shared
+index, and exact bytes on every selected row; keep 50K as a below-floor host
+control. Fit a separately named direct-executor residual only if all selected
+rows win. Do not borrow B0019's ordinary-resident coefficients, change public
+admission, or start a new stage port from the prototype result.
 
 ## Execution status — 2026-08-09
 
