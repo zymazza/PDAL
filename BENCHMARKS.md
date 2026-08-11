@@ -7000,3 +7000,53 @@ B0115 next measures and profiles an existing exact affine
 binary before any selector or fusion change. It tests reusable single-pass
 fusion value rather than a new stage or per-stage kernel. Write code only if
 the complete-process baseline/profile exposes a 5--10% opportunity.
+
+## B0115 — Exact affine-plus-assignment fusion is process-negative
+
+B0115 changes no product code. On clean source commit `f3ffc50c2`, the current
+exact graph is `readers.las -> filters.transformation(nonidentity affine) ->
+filters.assign(UserData=17) -> writers.las(extra_dims=all)`. The deterministic
+1,000,002-point input is 40,000,701 bytes at SHA-256
+`14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+Both pinned PDAL, the forced descriptor-fused CUDA hybrid route, and the fresh
+profile produce the same 40,000,701-byte LAS at SHA-256
+`55db0ba39ce832cbfe0c941660184ffa3b56904a0ca07deaffca230ea13e04ff`.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one
+warmup per route followed by one stats-free same-machine directional pair is:
+
+| Route | Complete process | Throughput relative to pinned PDAL |
+| --- | ---: | ---: |
+| Pinned PDAL | 0.35 s | 1.000x |
+| Required descriptor-fused CUDA hybrid | 0.60 s | **0.583333x** |
+
+The CUDA route is 71.4286% slower than the pinned process. This one pair is a
+cheap directional rejection, not a performance qualification.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces the exact output
+and records eight tiles with four launches per tile. Unpack totals 0.175420
+milliseconds, affine transformation 0.116450 milliseconds, assignment
+0.035590 milliseconds, and repack 0.521850 milliseconds. All 32 kernels total
+only 0.849310 milliseconds/0.141552% of the candidate wall. The current
+descriptor-fused region therefore still schedules the map and assignment as
+separate device passes, but even perfect removal of every device launch is
+bounded to 0.141552%; it cannot meet the required 5--10% complete-process
+gate. The dominant cost is outside these kernels. No product code, selector,
+placement model, calibration, or automatic route changes, and this endpoint is
+sufficiently optimized for now.
+
+Four-category record: functionally supported yes; GPU-native unchanged for
+the exact affine binary64 XYZ and exact assignment envelopes; the prior
+standalone negative gate is unchanged and B0115 adds no performance
+qualification; automatically selected no. Retained manifest: 5,779 bytes at
+SHA-256
+`47ee11a266e318645a8f1831ec0915c07a663385f0923a80164575a0f1925e15`;
+NCU report: 1,575,822 bytes at SHA-256
+`a49974e5250cba61d07eda1f7f1fc2c304af985d696a7b3f1ea9f70ac28b6c51`.
+
+B0116 next measures and profiles the existing exact resident
+`filters.label_duplicates -> filters.nndistance(k=10) -> pointwise UserData`
+pipeline before code. Retain work only if adjacent-predecessor labeling can
+piggyback on the shared-index resident pipeline with exact output and a
+reusable 5--10% complete-process opportunity.

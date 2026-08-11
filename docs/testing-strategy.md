@@ -1725,6 +1725,23 @@ semantics. Profile the exact output and name the dominant complete-process cost.
 Only a clear reusable 5--10% fusion or residency surface may justify a
 prototype; otherwise record the negative and move on.
 
+B0115's exact current-binary directional result is negative: pinned PDAL takes
+0.35 seconds and the required descriptor-fused CUDA hybrid route takes 0.60
+seconds on 1,000,002 points. The fresh exact-output profile records eight
+tiles, each with separate unpack, transformation, assignment, and repack
+launches, but all 32 kernels total only 0.849310 milliseconds/0.141552% of
+candidate wall. This bounds perfect device-launch/kernel fusion far below the
+5--10% process gate. No implementation or selection change is justified.
+
+B0116 measures the existing exact resident
+`filters.label_duplicates -> filters.nndistance(k=10) -> pointwise UserData`
+pipeline before code. Capture the pinned output first, require the selected
+resident CUDA route, and compare complete reader/stage/writer wall time. The
+bounded hypothesis is that adjacent-predecessor labeling can piggyback on the
+already valuable shared-index region without a material spill or publication
+boundary. Profile only after exact execution is proved; retain work only for a
+reusable 5--10% complete-process opportunity.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

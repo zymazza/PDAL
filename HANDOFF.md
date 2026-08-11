@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0114/D0175 mapped-source HAG-NN composition
-  checkpoint. D0098 is still the last new stage port; B0050 through B0114 are
+- Branch: `p3-skewness-resident`, B0115/D0176 affine-fusion measurement
+  checkpoint. D0098 is still the last new stage port; B0050 through B0115 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -89,6 +89,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   publication, focused host/GPU tests, and all four Compute Sanitizer lanes
   clean. The fresh profile totals 3.523550 milliseconds/0.952311% of wall;
   publication is 12.601495 milliseconds. Endpoint tuning stops.
+- B0115 changes no product code. Its exact affine transformation followed by
+  pointwise assignment takes 0.35 seconds in pinned PDAL and 0.60 seconds in
+  the forced descriptor-fused CUDA hybrid region, or 0.583x PDAL throughput.
+  The fresh exact-output profile records eight tiles/four launches per tile,
+  but all 32 kernels total only 0.849310 milliseconds/0.141552% of wall. A
+  device-fusion rewrite cannot meet the 5--10% process gate, so this endpoint
+  is sufficiently optimized and remains host-selected.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1249,12 +1256,13 @@ publication is below 4%; B0108 already rejects the remaining apparent
 placement shortcut. The endpoint is sufficiently optimized and remains
 explicit; B0105's named performance qualification is unchanged.
 
-The single next task is B0115: measure and profile the already-implemented
-exact affine `filters.transformation -> pointwise assignment` fused pipeline
-on the current binary before writing code. Use a deterministic nonidentity
-matrix, serialize the assignment output, require the fused CUDA path, and name
-the dominant complete-process cost. Proceed only for a clear reusable 5--10%
-fusion or residency opportunity; do not add a stage or per-stage kernel.
+The single next task is B0116: measure and profile the already-implemented
+exact resident `filters.label_duplicates -> filters.nndistance(k=10) ->
+pointwise UserData` pipeline before writing code. The explicit hypothesis is
+that the small adjacent-predecessor producer can remain resident beside an
+already valuable shared-index consumer without adding a material boundary.
+Proceed only for a clear reusable 5--10% complete-process opportunity; do not
+add a stage or per-stage kernel first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

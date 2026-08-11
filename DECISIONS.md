@@ -7737,3 +7737,35 @@ their historical text.
   direction/profile stats, 9,817/9,816 bytes at SHA-256
   `a90a4aa5d3a11831d748a54334ae341bc8b9ab31fce94844bc19d0618922100b` /
   `65226d6ca1071e161644c222b585fb3cfe6df0420c40a7d3983ce7b2378f726e`.
+
+## D0176 — Reject affine-plus-assignment kernel fusion as an end-to-end target
+
+- Date: 2026-08-11
+- Status: accepted exact measurement no-go; no product, model, qualification,
+  or automatic-selection change.
+- Measure first: on clean source commit `f3ffc50c2`, the exact 1,000,002-point
+  nonidentity affine transformation followed by `UserData=17` takes 0.35
+  seconds in pinned PDAL and 0.60 seconds in the required descriptor-fused CUDA
+  hybrid route, or 0.583333x PDAL throughput. Both routes and the profile
+  reproduce the same 40,000,701-byte output at SHA-256
+  `55db0ba39ce832cbfe0c941660184ffa3b56904a0ca07deaffca230ea13e04ff`.
+  One pair is a directional rejection, not qualification.
+- Profile and decision: eight tiles launch unpack, transformation, assignment,
+  and repack separately, but all 32 kernels total only 0.849310 milliseconds/
+  0.141552% of candidate wall. Perfect device-pass fusion is therefore bounded
+  far below the required 5--10% process gate while the current CUDA process is
+  already slower than PDAL. The dominant cost is outside the kernels; write no
+  fusion prototype and treat this endpoint as sufficiently optimized for now.
+- Coverage: functionally supported yes; GPU-native unchanged for the exact
+  affine binary64 XYZ and pointwise assignment envelopes; prior standalone
+  negative qualification unchanged and B0115 adds none; automatically selected
+  no.
+- Next: B0116 measures and profiles the current exact resident
+  `filters.label_duplicates -> filters.nndistance(k=10) -> pointwise UserData`
+  graph. Its explicit hypothesis is resident piggybacking without a material
+  boundary; no code precedes the exact complete-process baseline/profile.
+- Evidence: command/input/binary/output/profile manifest, 5,779 bytes at
+  SHA-256
+  `47ee11a266e318645a8f1831ec0915c07a663385f0923a80164575a0f1925e15`;
+  NCU report, 1,575,822 bytes at SHA-256
+  `a49974e5250cba61d07eda1f7f1fc2c304af985d696a7b3f1ea9f70ac28b6c51`.

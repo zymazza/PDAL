@@ -889,13 +889,24 @@ milliseconds and B0108 already rejects the apparent placement shortcut below
 5%. The endpoint is sufficiently optimized. B0105's existing named forced
 count-four qualification is unchanged; B0114 adds no model or automatic route.
 
-The single next smallest high-value task is B0115: measure and profile the
-already-implemented exact affine `filters.transformation -> pointwise
-assignment` fused pipeline on the current clean binary. This evaluates
-reusable single-pass fusion rather than a new stage or per-stage kernel. Record
-the pinned-PDAL complete-process baseline and the dominant candidate cost
-before any code; proceed only if the profile exposes an exact 5--10% reusable
-fusion or residency opportunity.
+B0115 measures the already-implemented exact affine
+`filters.transformation -> pointwise assignment` descriptor-fused hybrid
+region on clean commit `f3ffc50c2`. The exact 1,000,002-point directional pair
+takes 0.35 seconds in pinned PDAL and 0.60 seconds in forced CUDA, only 0.583x
+PDAL throughput. Its fresh profile records eight tiles and 32 launches, but all
+unpack, transformation, assignment, and repack kernels together take only
+0.849310 milliseconds/0.141552% of candidate wall. Even perfect device-kernel
+fusion cannot reach the 5--10% complete-process gate. No code, model,
+qualification, or selector changes; this endpoint is sufficiently optimized
+for now and remains host-selected.
+
+The single next smallest high-value task is B0116: measure and profile the
+current exact resident `filters.label_duplicates ->
+filters.nndistance(k=10) -> pointwise UserData` pipeline before code. This
+tests whether the small adjacent-predecessor producer can piggyback on an
+already valuable shared-index resident consumer without adding a material
+boundary. Proceed only if exact complete-process evidence exposes a reusable
+5--10% opportunity; otherwise record the negative and move on.
 
 ## Execution status — 2026-08-09
 
