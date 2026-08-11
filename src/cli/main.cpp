@@ -1503,6 +1503,12 @@ int main(int argc, char** argv)
                      "path was not used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic radiusassign resident path "
+                     "was not used\n";
+        return 124;
+    }
     if (std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"))
     {
         std::cerr << "pdg: required direct LAS resident source path "

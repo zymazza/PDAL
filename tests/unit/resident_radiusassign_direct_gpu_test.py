@@ -110,6 +110,12 @@ def exact_environment():
     return environment
 
 
+def automatic_environment():
+    environment = os.environ.copy()
+    environment["PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT"] = "1"
+    return environment
+
+
 def convert_format(root, oracle, source, point_format):
     converted = root / f"source-format{point_format}.las"
     pipeline = root / f"convert-format{point_format}.json"
@@ -122,6 +128,76 @@ def convert_format(root, oracle, source, point_format):
     assert result.returncode == 0, result.stderr
     assert las_layout(converted)[2] == point_format
     return converted
+
+
+def prefix_format7(root, oracle, source, count):
+    prefix = root / f"automatic-prefix-{count}.las"
+    pipeline = root / f"automatic-prefix-{count}.json"
+    pipeline.write_text(json.dumps({"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        {"type": "filters.head", "count": count},
+        {"type": "writers.las", "filename": str(prefix),
+         "minor_version": 4, "dataformat_id": 7},
+    ]}), encoding="utf-8")
+    result = run([str(oracle), "pipeline", str(pipeline)])
+    assert result.returncode == 0, result.stderr
+    assert las_layout(prefix)[2:] == (7, 36, count), las_layout(prefix)[2:]
+    return prefix
+
+
+def automatic_case(root, name, pdg, oracle, source, exercise_failures=False):
+    candidate_output = root / f"automatic-{name}-candidate.las"
+    option_free_output = root / f"automatic-{name}-option-free.las"
+    oracle_output = root / f"automatic-{name}-oracle.las"
+    candidate_pipeline = write_pipeline(
+        root / f"automatic-{name}-candidate.json", source, candidate_output)
+    option_free_pipeline = write_pipeline(
+        root / f"automatic-{name}-option-free.json", source,
+        option_free_output)
+    oracle_pipeline = write_pipeline(
+        root / f"automatic-{name}-oracle.json", source, oracle_output)
+    candidate = run([
+        str(pdg), "pipeline", str(candidate_pipeline),
+    ], automatic_environment())
+    option_free = run([
+        str(pdg), "pipeline", str(option_free_pipeline),
+    ])
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == option_free.returncode == (
+        reference.returncode) == 0, (
+            candidate.returncode, candidate.stderr,
+            option_free.returncode, option_free.stderr,
+            reference.returncode, reference.stderr)
+    assert candidate.stdout == option_free.stdout == reference.stdout
+    assert candidate.stderr == option_free.stderr == reference.stderr
+    assert_identical(candidate_output, oracle_output)
+    assert_identical(option_free_output, oracle_output)
+    assert user_data_changed(source, candidate_output)
+
+    if not exercise_failures:
+        return
+    for name, variable, expected_status in (
+        ("disabled-source", "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE", 124),
+        ("preflight-failure", "PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE",
+         124),
+        ("proof-failure", "PDG_TEST_AUTOMATIC_RADIUSASSIGN_PROOF_FAILURE",
+         None),
+    ):
+        output = root / f"automatic-{name}.las"
+        pipeline = write_pipeline(
+            root / f"automatic-{name}.json", source, output)
+        environment = automatic_environment()
+        environment[variable] = "1"
+        result = run([str(pdg), "pipeline", str(pipeline)], environment)
+        if expected_status is not None:
+            assert result.returncode == expected_status, (name, result)
+        else:
+            assert result.returncode != 0, (name, result)
+            assert "automatic radiusassign resident execution proof failed" in (
+                result.stderr), (name, result.stderr)
+        assert not output.exists(), (name, output)
 
 
 def exact_case(root, name, pdg, oracle, source):
@@ -220,8 +296,9 @@ def main():
     if sha256(source) != expected_hash.lower():
         raise AssertionError("physical radiusassign source hash mismatch")
     _, _, point_format, _, points = las_layout(source)
-    if not 250_000 <= points <= 1_000_000:
-        raise AssertionError("physical source is outside the bounded test size")
+    if points != 1_000_000:
+        raise AssertionError(
+            "physical radiusassign source must contain exactly 1M points")
     if mem_available_bytes() < 8 * GIB:
         print("radiusassign gate skipped below 8 GiB MemAvailable",
               file=sys.stderr)
@@ -249,6 +326,48 @@ def main():
                 root, name, args.pdg, args.oracle, exact_source)
             outputs.append(output)
             executions.append(execution)
+
+        automatic_source = (
+            source if las_layout(source)[3] == 36
+            else convert_format(root, args.oracle, source, 7))
+        below_source = prefix_format7(root, args.oracle, automatic_source,
+                                      50_000)
+        below_output = root / "automatic-below.las"
+        below_pipeline = write_pipeline(
+            root / "automatic-below.json", below_source, below_output)
+        below = run([
+            str(args.pdg), "pipeline", str(below_pipeline),
+        ], automatic_environment())
+        assert below.returncode == 124, below
+        assert not below_output.exists()
+        floor_source = prefix_format7(root, args.oracle, automatic_source,
+                                      250_000)
+        automatic_case(root, "floor-250k", args.pdg, args.oracle,
+                       floor_source)
+        automatic_case(root, "main", args.pdg, args.oracle,
+                       automatic_source, exercise_failures=True)
+
+        wrong_layout_source = next(
+            item for _, item in formats if las_layout(item)[3] != 36)
+        wrong_layout_output = root / "automatic-wrong-layout.las"
+        wrong_layout_pipeline = write_pipeline(
+            root / "automatic-wrong-layout.json", wrong_layout_source,
+            wrong_layout_output)
+        wrong_layout = run([
+            str(args.pdg), "pipeline", str(wrong_layout_pipeline),
+        ], automatic_environment())
+        assert wrong_layout.returncode == 124, wrong_layout
+        assert not wrong_layout_output.exists()
+
+        drift_output = root / "automatic-drift.las"
+        drift_pipeline = write_pipeline(
+            root / "automatic-drift.json", automatic_source, drift_output,
+            radius=2.5)
+        drift = run([
+            str(args.pdg), "pipeline", str(drift_pipeline),
+        ], automatic_environment())
+        assert drift.returncode == 124, drift
+        assert not drift_output.exists()
 
         rejected_case(root, "changed-radius", args.pdg, source,
                       exact_environment(), radius=2.5)

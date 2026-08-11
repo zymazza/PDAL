@@ -376,7 +376,7 @@ bool directRadiusAssignEnvelope(std::string_view pipelineJson) noexcept
         const Json& reader = position->at(0U);
         const Json& radius = position->at(1U);
         const Json& writer = position->at(2U);
-        return reader.is_object() && reader.size() == 2U &&
+        if (!(reader.is_object() && reader.size() == 2U &&
             reader.value("type", "") == "readers.las" &&
             reader.contains("filename") &&
             reader.at("filename").is_string() && radius.is_object() &&
@@ -392,7 +392,16 @@ bool directRadiusAssignEnvelope(std::string_view pipelineJson) noexcept
             radius.value("update_expression", "") == "UserData = 9" &&
             writer.is_object() && writer.size() == 2U &&
             writer.value("type", "") == "writers.las" &&
-            writer.contains("filename") && writer.at("filename").is_string();
+            writer.contains("filename") && writer.at("filename").is_string()))
+            return false;
+        std::string extension = std::filesystem::path(
+            writer.at("filename").get_ref<const std::string&>())
+                                    .extension()
+                                    .string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char value)
+                       { return static_cast<char>(std::tolower(value)); });
+        return extension == ".las";
     }
     catch (const std::exception&)
     {
@@ -644,6 +653,16 @@ bool selectedAutomaticOutlierNnDistancePlacement(
         runtime.regionCalibrations.size() == 1U &&
         runtime.regionCalibrations.front().model ==
             "outlier-nndistance-direct-compose";
+}
+
+bool selectedAutomaticRadiusAssignPlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+        runtime.estimate.choice == PlacementChoice::Device &&
+        runtime.estimate.selectedRegionCount == 1U &&
+        runtime.regionCalibrations.size() == 1U &&
+        runtime.regionCalibrations.front().model == "radiusassign-direct";
 }
 
 struct LasHeaderFacts
@@ -1895,6 +1914,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         automaticAdmission && outlierNnDistanceEnvelope;
     const bool directRadiusAssign =
         directRadiusAssignEnvelope(*pipelineText);
+    const bool requireAutomaticRadiusAssign =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT") != nullptr;
+    const bool automaticRadiusAssign =
+        automaticAdmission && directRadiusAssign;
     const bool requireDirectResidentLasOutput =
         std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr ||
         std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") != nullptr;
@@ -1922,6 +1945,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") != nullptr &&
         std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr &&
         std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") == nullptr;
+    const bool exactDirectRadiusAssignExecutor =
+        automaticRadiusAssign || requiredDirectRadiusAssignExecutor;
     const bool directClassificationOutput =
         outlierNnDistanceEnvelope &&
         (automaticOutlierNnDistance ||
@@ -1946,10 +1971,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     if (automaticAdmission && requireAutomaticOutlierNnDistance &&
         !automaticOutlierNnDistance)
         return std::nullopt;
+    if (automaticAdmission && requireAutomaticRadiusAssign &&
+        !automaticRadiusAssign)
+        return std::nullopt;
     if (automaticAdmission &&
         !automaticResidentLasOutputEnvelope(*pipelineText) &&
         !automaticEigenFamily && !automaticRankOptimal &&
-        !automaticOutlierNnDistance)
+        !automaticOutlierNnDistance && !automaticRadiusAssign)
         return std::nullopt;
 
     bool committed = false;
@@ -1965,7 +1993,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         const Plan plan = compilePipeline(*pipelineText, dimensions);
         if (automaticAdmission && !automaticEigenFamily &&
             !automaticRankOptimal &&
-            !supportsDirectResidentLasOutput(plan))
+            !supportsDirectResidentLasOutput(plan, automaticRadiusAssign))
             return std::nullopt;
         if (!statsDestination.empty())
         {
@@ -2054,7 +2082,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     plan.stages().size(), 0U);
                 runtimeFacts->deviceMemoryBudgetBytes =
                     freeDeviceBytes - freeDeviceBytes / 4U;
-                if (requiredDirectRadiusAssignExecutor)
+                if (exactDirectRadiusAssignExecutor)
                 {
                     runtimeFacts->tilePointCapacity = las->pointCount;
                     runtimeFacts->boundaryExecutionFacts =
@@ -2099,7 +2127,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         if (automaticAdmission && direct)
             return std::nullopt;
         if (!direct && runtime.available() && runtimeFacts && profile &&
-            !requiredDirectRadiusAssignExecutor &&
+            !exactDirectRadiusAssignExecutor &&
             !exactDirectOutlierNnDistanceExecutor &&
             residentPointViewExecutorSupports(*pipelineText, plan))
         {
@@ -2124,6 +2152,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             return std::nullopt;
         if (automaticOutlierNnDistance &&
             !selectedAutomaticOutlierNnDistancePlacement(runtime))
+            return std::nullopt;
+        if (automaticRadiusAssign &&
+            !selectedAutomaticRadiusAssignPlacement(runtime))
             return std::nullopt;
         // B0068's exact-shape opt-in deliberately bypasses the uncalibrated
         // placement result so its reusable source/output boundary can be
@@ -2349,6 +2380,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     "required direct LAS resident source path was not used");
             if (automaticOutlierNnDistance && !directResidentLasSource)
                 return std::nullopt;
+            if (automaticRadiusAssign && !directResidentLasSource)
+                return std::nullopt;
 
             std::optional<pdal::pdg_detail::ResidentExecutionScope>
                 residentScope;
@@ -2455,6 +2488,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 return std::nullopt;
             if (requireAutomaticOutlierNnDistance &&
                 (!automaticOutlierNnDistance ||
+                 !directResidentLasOutput || !residentScope))
+                return std::nullopt;
+            if (requireAutomaticRadiusAssign &&
+                (!automaticRadiusAssign ||
                  !directResidentLasOutput || !residentScope))
                 return std::nullopt;
 
@@ -2619,6 +2656,24 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                             "PDG_TEST_AUTOMATIC_OUTLIER_PROOF_FAILURE"))
                         throw pdal::pdal_error(
                             "automatic outlier/NNDistance resident execution "
+                            "proof failed");
+                }
+                if (automaticRadiusAssign)
+                {
+                    const ExecutionStatsSnapshot proof =
+                        observation.snapshot();
+                    const std::size_t observedIndexBuilds =
+                        proof.totals[static_cast<std::size_t>(
+                            ExecutionEventKind::IndexBuild)]
+                            .count;
+                    if (!directResidentLasSource || !directSourceScope ||
+                        !directSourceScope->used() ||
+                        !directLasRecordSummary || directLasHostXyzMirror ||
+                        observedIndexBuilds != 1U ||
+                        std::getenv(
+                            "PDG_TEST_AUTOMATIC_RADIUSASSIGN_PROOF_FAILURE"))
+                        throw pdal::pdal_error(
+                            "automatic radiusassign resident execution "
                             "proof failed");
                 }
                 if (directResidentLasOutput)
