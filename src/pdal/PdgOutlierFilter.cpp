@@ -77,6 +77,14 @@ private:
                  "Internal resident max-k projection width",
                  m_region.gatherNeighbors, std::uint32_t(0))
             .setHidden();
+        args.add("pdg_region_radius",
+                 "Internal resident-region radius envelope",
+                 m_region.maximumRadius, 0.0)
+            .setHidden();
+        args.add("pdg_region_dimensions",
+                 "Internal resident-region spatial dimensions",
+                 m_region.dimensions, std::uint32_t(3))
+            .setHidden();
         args.add("pdg_region_reuse", "Internal resident-region reuse marker",
                  m_region.reuseExpected, false)
             .setHidden();
@@ -342,34 +350,56 @@ private:
 
         if (m_residentContext)
         {
-            if (!Utils::iequals(m_method, "statistical") || m_meanK < 0 ||
-                m_meanK >= 64)
-                throwError("planner-selected resident statistical outlier "
-                           "path received an unsupported option envelope");
+            const bool statistical = Utils::iequals(m_method, "statistical");
+            const bool radius = Utils::iequals(m_method, "radius");
+            if ((!statistical || m_meanK < 0 || m_meanK >= 64) &&
+                (!radius || !std::isfinite(m_radius) || m_radius <= 0.0))
+                throwError("planner-selected resident outlier path received "
+                           "an unsupported option envelope");
             pdg_detail::ResidentExecutionContext& context =
                 pdg_detail::requireResidentExecutionContext();
             const auto executionRegion =
                 static_cast<std::size_t>(m_executionRegion);
             context.beginDelegatedRegion(*view, executionRegion);
-            pdg_detail::CudaStatisticalOutlierResult result;
-            const bool usedCuda = pdg_detail::tryCudaStatisticalOutlier(
-                *view, static_cast<std::uint32_t>(m_meanK) + 1U,
-                m_multiplier, m_class, m_region, result,
-                /*requireCuda=*/true);
+            bool usedCuda = false;
+            std::size_t inliers = 0U;
+            std::size_t outliers = 0U;
+            if (statistical)
+            {
+                pdg_detail::CudaStatisticalOutlierResult result;
+                usedCuda = pdg_detail::tryCudaStatisticalOutlier(
+                    *view, static_cast<std::uint32_t>(m_meanK) + 1U,
+                    m_multiplier, m_class, m_region, result,
+                    /*requireCuda=*/true);
+                inliers = result.inliers;
+                outliers = result.outliers;
+            }
+            else
+            {
+                m_region.radiusIndex = true;
+                m_region.dimensions = 3U;
+                if (m_region.maximumRadius <= 0.0)
+                    m_region.maximumRadius = m_radius;
+                pdg_detail::CudaRadiusOutlierResult result;
+                usedCuda = pdg_detail::tryCudaRadiusOutlier(
+                    *view, m_radius, m_minK, m_class, m_region, result,
+                    /*requireCuda=*/true);
+                inliers = result.inliers;
+                outliers = result.outliers;
+            }
             if (!usedCuda)
                 throwError("planner-selected resident shared-index "
-                           "statistical outlier path was not used");
+                           "outlier path was not used");
             if (m_region.last)
                 context.endDelegatedRegion(*view, executionRegion);
 
-            if (result.inliers == 0U)
+            if (inliers == 0U)
                 log()->get(LogLevel::Warning)
                     << "Requested filter would remove all points. Try a "
                        "larger radius/smaller minimum neighbors.\n";
-            else if (result.outliers != 0U)
+            else if (outliers != 0U)
                 log()->get(LogLevel::Debug2)
-                    << "Labeled " << result.outliers
-                    << " outliers as noise!\n";
+                    << "Labeled " << outliers << " outliers as noise!\n";
             else
                 log()->get(LogLevel::Warning)
                     << "Filtered cloud has no outliers!\n";

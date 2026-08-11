@@ -2830,6 +2830,12 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.preferredResidency = radiusDevice || statisticalDevice
                                                ? MemoryKind::Device
                                                : MemoryKind::Host;
+                if (radiusDevice)
+                {
+                    stage.deviceQueryBytesPerPoint = sizeof(std::uint32_t);
+                    stage.descriptor.deviceToHostBytesPerInputPoint =
+                        sizeof(std::uint32_t);
+                }
                 stage.native = true;
             }
             else

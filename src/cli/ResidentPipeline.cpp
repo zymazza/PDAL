@@ -685,11 +685,12 @@ bool experimentalResidentStandaloneOutlierEnvelope(
         const Json& reader = position->at(0U);
         const Json& outlier = position->at(1U);
         const Json& writer = position->at(2U);
-        if (!(reader.is_object() && reader.size() == 2U &&
-            reader.value("type", "") == "readers.las" &&
-            reader.contains("filename") &&
-            reader.at("filename").is_string() && outlier.is_object() &&
-            outlier.size() == 5U &&
+        const bool readerMatches = reader.is_object() && reader.size() == 2U &&
+                                   reader.value("type", "") == "readers.las" &&
+                                   reader.contains("filename") &&
+                                   reader.at("filename").is_string();
+        const bool statisticalMatches =
+            outlier.is_object() && outlier.size() == 5U &&
             outlier.value("type", "") == "filters.outlier" &&
             outlier.value("method", "") == "statistical" &&
             outlier.contains("mean_k") &&
@@ -700,16 +701,28 @@ bool experimentalResidentStandaloneOutlierEnvelope(
             outlier.at("multiplier").get<double>() == 2.0 &&
             outlier.contains("class") &&
             outlier.at("class").is_number_integer() &&
-            outlier.at("class").get<std::int64_t>() == 7 &&
-            writer.is_object() && writer.size() == 2U &&
-            writer.value("type", "") == "writers.las" &&
-            writer.contains("filename") &&
-            writer.at("filename").is_string()))
+            outlier.at("class").get<std::int64_t>() == 7;
+        const bool radiusMatches =
+            outlier.is_object() && outlier.size() == 4U &&
+            outlier.value("type", "") == "filters.outlier" &&
+            outlier.value("method", "") == "radius" &&
+            outlier.contains("radius") && outlier.at("radius").is_number() &&
+            outlier.at("radius").get<double>() == 1.0 &&
+            outlier.contains("min_k") &&
+            outlier.at("min_k").is_number_integer() &&
+            outlier.at("min_k").get<std::int64_t>() == 2;
+        const bool writerMatches = writer.is_object() && writer.size() == 2U &&
+                                   writer.value("type", "") == "writers.las" &&
+                                   writer.contains("filename") &&
+                                   writer.at("filename").is_string();
+        if (!readerMatches || (!statisticalMatches && !radiusMatches) ||
+            !writerMatches)
             return false;
-        std::string extension = std::filesystem::path(
-            writer.at("filename").get_ref<const std::string&>())
-                                    .extension()
-                                    .string();
+        std::string extension =
+            std::filesystem::path(
+                writer.at("filename").get_ref<const std::string&>())
+                .extension()
+                .string();
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](unsigned char value)
                        { return static_cast<char>(std::tolower(value)); });
@@ -1267,8 +1280,6 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
         plan.stages().begin(), plan.stages().end(),
         [](const PlannedStage& stage)
         {
-            const auto* outlier =
-                std::get_if<OutlierProgram>(&stage.payload);
             return stage.residentRegion != NoResidentRegion &&
                    (std::holds_alternative<LabelDuplicatesProgram>(
                         stage.payload) ||
@@ -1276,8 +1287,7 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                         stage.payload) ||
                     std::holds_alternative<LofProgram>(stage.payload) ||
                     std::holds_alternative<NnDistanceProgram>(stage.payload) ||
-                    (outlier &&
-                     outlier->method == OutlierMethod::Statistical) ||
+                    std::holds_alternative<OutlierProgram>(stage.payload) ||
                     std::holds_alternative<NormalProgram>(stage.payload) ||
                     std::holds_alternative<EigenvaluesProgram>(stage.payload) ||
                     std::holds_alternative<CovarianceFeaturesProgram>(
@@ -2794,7 +2804,20 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     if (boundary.kind == ResidencyBoundaryKind::Upload)
                         addBytes(forced.hostToDeviceBytes, transferBytes);
                     else
+                    {
                         addBytes(forced.deviceToHostBytes, transferBytes);
+                        const PlannedStage& producer =
+                            plan.stages().at(boundary.producer);
+                        addBytes(
+                            forced.stageResultBytes,
+                            bytesFor(
+                                producer.descriptor
+                                    .deviceToHostBytesPerInputPoint,
+                                points));
+                        addBytes(
+                            forced.stageResultBytes,
+                            producer.descriptor.deviceToHostFixedBytes);
+                    }
                     addBytes(forced.packingBytes,
                              bytesFor(fact.packingBytesPerPoint, points));
                     ++forced.synchronizationCount;

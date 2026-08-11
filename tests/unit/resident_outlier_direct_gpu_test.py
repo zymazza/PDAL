@@ -51,6 +51,20 @@ def write_standalone_pipeline(path, source, destination, mean_k=8,
     return path
 
 
+def write_radius_standalone_pipeline(path, source, destination, radius=1.0,
+                                     min_k=2, extra_options=None):
+    outlier = {"type": "filters.outlier", "method": "radius",
+               "radius": radius, "min_k": min_k}
+    if extra_options:
+        outlier.update(extra_options)
+    path.write_text(json.dumps({"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        outlier,
+        {"type": "writers.las", "filename": str(destination)},
+    ]}), encoding="utf-8")
+    return path
+
+
 def assert_no_direct_output_temp(output):
     assert not list(output.parent.glob(
         output.name + ".pdg-resident-output-*")), output
@@ -143,6 +157,76 @@ def faux_source(root, oracle, count):
         source.read_bytes(), source)
     assert (point_format, point_stride, point_count) == (7, 36, count)
     return source
+
+
+def radius_mutation_source(root, oracle):
+    csv = root / "radius-mutation.csv"
+    csv.write_text(
+        "X,Y,Z,Classification\n"
+        "0,0,0,1\n"
+        "0.1,0,0,2\n"
+        "0,0.1,0,3\n"
+        "10,10,10,4\n",
+        encoding="utf-8")
+    source = root / "radius-mutation.las"
+    pipeline = root / "radius-mutation-source.json"
+    pipeline.write_text(json.dumps({"pipeline": [
+        {"type": "readers.text", "filename": str(csv)},
+        {"type": "writers.las", "filename": str(source),
+         "minor_version": 4, "dataformat_id": 7},
+    ]}), encoding="utf-8")
+    result = run([str(oracle), "pipeline", str(pipeline)])
+    assert result.returncode == 0, result.stderr
+    _, point_format, point_stride, point_count = las_layout(
+        source.read_bytes(), source)
+    assert (point_format, point_stride, point_count) == (7, 36, 4)
+    return source
+
+
+def radius_boundary_source(root, oracle):
+    csv = root / "radius-boundary.csv"
+    csv.write_text(
+        "X,Y,Z,Classification\n"
+        "0,0,0,1\n"
+        "0.5,0,0,2\n"
+        "1,0,0,3\n",
+        encoding="utf-8")
+    source = root / "radius-boundary.las"
+    pipeline = root / "radius-boundary-source.json"
+    pipeline.write_text(json.dumps({"pipeline": [
+        {"type": "readers.text", "filename": str(csv)},
+        {"type": "writers.las", "filename": str(source),
+         "minor_version": 4, "dataformat_id": 7},
+    ]}), encoding="utf-8")
+    result = run([str(oracle), "pipeline", str(pipeline)])
+    assert result.returncode == 0, result.stderr
+    _, point_format, point_stride, point_count = las_layout(
+        source.read_bytes(), source)
+    assert (point_format, point_stride, point_count) == (7, 36, 3)
+    return source
+
+
+def unsupported_vlr_source(root, source):
+    data = bytearray(source.read_bytes())
+    point_offset, point_format, point_stride, _ = las_layout(data, source)
+    assert (point_format, point_stride) == (7, 36)
+    assert struct.unpack_from("<I", data, 100)[0] == 0
+    vlr = bytearray(55)
+    vlr[2:10] = b"PDG_TEST"
+    struct.pack_into("<H", vlr, 18, 1)
+    struct.pack_into("<H", vlr, 20, 1)
+    vlr[22:33] = b"unsupported"
+    shifted = len(vlr)
+    widened = data[:point_offset] + vlr + data[point_offset:]
+    struct.pack_into("<I", widened, 96, point_offset + shifted)
+    struct.pack_into("<I", widened, 100, 1)
+    for offset in (227, 235):
+        trailing = struct.unpack_from("<Q", widened, offset)[0]
+        if trailing:
+            struct.pack_into("<Q", widened, offset, trailing + shifted)
+    destination = root / "unsupported-vlr.las"
+    destination.write_bytes(widened)
+    return destination
 
 
 def automatic_environment():
@@ -316,6 +400,70 @@ def run_standalone_exact_case(root, name, pdg, oracle, source):
     return report
 
 
+def run_radius_standalone_exact_case(root, name, pdg, oracle, source,
+                                     require_mutation=False):
+    candidate_output = root / f"{name}-radius-candidate.las"
+    oracle_output = root / f"{name}-radius-oracle.las"
+    candidate_stats = root / f"{name}-radius-candidate-stats.json"
+    candidate_pipeline = write_radius_standalone_pipeline(
+        root / f"{name}-radius-candidate.json", source, candidate_output)
+    oracle_pipeline = write_radius_standalone_pipeline(
+        root / f"{name}-radius-oracle.json", source, oracle_output)
+    candidate = run([
+        str(pdg), "resident", str(candidate_pipeline), "--stats",
+        str(candidate_stats),
+    ], exact_environment())
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == reference.returncode == 0, (
+        name, candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout, (
+        name, candidate.stdout, reference.stdout)
+    assert candidate.stderr == reference.stderr, (
+        name, candidate.stderr, reference.stderr)
+    assert candidate_output.read_bytes() == oracle_output.read_bytes(), name
+    if require_mutation:
+        assert las_classifications(candidate_output) != las_classifications(
+            source), f"{name} must positively exercise radius Classification"
+
+    report = json.loads(candidate_stats.read_text(encoding="utf-8"))
+    execution = report["execution"]
+    assert execution["executor"] == (
+        "planner_resident_shared_index_direct_las"), execution
+    assert execution["schedule"]["pipeline_class"] == (
+        "whole_view_neighborhood"), execution
+    assert execution["direct_las_output"] is True, execution
+    assert execution["direct_las_resident_source"] is True, execution
+    assert execution["direct_las_record_summary"] is True, execution
+    assert execution["direct_las_host_xyz_mirror"] is False, execution
+    assert execution["boundary_accounting_matches_prediction"] is True, (
+        execution)
+    assert execution["selected_regions"] == [0], execution
+    assert execution["selected_stage_ids"] == [1], execution
+    assert execution["index_builds"] == {
+        "matches_prediction": True,
+        "observed": 1,
+        "predicted": 1,
+    }, execution["index_builds"]
+    assert execution["totals"]["fallback_boundary"]["count"] == 0, (
+        execution)
+    _, _, _, point_count = las_layout(source.read_bytes(), source)
+    assert report["placement"]["predicted"]["stage_result_bytes"] == (
+        point_count * 4), report["placement"]
+    assert execution["totals"]["boundary_spill"] == {
+        "bytes": point_count,
+        "count": 1,
+        "packing_bytes": 0,
+    }, execution
+    assert any(
+        event["kind"] == "device_to_host" and
+        event["bytes"] == point_count * 4
+        for event in execution["events"]), execution["events"]
+    return report
+
+
 def run_standalone_incomplete_repair_case(root, pdg, oracle, source):
     candidate_output = root / "standalone-incomplete-candidate.las"
     oracle_output = root / "standalone-incomplete-oracle.las"
@@ -382,6 +530,14 @@ def main():
         for name, exact_source in exact_sources:
             run_exact_case(root, name, pdg, oracle, exact_source)
             run_standalone_exact_case(root, name, pdg, oracle, exact_source)
+            run_radius_standalone_exact_case(
+                root, name, pdg, oracle, exact_source)
+        run_radius_standalone_exact_case(
+            root, "radius-positive", pdg, oracle,
+            radius_mutation_source(root, oracle), require_mutation=True)
+        run_radius_standalone_exact_case(
+            root, "radius-boundary", pdg, oracle,
+            radius_boundary_source(root, oracle), require_mutation=True)
         run_standalone_incomplete_repair_case(
             root, pdg, oracle, exact_sources[0][1])
 
@@ -438,6 +594,33 @@ def main():
         assert not standalone_disabled_output.exists()
         assert_no_direct_output_temp(standalone_disabled_output)
 
+        radius_disabled_output = root / "radius-disabled.las"
+        radius_disabled_pipeline = write_radius_standalone_pipeline(
+            root / "radius-disabled.json", exact_sources[0][1],
+            radius_disabled_output)
+        radius_disabled = run([
+            str(pdg), "resident", str(radius_disabled_pipeline),
+        ], disabled_environment)
+        assert radius_disabled.returncode != 0, radius_disabled
+        assert "required direct LAS resident source path was not used" in (
+            radius_disabled.stderr), radius_disabled.stderr
+        assert not radius_disabled_output.exists()
+        assert_no_direct_output_temp(radius_disabled_output)
+
+        unsupported_radius_output = root / "radius-unsupported-source.las"
+        unsupported_radius_pipeline = write_radius_standalone_pipeline(
+            root / "radius-unsupported-source.json",
+            unsupported_vlr_source(root, exact_sources[2][1]),
+            unsupported_radius_output)
+        unsupported_radius = run([
+            str(pdg), "resident", str(unsupported_radius_pipeline),
+        ], exact_environment())
+        assert unsupported_radius.returncode != 0, unsupported_radius
+        assert "required direct LAS resident source path was not used" in (
+            unsupported_radius.stderr), unsupported_radius.stderr
+        assert not unsupported_radius_output.exists()
+        assert_no_direct_output_temp(unsupported_radius_output)
+
         outside_output = root / "outside.las"
         outside_pipeline = write_pipeline(
             root / "outside.json", exact_sources[0][1], outside_output,
@@ -467,6 +650,23 @@ def main():
             rejected_output = root / f"standalone-{option_name}.las"
             rejected_pipeline = write_standalone_pipeline(
                 root / f"standalone-{option_name}.json",
+                exact_sources[0][1], rejected_output, **option_values)
+            rejected = run([
+                str(pdg), "resident", str(rejected_pipeline),
+            ], exact_environment())
+            assert rejected.returncode != 0, (option_name, rejected)
+            assert not rejected_output.exists(), option_name
+            assert_no_direct_output_temp(rejected_output)
+
+        for option_name, option_values in (
+                ("radius", {"radius": 1.01}),
+                ("min-k", {"min_k": 3}),
+                ("class", {"extra_options": {"class": 8}}),
+                ("extra-option", {
+                    "extra_options": {"where": "Classification >= 0"}})):
+            rejected_output = root / f"radius-{option_name}.las"
+            rejected_pipeline = write_radius_standalone_pipeline(
+                root / f"radius-{option_name}.json",
                 exact_sources[0][1], rejected_output, **option_values)
             rejected = run([
                 str(pdg), "resident", str(rejected_pipeline),

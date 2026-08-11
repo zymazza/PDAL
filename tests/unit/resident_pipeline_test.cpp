@@ -1061,7 +1061,7 @@ TEST(ResidentPipeline, DoesNotRetainKnnGatherAcrossAnInterveningBridge)
     EXPECT_FALSE(nndistance.contains("pdg_region_gather_neighbors"));
 }
 
-TEST(ResidentPipeline, LeavesRadiusOutlierOutsideTheKnnResidentAdapter)
+TEST(ResidentPipeline, MaterializesASharedRadiusOutlierRegion)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
@@ -1072,9 +1072,17 @@ TEST(ResidentPipeline, LeavesRadiusOutlierOutsideTheKnnResidentAdapter)
     ASSERT_EQ(plan.summary().residentRegions, 1U);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
-    EXPECT_FALSE(rewritten.executable);
-    EXPECT_NE(rewritten.reason.find("no point-program executor"),
-              std::string::npos);
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds,
+              (std::vector<std::size_t>{1U}));
+    const Json document = Json::parse(rewritten.json);
+    ASSERT_EQ(document.at("pipeline").size(), 5U);
+    const Json& outlier = document.at("pipeline").at(2U);
+    EXPECT_EQ(outlier.at("type"), pdg::HybridOutlierStage);
+    EXPECT_DOUBLE_EQ(outlier.at("pdg_region_radius").get<double>(), 2.0);
+    EXPECT_EQ(outlier.at("pdg_region_dimensions"), 3U);
+    EXPECT_TRUE(outlier.at("pdg_resident_context").get<bool>());
+    EXPECT_TRUE(outlier.at("pdg_region_last").get<bool>());
 }
 
 TEST(ResidentPipeline, RewritesTwoNeighborhoodRegionsAroundACoordinateMutator)

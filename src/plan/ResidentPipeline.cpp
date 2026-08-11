@@ -47,12 +47,11 @@ ResidentPipelineRewrite unavailable(std::string reason)
 
 bool isNeighborhoodProducer(const StagePayload& payload)
 {
-    const auto* outlier = std::get_if<OutlierProgram>(&payload);
     return std::holds_alternative<LabelDuplicatesProgram>(payload) ||
            std::holds_alternative<ApproximateCoplanarProgram>(payload) ||
            std::holds_alternative<LofProgram>(payload) ||
            std::holds_alternative<NnDistanceProgram>(payload) ||
-           (outlier && outlier->method == OutlierMethod::Statistical) ||
+           std::holds_alternative<OutlierProgram>(payload) ||
            std::holds_alternative<HagNnProgram>(payload) ||
            std::holds_alternative<HagDelaunayProgram>(payload) ||
            std::holds_alternative<NormalProgram>(payload) ||
@@ -201,9 +200,11 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
                 ++regionEnd;
                 continue;
             }
+            const auto* outlier = std::get_if<OutlierProgram>(&stage.payload);
             const bool radiusProducer =
                 std::holds_alternative<RadiusAssignProgram>(stage.payload) ||
-                std::holds_alternative<RadialDensityProgram>(stage.payload);
+                std::holds_alternative<RadialDensityProgram>(stage.payload) ||
+                (outlier && outlier->method == OutlierMethod::Radius);
             const IndexKind expected =
                 radiusProducer ? IndexKind::Radius : IndexKind::Knn;
             if (stage.descriptor.index.kind != expected ||

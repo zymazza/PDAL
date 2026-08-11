@@ -76,6 +76,12 @@ struct CudaStatisticalOutlierResult
     std::size_t deviceRepairedRows = 0;
 };
 
+struct CudaRadiusOutlierResult
+{
+    std::size_t inliers = 0;
+    std::size_t outliers = 0;
+};
+
 // Internal deterministic backend selector. Every returned kNN configuration
 // is derived from and validates the complete host coordinate envelope;
 // callers need not rescan it. Test-only force switches exercise both
@@ -90,6 +96,13 @@ selectCudaKnnConfig(const pdg::PointBatch& hostBatch, std::uint8_t dimensions,
 [[nodiscard]] bool tryCudaRadiusCounts(PointView& view, double radius,
                                        std::vector<std::uint32_t>& counts,
                                        bool requireCuda);
+// Whole-view resident radius-outlier form. Counts are returned in source
+// order for the exact host classification finale; a nonterminal producer
+// refreshes Classification for the next compatible resident consumer.
+[[nodiscard]] bool
+tryCudaRadiusOutlier(PointView& view, double radius, int minimumNeighbors,
+                     std::uint8_t classification, CudaNeighborhoodRegion region,
+                     CudaRadiusOutlierResult& result, bool requireCuda);
 [[nodiscard]] bool tryCudaRadiusScaledValues(PointView& view, double radius,
                                              double factor,
                                              std::vector<double>& values,

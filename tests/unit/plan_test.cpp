@@ -1625,6 +1625,9 @@ TEST(PipelinePlan, CompilesOutlierRequestsAndSharedIndexLifecycle)
     EXPECT_EQ(first.descriptor.index.kind, pdg::IndexKind::Radius);
     EXPECT_DOUBLE_EQ(first.descriptor.index.radius, 2.5);
     EXPECT_DOUBLE_EQ(first.descriptor.maximumRadius, 2.5);
+    EXPECT_EQ(first.deviceQueryBytesPerPoint, sizeof(std::uint32_t));
+    EXPECT_EQ(first.descriptor.deviceToHostBytesPerInputPoint,
+              sizeof(std::uint32_t));
     EXPECT_EQ(first.preferredResidency, pdg::MemoryKind::Device);
     EXPECT_EQ(first.descriptor.reads,
               (std::vector<pdg::DimensionId>{
@@ -1646,6 +1649,8 @@ TEST(PipelinePlan, CompilesOutlierRequestsAndSharedIndexLifecycle)
     EXPECT_EQ(plan.summary().indexBuilds, 2U);
     EXPECT_DOUBLE_EQ(plan.summary().maximumRadius, 3.0);
     EXPECT_EQ(plan.summary().indexBytesPerPoint, 28U);
+    EXPECT_EQ(plan.summary().peakDeviceQueryBytesPerPoint,
+              sizeof(std::uint32_t));
     EXPECT_EQ(plan.stages()[1].deviceIndexBuildBytesPerPoint, 28U);
     EXPECT_EQ(plan.stages()[1].deviceIndexBytesPerPoint, 28U);
     EXPECT_EQ(plan.stages()[1].deviceIndexReleaseBytesPerPoint, 0U);
@@ -1654,7 +1659,7 @@ TEST(PipelinePlan, CompilesOutlierRequestsAndSharedIndexLifecycle)
     EXPECT_EQ(plan.stages()[3].deviceIndexBytesPerPoint, 0U);
     EXPECT_EQ(plan.stages()[4].deviceIndexBuildBytesPerPoint, 28U);
     EXPECT_EQ(plan.stages()[4].deviceIndexReleaseBytesPerPoint, 28U);
-    EXPECT_EQ(plan.estimatedDeviceBytes(100), 5300U);
+    EXPECT_EQ(plan.estimatedDeviceBytes(100), 5700U);
     pdg::HostMemoryResource residentMemory;
     pdg::PointBatch residentBatch(1U, {{0.01, 0.01, 0.01}, {0.0, 0.0, 0.0}},
                                   dimensions, residentMemory);

@@ -543,28 +543,37 @@ public:
                 else if (const auto* outlier =
                              std::get_if<pdg::OutlierProgram>(&stage->payload))
                 {
-                    // Statistical outlier retains only its exact per-row
-                    // mean-distance result and query status on device. The
-                    // global recurrence and classification finale remain in
-                    // pinned upstream host order.
-                    if (outlier->method != pdg::OutlierMethod::Statistical ||
-                        outlier->meanNeighbors < 0 ||
-                        outlier->meanNeighbors >= 64 ||
-                        stage->descriptor.index.kind != pdg::IndexKind::Knn ||
-                        stage->descriptor.index.neighbors !=
-                            static_cast<std::uint32_t>(
-                                outlier->meanNeighbors) +
-                                1U ||
-                        (m_pointCount != 0U &&
-                         m_pointCount <
-                             stage->descriptor.index.neighbors))
+                    // Statistical outlier retains its exact per-row mean and
+                    // status. Radius outlier retains one source-ordered count.
+                    // Both classification finales remain in pinned upstream
+                    // host order.
+                    const bool statistical =
+                        outlier->method == pdg::OutlierMethod::Statistical &&
+                        outlier->meanNeighbors >= 0 &&
+                        outlier->meanNeighbors < 64 &&
+                        stage->descriptor.index.kind == pdg::IndexKind::Knn &&
+                        stage->descriptor.index.neighbors ==
+                            static_cast<std::uint32_t>(outlier->meanNeighbors) +
+                                1U &&
+                        (m_pointCount == 0U ||
+                         m_pointCount >= stage->descriptor.index.neighbors);
+                    const bool radius =
+                        outlier->method == pdg::OutlierMethod::Radius &&
+                        std::isfinite(outlier->radius) &&
+                        outlier->radius > 0.0 &&
+                        stage->descriptor.index.kind ==
+                            pdg::IndexKind::Radius &&
+                        stage->descriptor.index.radius == outlier->radius &&
+                        stage->descriptor.index.dimensions == 3U;
+                    if (!statistical && !radius)
                         throw std::invalid_argument(
                             "resident execution preflight rejected the "
-                            "statistical outlier kNN envelope");
+                            "outlier shared-index envelope");
                     regionDelegated = true;
-                    delegatedScratchBytesPerPoint =
-                        (std::max)(delegatedScratchBytesPerPoint,
-                                   sizeof(double) + 1U);
+                    if (statistical)
+                        delegatedScratchBytesPerPoint =
+                            (std::max)(delegatedScratchBytesPerPoint,
+                                       sizeof(double) + 1U);
                 }
                 else if (std::holds_alternative<pdg::HagNnProgram>(
                              stage->payload))

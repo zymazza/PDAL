@@ -1907,6 +1907,160 @@ bool tryCudaRadiusCounts(PointView& view, double radius,
         });
 }
 
+bool tryCudaRadiusOutlier(PointView& view, double radius, int minimumNeighbors,
+                          std::uint8_t classification,
+                          CudaNeighborhoodRegion region,
+                          CudaRadiusOutlierResult& result, bool requireCuda)
+{
+    result = {};
+    region.radiusIndex = true;
+    region.dimensions = 3U;
+    if (region.maximumRadius <= 0.0)
+        region.maximumRadius = radius;
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0U)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0U && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (!std::isfinite(radius) || radius <= 0.0 ||
+        !std::isfinite(region.maximumRadius) ||
+        region.maximumRadius < radius)
+    {
+        invalidateRegion();
+        return false;
+    }
+    if (view.empty())
+    {
+        closeRegion();
+        return true;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0U)
+    {
+        const std::shared_ptr<void> product = ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matchesRadius(*resident, view, region, radius, 3U))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw NeighborhoodProofFailure(
+            "required resident radius-outlier index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident radius-outlier rebuild had no "
+                        "CUDA device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, 0U, radius);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident radius-outlier rebuild was not "
+                        "created");
+                return false;
+            }
+            if (region.id != 0U)
+                ResidentPointViewAccess::set(view, resident);
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        const std::size_t countBytes =
+            checkedProduct(resident->pointCount, sizeof(std::uint32_t),
+                           "resident radius-outlier count bytes overflow");
+        std::unique_ptr<pdg::Allocation> deviceCounts =
+            resident->deviceMemory->allocate(countBytes,
+                                             alignof(std::uint32_t));
+        {
+            ResidentManagerDetailTimer queryTimer(
+                &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
+            pdg::radiusCounts(
+                *resident->index, radius,
+                static_cast<std::uint32_t*>(deviceCounts->data()));
+        }
+
+        std::vector<std::uint32_t> counts(resident->pointCount);
+        const cudaStream_t stream =
+            static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(counts.data(), deviceCounts->data(),
+                                       countBytes, cudaMemcpyDeviceToHost,
+                                       stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident->region,
+                        countBytes);
+        ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+        const auto waitStarted = std::chrono::steady_clock::now();
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                               waitStarted);
+
+        const std::size_t threshold =
+            static_cast<std::size_t>(minimumNeighbors);
+        for (std::uint32_t count : counts)
+        {
+            if (static_cast<std::size_t>(count) > threshold)
+                ++result.inliers;
+            else
+                ++result.outliers;
+        }
+        if (result.inliers != 0U && result.outliers != 0U)
+        {
+            const auto publishStarted = std::chrono::steady_clock::now();
+            for (PointId point = 0U; point < view.size(); ++point)
+                if (static_cast<std::size_t>(
+                        counts[static_cast<std::size_t>(point)]) <= threshold)
+                    view.setField(Dimension::Id::Classification, point,
+                                  classification);
+            accumulatePhaseSeconds(phases ? &phases->spillPublish : nullptr,
+                                   publishStarted);
+            if (region.id != 0U && !region.last)
+                refreshOutputColumnsFromView(*resident, view,
+                                             ClassificationColumns);
+        }
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+}
+
 bool tryCudaRadiusScaledValues(PointView& view, double radius, double factor,
                                std::vector<double>& values, bool requireCuda)
 {
@@ -5060,6 +5214,13 @@ bool tryCudaResidentAssignments(PointView& view, CudaNeighborhoodRegion region,
 }
 #else
 bool tryCudaRadiusCounts(PointView&, double, std::vector<std::uint32_t>&, bool)
+{
+    return false;
+}
+
+bool tryCudaRadiusOutlier(PointView&, double, int, std::uint8_t,
+                          CudaNeighborhoodRegion, CudaRadiusOutlierResult&,
+                          bool)
 {
     return false;
 }
