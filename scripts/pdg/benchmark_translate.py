@@ -121,6 +121,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-knn-gather-reuse",
+        action="store_true",
+        help=(
+            "fail unless a resident candidate consumes its planner-owned "
+            "ordered max-k kNN gather through exactly one shared index"
+        ),
+    )
+    parser.add_argument(
         "--require-nnd-device-repair",
         action="store_true",
         help=(
@@ -475,6 +483,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
         "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
         "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
+        "PDG_REQUIRE_KNN_GATHER_REUSE",
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
         "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
@@ -567,6 +576,7 @@ def validate_resident_stats(stats_path: Path,
                             require_nnd_device_only_handoff: bool,
                             require_resident_calibration_provenance: bool,
                             require_resident_boundary_accounting: bool,
+                            require_knn_gather_reuse: bool = False,
                             ) -> dict[str, Any]:
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
@@ -657,6 +667,21 @@ def validate_resident_stats(stats_path: Path,
         raise BenchmarkError(
             "resident boundary accounting did not match prediction"
         )
+    if (require_knn_gather_reuse
+            and execution.get("knn_gather_reuse") is not True):
+        raise BenchmarkError(
+            "required planner-owned max-k kNN gather reuse was not observed"
+        )
+    index_builds_predicted = execution.get("index_builds_predicted")
+    index_builds_observed = execution.get("index_builds_observed")
+    if (require_knn_gather_reuse
+            and (type(index_builds_predicted) is not int
+                 or index_builds_predicted != 1
+                 or type(index_builds_observed) is not int
+                 or index_builds_observed != 1)):
+        raise BenchmarkError(
+            "max-k kNN gather reuse did not use exactly one shared index"
+        )
     return {
         "executor": execution.get("executor"),
         "direct_las_output": execution.get("direct_las_output"),
@@ -676,6 +701,9 @@ def validate_resident_stats(stats_path: Path,
             "selected_device_calibration_matches_executor"),
         "boundary_accounting_matches_prediction": execution.get(
             "boundary_accounting_matches_prediction"),
+        "knn_gather_reuse": execution.get("knn_gather_reuse"),
+        "index_builds_predicted": index_builds_predicted,
+        "index_builds_observed": index_builds_observed,
         "placement_choice": placement.get("choice"),
         "schedule": execution.get("schedule"),
     }
@@ -694,6 +722,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_automatic_eigen_family_resident: bool = False,
              require_automatic_rank_optimal_resident: bool = False,
              require_neighborhood_reuse: bool = False,
+             require_knn_gather_reuse: bool = False,
              require_nnd_device_repair: bool = False,
              require_nnd_parallel_repair: bool = False,
              require_direct_las_resident_source: bool = False,
@@ -740,6 +769,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT"] = "1"
         if require_neighborhood_reuse:
             env["PDG_REQUIRE_NEIGHBORHOOD_REUSE"] = "1"
+        if require_knn_gather_reuse:
+            env["PDG_REQUIRE_KNN_GATHER_REUSE"] = "1"
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_nnd_parallel_repair:
@@ -805,6 +836,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_nnd_device_only_handoff,
             require_resident_calibration_provenance,
             require_resident_boundary_accounting,
+            require_knn_gather_reuse,
         )
         stats_path.unlink(missing_ok=True)
     artifacts = collect_output_artifacts(target, numbered)
@@ -898,6 +930,13 @@ def validate_paths(args: argparse.Namespace) -> None:
         )
     if args.require_neighborhood_reuse and args.pipeline is None:
         raise BenchmarkError("--require-neighborhood-reuse requires a pipeline")
+    if (args.require_knn_gather_reuse
+            and (args.candidate_mode != "resident"
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-knn-gather-reuse requires a pipeline and "
+            "--candidate-mode resident"
+        )
     if args.require_nnd_device_repair and args.pipeline is None:
         raise BenchmarkError(
             "--require-nnd-device-repair requires a pipeline"
@@ -1022,6 +1061,7 @@ def main() -> int:
                             args.require_automatic_eigen_family_resident,
                             args.require_automatic_rank_optimal_resident,
                             args.require_neighborhood_reuse,
+                            args.require_knn_gather_reuse,
                             args.require_nnd_device_repair,
                             args.require_nnd_parallel_repair,
                             args.require_direct_las_resident_source,
@@ -1067,6 +1107,7 @@ def main() -> int:
                     args.require_automatic_eigen_family_resident,
                     args.require_automatic_rank_optimal_resident,
                     args.require_neighborhood_reuse,
+                    args.require_knn_gather_reuse,
                     args.require_nnd_device_repair,
                     args.require_nnd_parallel_repair,
                     args.require_direct_las_resident_source,
@@ -1192,6 +1233,8 @@ def main() -> int:
                     args.require_automatic_rank_optimal_resident,
                 "neighborhood_reuse_required":
                     args.require_neighborhood_reuse,
+                "knn_gather_reuse_required":
+                    args.require_knn_gather_reuse,
                 "nnd_device_repair_required":
                     args.require_nnd_device_repair,
                 "nnd_parallel_repair_required":

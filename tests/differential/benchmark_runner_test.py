@@ -48,6 +48,7 @@ required = (
     "PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT",
     "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
     "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
+    "PDG_REQUIRE_KNN_GATHER_REUSE",
 )
 if any(os.environ.get(name) != "1" for name in required):
     raise SystemExit(9)
@@ -65,6 +66,9 @@ stats.write_text(json.dumps({
         "nndistance_assignment_device_column_reuse": True,
         "selected_device_calibration_matches_executor": True,
         "boundary_accounting_matches_prediction": True,
+        "knn_gather_reuse": True,
+        "index_builds_predicted": 1,
+        "index_builds_observed": 1,
     },
 }), encoding="utf-8")
 """,
@@ -93,6 +97,7 @@ stats.write_text(json.dumps({
                 require_automatic_eigen_family_resident=True,
                 require_automatic_rank_optimal_resident=True,
                 require_neighborhood_reuse=True,
+                require_knn_gather_reuse=True,
                 require_resident_calibration_provenance=True,
                 require_resident_boundary_accounting=True,
             )
@@ -104,6 +109,9 @@ stats.write_text(json.dumps({
                 "selected_device_calibration_matches_executor"])
             self.assertTrue(result["resident"][
                 "boundary_accounting_matches_prediction"])
+            self.assertTrue(result["resident"]["knn_gather_reuse"])
+            self.assertEqual(result["resident"]["index_builds_predicted"], 1)
+            self.assertEqual(result["resident"]["index_builds_observed"], 1)
 
     def test_single_output_preserves_legacy_file_hash(self) -> None:
         with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
@@ -173,6 +181,9 @@ stats.write_text(json.dumps({
                     "nndistance_assignment_device_column_reuse": True,
                     "selected_device_calibration_matches_executor": True,
                     "boundary_accounting_matches_prediction": True,
+                    "knn_gather_reuse": True,
+                    "index_builds_predicted": 1,
+                    "index_builds_observed": 1,
                 },
             }
             stats.write_text(json.dumps(payload), encoding="utf-8")
@@ -187,6 +198,9 @@ stats.write_text(json.dumps({
                 "selected_device_calibration_matches_executor"])
             self.assertTrue(observed[
                 "boundary_accounting_matches_prediction"])
+            self.assertTrue(observed["knn_gather_reuse"])
+            self.assertEqual(observed["index_builds_predicted"], 1)
+            self.assertEqual(observed["index_builds_observed"], 1)
 
             payload["execution"]["direct_las_host_xyz_mirror"] = True
             stats.write_text(json.dumps(payload), encoding="utf-8")
@@ -196,6 +210,34 @@ stats.write_text(json.dumps({
                     stats, None, True, True, True, True, True, True)
 
             payload["execution"]["direct_las_host_xyz_mirror"] = False
+            payload["execution"][
+                "boundary_accounting_matches_prediction"] = True
+            payload["execution"]["knn_gather_reuse"] = False
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(
+                    RUNNER.BenchmarkError,
+                    "max-k kNN gather reuse was not observed"):
+                RUNNER.validate_resident_stats(
+                    stats, None, True, True, True, True, True, True, True)
+
+            payload["execution"]["knn_gather_reuse"] = True
+            payload["execution"]["index_builds_observed"] = 2
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(
+                    RUNNER.BenchmarkError,
+                    "did not use exactly one shared index"):
+                RUNNER.validate_resident_stats(
+                    stats, None, True, True, True, True, True, True, True)
+
+            payload["execution"]["index_builds_predicted"] = True
+            payload["execution"]["index_builds_observed"] = True
+            stats.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(
+                    RUNNER.BenchmarkError,
+                    "did not use exactly one shared index"):
+                RUNNER.validate_resident_stats(
+                    stats, None, True, True, True, True, True, True, True)
+
             payload["execution"][
                 "nndistance_assignment_device_column_reuse"] = False
             stats.write_text(json.dumps(payload), encoding="utf-8")
