@@ -131,6 +131,7 @@ pdg::RuntimePlacementFacts directApproximateCoplanarFactsFor(
     const pdg::Plan& plan, std::size_t pointCount)
 {
     pdg::RuntimePlacementFacts facts = factsFor(plan, pointCount);
+    facts.inputPointFormat = 7U;
     facts.inputRecordBytes = 36U;
     facts.directApproximateCoplanarOutputExecutor = true;
     return facts;
@@ -215,6 +216,14 @@ TEST(RuntimePlacement, RejectsDirectApproximateCoplanarShapeAndLayoutDrift)
     wrongLayout.inputRecordBytes = 34U;
     EXPECT_EQ(
         pdg::buildRuntimePlacement(plan, wrongLayout, sm89Profile())
+            .unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+
+    pdg::RuntimePlacementFacts wrongFormat =
+        directApproximateCoplanarFactsFor(plan, 1'000'000U);
+    wrongFormat.inputPointFormat = 6U;
+    EXPECT_EQ(
+        pdg::buildRuntimePlacement(plan, wrongFormat, sm89Profile())
             .unavailableReason,
         pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
 

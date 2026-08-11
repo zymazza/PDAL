@@ -480,7 +480,7 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
     if (facts.directApproximateCoplanarOutputExecutor &&
-        facts.inputRecordBytes != 36U)
+        (facts.inputPointFormat != 7U || facts.inputRecordBytes != 36U))
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
     const std::optional<std::size_t> directApproximateCoplanarRegion =

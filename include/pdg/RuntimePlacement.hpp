@@ -3,6 +3,7 @@
 #include <pdg/Placement.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace pdg
@@ -36,6 +37,7 @@ enum class RuntimePlacementUnavailableReason
 struct RuntimePlacementFacts
 {
     std::size_t inputPointCount = 0;
+    std::uint8_t inputPointFormat = 0xffU;
     std::size_t inputRecordBytes = 0;
     std::size_t outputRecordBytes = 0;
     std::size_t fallbackRecordBytes = 0;

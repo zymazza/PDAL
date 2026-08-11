@@ -688,6 +688,7 @@ bool directApproximateCoplanarComposition(const Plan& plan) noexcept
 struct LasHeaderFacts
 {
     std::size_t pointCount = 0;
+    std::uint8_t pointFormat = 0U;
     std::size_t recordBytes = 0;
 };
 
@@ -766,13 +767,17 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan)
     }
     if (points > (std::numeric_limits<std::size_t>::max)())
         return std::nullopt;
-    if ((readLittleEndian<std::uint8_t>(bytes, 104U) & 0x80U) != 0U)
+    const std::uint8_t rawPointFormat =
+        readLittleEndian<std::uint8_t>(bytes, 104U);
+    if ((rawPointFormat & 0x80U) != 0U)
         return std::nullopt;
+    const std::uint8_t pointFormat = rawPointFormat & 0x3fU;
     const std::uint16_t recordBytes =
         readLittleEndian<std::uint16_t>(bytes, 105U);
     if (!recordBytes)
         return std::nullopt;
-    return LasHeaderFacts{static_cast<std::size_t>(points), recordBytes};
+    return LasHeaderFacts{static_cast<std::size_t>(points), pointFormat,
+                          recordBytes};
 }
 
 const char* placementChoiceName(PlacementChoice choice) noexcept
@@ -2135,6 +2140,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     cudaCurrentDeviceFreeMemoryBytes();
                 runtimeFacts.emplace();
                 runtimeFacts->inputPointCount = las->pointCount;
+                runtimeFacts->inputPointFormat = las->pointFormat;
                 runtimeFacts->inputRecordBytes = las->recordBytes;
                 runtimeFacts->outputRecordBytes = DefaultLasOutputRecordBytes;
                 runtimeFacts->fallbackRecordBytes = pointRecordBytes;
