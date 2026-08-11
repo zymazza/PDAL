@@ -9,15 +9,15 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0099/D0160 neighborclassifier stopping
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0099 are
+- Branch: `p3-skewness-resident`, B0100/D0161 radial-density qualification
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0100 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
   `git status` before resuming.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
-- Suites at the D0099 checkpoint (not rerun as an aggregate for B0050):
+- Suites at the B0100 checkpoint (not rerun as an aggregate for B0050):
   physical SM-89 CUDA Release passes 669 tests plus
   nine documented skips in 678 registrations; Host ASan/UBSan passes 438 tests
   plus one opt-in corpus skip in 439 registrations. The SMRF, PMF, CSF, ELM,
@@ -862,6 +862,12 @@ not automatic. B0099 attributes 1,947 tie rows and 0.594524233 seconds to one
 pinned KD3 repair. A fully reverted exact proof discharges 1,946 rows but the
 one non-invariant row still needs the same full index, so endpoint tuning is
 closed below the 5--10% gate.
+B0100 resumes the catalog with the already-native
+`radialdensity(radius=1.01)` lane. Five clean exact 1M pairs qualify the
+explicit forced-CUDA pipeline at 4.720283x pinned PDAL. Its fresh profile has
+only 2.973280 milliseconds across all 16 kernels, 0.449921% of candidate wall,
+so the next hypothesis is the resident direct-LAS/point-program/output boundary
+rather than another radius kernel.
 
 ## Rules that bite
 
@@ -1082,13 +1088,13 @@ below the 5--10% gate. B0096's current-binary 50K--16M ladder then qualifies
 the explicit route and fits its separate bounded model. B0097 now promotes
 only that exact measured composition through an option-free 4.230620x public
 gate and reconfirms the stopping decision with a current output-bound profile.
-The single next task is B0100: repeat a clean current-binary 1M pair and fresh
-output-bound profile for the already-native
-`filters.radialdensity(radius=1.01)` complete pipeline. The old dirty one-shot
-was exact at 4.661x and the stage is a plausible planner-owned radius-index/
-resident-data composition candidate, but neither that historical result nor a
-kernel timing qualifies it. Keep execution unchanged until the new profile
-names the limiter.
+The single next task is B0101: cheaply prototype a strict resident
+`RadialDensity` producer feeding an exact ferry/assignment consumer and
+canonical LAS output while keeping the planner-owned radius product and
+avoiding an intermediate full-record boundary. Retain it only for exact
+bytes/diagnostics and a current-binary complete-process win of roughly 5--10%.
+Do not add a private index, specialized standalone writer, model, or selector
+first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

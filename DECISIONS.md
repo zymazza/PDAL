@@ -7123,3 +7123,35 @@ their historical text.
   `eea91422a5864991504d9d33a5a28cf79b92c03224ca836479f0ff06a7742a5e`;
   manifest, 4,313 bytes at SHA-256
   `3baecf91211bd544030d0f31f9e6e1dc63c5da18b2f83204e789791b75143e67`.
+
+## D0161 — Qualify radial density and route the host-boundary follow-up
+
+- Date: 2026-08-11
+- Status: accepted exact explicit 1M performance qualification; automatic
+  selection remains false and the existing functional/native envelope is not
+  broadened.
+- Measure first: on clean commit `f95297538`, the exact
+  `radialdensity(radius=1.01)` format-7 pipeline measures 3.119373264 seconds
+  pinned PDAL versus 0.660844528 seconds forced CUDA, or 4.720283x, across five
+  alternating pairs. Output bytes and diagnostics are identical in every run.
+- Profile: the output-bound capture records 16 kernels and 2.973280
+  milliseconds total, only 0.449921% of candidate wall. The radius query itself
+  is 2.702432 milliseconds; every build/support kernel together is 0.270848
+  milliseconds. Therefore device query/index tuning and shared-index launch
+  elimination cannot produce a 5--10% end-to-end improvement on this endpoint.
+- Route: the only material hypothesis is the inferred 99.550079% host-side
+  LAS/PointView/extra-dimension output boundary. B0101 may prototype a reusable
+  resident path that keeps the planner-owned radius product and feeds
+  `RadialDensity` directly into an exact point-program consumer plus canonical
+  LAS output. A specialized standalone writer or a private spatial index is
+  rejected. Retain the prototype only after an exact complete-pipeline 5--10%
+  gate; calibration and public selection remain separate work.
+- Coverage: functionally supported yes; GPU-native yes for the bounded exact
+  radius count/scaling work; performance-qualified only for B0100's explicit
+  1M `radius=1.01` forced-CUDA shape; automatically selected no.
+- Evidence: paired report, 16,790 bytes at SHA-256
+  `7cbe6e413d897c13ef555699cf37e5655209168fe5c5086ba835a481bc3df27c`;
+  NCU report, 1,284,289 bytes at SHA-256
+  `cd00a78b5af93c9a805fe78ae75a8ccf0ddbbaf7f327f3fa3cb35b511049919c`;
+  profile manifest, 4,353 bytes at SHA-256
+  `9f6e2effcd812325420f8832185ab5710e7ea687ab97b7b22727a268600b7de7`.

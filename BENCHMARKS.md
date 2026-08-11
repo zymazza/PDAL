@@ -6193,3 +6193,42 @@ B0100 resumes the measured catalog with the already-native
 one-shot was exact at 4.661x, so the next action is a clean current-binary pair
 and output-bound profile before testing shared radius-index composition or any
 selector.
+
+## B0100 — Qualify and profile the exact 1M radial-density pipeline
+
+On clean commit `f95297538`, one warmup plus five alternating exact pairs run
+the format-7 1M ADKLR prefix through
+`readers.las -> filters.radialdensity(radius=1.01) ->
+writers.las(extra_dims=all)`. Pinned PDAL records 3.115241177, 3.127552934,
+3.114571438, 3.119373264, and 3.133473324 seconds: median 3.119373264,
+p5/p95 3.114705386/3.132289246. Forced exact hybrid CUDA records 0.664032454,
+0.634980980, 0.677790649, 0.620845318, and 0.660844528 seconds: median
+0.660844528, p5/p95 0.623672450/0.675039010. The current-binary complete
+pipeline is therefore exact at 4.720283x pinned PDAL. Every run produces one
+44,002,511-byte LAS at SHA-256
+`198fb9f9fd4aea6e8a1248880199af1881adbeb618f30039740500f6d36bc713`
+with empty stdout/stderr.
+
+The output-bound Nsight Compute `basic` capture reproduces that output and
+records 16 launches totaling 2.973280 milliseconds. `radiusCountsKernel` owns
+2.702432 milliseconds; cell generation, radix sorting, reduction, and scans
+together own 0.270848 milliseconds. All device work is only 0.449921% of the
+candidate median, so the inferred host LAS/PointView/output boundary owns the
+remaining 99.550079%. Another radius kernel or index micro-optimization cannot
+reach the 5--10% complete-wall gate.
+
+This qualifies only the explicit exact 1M `radius=1.01` forced-CUDA pipeline.
+It does not add automatic selection or broaden the existing exact bounded
+radius envelope. B0101 may cheaply prototype a reusable resident direct-LAS
+composition that carries `RadialDensity` into an exact point-program consumer
+and canonical output. It must preserve the planner-owned radius index and be
+retained only for an exact complete-process improvement of roughly 5--10%.
+
+Retained evidence:
+
+- paired report: 16,790 bytes at SHA-256
+  `7cbe6e413d897c13ef555699cf37e5655209168fe5c5086ba835a481bc3df27c`;
+- NCU report: 1,284,289 bytes at SHA-256
+  `cd00a78b5af93c9a805fe78ae75a8ccf0ddbbaf7f327f3fa3cb35b511049919c`;
+- command/input/binary/output profile manifest: 4,353 bytes at SHA-256
+  `9f6e2effcd812325420f8832185ab5710e7ea687ab97b7b22727a268600b7de7`.

@@ -1495,12 +1495,24 @@ row must still take pinned KD3. The measured 1M fixture leaves one such row and
 therefore no 5--10% complete-process gain; prototype code is reverted and no
 performance or automatic-selection category changes.
 
-B0100 begins with a clean current-binary pinned-PDAL/PDG pair for the existing
+B0100 began with a clean current-binary pinned-PDAL/PDG pair for the existing
 `filters.radialdensity(radius=1.01)` 1M complete pipeline and an output-bound
 profile reproducing the exact LAS and diagnostics. Only if that profile shows
 a material rebuild, transfer, or residency surface may a prototype compose a
 compatible radius consumer on the planner-owned index. A dirty historical
 speedup may prioritize this measurement but may not qualify or select it.
+
+B0100's accepted record is five alternating exact pairs plus an output-bound
+NCU capture under the same frozen UTC environment. It performance-qualifies
+only the named 1M format-7/radius-1.01 forced-CUDA pipeline. Because all kernels
+sum to 0.449921% of candidate wall, B0101 must target the complete host boundary
+rather than the radius primitive. Its first prototype should be a strict
+resident `RadialDensity` producer feeding an exact ferry/assignment consumer
+and canonical LAS output through the existing planner-owned radius product.
+Positive execution must prove one selected region/index, resident column
+liveness, no intermediate spill/re-upload, exact output/diagnostics, and atomic
+publication; unsupported options/topology/layout must fall back before side
+effects. Retain it only after a current-binary 5--10% complete-process win.
 
 ## NVIDIA architecture qualification
 

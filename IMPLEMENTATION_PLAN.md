@@ -725,13 +725,21 @@ row; that one row still required the whole KD3 construction and left repair at
 gate, the prototype is rejected and the endpoint is sufficiently optimized for
 now. B0098's explicit qualification remains unchanged and non-automatic.
 
-The single next smallest high-value task is B0100. Repeat a clean current-binary
-1M complete-process pair for the already-native
-`filters.radialdensity(radius=1.01)` pipeline, then capture an output-bound
-profile. **Measured hypothesis:** the old dirty one-shot was exact at 4.661x,
-and a radius-density consumer can plausibly share the planner-owned radius
-index/resident data with another radius stage. Do not add a selector, new
-kernel, or composition rule until the current profile names the dominant cost.
+B0100 cleanly performance-qualifies the already-native
+`filters.radialdensity(radius=1.01)` 1M complete pipeline at 4.720283x pinned
+PDAL. Its output-bound profile records only 2.973280 milliseconds across all 16
+kernels, 0.449921% of the 0.660844528-second candidate median. Device query,
+index-build, or launch work cannot clear the roughly 5--10% gate; the inferred
+99.550079% host LAS/PointView/extra-dimension boundary is the only material
+surface. The stage remains explicitly forced and not automatically selected.
+
+The single next smallest high-value task is B0101. Cheaply prototype a reusable
+resident direct-LAS composition that keeps the planner-owned radius product,
+carries `RadialDensity` into an exact point-program consumer such as ferry/
+assignment, and publishes canonical LAS without an intermediate full-record
+boundary. Retain it only after byte/diagnostic exactness and a complete-process
+improvement of roughly 5--10%. Do not add a private index, specialized
+standalone writer, placement model, or selector first.
 
 ## Execution status — 2026-08-09
 
