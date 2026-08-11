@@ -566,14 +566,28 @@ requested 5--10% bar. The explicit endpoint is therefore performance-qualified
 and sufficiently optimized for now. Automatic admission remains off because
 B0085 did not benchmark the option-free selector.
 
-The single next smallest task is B0086: return to the existing exact
-`outlier(statistical) -> nndistance` shared-index composition and its retained
-direct-LAS Classification boundary. B0068 measured a 42.289407% same-binary
-boundary reduction, but only on a dirty uncalibrated prototype. Run one clean
-current-tree pinned-PDAL/direct 1M routing pair plus a fresh profile, requiring
-one shared index and every direct-source/output proof. Advance to a bounded
-direct-composition calibration only if the complete pipeline remains exact and
-positive; do not add a stage or a new query kernel.
+B0086 cleanly revalidates the existing exact
+`outlier(statistical) -> nndistance` one-index composition through its direct
+Classification boundary. The current-tree 1M routing pair is byte- and
+diagnostic-exact at 8.011663864 seconds pinned PDAL versus 0.420340609 seconds
+direct resident, a directional **19.059933x**. The candidate positively proves
+one shared index and every direct source/output/summary/no-host-XYZ condition;
+executor calibration and boundary accounting remain false because this is
+still the explicit uncalibrated B0068 lane. The fresh exact profile records
+52.001290 milliseconds across 20 launches. Its two `knnGatherKernel` calls take
+23.260000 and 28.390000 milliseconds; after the direct boundary lowers process
+wall, eliminating the smaller repeated gather has a 5.533608% ceiling. The
+remaining 0.351290 milliseconds of device work is immaterial.
+
+The single next smallest task is B0087: cheaply prototype one planner-owned
+max-k neighbor gather for only this compatible region, then derive outlier's
+self-inclusive 9-neighbor mean and NNDistance's self-inclusive 11-neighbor kth
+value from that exact ordered superset. Preserve stage order, per-stage
+tie/incomplete status and host repair, Classification semantics, and
+NNDistance publication. Add a positive one-gather proof and option/k/tie/
+incomplete negatives. Retain the cache/fused projection only if pinned output
+stays exact and complete wall improves roughly 5%; otherwise revert it and
+advance directly to bounded calibration of the unchanged B0086 executor.
 
 ## Execution status — 2026-08-09
 

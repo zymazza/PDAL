@@ -746,14 +746,23 @@ B0054/D0117, and every other named reusable phase is below the 5--10% bar.
 Treat the explicit endpoint as performance-qualified and sufficiently
 optimized. Automatic selection remains off because no option-free gate ran.
 
-B0086 is next. Revalidate the already-implemented exact
-`outlier(statistical) -> nndistance` one-index composition through its direct
-Classification LAS boundary. B0068 measured a 42.289407% same-binary boundary
-reduction but only on a dirty, uncalibrated prototype. Run one clean current-
-tree pinned/direct 1M routing pair and one fresh profile with every source,
-summary, no-host-XYZ, output, and one-index proof required. Proceed to a
-bounded calibration only if that existing composed endpoint remains exact and
-positive; do not start a new stage port or query kernel.
+B0086 is complete as a clean routing decision, not a qualification. The exact
+1M pair takes 8.011663864 seconds pinned PDAL and 0.420340609 seconds through
+the direct one-index composition, or 19.059933x. The fresh exact profile has
+20 launches and 52.001290 milliseconds of device work; the two
+`knnGatherKernel` calls take 23.260000 and 28.390000 milliseconds. The smaller
+repeated gather is now 5.533608% of direct process wall, crossing the rough
+prototype threshold only because the reusable LAS boundary removed the larger
+host endpoint cost. Calibration and boundary provenance remain false and no
+performance qualification or automatic selection follows from one pair.
+
+B0087 is next. Prototype one exact planner-owned max-k gather for this region:
+outlier mean_k=8 consumes the first nine self-inclusive results, while kth
+NNDistance k=10 consumes the eleventh. Preserve source order, per-stage tie/
+incomplete repair, Classification, and NNDistance publication. Prove one
+gather plus changed-k/tie/incomplete negatives. Retain only if exact complete
+wall improves roughly 5%; otherwise revert and calibrate the unchanged B0086
+direct executor. Do not add a stage or a private index.
 
 ## Rules that bite
 

@@ -5265,3 +5265,77 @@ B0086 resumes the measured catalog with the already-implemented exact
 `outlier(statistical) -> nndistance` one-index composition and direct
 Classification LAS boundary. B0068 measured a 42.289407% same-binary reduction
 but did not supply clean calibration or a pinned-PDAL performance claim.
+
+## B0086 — Clean direct outlier-composition routing profile
+
+- Recorded: 2026-08-11.
+- Source state: clean B0085 commit `21a3aeb84`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. This is a zero-warmup,
+  one-pair routing decision, not repeated performance qualification,
+  calibration, or automatic admission.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3.73, Release `-O3 -DNDEBUG`, warm tmpfs, `powersave` governor, and frozen
+  epoch 1704067200. Candidate dispatcher, engine, and pinned-oracle SHA-256s
+  remain `f9770d77cfa751ef51c0dd61a7148e10177cb21273468260b0a508c13822352a`,
+  `f0d0720683976774011bbd752629e16d25a1149b2443b3a68102c208ccabb85c`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/shape: the 1,000,000-point format-7 prefix at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact `outlier(statistical,mean_k=8,multiplier=2,class=7) ->
+  nndistance(kth,k=10)` with template SHA-256
+  `08bdcd97dcbe9c23501cf957ae432b1de6a1eb165552d6b308e96776549fb1cc`
+  and materialized pipeline SHA-256
+  `f4713f5406b905068dc83e37f78445056c50465df6b8d66ae812ea20aa4fb1b9`.
+- Proof: the candidate explicitly enables only B0068's exact direct
+  Classification envelope and requires the direct shared-index executor,
+  mapped source, record-summary configuration, no host XYZ mirror, and direct
+  output. Stats prove one accepted whole-view tile/lane and one predicted/
+  observed index build. Executor calibration and boundary accounting remain
+  false, as required for this uncalibrated forced lane.
+
+| Executable | Seconds | Relative to pinned PDAL |
+| --- | ---: | ---: |
+| Pinned PDAL | 8.011663864 | 1.000000x |
+| Explicit direct PDG | 0.420340609 | 19.059933x |
+
+Status, empty stdout/stderr, artifact count, and all 36,000,375 output bytes
+match at SHA-256
+`c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+The retained routing report is 9,742 bytes at SHA-256
+`57ac2237e0bd4b699abcaaca207fe8ec82641a8e0a43bcc180924dbbd4c852a6`.
+This one sample is directional only and does not change the stage's
+performance-qualified category.
+
+The exact-environment Nsight Compute 2026.2.1.0 basic capture reproduces the
+same output hash and records 20 launches totaling 52.001290 milliseconds. The
+outlier and NNDistance `knnGatherKernel` calls take 23.260000 and 28.390000
+milliseconds; coordinate hydration, cell generation/order, compaction, scan,
+and sorted-coordinate gather together take only 0.351290 milliseconds. Total
+device work is 12.371227% of the directional process, while the smaller gather
+alone is 5.533608%.
+
+The exact uninstrumented trace records 0.285845273 seconds before stats:
+0.164414209 seconds is the D0117 process-level placement/startup class,
+0.108621562 seconds is rewritten manager execution, and 0.012441695 seconds
+is canonical publication. Within the manager, the resident wrapper is
+0.096298067 seconds. Its NNDistance broad query is 0.045183500 seconds, with
+0.028974541 seconds charged to the asynchronous status-transfer call that
+waits behind queued query work; this is not a standalone transfer target.
+
+Retained profile evidence:
+
+- exact profile/output manifest: 4,373 bytes, SHA-256
+  `443db438292ee360b108f0ce0d6773d1668ad999ef908b0973209d017b7b5c4b`;
+- Nsight Compute report: 1,452,921 bytes, SHA-256
+  `ad8fc0ef5fa29f9c8ff5eb7e87e65ee3254d2fb6c9bbeb0b164375699c9699c4`;
+- profiled stats: 11,072 bytes, SHA-256
+  `e5b090fc935a0851402e55b4e35266afde4c0d2f62e2e02f6546c6765781f303`;
+- exact uninstrumented stats: 11,058 bytes, SHA-256
+  `c58e9d4f260ba1ff232f6b7f1501e215261e204f641d7facb29e2f2c0cc035ed`.
+
+B0087 may cheaply prototype one exact, planner-owned max-k gather for this
+compatible region. Outlier `mean_k=8` requests nine self-inclusive neighbors
+and NNDistance `k=10` requests eleven; a cached/fused ordered eleven-neighbor
+superset can serve both only if per-stage tie/incomplete status and repair
+semantics remain independently exact. Retain it only after a complete-process
+same-binary improvement around 5%; otherwise revert and calibrate B0086 as-is.

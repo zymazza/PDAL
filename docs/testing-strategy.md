@@ -1271,6 +1271,24 @@ binds that environment and output to the input, pipeline, dispatcher/engine,
 profile report, stats, observed executor, and proof values. B0085 does not
 exercise or qualify option-free admission.
 
+B0086 is a zero-warmup, one-pair routing measurement over the exact
+statistical-outlier-to-kth-NNDistance direct Classification envelope. The
+candidate must use one accepted whole-view region, one planner-owned index,
+direct LAS source/output, record-summary configuration, and no host XYZ
+mirror; status, diagnostics, and all output bytes must match pinned PDAL.
+Because the lane remains explicitly uncalibrated, its executor-calibration and
+boundary-accounting proof values must remain false. The fresh Nsight capture is
+bound to the exact output by a separate hash-pinned manifest, as in B0085.
+
+B0087 may test only a region-owned ordered max-k neighbor superset. For the
+named shape, outlier `mean_k=8` requests nine self-inclusive entries and kth
+NNDistance `k=10` requests eleven. Positive proof must observe one gather while
+preserving the outlier mean's exclusion of self and NNDistance's eleventh
+value. Fixed tie and incomplete rows must exercise each stage's existing
+status/host-repair semantics; changed k, mode, dimensionality, region, or
+coordinate generation must decline cache reuse. A complete exact same-binary
+comparison, not the 5.533608% theoretical ceiling, decides retention.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

@@ -6623,3 +6623,42 @@ their historical text.
   `0e4f6f76a293fae7393b1a84e9ecdd7d6ec7015f283c6eb34dc89b8922374268`;
   exact uninstrumented stats, 10,425 bytes at SHA-256
   `36b4c89df9f07f94aec24589e534355723986f7e1713345974f294ecd8722d89`.
+
+## D0149 — Reopen one exact gather-fusion prototype after the direct boundary
+
+- Date: 2026-08-11
+- Status: accepted routing/profile evidence; performance qualification,
+  calibration, boundary provenance, and automatic selection are unchanged.
+- Evidence: B0086 runs one zero-warmup alternating 1M pair on clean commit
+  `21a3aeb84`. Pinned PDAL takes 8.011663864 seconds and the existing exact
+  direct Classification composition takes 0.420340609 seconds, a directional
+  **19.059933x**. Status, empty diagnostics, artifact count, and all 36,000,375
+  output bytes match at SHA-256
+  `c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+  The candidate proves mapped source, direct output, record-summary index
+  configuration, no host XYZ mirror, one whole-view region, and one index
+  build. It remains explicitly uncalibrated, so executor-calibration and
+  boundary-accounting matches correctly report false.
+- Profile: the exact-output-bound Nsight Compute report records 20 launches
+  and 52.001290 milliseconds total. The outlier and NNDistance
+  `knnGatherKernel` calls take 23.260000 and 28.390000 milliseconds; all other
+  device work is only 0.351290 milliseconds. B0067 rejected shared-query work
+  when the smaller gather was 3.437863% of its ordinary-boundary control. The
+  direct boundary now lowers candidate wall enough that the same removable
+  class is 5.533608%, crossing the requested rough prototype threshold.
+- Decision: do not calibrate an executor with a still-measured redundant
+  gather. B0087 may cheaply add one region-owned ordered max-k gather for the
+  exact compatible pair. Outlier `mean_k=8` must derive its mean from the first
+  nine self-inclusive entries while excluding self; kth NNDistance `k=10`
+  consumes the eleventh. Preserve independent status/tie/incomplete repair and
+  all stage/publication semantics. Retain only after an exact same-binary
+  complete-process improvement around 5%; otherwise revert and calibrate the
+  unchanged B0086 executor.
+- Evidence: routing report, 9,742 bytes at SHA-256
+  `57ac2237e0bd4b699abcaaca207fe8ec82641a8e0a43bcc180924dbbd4c852a6`;
+  exact profile manifest, 4,373 bytes at SHA-256
+  `443db438292ee360b108f0ce0d6773d1668ad999ef908b0973209d017b7b5c4b`;
+  Nsight Compute report, 1,452,921 bytes at SHA-256
+  `ad8fc0ef5fa29f9c8ff5eb7e87e65ee3254d2fb6c9bbeb0b164375699c9699c4`;
+  uninstrumented stats, 11,058 bytes at SHA-256
+  `c58e9d4f260ba1ff232f6b7f1501e215261e204f641d7facb29e2f2c0cc035ed`.
