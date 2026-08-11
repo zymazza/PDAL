@@ -596,13 +596,23 @@ no endpoint-specific reusable operation remains near 5--10%. This endpoint is
 sufficiently optimized for now. B0087 does not change automatic admission,
 calibration, or any four-category coverage result.
 
-The single next smallest task is B0088: resume catalog progress with one warmup
-and five alternating clean pinned-PDAL/direct samples of the improved exact
-outlier composition, retaining the B0087 reuse/source/output proof and complete
-byte/diagnostic comparison. This is qualification, not more endpoint tuning.
-If the repeated route is positive, fit a separately named composition model in
-a later bounded ladder; do not borrow another executor's coefficients or add a
-new stage port first.
+B0088 qualifies the explicit improved composition on clean commit `22f5218da`.
+One warmup plus five alternating complete-process pairs are byte- and
+diagnostic-exact; pinned PDAL's 7.961676747-second median compares with
+0.372223208 seconds direct resident, or 21.389523x. Every candidate proves the
+direct source/output/record-summary boundary, no host XYZ mirror, one predicted
+and observed index, and planner-owned max-k reuse. The dispatcher and resolved
+engine hashes match B0087's exact-output-bound stopping profile. The named
+route is now performance-qualified but remains uncalibrated and not
+automatically selected.
+
+The single next smallest task is B0089: measure a bounded clean size ladder for
+this exact composition and fit a separately named placement model only if the
+route has a stable break-even. Include at least one below-threshold host control
+and one above-threshold device control, require the same direct/max-k/index
+provenance, and rerun the model-count pin. This is selection work on a measured
+fusion/shared-index win; do not borrow B0068 or another executor's coefficients,
+add a stage port, or reopen the sufficiently optimized endpoint kernels.
 
 ## Execution status — 2026-08-09
 

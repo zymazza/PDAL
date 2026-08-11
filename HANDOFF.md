@@ -9,11 +9,12 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0087/D0150 planner-owned max-k gather-reuse
+- Branch: `p3-skewness-resident`, B0088/D0151 exact max-k composition
   checkpoint. D0098 is still the last code/stage port; B0050 through B0087 are
   measured optimizations, calibration, composition, admission, or stopping
-  work on already-implemented paths. Nothing from this branch has been merged,
-  and the repository is clean at this stopping point.
+  work on already-implemented paths; B0088 is the clean named-route
+  qualification. Nothing from this branch has been merged, and the repository
+  is clean at this stopping point.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
 - Suites at the D0099 checkpoint (not rerun as an aggregate for B0050):
@@ -54,8 +55,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   because two gathers account for 52.001290 milliseconds. B0087 retains one
   planner-owned max-k rowset after an exact 11.315433% same-binary direction
   gate; the clean profile records one gather and 29.350784 milliseconds total.
-  The route is still uncalibrated, unrepeated against pinned PDAL, and not
-  automatically selected. B0088 owns that clean repeated qualification.
+  B0088's clean repeated gate now qualifies that explicit outlier composition
+  at 21.389523x pinned PDAL with matching B0087 profile provenance. The route
+  remains uncalibrated and not automatically selected; B0089 owns its separate
+  bounded placement ladder.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -775,12 +778,19 @@ of device work and has no new endpoint-specific 5--10% target, so stop tuning
 this endpoint. Qualification, calibration, and automatic selection are still
 unchanged.
 
-B0088 is next: run one warmup and five alternating clean pinned-PDAL/direct
-samples of the improved exact outlier composition, requiring the direct source,
-output, record-summary, no-host-XYZ, one-index, and max-k-reuse proofs. Compare
-status, diagnostics, artifact count, and every output byte. A positive repeated
-gate may advance to its own composition calibration later; it must not inherit
-another model. Do not add a stage or reopen gather launch tuning.
+B0088 is complete on clean commit `22f5218da`. One warmup and five alternating
+pinned-PDAL/direct pairs are byte- and diagnostic-exact. Median wall is
+7.961676747 versus 0.372223208 seconds, or 21.389523x, and every candidate
+proves the direct source/output/record-summary boundary, no host XYZ mirror,
+one predicted/observed index, and planner-owned max-k reuse. Its resolved
+engine hash matches B0087's fresh exact profile, so the explicit route is now
+performance-qualified. It remains uncalibrated and not automatically selected.
+
+B0089 is next: run a bounded clean size ladder and fit a separately named
+composition placement model only if the measured break-even is stable. Include
+below-threshold host and above-threshold device controls, retain every B0088
+proof, and rerun the model-count pin. Do not borrow another executor's model,
+add a stage port, or reopen gather launch tuning.
 
 ## Rules that bite
 

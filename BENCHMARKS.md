@@ -5430,3 +5430,57 @@ Retained final profile evidence:
   `4876668ad771eb717f10b4b871e4ad08af62b13724cea50ca085faf9dfd91c83`;
 - exact uninstrumented stats: 11,086 bytes, SHA-256
   `7b34a9961b252fa36e33df3e5b0a2bec5f1dc5746c05f5a01d7f310bbde065eb`.
+
+## B0088 — Exact max-k outlier composition qualification
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean commit `22f5218da`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs, frozen
+  UTC epoch 1704067200.
+- Binary provenance: dispatcher SHA-256
+  `6dad2a0f4ca5734984a3d01e048e748f7320111a8b223eff781450282e1c5058`,
+  resolved sibling engine SHA-256
+  `fa0e924da2633f331205219cc32a91923eda43d37d200118d716f23c430335b8`,
+  pinned oracle SHA-256
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`,
+  and frozen-time library SHA-256
+  `e53dd72fba998bfc9f15184a43f426ce28a02b20e321079b022ac43042fc1690`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact `outlier(statistical,mean_k=8,multiplier=2,class=7) ->
+  nndistance(kth,k=10)` template at SHA-256
+  `e5458ec180917e071aa10962d3f78744a001237ba7136e80d5056c5dcadbebf3`
+  and normalized materialization at SHA-256
+  `f4713f5406b905068dc83e37f78445056c50465df6b8d66ae812ea20aa4fb1b9`.
+
+The gate uses one warmup and five alternating complete-process pairs. The
+candidate runs explicit `pdg resident` and requires the shared-index direct-LAS
+executor, experimental exact direct Classification output, mapped resident
+source, record-summary index configuration, no host XYZ mirror, planner-owned
+max-k reuse, and exactly one predicted/observed index build.
+
+| Route | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 8.074947854, 7.961676747, 7.901928473, 8.189841044, 7.918890173 | 7.961676747 s | 7.905320813 / 8.166862406 s |
+| Exact direct resident | 0.383283542, 0.346748994, 0.395732031, 0.340590194, 0.372223208 | 0.372223208 s | 0.341821954 / 0.393242333 s |
+
+Median end-to-end speedup is **21.389523x**. All twelve warmup/measured
+processes exit zero with empty stdout/stderr, one artifact, and the same
+36,000,375 output bytes at SHA-256
+`c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+Every candidate sample observes direct output/source/record summary, no host
+XYZ mirror, `knn_gather_reuse=true`, and a prediction-matching one-index build.
+
+The resolved engine hash equals B0087's exact-output-bound fresh profile
+manifest, so B0087's 29.350784-millisecond profile legitimately describes
+this measured executable. This qualifies performance only for the explicit
+named route. Functional support and its bounded GPU-native work remain yes;
+the route is still uncalibrated and not automatically selected. B0089 may fit
+a separately named composition model from a bounded clean ladder; it may not
+borrow another executor's coefficients or reopen endpoint kernel tuning.
+
+Retained report: 25,332 bytes at SHA-256
+`6ba364553b327651a04b05b7c1c8ec190b6f6d0baedd6fd8a7e653cd57520f31`.

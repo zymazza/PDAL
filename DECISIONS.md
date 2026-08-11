@@ -6711,3 +6711,35 @@ their historical text.
   `361354e005b780311ccb84d90515c4cdae39402f0384e16b3dbecb5d57c4c5f8`;
   uninstrumented stats, 11,086 bytes at SHA-256
   `7b34a9961b252fa36e33df3e5b0a2bec5f1dc5746c05f5a01d7f310bbde065eb`.
+
+## D0151 — Qualify the explicit max-k outlier composition
+
+- Date: 2026-08-11
+- Status: accepted performance qualification for one explicit exact route;
+  calibration and automatic selection remain false.
+- Gate: B0088 runs one warmup plus five alternating complete-process pairs on
+  clean commit `22f5218da`. Pinned PDAL's 7.961676747-second median compares
+  with 0.372223208 seconds for the direct resident route, or **21.389523x**.
+  Every process has zero status, empty diagnostics, one artifact, and identical
+  36,000,375-byte output at SHA-256
+  `c43ef2dd91c6e2cf147af50163422d8c1cfccc853538effb24f000e7e3844d48`.
+- Execution proof: every candidate observes the shared-index direct-LAS
+  executor, direct output/source/record summary, no host XYZ mirror,
+  `knn_gather_reuse=true`, and prediction-matching integer one for both
+  predicted and observed index builds. The report explicitly records the
+  experimental Classification-output switch; it does not imply public or
+  automatic admission.
+- Profile binding: B0088's resolved sibling engine SHA-256
+  `fa0e924da2633f331205219cc32a91923eda43d37d200118d716f23c430335b8`
+  matches the engine in B0087's exact-output-bound fresh Nsight manifest. The
+  dispatcher, oracle, frozen-time library, input, pipeline, and output hashes
+  match too, so the B0087 stopping profile applies to this qualification.
+- Coverage/next: the named composition is functionally supported, bounded
+  GPU-native, and now performance-qualified. It remains uncalibrated and not
+  automatically selected. B0089 is a separately named bounded calibration
+  ladder for this composition; do not borrow another model or resume endpoint
+  kernel tuning.
+- Evidence: B0088 report, 25,332 bytes at SHA-256
+  `6ba364553b327651a04b05b7c1c8ec190b6f6d0baedd6fd8a7e653cd57520f31`;
+  B0087 profile manifest, 5,986 bytes at SHA-256
+  `d892f13ec63ffd909c80208a4c4565d70670a50d4345ec6876f6a7d34349f1ce`.

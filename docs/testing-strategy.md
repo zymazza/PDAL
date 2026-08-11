@@ -1302,10 +1302,22 @@ B0087's five-sample same-binary prototype decides retention but remains a dirty
 direction gate. A clean-commit Nsight capture may support the stopping decision
 only when a hash-pinned manifest binds the literal command, frozen environment,
 input/pipeline/binaries, observed `knn_gather_reuse=true`, exact output hash,
-report, and stats. B0088 owns repeated clean pinned-PDAL/direct qualification:
-one warmup and five alternating samples must require every B0086 direct proof
-plus max-k reuse and compare status, diagnostics, artifact count, and complete
-LAS bytes. Do not infer qualification or automatic admission from B0087.
+report, and stats.
+
+B0088 qualifies only the explicit named route. One warmup and five alternating
+clean pinned-PDAL/direct samples require every B0068 direct boundary proof,
+planner-owned max-k reuse, and prediction-matching integer one for predicted
+and observed index builds. All processes must match status, diagnostics,
+artifact count, and complete LAS bytes. The report must hash the dispatcher's
+resolved sibling `pdg-engine`; that hash must equal the engine bound by B0087's
+fresh exact profile before timing and profile evidence can compose.
+
+B0089's placement ladder must use clean, alternating exact pairs over bounded
+named sizes, retain all B0088 proofs, and fit a separately named composition
+model. Qualification does not authorize automatic selection: require a stable
+break-even, at least one below-threshold host control, at least one
+above-threshold device control, exact option-free process gates if a selector
+is proposed, and the updated model-count pin.
 
 ## NVIDIA architecture qualification
 
