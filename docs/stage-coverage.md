@@ -531,7 +531,9 @@ evidence in this order:
    endpoint, removes 32,000,000 bytes H2D and 32,000,008 bytes D2H, and lowers
    the clean exact median from 0.755523193 to 0.712510475 seconds. This improves
    that endpoint's performance qualification and internal automatic route; it
-   adds no functional or GPU-native stage coverage;
+   adds no functional or GPU-native stage coverage. B0063 then attributes the
+   apparent status-call wall to the queued kNN gather and rejects pinned status
+   storage without changing any of the four coverage categories;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

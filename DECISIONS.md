@@ -5932,3 +5932,29 @@ their historical text.
   consumers or writers without their own liveness and exactness proof. B0063
   profiles the remaining 0.134898783-second status-call interval and separates
   queued kernel work from pageable-transfer blocking before any prototype.
+
+## D0126 — Reject pinned status storage; target selective repair underfill
+
+- Date: 2026-08-10
+- Status: accepted profile attribution and negative narrow-path decision;
+  compatibility, performance qualification, automatic selection, and all
+  coverage categories remain unchanged.
+- Evidence: the clean B0062 endpoint's Nsight Compute capture records 21
+  launches and 216.430208 milliseconds total kernel time. The kNN gather takes
+  137.153696 milliseconds, the one-row exact repair takes 77.754496
+  milliseconds, and every other launch together takes 1.522016 milliseconds.
+  The retained 1,514,389-byte report has SHA-256
+  `6adc7790573b6281d19c978d965e568bf7064771ffc7bcd5be9ca69865960556`.
+  Its provenance manifest is 3,680 bytes at SHA-256
+  `70b0aa5abfa7eaef3465825a7b5ff77ba35bcb4bd8ff45fe33d83376673c47ff`.
+- Decision: do not prototype pinned status storage. The prior
+  0.134898783-second host interval includes synchronization with the queued
+  gather, whose measured duration already accounts for the interval's
+  magnitude. Treating that timer as pageable D2H time would optimize the wrong
+  surface.
+- Next gate: B0064 may cheaply prototype only the measured one-row repair
+  underfill. Preserve the same candidate distances and exact kth-distance
+  result, partition resident-coordinate scanning deterministically across
+  multiple blocks, and merge fixed-order partial top-k sets on device. Keep
+  the existing bounded admission and exact host repair. Do not certify or
+  widen selection unless a complete exact process gate wins materially.

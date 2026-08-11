@@ -318,12 +318,20 @@ The retained validation attestation is
 `build/benchmarks/b0062-validation-manifest.json` at SHA-256
 `727d5f46bc39ff38a6bfe4fd334802067ad4c7bad349913124d52421fb4e757a`.
 
-The single next smallest task is B0063: profile the accepted B0062 endpoint
-before changing it. The explicit hypothesis is that the remaining
-0.134898783-second `status_transfer_call` interval may contain a pageable-host
-transfer stall, but it also absorbs queued neighborhood-kernel work. Separate
-kernel execution from transfer blocking first; prototype pinned status storage
-only if the transfer portion is material. Do not resume stage ports.
+B0063 is complete as profile attribution. The accepted B0062 endpoint records
+216.430208 milliseconds across 21 kernels: 137.153696 milliseconds in the kNN
+gather, 77.754496 milliseconds in the one-row exact repair, and 1.522016
+milliseconds in every other launch. The gather already accounts for the full
+magnitude of the earlier 0.134898783-second status-call interval, so pinned
+status storage is rejected without a prototype. Coverage, qualification, and
+selection are unchanged.
+
+The single next smallest task is B0064: cheaply prototype a deterministic
+multi-block exact reduction for the measured one-row repair underfill. Reuse
+the planner-owned resident coordinates, preserve exact kth-distance semantics
+and the current bounded/host-repair fallback, and run a complete exact 4M
+timing before any qualification work. Stop and revert if the process win is
+not material. Do not resume stage ports.
 
 ## Execution status — 2026-08-09
 

@@ -1414,6 +1414,17 @@ hash-pinned 16M process lane and memcheck/initcheck/synccheck/racecheck must
 remain clean. B0063 profiles the residual status-call interval before any new
 prototype.
 
+B0063 records a profile-only negative gate for pinned status storage. The
+accepted 4M endpoint's kNN gather takes 137.153696 milliseconds, which already
+accounts for the magnitude of the 0.134898783-second host status-call interval;
+the timer is synchronization with queued work, not evidence of a material
+pageable-copy bottleneck. The same report measures 77.754496 milliseconds in
+the one-row, one-block exact repair. B0064 may prototype deterministic
+multi-block repair only within the existing bounded device-repair envelope.
+It must preserve exact kth-distance output and host fallback, positively prove
+the new path, and pass a complete exact process timing before qualification or
+selection can change.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

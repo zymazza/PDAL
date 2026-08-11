@@ -4105,3 +4105,44 @@ functional or GPU-native stage coverage. B0063 next profiles the remaining
 The retained output/status/test/sanitizer attestation is
 `build/benchmarks/b0062-validation-manifest.json`, 3,003 bytes at SHA-256
 `727d5f46bc39ff38a6bfe4fd334802067ad4c7bad349913124d52421fb4e757a`.
+
+## B0063 — Attribute the residual NNDistance status-call interval
+
+- Recorded: 2026-08-10.
+- Source state: clean promoted B0062 commit `52019a43c`; pinned upstream
+  remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090/SM 89, CUDA 13.3 Release with
+  host/device `-O3 -DNDEBUG`, and Nsight Compute 2026.2.1.0. Input is the 4M
+  format-7 LAS prefix, 144,000,375 bytes at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Gate: profile the accepted automatic direct-LAS `nndistance(k=10) ->
+  assign` endpoint while requiring automatic resident output, the direct LAS
+  source, and the B0062 device-only handoff. Determine whether B0062's
+  0.134898783-second `status_transfer_call` interval is pageable-copy wall or
+  queued neighborhood work before changing status storage.
+
+Nsight Compute records 21 launches and 216.430208 milliseconds total kernel
+time. The reusable `knnGatherKernel` takes 137.153696 milliseconds; the
+subsequent one-row `repairIncompleteKthDistanceKernel` takes 77.754496
+milliseconds; the other 19 launches together take 1.522016 milliseconds. The
+gather alone is the same magnitude as, and slightly exceeds across the two
+captures, the entire previously measured status-call interval. The host timer
+therefore primarily observes synchronization with queued gather work and
+cannot support a pageable-status-copy bottleneck claim. No pinned-host status
+prototype is authorized.
+
+The repair launch is one 64-thread block on a 128-SM device and accounts for
+35.9259% of measured kernel time. Nsight reports 4.3% achieved occupancy and a
+99.22% launch-underfill estimate for that kernel. The retained report is
+`build/profiles/b0063-final-nnd-4m.ncu-rep`, 1,514,389 bytes at SHA-256
+`6adc7790573b6281d19c978d965e568bf7064771ffc7bcd5be9ca69865960556`.
+The profile's commit, binary, pipeline, input, proof environment, source stats,
+and kernel arithmetic are bound by
+`build/benchmarks/b0063-profile-manifest.json`, 3,680 bytes at SHA-256
+`70b0aa5abfa7eaef3465825a7b5ff77ba35bcb4bd8ff45fe33d83376673c47ff`.
+
+This is profile attribution, not a new end-to-end performance claim. B0064
+next cheaply prototypes a deterministic multi-block exact reduction for the
+bounded one-row repair using the existing planner-owned resident coordinates.
+It proceeds beyond the prototype only if the complete exact pipeline improves
+materially. Stage ports remain paused.

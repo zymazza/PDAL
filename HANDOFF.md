@@ -545,11 +545,13 @@ execution removes one 32,000,000-byte H2D and 32,000,008 bytes of D2H; forced
 host repair restores the complete column in both directions and remains exact.
 All four CUDA sanitizers and the hash-pinned 16M process lane pass.
 
-The single next task is B0063: profile the accepted endpoint and separate the
-remaining 0.134898783-second status-call interval into queued neighborhood
-kernel work versus pageable-host transfer blocking. Only prototype pinned
-status storage if the measured transfer portion is material. Stage ports
-remain paused.
+B0063 is complete. Its 21-launch profile measures 137.153696 milliseconds in
+the kNN gather, which already accounts for the apparent 0.134898783-second
+status-call interval, plus 77.754496 milliseconds in the one-row exact repair.
+Pinned status storage is rejected without a prototype. The single next task is
+B0064: cheaply prototype deterministic multi-block exact repair using the
+planner-owned resident coordinates, then retain it only if an exact complete
+4M process gate wins materially. Stage ports remain paused.
 
 ## Rules that bite
 
@@ -716,8 +718,9 @@ and 14.87 milliseconds for 16M. B0060 productionizes it inside the existing
 endpoint and reduces clean exact wall another 8.03%. B0061 rejects
 PointView-only publication elision after a non-material 0.70% gate. B0062
 removes the larger conditional 32 MB upload/download pair and improves the
-clean exact median another 5.69%; B0063 profiles the residual status-call
-interval before any further optimization.
+clean exact median another 5.69%. B0063 shows that the residual status-call
+interval is queued kNN gather work, rejects pinned storage, and identifies the
+one-row 77.75-millisecond repair underfill as B0064's next measured hypothesis.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
