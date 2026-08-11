@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 30> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 31> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -151,6 +151,17 @@ constexpr std::array<PlacementStageCalibration, 30> Sm89StageModels{{
       .hostNanosecondsPerPoint = 6431.156586069055,
       .deviceNanosecondsPerPoint = 1167.2887542536657,
       .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    // B0077 exact forced-composition ladder. RuntimePlacement admits this
+    // residual only for the measured estimate-rank/optimal-neighborhood and
+    // three-assignment shape; the individual stage models remain unchanged.
+    {"rank-optimal-compose",
+     {.hostFixedNanoseconds = 117903407.89407083,
+      .deviceFixedNanoseconds = 233890937.082784,
+      .hostNanosecondsPerPoint = 11435.542524532335,
+      .deviceNanosecondsPerPoint = 1050.2295849761058,
+      .minimumDevicePointCount = 250000U,
+      .maximumDevicePointCount = 16000000U,
       .calibrated = true}},
     {"neighborclassifier",
      {.hostFixedNanoseconds = 0.0,

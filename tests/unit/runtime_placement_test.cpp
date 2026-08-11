@@ -29,6 +29,15 @@ constexpr std::string_view EigenFamilyComposePipeline = R"(["in.las",
     "UserData = Eigenvalue0 * 100"]},
   "out.las"])";
 
+constexpr std::string_view RankOptimalComposePipeline = R"(["in.las",
+  {"type":"filters.estimaterank","knn":14,"thresh":0.01},
+  {"type":"filters.optimalneighborhood","min_k":10,"max_k":14},
+  {"type":"filters.assign","value":[
+    "Classification = Rank",
+    "Intensity = OptimalKNN",
+    "PointSourceId = OptimalRadius"]},
+  "out.las"])";
+
 const pdg::PlacementCalibrationProfile& sm89Profile()
 {
     const pdg::PlacementCalibrationProfile* profile =
@@ -598,6 +607,88 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredEigenFamilyCompositionModel)
             pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels)
             << pipeline;
     }
+}
+
+TEST(RuntimePlacement, UsesOnlyTheMeasuredRankOptimalCompositionModel)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan =
+        pdg::compilePipeline(RankOptimalComposePipeline, dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 1'000'000U), sm89Profile());
+    ASSERT_TRUE(result.available());
+    ASSERT_EQ(result.regionCalibrations.size(), 1U);
+    EXPECT_EQ(result.regionCalibrations[0].model, "rank-optimal-compose");
+    EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(result.estimate.selectedRegionCount, 1U);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostFixedNanoseconds,
+                     117903407.89407083);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostNanosecondsPerPoint,
+                     11435.542524532335);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceFixedNanoseconds,
+                     233890937.082784);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceNanosecondsPerPoint,
+                     1050.2295849761058);
+    for (std::size_t stage : {2U, 3U})
+    {
+        EXPECT_TRUE(result.request.stageCosts[stage].calibrated);
+        EXPECT_DOUBLE_EQ(
+            result.request.stageCosts[stage].hostNanosecondsPerPoint, 0.0);
+        EXPECT_DOUBLE_EQ(
+            result.request.stageCosts[stage].deviceNanosecondsPerPoint, 0.0);
+    }
+
+    const pdg::RuntimePlacementResult small = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 50'000U), sm89Profile());
+    ASSERT_TRUE(small.available());
+    EXPECT_EQ(small.estimate.choice, pdg::PlacementChoice::Host);
+    const pdg::RuntimePlacementResult beyondMeasuredMaximum =
+        pdg::buildRuntimePlacement(plan, factsFor(plan, 20'000'000U),
+                                   sm89Profile());
+    ASSERT_TRUE(beyondMeasuredMaximum.available());
+    EXPECT_EQ(beyondMeasuredMaximum.estimate.choice,
+              pdg::PlacementChoice::Host);
+
+    const std::vector<std::string_view> outsideEnvelope{
+        R"(["in.las",{"type":"filters.estimaterank","knn":13,"thresh":0.01},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.02},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.optimalneighborhood","min_k":9,"max_k":14},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.optimalneighborhood","min_k":10,"max_k":13},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.assign","value":["Classification = Rank + 1","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.assign","value":["Intensity = OptimalKNN","Classification = Rank","PointSourceId = OptimalRadius"]},"out.las"])",
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN"]},"out.las"])",
+        R"(["in.las",{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.approximatecoplanar","knn":14},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+    };
+    for (std::string_view pipeline : outsideEnvelope)
+    {
+        pdg::DimensionRegistry rejectedDimensions;
+        const pdg::Plan rejected =
+            pdg::compilePipeline(pipeline, rejectedDimensions);
+        const pdg::RuntimePlacementResult rejectedResult =
+            pdg::buildRuntimePlacement(rejected, factsFor(rejected, 1'000'000U),
+                                       sm89Profile());
+        EXPECT_FALSE(rejectedResult.available()) << pipeline;
+        EXPECT_EQ(
+            rejectedResult.unavailableReason,
+            pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels)
+            << pipeline;
+    }
+
+    // Even an identity transform invalidates XYZ and splits the measured
+    // adjacency; it must never inherit the one-region composition residual.
+    pdg::DimensionRegistry invalidatedDimensions;
+    const pdg::Plan invalidated = pdg::compilePipeline(
+        R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.transformation","matrix":"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
+        invalidatedDimensions);
+    const pdg::RuntimePlacementResult invalidatedResult =
+        pdg::buildRuntimePlacement(invalidated,
+                                   factsFor(invalidated, 1'000'000U),
+                                   sm89Profile());
+    for (const pdg::PlacementRegionCalibration& calibration :
+         invalidatedResult.regionCalibrations)
+        EXPECT_NE(calibration.model, "rank-optimal-compose");
 }
 
 TEST(RuntimePlacement, RejectsMissingAndMixedDescriptorModels)

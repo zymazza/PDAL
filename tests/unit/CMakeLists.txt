@@ -178,6 +178,16 @@ if(PDG_ENABLE_CUDA)
             RUN_SERIAL TRUE
             SKIP_RETURN_CODE 77
             TIMEOUT 3600)
+    add_test(NAME pdg_resident_rank_optimal_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_rank_optimal_gpu_test.py
+            $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>)
+    set_tests_properties(pdg_resident_rank_optimal_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;rank-optimal"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 3600)
     add_test(NAME pdg_resident_outlier_direct_gpu
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/resident_outlier_direct_gpu_test.py

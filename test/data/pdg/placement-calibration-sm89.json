@@ -205,6 +205,14 @@
    "device_ns_per_point": 1167.2887542536657,
    "minimum_device_points": 250000
   },
+  "rank-optimal-compose": {
+   "host_fixed_ns": 117903407.89407083,
+   "device_fixed_ns": 233890937.082784,
+   "host_ns_per_point": 11435.542524532335,
+   "device_ns_per_point": 1050.2295849761058,
+   "minimum_device_points": 250000,
+   "maximum_device_points": 16000000
+  },
   "neighborclassifier": {
    "host_fixed_ns": 0.0,
    "device_fixed_ns": 126610942.40784068,
@@ -548,6 +556,28 @@
    {
     "type": "filters.assign",
     "value": "UserData = 1 WHERE OptimalKNN >= 12"
+   },
+   "output.las"
+  ],
+  "rank-optimal-compose": [
+   "input.las",
+   {
+    "type": "filters.estimaterank",
+    "knn": 14,
+    "thresh": 0.01
+   },
+   {
+    "type": "filters.optimalneighborhood",
+    "min_k": 10,
+    "max_k": 14
+   },
+   {
+    "type": "filters.assign",
+    "value": [
+     "Classification = Rank",
+     "Intensity = OptimalKNN",
+     "PointSourceId = OptimalRadius"
+    ]
    },
    "output.las"
   ],
@@ -2471,6 +2501,118 @@
     "path": "build/benchmarks/b0074-eigen-family-resident-16m.json",
     "sha256": "8d0100a30c62f668e33ea6425bb3e8eb5abe6496607a42ef2cf70294199b540b",
     "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "forced-rank-optimal-compose-50k",
+   "model": "rank-optimal-compose",
+   "pipeline": "rank-optimal-compose",
+   "input_points": 50000,
+   "output_points": 50000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 0.563401663,
+   "device_seconds": 0.36513463,
+   "report": {
+    "path": "build/benchmarks/b0077-rank-optimal-compose-50k.json",
+    "sha256": "8ac3212084a587b6b6eb3dce7105dfdb87f5ed10eaa5e68132f83a2699ebf2e9",
+    "status": "clean-forced-shared-index"
+   }
+  },
+  {
+   "id": "forced-rank-optimal-compose-250k",
+   "model": "rank-optimal-compose",
+   "pipeline": "rank-optimal-compose",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 2.76181026,
+   "device_seconds": 0.587012391,
+   "report": {
+    "path": "build/benchmarks/b0077-rank-optimal-compose-250k.json",
+    "sha256": "68afccb8622abb08bdbd3a544b36271cfa8b959e8bebc7fb1fb9969cca3046eb",
+    "status": "clean-forced-shared-index"
+   }
+  },
+  {
+   "id": "forced-rank-optimal-compose-1m",
+   "model": "rank-optimal-compose",
+   "pipeline": "rank-optimal-compose",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 11.437804505,
+   "device_seconds": 1.257632194,
+   "report": {
+    "path": "build/benchmarks/b0077-rank-optimal-compose-1m.json",
+    "sha256": "0b8a031cc9d923cab55c74efbdf6412a26b0bfc1593dc4198cbe4c126b265f88",
+    "status": "clean-forced-shared-index"
+   }
+  },
+  {
+   "id": "forced-rank-optimal-compose-2m",
+   "model": "rank-optimal-compose",
+   "pipeline": "rank-optimal-compose",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 22.897617142,
+   "device_seconds": 2.255555111,
+   "report": {
+    "path": "build/benchmarks/b0077-rank-optimal-compose-2m.json",
+    "sha256": "e15af37b9c7af840758de87ff23413c928c621589bed3d756417db79b0da918e",
+    "status": "clean-forced-shared-index"
+   }
+  },
+  {
+   "id": "forced-rank-optimal-compose-4m",
+   "model": "rank-optimal-compose",
+   "pipeline": "rank-optimal-compose",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 46.270795236,
+   "device_seconds": 4.362271062,
+   "report": {
+    "path": "build/benchmarks/b0077-rank-optimal-compose-4m.json",
+    "sha256": "9372d72ae92df11c428fc684b03b2e128053e55a463a874c1005f4bb5663ae5f",
+    "status": "clean-forced-shared-index"
+   }
+  },
+  {
+   "id": "forced-rank-optimal-compose-8m",
+   "model": "rank-optimal-compose",
+   "pipeline": "rank-optimal-compose",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 91.786127958,
+   "device_seconds": 8.753793809,
+   "report": {
+    "path": "build/benchmarks/b0077-rank-optimal-compose-8m.json",
+    "sha256": "71e37c8555cd82919aed39ec51aa5fc6d7e49291184f600bea1277d54dfe6566",
+    "status": "clean-forced-shared-index"
+   }
+  },
+  {
+   "id": "forced-rank-optimal-compose-16m",
+   "model": "rank-optimal-compose",
+   "pipeline": "rank-optimal-compose",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "host_seconds": 182.913969238,
+   "device_seconds": 17.006755586,
+   "report": {
+    "path": "build/benchmarks/b0077-rank-optimal-compose-16m.json",
+    "sha256": "adb5bcd80d69356b9884691fdc2f385fb951136303aba98f96279dc97e4a0b9e",
+    "status": "clean-forced-shared-index"
    }
   }
  ]

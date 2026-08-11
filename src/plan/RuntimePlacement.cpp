@@ -204,6 +204,54 @@ std::optional<std::size_t> measuredEigenFamilyRegion(const Plan& plan)
     return region;
 }
 
+const AssignProgram& measuredRankOptimalAssignments()
+{
+    static const AssignProgram program = []
+    {
+        DimensionRegistry dimensions;
+        const std::vector<std::string> specifications{
+            "Classification = Rank", "Intensity = OptimalKNN",
+            "PointSourceId = OptimalRadius"};
+        return compileAssignments(specifications, dimensions);
+    }();
+    return program;
+}
+
+std::optional<std::size_t> measuredRankOptimalRegion(const Plan& plan)
+{
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 5U || plan.summary().residentRegions != 1U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* estimate =
+        std::get_if<EstimateRankProgram>(&stages[1].payload);
+    const auto* optimal =
+        std::get_if<OptimalNeighborhoodProgram>(&stages[2].payload);
+    const auto* assignments = std::get_if<AssignProgram>(&stages[3].payload);
+    if (!estimate || !optimal || !assignments ||
+        stages[1].descriptor.type != "filters.estimaterank" ||
+        stages[2].descriptor.type != "filters.optimalneighborhood" ||
+        stages[3].descriptor.type != "filters.assign" ||
+        estimate->neighbors != 14 || estimate->threshold != 0.01 ||
+        optimal->minimumK != 10U || optimal->maximumK != 14U ||
+        !sameAssignProgram(*assignments, measuredRankOptimalAssignments()))
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    for (std::size_t index = 1U; index <= 3U; ++index)
+        if (!stages[index].native ||
+            stages[index].preferredResidency != MemoryKind::Device ||
+            stages[index].residentRegion != region)
+            return std::nullopt;
+    return region;
+}
+
 } // unnamed namespace
 
 RuntimePlacementResult
@@ -244,6 +292,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
 
     const std::optional<std::size_t> eigenFamilyRegion =
         measuredEigenFamilyRegion(plan);
+    const std::optional<std::size_t> rankOptimalRegion =
+        measuredRankOptimalRegion(plan);
     std::vector<std::string_view> regionModels(plan.summary().residentRegions,
                                                std::string_view{});
     std::vector<AssignProgram> pointPrograms(plan.summary().residentRegions);
@@ -274,7 +324,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         if (!model.empty() && model != stage.descriptor.placementModel &&
             model != "point-program" &&
             stage.descriptor.placementModel != "point-program" &&
-            (!eigenFamilyRegion || stage.residentRegion != *eigenFamilyRegion))
+            (!eigenFamilyRegion || stage.residentRegion != *eigenFamilyRegion) &&
+            (!rankOptimalRegion || stage.residentRegion != *rankOptimalRegion))
             return unavailable(
                 RuntimePlacementUnavailableReason::MixedCalibrationModels);
         if (model.empty() || model == "point-program")
@@ -312,6 +363,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
 
     if (eigenFamilyRegion)
         regionModels[*eigenFamilyRegion] = "eigen-family-compose";
+    if (rankOptimalRegion)
+        regionModels[*rankOptimalRegion] = "rank-optimal-compose";
 
     for (std::size_t region = 0U; region < regionModels.size(); ++region)
     {
