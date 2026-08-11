@@ -552,12 +552,28 @@ executor-calibration provenance. Exact-shape, option/topology/layout negatives,
 profile parity, and the physical two-format gate pass. Automatic admission and
 performance qualification remain unchanged.
 
-The single next smallest task is B0085: run a clean repeated alternating
-pinned-PDAL/direct-radiusassign complete-process gate inside the integrated
-250K--16M envelope. Require `radiusassign-direct`, executor and boundary
-provenance, exact bytes/diagnostics, and retained raw reports. Promote a public
-performance claim or option-free admission only if that repeated gate wins;
-then return immediately to the measured fusion/residency/shared-product queue.
+B0085 qualifies the explicit direct-radiusassign endpoint on a clean tree.
+Five alternating 1M samples remain byte- and diagnostic-exact at
+1.896917103 seconds pinned PDAL versus 0.339432621 seconds direct resident, or
+**5.588494x**, while every candidate run proves `radiusassign-direct`, direct
+source/output/record-summary use, no host XYZ mirror, accepted preflight, and
+matching executor/boundary provenance. The fresh exact profile records only
+1.953650 milliseconds across all 18 kernels, or 0.575563% of median candidate
+wall; the 1.630000-millisecond radius query has a 0.480213% process ceiling.
+The larger placement interval is the necessary CUDA/process startup already
+dispositioned by B0054/D0117, and no other named reusable phase reaches the
+requested 5--10% bar. The explicit endpoint is therefore performance-qualified
+and sufficiently optimized for now. Automatic admission remains off because
+B0085 did not benchmark the option-free selector.
+
+The single next smallest task is B0086: return to the existing exact
+`outlier(statistical) -> nndistance` shared-index composition and its retained
+direct-LAS Classification boundary. B0068 measured a 42.289407% same-binary
+boundary reduction, but only on a dirty uncalibrated prototype. Run one clean
+current-tree pinned-PDAL/direct 1M routing pair plus a fresh profile, requiring
+one shared index and every direct-source/output proof. Advance to a bounded
+direct-composition calibration only if the complete pipeline remains exact and
+positive; do not add a stage or a new query kernel.
 
 ## Execution status — 2026-08-09
 

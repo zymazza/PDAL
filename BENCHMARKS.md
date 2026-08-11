@@ -5189,3 +5189,79 @@ provenance tests.
 The seven raw reports total 65,408 bytes and are individually hash-pinned in
 the retained 5,371-byte aggregate at SHA-256
 `8057739482f1e449d5f1581288b90c7cebe41f526dc5e98bb0ef895a74269db8`.
+
+## B0085 — Explicit direct-radiusassign qualification and stopping profile
+
+- Recorded: 2026-08-11.
+- Source state: clean evidence-harness commit `0051b11a3`; the benchmarked
+  candidate implementation is clean `c21b87411`, and pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. The harness-only commit adds
+  fail-closed calibration/boundary provenance requirements and does not change
+  the candidate binary.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03, CUDA
+  13.3.73, Release `-O3 -DNDEBUG`, warm tmpfs, `powersave` governor, and frozen
+  epoch 1704067200. Candidate dispatcher, engine, and pinned-oracle SHA-256s
+  are `f9770d77cfa751ef51c0dd61a7148e10177cb21273468260b0a508c13822352a`,
+  `f0d0720683976774011bbd752629e16d25a1149b2443b3a68102c208ccabb85c`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  checked-in template SHA-256
+  `9b9b0caaa5852d99acd8c0d028e251c35c7676955156f2361be05dbed09bea70`
+  and materialized pipeline SHA-256
+  `5c339b949e3e50a099887029ae6d6e4447fd4dbd3fffa9e5b3b5302756ba3a77`.
+- Protocol: one warmup per executable followed by five measured samples in
+  alternating order. Every candidate process requires
+  `planner_resident_shared_index_direct_las`, direct output/source,
+  mapped-record summary configuration, no host XYZ mirror, accepted resident
+  preflight, `selected_device_calibration_matches_executor=true`, and
+  `boundary_accounting_matches_prediction=true`. Status, stdout, stderr,
+  artifact count, and bytes are compared with pinned PDAL after every process.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 1.896917103, 1.894037094, 1.998405868, 1.954272145, 1.887461835 | 1.896917103 s | 1.888776887 / 1.989579123 s |
+| Explicit direct PDG | 0.325785740, 0.339432621, 0.394130687, 0.327448194, 0.367884252 | 0.339432621 s | 0.326118231 / 0.388881400 s |
+
+The exact complete-pipeline speedup is **5.588493815x**. Every measured
+artifact is 36,000,375 bytes at SHA-256
+`28302b0ba60ff587976edec6546d2ff7156c720d0d37450299e6ea8ac47c4c00`;
+stdout and stderr are empty. The retained report is 23,897 bytes at SHA-256
+`345cca4d0291406bb86f31ad43afefb6eb59e9c097d5628e0dc98fe91110e024`.
+
+The fresh Nsight Compute 2026.2.1.0 basic capture runs under the same frozen
+UTC environment and reproduces that output hash. Its 18 launches total only
+1.953650 milliseconds. `radiusAnyKernel` takes 1.630000 milliseconds, or
+83.433573% of device work, while coordinate decode/expansion, cell generation,
+CUB radix ordering, compaction, and scan total 0.323650 milliseconds. Perfect
+removal of the radius query is only 0.480213% of the 0.339432621-second median;
+perfect removal of all kernels is 0.575563%.
+
+An exact uninstrumented stats trace records 0.165975550 seconds in runtime
+device/profile/initial-placement startup, the already accepted D0117 process
+cost. The largest other named reusable phase is 0.012043519-second canonical
+publication (3.548132% of median wall), followed by 0.009640839-second reader
+table materialization, 0.008904963-second direct hydration, 0.006002034-second
+upload handling, and 0.001822962-second index build. The resident wrapper has
+0.040975627 seconds not further attributed, but no identified operation inside
+that aggregate has a measured 5--10% removal mechanism. Do not start kernel
+work or speculative subphase tuning. The explicit endpoint is performance-
+qualified and sufficiently optimized for now; automatic admission remains a
+separate unmeasured selector gate.
+
+Retained profile evidence:
+
+- profile exactness/provenance manifest: 3,799 bytes, SHA-256
+  `c58936d5571c4c81468c95a3342965a24584adedfdd0157c31a26cb0b0f3b59a`;
+- Nsight Compute report: 1,364,739 bytes, SHA-256
+  `0e4f6f76a293fae7393b1a84e9ecdd7d6ec7015f283c6eb34dc89b8922374268`;
+- exact profiled stats: 10,426 bytes, SHA-256
+  `84492cc1c197ca6113f1b2ca1ad1495224bb133ab471520c0464d4455fd1a642`;
+- exact uninstrumented stats: 10,425 bytes, SHA-256
+  `36b4c89df9f07f94aec24589e534355723986f7e1713345974f294ecd8722d89`.
+
+B0086 resumes the measured catalog with the already-implemented exact
+`outlier(statistical) -> nndistance` one-index composition and direct
+Classification LAS boundary. B0068 measured a 42.289407% same-binary reduction
+but did not supply clean calibration or a pinned-PDAL performance claim.

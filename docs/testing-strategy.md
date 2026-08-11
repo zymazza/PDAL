@@ -1258,6 +1258,19 @@ but executor calibration false because no format-3 timing row exists. B0085
 owns repeated complete-process qualification and any automatic-admission
 decision.
 
+B0085 adds independent benchmark-runner requirements for resident executor-
+calibration provenance and executor-declared boundary-accounting provenance.
+Each timed direct-radiusassign candidate must report both values true; the
+runner persists both observed values rather than inferring them from the
+requested executor. One warmup and five alternating 1M pinned-PDAL/direct
+samples must also match status, stdout, stderr, artifact count, and all LAS
+bytes. A fresh Nsight Compute basic capture uses the same frozen-time/UTC
+environment and must reproduce the retained output hash before its kernel
+timeline is used for a stopping decision. A separate retained profile manifest
+binds that environment and output to the input, pipeline, dispatcher/engine,
+profile report, stats, observed executor, and proof values. B0085 does not
+exercise or qualify option-free admission.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

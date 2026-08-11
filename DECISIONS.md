@@ -6584,3 +6584,42 @@ their historical text.
   PDAL format-7/format-3 gate is byte- and diagnostic-exact with the observed
   whole-view one-lane schedule and one predicted/observed shared index. B0085
   owns repeated qualification and any option-free admission change.
+
+## D0148 — Qualify and stop tuning the explicit direct-radiusassign endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact performance qualification and negative optimization
+  decision; automatic selection and broader radiusassign coverage are
+  unchanged.
+- Evidence: on clean harness commit `0051b11a3` with the candidate implementation
+  from `c21b87411`, one warmup and five alternating 1M samples measure
+  1.896917103 seconds pinned PDAL versus 0.339432621 seconds explicit direct
+  resident, or **5.588493815x**. Every timed candidate requires the direct
+  shared-index executor, source/output/record-summary use, no host XYZ mirror,
+  accepted preflight, and both executor-calibration and boundary-accounting
+  provenance. Status, empty diagnostics, artifact count, and all 36,000,375
+  LAS bytes match at SHA-256
+  `28302b0ba60ff587976edec6546d2ff7156c720d0d37450299e6ea8ac47c4c00`.
+- Profile: the exact-environment Nsight Compute basic report records 18
+  launches and 1.953650 milliseconds total. `radiusAnyKernel` is 1.630000
+  milliseconds, 83.433573% of kernel time but only 0.480213% of median
+  complete wall; perfect removal of every kernel is only 0.575563%. The fresh
+  uninstrumented trace again places 0.165975550 seconds in the necessary
+  process-level CUDA/profile/placement startup already dispositioned by
+  D0117. Canonical publication is the largest other named reusable phase at
+  0.012043519 seconds, or 3.548132% of median wall. No identified reusable
+  operation reaches the requested roughly 5--10% threshold.
+- Decision: describe only this explicit exact envelope as performance-
+  qualified and sufficiently optimized for now. Do not enable automatic
+  admission from an explicit-resident benchmark. B0086 resumes the catalog
+  with the existing exact one-index statistical-outlier-to-NNDistance
+  composition and its direct Classification boundary, whose B0068 prototype
+  removed 42.289407% of same-binary wall but remains dirty and uncalibrated.
+- Evidence: retained benchmark report, 23,897 bytes at SHA-256
+  `345cca4d0291406bb86f31ad43afefb6eb59e9c097d5628e0dc98fe91110e024`;
+  profile exactness/provenance manifest, 3,799 bytes at SHA-256
+  `c58936d5571c4c81468c95a3342965a24584adedfdd0157c31a26cb0b0f3b59a`;
+  Nsight Compute report, 1,364,739 bytes at SHA-256
+  `0e4f6f76a293fae7393b1a84e9ecdd7d6ec7015f283c6eb34dc89b8922374268`;
+  exact uninstrumented stats, 10,425 bytes at SHA-256
+  `36b4c89df9f07f94aec24589e534355723986f7e1713345974f294ecd8722d89`.

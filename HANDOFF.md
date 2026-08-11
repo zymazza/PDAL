@@ -736,10 +736,24 @@ B0084 is complete: the separate model and clean raw pins are integrated without
 touching ordinary radiusassign, exact-shape and negative matching pass, and the
 two-format physical gate reports truthful direct-executor/boundary provenance.
 
-B0085 is next: run the repeated alternating pinned-PDAL/direct complete-process
-qualification with both provenance gates required. Do not enable option-free
-admission unless that retained gate wins; afterward resume the measured
-fusion/residency/shared-product catalog queue.
+B0085 is complete. The clean five-pair direct-radiusassign gate is exact at
+1.896917103 seconds pinned PDAL versus 0.339432621 seconds direct resident, or
+5.588494x, with both calibration and boundary provenance positively required.
+The fresh exact profile records 1.953650 milliseconds across 18 kernels; even
+perfect kernel removal is only 0.575563% of candidate wall. The material
+placement interval is the process-level CUDA startup already closed by
+B0054/D0117, and every other named reusable phase is below the 5--10% bar.
+Treat the explicit endpoint as performance-qualified and sufficiently
+optimized. Automatic selection remains off because no option-free gate ran.
+
+B0086 is next. Revalidate the already-implemented exact
+`outlier(statistical) -> nndistance` one-index composition through its direct
+Classification LAS boundary. B0068 measured a 42.289407% same-binary boundary
+reduction but only on a dirty, uncalibrated prototype. Run one clean current-
+tree pinned/direct 1M routing pair and one fresh profile with every source,
+summary, no-host-XYZ, output, and one-index proof required. Proceed to a
+bounded calibration only if that existing composed endpoint remains exact and
+positive; do not start a new stage port or query kernel.
 
 ## Rules that bite
 
