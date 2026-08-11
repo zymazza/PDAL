@@ -1763,6 +1763,21 @@ B0116 hybrid control. Only a 5--10% complete-process win justifies the 50K,
 Otherwise revert the prototype and keep the exact forced hybrid/host routes.
 No kernel or wider stage envelope changes in B0117.
 
+B0117's disposable prototype is exact but negative. It temporarily anchors
+the label stage to the existing NNDistance model, then requires an actual
+`pdg resident --stats` execution with one selected region, stages 1--3, one
+observed index, accepted preflight, and no fallback boundary. After one
+correctness warmup, the 0.70-second confirmation is 8.43% slower than B0116's
+0.645599567-second hybrid median. Stats also reject the borrowed accounting:
+observed H2D/D2H are 35/11 MB versus predicted 26/10 MB. Revert the prototype,
+restore the clean engine hash, and skip the ladder/model/selector.
+
+B0118 measures the current exact `filters.mortonorder -> pointwise UserData`
+complete pipeline before code. Capture the pinned artifact, run a cheap
+current-binary directional pair, and profile only after exact CUDA execution is
+proved. Continue only if the already-positive ordering stage plus adjacent
+pointwise work exposes a reusable 5--10% complete-process opportunity.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

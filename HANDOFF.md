@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0116/D0177 label/NNDistance hybrid
-  checkpoint. D0098 is still the last new stage port; B0050 through B0116 are
+- Branch: `p3-skewness-resident`, B0117/D0178 reverted resident prototype
+  checkpoint. D0098 is still the last new stage port; B0050 through B0117 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -104,6 +104,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   stage restores `Duplicate` to the host PointView; this is not resident reuse.
   Actual resident placement still declines with `missing_calibration_model`;
   automatic selection remains false.
+- B0117's disposable one-line model anchor is fully reverted. It proves exact
+  actual-resident execution with one selected region/one index, but the warmed
+  process takes 0.70 seconds, 8.43% slower than B0116's forced-hybrid median.
+  Observed 35/11 MB H2D/D2H also misses predicted 26/10 MB. No ladder, model,
+  selector, or code is retained; the original engine hash is restored.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1264,11 +1269,12 @@ publication is below 4%; B0108 already rejects the remaining apparent
 placement shortcut. The endpoint is sufficiently optimized and remains
 explicit; B0105's named performance qualification is unchanged.
 
-The single next task is B0117: use a disposable strict one-shape placement
-prototype to run the actual planner-resident B0116 graph at 1M with
-selected-region and one-index stats. Continue to a 50K--16M calibration ladder
-only if it beats the forced-hybrid control by 5--10%. Its kernels are already
-below the 5% process gate; do not tune them or broaden the stage envelope.
+The single next task is B0118: measure and profile the already-implemented
+exact `filters.mortonorder -> pointwise UserData` complete pipeline before
+writing code. The hypothesis is that an already-positive ordering stage can
+carry adjacent pointwise work without another material boundary. Continue only
+for a current-binary exact 5--10% opportunity; do not port a stage or tune a
+kernel first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -912,11 +912,20 @@ B0116 does not prove planner-resident reuse. Per-stage compute tuning stops.
 Actual resident execution still reports `missing_calibration_model`, so this
 qualifies only the explicit 1M forced-hybrid chain and changes no selector.
 
-The single next smallest high-value task is B0117: use a disposable strict
-one-shape placement prototype to execute the actual planner-resident graph at
-1M with selected-region and one-index stats. Proceed to an exact 50K--16M
-calibration ladder only if that route beats B0116's forced-hybrid control by
-5--10%. Retain host fallback everywhere else; do not change a kernel or stage.
+B0117's fully reverted one-line prototype anchors duplicate labeling to the
+existing NNDistance model only long enough to execute the actual resident 1M
+graph. It is exact and proves one selected region, one planner-owned index, and
+no fallback boundary, but its warmed 0.70-second process is 8.43% slower than
+B0116's 0.645599567-second forced-hybrid median. Boundary accounting is also
+false: observed H2D/D2H are 35/11 MB versus predicted 26/10 MB. The prototype,
+calibration ladder, model, and selector are rejected; the clean engine is
+restored and all four coverage categories remain unchanged.
+
+The single next smallest high-value task is B0118: measure and profile the
+existing exact `filters.mortonorder -> pointwise UserData` complete pipeline
+before code. The explicit hypothesis is that an already-positive ordering
+stage may carry adjacent pointwise work without a new material boundary.
+Proceed only for an exact current-binary 5--10% opportunity.
 
 ## Execution status — 2026-08-09
 

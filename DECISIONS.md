@@ -7806,3 +7806,33 @@ their historical text.
   `49524c22e299addc77e7d260076a390bbbbcf3e2f840fa7b758cb1be99ecb681`;
   placement-preflight stats, 3,451 bytes at SHA-256
   `b6cf014d0e1542d5d17c752ad7b4d6952ccc42eebf3ef3ecd7d781e1caef6009`.
+
+## D0178 — Reject label/NNDistance resident placement and restore the engine
+
+- Date: 2026-08-11
+- Status: accepted disposable no-go; prototype fully reverted, with no ladder,
+  calibration model, selector, or coverage change.
+- Prototype proof: a one-line temporary model anchor makes the exact B0116 1M
+  graph select `planner_resident_shared_index`. Stats prove one selected region
+  containing stages 1--3, accepted preflight, one predicted/observed index,
+  zero fallback boundaries, and the exact B0116 output hash.
+- Gate: after a 0.72-second correctness warmup, the confirmation takes 0.70
+  seconds versus B0116's 0.645599567-second forced-hybrid median. Actual
+  residency is 8.426343% slower, not 5--10% faster. It also observes 35/11 MB
+  H2D/D2H against the borrowed model's 26/10 MB prediction, so boundary
+  accounting correctly reports false.
+- Decision: skip the calibration ladder and automatic selector. B0116's fresh
+  profile already bounds identical device kernels to 4.411191% of its median;
+  B0117's changed cost is placement/boundary control and is measured directly
+  in resident stats. Restore the clean engine hash and move to the next
+  existing positive-stage composition.
+- Coverage: functional support unchanged; GPU-native coverage unchanged;
+  performance qualification remains B0116's forced-hybrid 1M chain only;
+  automatically selected no.
+- Next: B0118 measures and profiles exact
+  `filters.mortonorder -> pointwise UserData` on the current clean binary
+  before any fusion, placement, or selector work.
+- Evidence: reverted-prototype manifest, 5,109 bytes at SHA-256
+  `c8905fbc80d0a151b1c570afb9c3fdb47b5197fd523c3c40fe0cd058f3d9bc65`;
+  resident stats, 11,393 bytes at SHA-256
+  `6e12a1fd5015e9babfe733ad47e5d4eb5cb249c86fdc4a54c93dd8e28ba52518`.

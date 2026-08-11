@@ -7108,3 +7108,50 @@ B0117 next uses a disposable strict one-shape placement prototype to run the
 actual planner-resident graph at 1M with selected-region and one-index stats.
 Only an exact 5--10% win over B0116's forced-hybrid control justifies a 50K--16M
 calibration ladder or selector work.
+
+## B0117 — Reject duplicate-label/NNDistance resident placement
+
+B0117 is a fully reverted one-line prototype on clean base `7a7c42370`. It
+temporarily assigns `filters.label_duplicates` the existing `nndistance`
+placement-model name, solely to make the intended 1M graph execute through the
+actual resident manager. No kernel, option envelope, or output path changes.
+
+The prototype reproduces B0116's exact 36,000,375-byte output at SHA-256
+`38aa55c56418f6e77c6fce22897c3c3982846639d322d15a8775e08b477ae2c3`.
+Stats prove `executor=planner_resident_shared_index`, one selected region with
+stages 1--3, accepted preflight, one predicted/observed planner-owned index,
+and zero fallback boundaries. After one 0.72-second correctness warmup, the
+warmed confirmation takes 0.70 seconds. That is 0.922285x B0116's
+0.645599567-second forced-hybrid median, or 8.426343% slower. It remains
+6.248709x pinned PDAL, but fails the required 5--10% incremental gate.
+
+The borrowed model is also not a valid accounting contract. It predicts
+26,000,000 H2D and 10,000,000 D2H bytes; execution observes 35,000,000 and
+11,000,000. `selected_device_calibration_matches_executor=true` only confirms
+the borrowed model name reached the executor, while
+`boundary_accounting_matches_prediction=false` correctly rejects its transfer
+shape. Validation/placement/preflight takes 0.166020964 seconds and the
+rewritten manager 0.377483298 seconds in the confirmation run.
+
+No fresh NCU capture is needed for this discarded boundary-only experiment:
+B0116 already profiles the identical per-stage kernels at 28.478630
+milliseconds/4.411191% of its median, while B0117 stats directly measure the
+changed placement/boundary path. The prototype is reverted and the clean
+engine SHA-256 returns from
+`0d4bc099208f3f390f8451d3b4e2f289dd454f6c098b4ff2ffd5bac4a22d6c6c`
+to `f48f17d8cda533322ed379ec7afe679d43bfceb960eb2baf718e8e3230685b35`.
+No ladder, calibration model, selector, or product code remains.
+
+Four-category record is unchanged: functionally supported yes; GPU-native
+coverage unchanged, with the reverted prototype proving but not retaining the
+one-region path; performance-qualified only for B0116's forced-hybrid 1M
+chain; automatically selected no. Retained prototype manifest: 5,109 bytes at
+SHA-256
+`c8905fbc80d0a151b1c570afb9c3fdb47b5197fd523c3c40fe0cd058f3d9bc65`;
+resident stats: 11,393 bytes at SHA-256
+`6e12a1fd5015e9babfe733ad47e5d4eb5cb249c86fdc4a54c93dd8e28ba52518`.
+
+B0118 next measures and profiles the existing exact
+`filters.mortonorder -> pointwise UserData` complete pipeline before code.
+Proceed only if that already-positive ordering stage exposes a reusable exact
+5--10% composition opportunity.
