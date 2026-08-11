@@ -1398,6 +1398,28 @@ coefficient, or execution boundary. The automatic claim stays within the
 250K--16M `radiusassign-direct` model envelope and does not make the exact
 host assignment-expression finale GPU-native.
 
+B0094 records only clean repeated routing evidence for the explicit resident
+`approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` composition. One
+warmup and five alternating clean pinned-PDAL/resident pairs must require the
+direct-output shared-index executor and preserve status, empty diagnostics,
+artifact count, and every LAS byte. Retained stats must report device
+placement, one predicted/observed index, direct output, and the current false
+executor-calibration/boundary-accounting values. Those false values are an
+acceptance condition: the ordinary resident `approximatecoplanar` model may not
+be represented as direct-composition provenance. Performance qualification
+remains unchanged until the current output-bound profile exists.
+
+A prior profile cannot support a current stopping or automatic-admission
+decision unless a hash-bound manifest ties it to the current input,
+materialized pipeline, dispatcher/engine/oracle/frozen-time binaries, stats,
+and exact output. B0069 does not meet that current binding. B0095 must add
+approximate-coplanar-specific repair telemetry for trigger, ambiguous and
+incomplete rows, KD3 use, and repair transfer bytes. The repair-triggering
+fixture must positively observe those fields, and a fresh exact profile must
+reproduce the current output hash before it informs the roughly 5--10%
+stopping gate. Calibration and automatic selection remain prohibited until
+that evidence is complete.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

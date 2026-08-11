@@ -5744,3 +5744,65 @@ automatically selected; broader options and layouts inherit no claim.
 
 Retained qualification report: 16,671 bytes at SHA-256
 `2f29a6e96a82e3737fc93d31b7e2ab041a73ddc90f3d4713d8ef6b1709399b9d`.
+
+## B0094 — Repeated approximate-coplanar composition gate
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean commit `da93c91d6`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs,
+  frozen UTC epoch 1704067200. Dispatcher, resolved engine, and pinned-oracle
+  SHA-256s are
+  `09680eefeda251377012f8a84ad96cf721a1a9d9cc938305b3a205fc39dcce47`,
+  `7732c6339377d9641d198d9ad6d7136de40d5a0309c2185fcb32c64ec8dabddb`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact `approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` template at
+  SHA-256
+  `fb178d5458fdd8222561218b41186081276b7fb262e31827f209db539b776e7d`
+  and normalized materialization at SHA-256
+  `19a71e154db8ab0e6a15aca73f6d456c3c2f1f3f97513e157a13427d9d7bc04f`.
+
+The qualification uses one warmup and five alternating complete-process pairs.
+Candidate execution is explicit `pdg resident`; every run requires the
+`planner_resident_shared_index_direct_las` executor. The retained telemetry
+observes device placement, direct LAS output, and exactly one predicted and
+observed shared index. It honestly reports direct source and record-summary use
+false, executor-calibration provenance false, and boundary-accounting match
+false.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 4.230445134, 4.108373629, 4.103334119, 4.101810229, 4.109050536 | 4.108373629 s | 4.102115007 / 4.206166214 s |
+| Explicit resident PDG | 1.008788614, 0.939403977, 0.990323169, 0.918676568, 1.009355579 | 0.990323169 s | 0.922822050 / 1.009242186 s |
+
+Median exact end-to-end speedup is **4.148518x**. All warmup/measured
+processes exit zero with empty stdout/stderr, one artifact, and identical
+36,000,375 output bytes at SHA-256
+`0c52732a847e4427955a1b22525d58d3b4638d7fa35e2afebde7e437786b3245`.
+This clean repeated result is exact routing evidence for only the explicit
+composition. Without a current output-bound profile it does not add a
+performance qualification or enable automatic selection.
+
+One fresh unprofiled stats trace reproduces the exact repair movement: a 1 MB
+status download, 96 MB eigensystem download, 96 MB eigensystem upload, and
+1 MB status upload, or 194 MB before the smaller projection/bridge transfers.
+The trace also observes one index. However, its generic repair counters cover
+NNDistance/statistical-outlier only and cannot prove approximate-coplanar
+ambiguous/incomplete row counts or KD3 use. Executor-calibration and boundary
+accounting remain false because the ordinary resident `approximatecoplanar`
+model is not a direct-composition model.
+
+B0069's 21.592970-millisecond kernel profile is useful historical routing
+evidence but is not current profile proof: it binds different implementation,
+materialized-pipeline, engine, and output hashes. B0095 must add composition-
+specific repair telemetry and capture a fresh exact hash-bound profile before
+any stopping, calibration, or automatic-admission decision.
+
+Retained benchmark report: 29,763 bytes at SHA-256
+`b0f8c017d70567c6b706a65671192e197ff993b6b951fe4115b3a7cd95f799f4`.
+Fresh stats: 12,050 bytes at SHA-256
+`d7ea3b1d83722fe91f08a4447d14016a4f82ab3749c47a5033555576481edf23`.

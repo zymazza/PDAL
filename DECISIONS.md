@@ -6880,3 +6880,36 @@ their historical text.
   `2f29a6e96a82e3737fc93d31b7e2ab041a73ddc90f3d4713d8ef6b1709399b9d`;
   B0085 profile manifest, 3,799 bytes at SHA-256
   `c58936d5571c4c81468c95a3342965a24584adedfdd0157c31a26cb0b0f3b59a`.
+
+## D0155 — Repeat but do not yet qualify the coplanar composition
+
+- Date: 2026-08-11
+- Status: accepted clean exact repeated routing evidence; current performance
+  qualification, profile/stopping evidence, direct-composition calibration,
+  and automatic selection remain open.
+- Evidence: B0094's clean one-warmup/five-pair 1M gate measures
+  4.108373629 seconds pinned PDAL versus 0.990323169 seconds explicit resident
+  PDG, or **4.148518x**. All processes preserve status, empty diagnostics,
+  artifact count, and the same 36,000,375 output bytes at SHA-256
+  `0c52732a847e4427955a1b22525d58d3b4638d7fa35e2afebde7e437786b3245`.
+- Execution honesty: every candidate uses device placement, direct LAS output,
+  and one predicted/observed planner-owned index. Direct source and record-
+  summary use are false. Executor-calibration and boundary-accounting matches
+  are also false because the existing `approximatecoplanar` model was measured
+  against the ordinary resident executor, not this direct-output composition.
+  Do not reuse that model for public selection.
+- Profile/repair boundary: fresh events reproduce the 194 MB ambiguity repair
+  round trip, but the current exact-repair counters identify only NNDistance
+  and statistical outlier; approximate-coplanar row counts and KD3 use are not
+  auditable. B0069's older Nsight report binds different implementation,
+  pipeline, engine, and output hashes. It remains historical routing evidence,
+  not a current hash-bound stopping or automatic-admission profile.
+- Decision/next: B0095 adds exact approximate-coplanar repair telemetry and a
+  fresh output-bound profile on the existing repair-triggering shape. Only
+  after that profile closes further roughly 5--10% reusable optimization may a
+  separate direct-composition calibration ladder be fitted. No kernel, model,
+  or selector change is authorized by B0094 alone.
+- Evidence artifacts: B0094 benchmark report, 29,763 bytes at SHA-256
+  `b0f8c017d70567c6b706a65671192e197ff993b6b951fe4115b3a7cd95f799f4`;
+  fresh stats, 12,050 bytes at SHA-256
+  `d7ea3b1d83722fe91f08a4447d14016a4f82ab3749c47a5033555576481edf23`.

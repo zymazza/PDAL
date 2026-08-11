@@ -647,6 +647,20 @@ remain byte- and diagnostic-exact at 1.892418782 seconds pinned PDAL versus
 executor profile still closes endpoint tuning: all kernels have only a
 0.575563% complete-wall ceiling and the radius query itself only 0.480213%.
 
+B0094 repeats the exact existing
+`approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` resident/direct-output
+composition on the clean B0093 checkpoint. Five alternating 1M pairs are byte-
+and diagnostic-exact at 4.108373629 seconds pinned PDAL versus 0.990323169
+seconds explicit resident PDG, or **4.148518x**. Every candidate proves device
+placement, the direct output executor, and one predicted/observed shared index.
+It also honestly reports executor-calibration and boundary-accounting mismatch:
+the current `approximatecoplanar` model belongs to the ordinary resident
+executor, not this direct-output composition. Fresh event telemetry reproduces
+the 194 MB ambiguity/eigensystem round trip, but generic repair counters do not
+name approximate-coplanar rows or KD3 use. B0069's older profile has different
+engine/pipeline/output hashes and is historical routing evidence only; it
+cannot close the current profile or automatic-admission gate.
+
 The revised measured priority remains: (1) promote already-calibrated and
 explicitly qualified exact compositions through cheap option-free gates;
 (2) profile positive forced/resident lanes before any additional optimizer;
@@ -656,16 +670,14 @@ then (5) resume catalog ports when coverage, rather than assumed speed, is the
 explicit value. This order is based on B0043/B0045/B0075/B0080/B0092/B0093 automatic
 wins and the B0037/B0053/B0061/B0070 rejected hypotheses.
 
-The single next smallest high-value task is B0094. Hypothesis: the already-
-native, shared-eigensystem
-`approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` endpoint is the next
-cheap public-composition candidate because B0069 measured a clean directional
-4.217092x at 1M and B0070 already closed endpoint tuning after its selective-
-repair prototype missed the 5--10% gate. First run a clean repeated exact
-complete-process gate against pinned PDAL and audit the current placement,
-direct-output, and repair provenance. Proceed to a bounded option-free selector
-only if that gate remains positive; otherwise record the result and move to the
-next measured shared-index consumer. Do not add a new stage kernel for B0094.
+The single next smallest high-value task is B0095: add exact, composition-
+specific approximate-coplanar repair telemetry (trigger, ambiguous/incomplete
+rows, KD3 use, and transfer bytes), prove it on the existing repair-triggering
+fixture, and capture a fresh exact hash-bound profile of the B0094 endpoint.
+Only if that current profile still rejects further roughly 5--10% reusable
+optimization should the next slice measure and fit a separately named direct-
+composition ladder. Do not borrow the ordinary resident model, enable an
+automatic selector, or add a new stage kernel in B0095.
 
 ## Execution status — 2026-08-09
 

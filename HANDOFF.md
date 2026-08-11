@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0093/D0154 automatic direct-radiusassign
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0093 are
+- Branch: `p3-skewness-resident`, B0094/D0155 explicit coplanar-composition
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0094 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -72,6 +72,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   pairs at 5.366005x pinned PDAL. B0085's unchanged-executor profile keeps
   endpoint tuning closed. Radiusassign is the sixteenth automatically selected
   filter, only inside this partial-GPU-native measured envelope.
+- B0094 cleanly repeats the existing exact
+  `approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` composition at
+  4.148518x pinned PDAL. This is repeated exact routing evidence, not a new
+  performance qualification: it proves direct output plus one index but
+  honestly reports calibration and boundary mismatch. Fresh events reproduce
+  the 194 MB repair round trip; current stats do not identify coplanar repair
+  rows/KD3 use, and B0069's profile hashes do not match the current endpoint.
+  No automatic claim follows.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -816,12 +824,11 @@ model. Five option-free 1M pairs are exact at 5.366005x pinned PDAL; the exact
 250K--16M direct-radiusassign envelope is now automatic, while broader shapes
 remain explicit/host fallback.
 
-Next, B0094 should repeat the clean exact
-`approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` complete-process gate
-and audit current placement/direct-output/repair provenance. B0069's 4.217092x
-one-shot result and B0070's closed optimization profile make this the highest-
-evidence remaining shared-index candidate. Treat automatic admission as a
-hypothesis until the repeated gate stays positive; do not add a stage port.
+Next, B0095 should add exact approximate-coplanar composition repair telemetry:
+trigger, ambiguous/incomplete row counts, KD3 use, and transfer bytes. Prove it
+on the existing repair-triggering fixture, then capture a fresh hash-bound exact
+profile of the B0094 endpoint. Do not fit a model or enable a selector until
+that current profile closes the roughly 5--10% optimization question.
 
 ## Rules that bite
 
@@ -1030,9 +1037,10 @@ complete-wall ceiling outside the shared gather. Endpoint tuning therefore
 stops here. B0092 completes the separate bounded fit and promotes only the
 exact measured composition through an option-free 20.300698x public gate.
 B0093 promotes the unchanged direct-radiusassign endpoint through an exact
-option-free 5.366005x public gate. B0094 next revalidates the already-native
-approximate-coplanar/ferry shared-index composition before deciding whether a
-bounded automatic selector has measured value.
+option-free 5.366005x public gate. B0094 revalidates the already-native
+approximate-coplanar/ferry composition at 4.148518x but finds its current
+profile and repair provenance insufficient for calibration. B0095 next adds
+that telemetry and captures a fresh exact profile before any model or selector.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
