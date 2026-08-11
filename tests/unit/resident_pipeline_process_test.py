@@ -515,6 +515,13 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
             "1",
             "required NNDistance host restoration path was not used",
         ),
+        (
+            "nnd-parallel-repair",
+            "PDG_REQUIRE_NND_PARALLEL_REPAIR",
+            "1",
+            "required parallel selective NNDistance device repair path was "
+            "not used",
+        ),
     ):
         proof_output = experimental_dir / f"required-{proof_name}.las"
         proof_env = os.environ.copy()

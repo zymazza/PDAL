@@ -105,6 +105,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-nnd-parallel-repair",
+        action="store_true",
+        help=(
+            "enable and fail unless an incomplete nndistance row uses the "
+            "experimental parallel exact device-repair path"
+        ),
+    )
+    parser.add_argument(
         "--require-direct-las-resident-source",
         action="store_true",
         help=(
@@ -426,6 +434,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT",
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
+        "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
+        "PDG_REQUIRE_NND_PARALLEL_REPAIR",
         "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE",
@@ -622,6 +632,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_resident_executor: str | None = None,
              require_automatic_resident_las_output: bool = False,
              require_nnd_device_repair: bool = False,
+             require_nnd_parallel_repair: bool = False,
              require_direct_las_resident_source: bool = False,
              require_direct_las_record_summary: bool = False,
              require_no_direct_las_host_xyz: bool = False,
@@ -660,6 +671,9 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT"] = "1"
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
+        if require_nnd_parallel_repair:
+            env["PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR"] = "1"
+            env["PDG_REQUIRE_NND_PARALLEL_REPAIR"] = "1"
         if require_direct_las_resident_source:
             env["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
         if require_direct_las_record_summary:
@@ -802,6 +816,21 @@ def validate_paths(args: argparse.Namespace) -> None:
         raise BenchmarkError(
             "--require-nnd-device-repair requires a pipeline"
         )
+    if (args.require_nnd_parallel_repair
+            and (args.candidate_mode not in ("default", "resident")
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-nnd-parallel-repair requires a pipeline and default "
+            "or resident candidate mode"
+        )
+    if (args.require_nnd_parallel_repair
+            and (not args.require_nnd_device_repair
+                 or not args.require_direct_las_resident_source)):
+        raise BenchmarkError(
+            "--require-nnd-parallel-repair requires "
+            "--require-nnd-device-repair and "
+            "--require-direct-las-resident-source"
+        )
     if (args.require_direct_las_resident_source
             and (args.candidate_mode not in ("default", "resident")
                  or args.pipeline is None)):
@@ -897,6 +926,7 @@ def main() -> int:
                             args.require_resident_executor,
                             args.require_automatic_resident_las_output,
                             args.require_nnd_device_repair,
+                            args.require_nnd_parallel_repair,
                             args.require_direct_las_resident_source,
                             args.require_direct_las_record_summary,
                             args.require_no_direct_las_host_xyz,
@@ -936,6 +966,7 @@ def main() -> int:
                     "planner_resident_shared_index_direct_las",
                     args.require_automatic_resident_las_output,
                     args.require_nnd_device_repair,
+                    args.require_nnd_parallel_repair,
                     args.require_direct_las_resident_source,
                     args.require_direct_las_record_summary,
                     args.require_no_direct_las_host_xyz,
@@ -1053,6 +1084,8 @@ def main() -> int:
                     args.require_automatic_resident_las_output,
                 "nnd_device_repair_required":
                     args.require_nnd_device_repair,
+                "nnd_parallel_repair_required":
+                    args.require_nnd_parallel_repair,
                 "direct_las_resident_source_required":
                     args.require_direct_las_resident_source,
                 "direct_las_record_summary_required":

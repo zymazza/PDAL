@@ -437,6 +437,10 @@ TEST(PdgNnDistanceFilter, SelectiveDeviceRepairMatchesExactBoundaries)
                                           "1");
     ScopedEnvironment enableDeviceRepair("PDG_DISABLE_NND_DEVICE_REPAIR",
                                          nullptr);
+    ScopedEnvironment parallelRepair(
+        "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR", "1");
+    ScopedEnvironment requireParallelRepair(
+        "PDG_REQUIRE_NND_PARALLEL_REPAIR", "1");
 
     const auto expectExactDeviceRepair = [](const std::vector<Point>& points,
                                             std::size_t k)
@@ -474,6 +478,22 @@ TEST(PdgNnDistanceFilter, SelectiveDeviceRepairMatchesExactBoundaries)
              0.125 * static_cast<double>(point % 3U),
              10.25 + 0.5 * static_cast<double>(point)});
     expectExactDeviceRepair(maximumK, 15U);
+
+    std::vector<Point> multiplePartitions{{0.125, -0.375, 30.1}};
+    for (std::size_t point = 0U; point < 128U; ++point)
+        multiplePartitions.push_back(
+            {5001.0 + 0.03125 * static_cast<double>(point),
+             0.0625 * static_cast<double>(point % 11U),
+             10.25 + 0.125 * static_cast<double>(point % 17U)});
+    expectExactDeviceRepair(multiplePartitions, 15U);
+
+    std::vector<Point> cappedPartitions{{0.125, -0.375, 30.1}};
+    for (std::size_t point = 0U; point < 16384U; ++point)
+        cappedPartitions.push_back(
+            {5001.0 + 0.00025 * static_cast<double>(point),
+             0.0005 * static_cast<double>(point % 127U),
+             10.25 + 0.000125 * static_cast<double>(point % 251U)});
+    expectExactDeviceRepair(cappedPartitions, 15U);
 }
 
 TEST(PdgNnDistanceFilter, SelectiveDeviceRepairFailsClosedOutsideEnvelope)
@@ -489,6 +509,29 @@ TEST(PdgNnDistanceFilter, SelectiveDeviceRepairFailsClosedOutsideEnvelope)
     ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
     ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
 
+    {
+        ScopedEnvironment requireParallelRepair(
+            "PDG_REQUIRE_NND_PARALLEL_REPAIR", "1");
+        ScopedEnvironment parallelRepair(
+            "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR", nullptr);
+        EXPECT_THROW(runResidentNnDistance(points, true),
+                     std::runtime_error);
+    }
+    {
+        std::vector<Point> completePoints;
+        for (double z : {0.0, 1.125})
+            for (double y : {0.0, 1.25})
+                for (double x : {0.0, 1.5})
+                    completePoints.push_back({x, y, z});
+        ScopedEnvironment completeShellBudget(
+            "PDG_KNN_DEVICE_SHELL_BUDGET", "4096");
+        ScopedEnvironment requireParallelRepair(
+            "PDG_REQUIRE_NND_PARALLEL_REPAIR", "1");
+        ScopedEnvironment parallelRepair(
+            "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR", "1");
+        EXPECT_THROW(runResidentNnDistance(completePoints, true, 3U),
+                     std::runtime_error);
+    }
     {
         ScopedEnvironment requireDeviceRepair(
             "PDG_REQUIRE_NND_DEVICE_REPAIR", "1");

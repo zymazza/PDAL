@@ -44,6 +44,8 @@ required = (
     "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY",
     "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ",
     "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF",
+    "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
+    "PDG_REQUIRE_NND_PARALLEL_REPAIR",
 )
 if any(os.environ.get(name) != "1" for name in required):
     raise SystemExit(9)
@@ -78,10 +80,12 @@ stats.write_text(json.dumps({
                 "candidate", program, source, output,
                 {"PATH": os.environ["PATH"]}, pipeline, "resident", None,
                 False, False, False, False, None,
+                require_nnd_device_repair=True,
                 require_direct_las_resident_source=True,
                 require_direct_las_record_summary=True,
                 require_no_direct_las_host_xyz=True,
                 require_nnd_device_only_handoff=True,
+                require_nnd_parallel_repair=True,
             )
             self.assertTrue(result["resident"][
                 "nndistance_device_only_handoff"])

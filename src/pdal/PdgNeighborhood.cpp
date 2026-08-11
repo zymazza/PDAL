@@ -2261,6 +2261,10 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             const std::size_t incompleteRows = incompletePointIds.size();
             const bool requireDeviceRepair =
                 std::getenv("PDG_REQUIRE_NND_DEVICE_REPAIR") != nullptr;
+            const bool requireParallelRepair =
+                std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
+            const bool parallelRepair =
+                std::getenv("PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR") != nullptr;
             constexpr std::size_t MaximumSelectiveDeviceRepairRows = 16U;
             const bool deviceRepairEligible =
                 mode == pdg::KnnDistanceMode::Kth && neighbors <= 16U &&
@@ -2272,6 +2276,10 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                 (incompleteRows == 0U || !useDeviceRepair))
                 throw NeighborhoodProofFailure(
                     "required selective NND device repair was not used");
+            if (requireParallelRepair &&
+                (incompleteRows == 0U || !useDeviceRepair || !parallelRepair))
+                throw NeighborhoodProofFailure(
+                    "required parallel selective NND device repair was not used");
             if (incompleteRows != 0U)
             {
                 ResidentPhaseSeconds* phases =

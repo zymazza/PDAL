@@ -1690,7 +1690,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     nullptr ||
                 std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr ||
                 std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") != nullptr ||
-                std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr;
+                std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr ||
+                std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
                 (automaticAdmission || requireDirectResidentLasSource ||

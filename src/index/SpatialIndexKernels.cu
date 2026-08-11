@@ -28,6 +28,7 @@ namespace
 constexpr int BlockSize = 256;
 constexpr int KnnBlockSize = 64;
 constexpr std::uint32_t MaximumSelectiveRepairNeighbors = 16U;
+constexpr std::uint32_t MaximumSelectiveRepairPartitions = 128U;
 constexpr std::uint32_t MaximumCell = (1U << 21U) - 1U;
 constexpr std::uint32_t MaximumKnnNeighbors = 64U;
 constexpr std::uint32_t MaximumKnnShell = 4096U;
@@ -1145,6 +1146,109 @@ __global__ void repairIncompleteKthDistanceKernel(
     }
 }
 
+__global__ void repairIncompleteKthDistancePartialsKernel(
+    const double* x, const double* y, const double* z, std::size_t size,
+    std::uint8_t dimensions, std::uint32_t neighbors,
+    const std::uint32_t* queryIds, std::uint32_t partitions,
+    std::uint32_t* partialPoints, double* partialDistances)
+{
+    const std::uint32_t queryRow = blockIdx.x / partitions;
+    const std::uint32_t partition = blockIdx.x % partitions;
+    const std::uint32_t query = queryIds[queryRow];
+    const double queryX = x[query];
+    const double queryY = y[query];
+    const double queryZ = dimensions == 3 ? z[query] : 0.0;
+    std::uint32_t bestPoints[MaximumSelectiveRepairNeighbors];
+    double bestDistances[MaximumSelectiveRepairNeighbors];
+    std::uint32_t retained = 0U;
+    const std::uint32_t first = partition * blockDim.x + threadIdx.x;
+    const std::uint32_t stride = partitions * blockDim.x;
+    for (std::uint32_t candidate = first;
+         candidate < static_cast<std::uint32_t>(size); candidate += stride)
+    {
+        const double dx = __dsub_rn(queryX, x[candidate]);
+        const double dy = __dsub_rn(queryY, y[candidate]);
+        double distance =
+            __dadd_rn(__dmul_rn(dx, dx), __dmul_rn(dy, dy));
+        if (dimensions == 3)
+        {
+            const double dz = __dsub_rn(queryZ, z[candidate]);
+            distance = __dadd_rn(distance, __dmul_rn(dz, dz));
+        }
+        retainNeighbor(candidate, distance, neighbors, retained, bestPoints,
+                       bestDistances);
+    }
+
+    extern __shared__ unsigned char shared[];
+    std::uint32_t* sharedPoints =
+        reinterpret_cast<std::uint32_t*>(shared);
+    double* sharedDistances = reinterpret_cast<double*>(
+        sharedPoints + blockDim.x * neighbors);
+    const std::size_t row =
+        static_cast<std::size_t>(threadIdx.x) * neighbors;
+    for (std::uint32_t item = 0U; item < neighbors; ++item)
+    {
+        sharedPoints[row + item] =
+            item < retained ? bestPoints[item] : 0xffffffffU;
+        sharedDistances[row + item] =
+            item < retained ? bestDistances[item] : CUDART_INF;
+    }
+    __syncthreads();
+
+    if (threadIdx.x == 0U)
+    {
+        std::uint32_t mergedPoints[MaximumSelectiveRepairNeighbors];
+        double mergedDistances[MaximumSelectiveRepairNeighbors];
+        std::uint32_t merged = 0U;
+        const std::size_t candidates =
+            static_cast<std::size_t>(blockDim.x) * neighbors;
+        for (std::size_t item = 0U; item < candidates; ++item)
+        {
+            if (sharedPoints[item] == 0xffffffffU)
+                continue;
+            retainNeighbor(sharedPoints[item], sharedDistances[item], neighbors,
+                           merged, mergedPoints, mergedDistances);
+        }
+        const std::size_t partialRow =
+            (static_cast<std::size_t>(queryRow) * partitions + partition) *
+            neighbors;
+        for (std::uint32_t item = 0U; item < neighbors; ++item)
+        {
+            partialPoints[partialRow + item] =
+                item < merged ? mergedPoints[item] : 0xffffffffU;
+            partialDistances[partialRow + item] =
+                item < merged ? mergedDistances[item] : CUDART_INF;
+        }
+    }
+}
+
+__global__ void mergeIncompleteKthDistancePartialsKernel(
+    std::uint32_t neighbors, const std::uint32_t* queryIds,
+    std::uint32_t queryCount, std::uint32_t partitions,
+    const std::uint32_t* partialPoints, const double* partialDistances,
+    double* values)
+{
+    const std::uint32_t queryRow = blockIdx.x;
+    if (queryRow >= queryCount || threadIdx.x != 0U)
+        return;
+    std::uint32_t mergedPoints[MaximumSelectiveRepairNeighbors];
+    double mergedDistances[MaximumSelectiveRepairNeighbors];
+    std::uint32_t merged = 0U;
+    const std::size_t begin =
+        static_cast<std::size_t>(queryRow) * partitions * neighbors;
+    const std::size_t end = begin +
+        static_cast<std::size_t>(partitions) * neighbors;
+    for (std::size_t item = begin; item < end; ++item)
+    {
+        if (partialPoints[item] == 0xffffffffU)
+            continue;
+        retainNeighbor(partialPoints[item], partialDistances[item], neighbors,
+                       merged, mergedPoints, mergedDistances);
+    }
+    values[queryIds[queryRow]] =
+        __dsqrt_rn(mergedDistances[neighbors - 1U]);
+}
+
 __global__ void bvhKnnGatherKernel(
     const double* x, const double* y, const double* z, std::size_t size,
     std::uint8_t dimensions, double originX, double originY, double originZ,
@@ -2146,6 +2250,40 @@ void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
     const std::size_t sharedBytes =
         static_cast<std::size_t>(KnnBlockSize) * neighbors *
         (sizeof(std::uint32_t) + sizeof(double));
+    const bool parallelRepair =
+        std::getenv("PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR") != nullptr;
+    if (parallelRepair)
+    {
+        const std::size_t naturalPartitions =
+            (batch.size() + KnnBlockSize - 1U) / KnnBlockSize;
+        const std::uint32_t partitions = static_cast<std::uint32_t>(
+            (std::min)(naturalPartitions,
+                       static_cast<std::size_t>(
+                           MaximumSelectiveRepairPartitions)));
+        const std::size_t partialCount = queryCount * partitions * neighbors;
+        MemoryResource& memory = batch.memoryResource();
+        std::unique_ptr<Allocation> partialPoints = memory.allocate(
+            partialCount * sizeof(std::uint32_t), alignof(std::uint32_t));
+        std::unique_ptr<Allocation> partialDistances = memory.allocate(
+            partialCount * sizeof(double), alignof(double));
+        repairIncompleteKthDistancePartialsKernel<<<
+            static_cast<unsigned int>(queryCount * partitions), KnnBlockSize,
+            sharedBytes, stream>>>(
+            batch.data<double>(X), batch.data<double>(Y),
+            config.dimensions == 3 ? batch.data<double>(Z) : nullptr,
+            batch.size(), config.dimensions, neighbors, queryIds, partitions,
+            static_cast<std::uint32_t*>(partialPoints->data()),
+            static_cast<double*>(partialDistances->data()));
+        PDG_CUDA_CHECK(cudaGetLastError());
+        mergeIncompleteKthDistancePartialsKernel<<<
+            static_cast<unsigned int>(queryCount), 1U, 0, stream>>>(
+            neighbors, queryIds, static_cast<std::uint32_t>(queryCount),
+            partitions,
+            static_cast<const std::uint32_t*>(partialPoints->data()),
+            static_cast<const double*>(partialDistances->data()), values);
+        PDG_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
     repairIncompleteKthDistanceKernel<<<static_cast<unsigned int>(queryCount),
                                         KnnBlockSize, sharedBytes, stream>>>(
         batch.data<double>(X), batch.data<double>(Y),

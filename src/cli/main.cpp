@@ -1468,6 +1468,12 @@ int main(int argc, char** argv)
                      "used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR"))
+    {
+        std::cerr << "pdg: required parallel selective NNDistance device "
+                     "repair path was not used\n";
+        return 124;
+    }
 
     if (tryNativeTranslate(argc, argv))
         return 0;
