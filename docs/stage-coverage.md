@@ -533,7 +533,15 @@ evidence in this order:
    that endpoint's performance qualification and internal automatic route; it
    adds no functional or GPU-native stage coverage. B0063 then attributes the
    apparent status-call wall to the queued kNN gather and rejects pinned status
-   storage without changing any of the four coverage categories;
+   storage without changing any of the four coverage categories. B0064
+   replaces the measured one-row repair underfill only inside the same bounded
+   automatic endpoint, improving its performance qualification to a
+   28.812312x exact complete-pipeline speedup without changing functional
+   support, GPU-native stage coverage, or the automatic-selection envelope.
+   Generic resident NNDistance callers retain the serial repair. The fresh
+   promoted profile leaves 97.3487% of device-kernel time in the reusable
+   gather already tested by B0053, so the endpoint is sufficiently optimized
+   for now;
 5. extend planner-owned index, eigensystem, Grid, and output-column reuse only
    where a mixed profile proves that the avoided boundary is material;
 6. qualify ordinary-data placement for already-positive forced/resident lanes;

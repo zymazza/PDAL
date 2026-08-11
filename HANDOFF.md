@@ -548,10 +548,19 @@ All four CUDA sanitizers and the hash-pinned 16M process lane pass.
 B0063 is complete. Its 21-launch profile measures 137.153696 milliseconds in
 the kNN gather, which already accounts for the apparent 0.134898783-second
 status-call interval, plus 77.754496 milliseconds in the one-row exact repair.
-Pinned status storage is rejected without a prototype. The single next task is
-B0064: cheaply prototype deterministic multi-block exact repair using the
-planner-owned resident coordinates, then retain it only if an exact complete
-4M process gate wins materially. Stage ports remain paused.
+Pinned status storage is rejected without a prototype.
+
+B0064 is complete at promoted commit `1aebd1877`. The exact multi-block repair
+reduces the one-row repair to 2.232480 milliseconds. Five clean samples measure
+0.623028204 seconds versus 17.950882850 seconds pinned PDAL (28.812312x), and a
+same-binary serial/parallel control shows a 9.242103% endpoint reduction. The
+fresh promoted profile leaves 97.3487% of kernel time in the reusable gather;
+B0053 already rejected its bounded launch-shape variants. There is no clear
+reusable optimization likely to add another 5--10%, so this endpoint is
+sufficiently optimized for now. B0065 resumes the catalog by measuring and
+profiling the already-native, performance-unmeasured statistical
+`filters.outlier` lane and its plausible shared-index resident composition
+before authorizing any new stage port.
 
 ## Rules that bite
 
@@ -719,8 +728,15 @@ endpoint and reduces clean exact wall another 8.03%. B0061 rejects
 PointView-only publication elision after a non-material 0.70% gate. B0062
 removes the larger conditional 32 MB upload/download pair and improves the
 clean exact median another 5.69%. B0063 shows that the residual status-call
-interval is queued kNN gather work, rejects pinned storage, and identifies the
-one-row 77.75-millisecond repair underfill as B0064's next measured hypothesis.
+interval is queued kNN gather work and rejects pinned storage. B0064 closes
+the one-row 77.75-millisecond repair underfill with an exact
+2.232480-millisecond parallel reduction and improves the clean endpoint to
+0.623028204 seconds (28.812312x pinned PDAL). Its fresh final profile leaves
+97.3487% of kernel time in the gather already explored by B0053, so the
+endpoint is sufficiently optimized for now. B0065 next measures stock PDAL and
+profiles the already-native but performance-unmeasured statistical
+`filters.outlier` pipeline, then tests whether shared-index resident
+composition produces material complete-pipeline value before any port.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

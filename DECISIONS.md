@@ -5958,3 +5958,44 @@ their historical text.
   multiple blocks, and merge fixed-order partial top-k sets on device. Keep
   the existing bounded admission and exact host repair. Do not certify or
   widen selection unless a complete exact process gate wins materially.
+
+## D0127 — Promote bounded parallel repair and stop tuning the NND endpoint
+
+- Date: 2026-08-10
+- Status: accepted for B0062's existing exact automatic direct-LAS
+  NND-to-assignment endpoint. Functional support, GPU-native stage coverage,
+  and the automatic-selection envelope do not widen; this endpoint's
+  performance qualification improves.
+- Design: prototype commit `60f4af821` partitions each bounded incomplete
+  query across at most 128 blocks over the planner-owned resident coordinates.
+  Each block performs the same binary64 candidate-distance operations and
+  `(distance, point id)` total order as the serial repair, then a fixed-order
+  device merge emits the exact kth square root. Promotion commit `1aebd1877`
+  makes this path default only when the already-proved device-only handoff is
+  active. Generic resident NNDistance callers remain serial; test/debug
+  opt-in and disable controls retain fail-closed required-path proofs.
+- Exact proof: focused tests cover small boundaries, more than 64 partitions,
+  the 128-partition cap plus grid-stride traversal at 16,385 points, generic
+  serial retention, disable precedence, and required-path rejection. Every
+  clean 4M output remains 144,000,375 bytes at SHA-256
+  `174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+  Memcheck, initcheck, and synccheck report zero errors, racecheck reports zero
+  hazards, and the hash-pinned 16M v2 process gate passes in 182.84 seconds.
+- Performance: one warmup plus five alternating exact samples measure
+  0.623028204 seconds candidate versus 17.950882850 seconds pinned PDAL, or
+  28.812312x. This is 12.558731% below B0062 candidate wall. A same-promoted-
+  binary serial/parallel control measures medians of 0.652247040 and
+  0.591965696 seconds, isolating a 9.242103% endpoint reduction. The clean
+  report is `build/benchmarks/b0064-parallel-repair.json`; the combined
+  provenance is `build/benchmarks/b0064-validation-manifest.json` at SHA-256
+  `aa7516c2e682f486bcb0290e350a63ad19dad0f05eb38d5373c675400cc92df6`.
+- Stop decision: the fresh promoted profile leaves 137.767712 of 141.519872
+  kernel milliseconds (97.3487%) in the reusable gather, 2.232480 milliseconds
+  in repair, and 1.519680 milliseconds elsewhere. B0053 already rejected its
+  bounded launch-shape variants for lack of stable process gain. No clear
+  reusable change is likely to add another 5--10% without a new algorithm, so
+  this endpoint is sufficiently optimized for now.
+- Next gate: B0065 resumes catalog work with stock-PDAL measurement and a
+  profile of the already GPU-native but performance-unmeasured statistical
+  `filters.outlier` lane. Test shared-index resident composition cheaply before
+  authorizing any new port; proceed only for material complete-pipeline value.

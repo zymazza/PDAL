@@ -1425,6 +1425,18 @@ It must preserve exact kth-distance output and host fallback, positively prove
 the new path, and pass a complete exact process timing before qualification or
 selection can change.
 
+B0064 qualifies that parallel repair only inside B0062's exact direct-LAS,
+device-only NND-to-assignment envelope. Focused tests cover a small exact
+boundary, more than 64 partitions, a 16,385-point capped-128/grid-stride case,
+generic-caller serial retention, disable precedence, and fail-closed required
+proofs. The clean process gate requires automatic resident output, direct
+mapped source/summary, no host XYZ mirror, device repair, device-only handoff,
+and parallel repair on every candidate sample. A same-binary alternating
+serial/parallel control isolates the repair. The final promoted Nsight report,
+all four Compute Sanitizer tools, and the hash-pinned 16M v2 exact process lane
+must remain clean. No generic resident caller becomes parallel by default
+without a separate complete-pipeline gate.
+
 D0097 extends the bounded exact `filters.hag_nn` contract to explicit
 `count=3`. The combined process matrix has 54 host cases and 46 physical CUDA
 cases. Count-three rows cover unique interpolation on forced grid and BVH,

@@ -4146,3 +4146,85 @@ next cheaply prototypes a deterministic multi-block exact reduction for the
 bounded one-row repair using the existing planner-owned resident coordinates.
 It proceeds beyond the prototype only if the complete exact pipeline improves
 materially. Stage ports remain paused.
+
+## B0064 — Parallel exact selective NNDistance repair
+
+- Recorded: 2026-08-10.
+- Source state: clean prototype commit
+  `60f4af8210d036e136f44b64426efeb3fbb9a57a`, promoted at
+  `1aebd1877207f2845d21906b012e4d175c6bb1e8`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090/SM 89 with driver 610.43.03,
+  CUDA 13.3 Release with host/device `-O3 -DNDEBUG`, warm cache on tmpfs,
+  powersave governor, and exact frozen epoch 1700000000. Candidate binary
+  SHA-256 after promotion is
+  `eb1cdc72e3d4885393f2eff62d01275e79901eb3338c4f785236e42c7ae1e154`;
+  pinned PDAL binary SHA-256 is
+  `7096f614005b26488871a9db2f60b52499e812e6bca2cccfa95c1c7b90d653b9`.
+- Input: the 4M format-7 LAS prefix, 144,000,375 bytes at SHA-256
+  `02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+  The materialized benchmark pipeline SHA-256 is
+  `33745cba83e3461ad72359f94628e21ee14270f52e7508951e891a3fa2a9b1d6`.
+- Gate: every timed B0064 candidate in the clean pinned-PDAL comparison
+  requires the existing automatic resident LAS output, direct mapped
+  source/summary, absent host XYZ mirror, bounded device repair, device-only
+  NNDistance handoff, and the parallel repair. The separately labelled
+  same-binary control intentionally times both parallel and disabled/serial
+  variants. Default admission remains confined to this four-stage direct
+  endpoint; generic resident NNDistance callers retain the serial repair
+  unless a test-only experimental switch is set.
+
+The exact complete-process report records:
+
+| Executable | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL | 17.950882850, 17.850851991, 17.904897160, 18.024172732, 17.968008846 | 17.950882850 | 17.8616610248 | 18.0129399548 |
+| PDG B0064 | 0.655520527, 0.622221377, 0.623028204, 0.559591021, 0.648995957 | 0.623028204 | 0.5721170922 | 0.6542156130 |
+
+The exact median speedup is 28.812312x. Candidate wall is 0.089482271 seconds
+(12.558731%) below B0062's 0.712510475-second median. Every artifact remains
+144,000,375 bytes at SHA-256
+`174c1cb0a2a2e257dcf8c067f4699835eb1e95ebecea3c5bc0b445bfa4fd0407`.
+The retained clean report is
+`build/benchmarks/b0064-parallel-repair.json`, 17,098 bytes at SHA-256
+`1493eaa8a249c27ba833876ddb39238fe97c2b2fa6c74c1d3e140ba24f9e8a0c`.
+
+A same-promoted-binary control alternates the retained serial repair and the
+parallel repair after one warmup per variant. Serial samples are 0.648940544,
+0.643373312, 0.664771328, 0.652421376, and 0.652247040 seconds; parallel
+samples are 0.591965696, 0.586117376, 0.597666560, 0.567631104, and
+0.636760832 seconds. Their medians are 0.652247040 and 0.591965696 seconds,
+so B0064 removes 0.060281344 seconds (9.242103%) on the same binary and
+endpoint. The retained control is
+`build/benchmarks/b0064-same-binary-control.json`, 1,907 bytes at SHA-256
+`e90973b2689d71b25dbedd838a2d2c6fa6505c3c0e2f13aa5e2acc10fba6a8aa`.
+
+The fresh post-promotion Nsight Compute report records 22 launches and
+141.519872 milliseconds of total kernel time. `knnGatherKernel` takes
+137.767712 milliseconds (97.3487%); deterministic partition and merge take
+1.122656 and 1.109824 milliseconds respectively, or 2.232480 milliseconds
+(1.5775%) together; every other launch totals 1.519680 milliseconds. The final
+report is `build/profiles/b0064-final-parallel-repair-4m.ncu-rep`, 1,585,742
+bytes at SHA-256
+`f4812c0ae88f4233a041255a46367313d197b95fe4681015198bf17075299ef0`.
+Relative to B0063's 77.754496-millisecond serial repair, the kernel repair is
+75.522016 milliseconds (97.1287%) lower.
+
+Focused host/CUDA unit, process, dispatcher, and benchmark-runner tests pass.
+Compute Sanitizer memcheck, initcheck, and synccheck report zero errors;
+racecheck reports zero hazards, errors, or warnings. The pinned 16M format-7
+fixture (576,000,375 bytes, SHA-256
+`16ac7b91b3fda38b8b5c9a47c03a0a12862967ccacf25dd9584ca51e861b2b86`)
+passes `pdg_resident_placement_v2_gpu` in 182.84 seconds. The combined retained
+attestation is `build/benchmarks/b0064-validation-manifest.json`, 3,194 bytes
+at SHA-256
+`aa7516c2e682f486bcb0290e350a63ad19dad0f05eb38d5373c675400cc92df6`.
+
+The endpoint is sufficiently optimized for now. Repair plus every non-gather
+kernel is below one percent of the 0.623028204-second complete-process median,
+and B0053 already found no stable process gain from bounded launch-shape tuning
+of the reusable gather. There is no clear reusable optimization likely to
+produce another 5--10% without a new algorithm. B0065 resumes the catalog by
+measuring and profiling the already-native but performance-unmeasured
+statistical `filters.outlier` pipeline and its shared-index composition before
+authorizing any new port.

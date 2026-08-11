@@ -326,12 +326,33 @@ magnitude of the earlier 0.134898783-second status-call interval, so pinned
 status storage is rejected without a prototype. Coverage, qualification, and
 selection are unchanged.
 
-The single next smallest task is B0064: cheaply prototype a deterministic
-multi-block exact reduction for the measured one-row repair underfill. Reuse
-the planner-owned resident coordinates, preserve exact kth-distance semantics
-and the current bounded/host-repair fallback, and run a complete exact 4M
-timing before any qualification work. Stop and revert if the process win is
-not material. Do not resume stage ports.
+B0064 is complete at prototype commit `60f4af821` and promoted at
+`1aebd1877`. The deterministic multi-block reduction lowers the measured
+one-row repair from 77.754496 to 2.232480 milliseconds while preserving the
+same candidate operation/order and exact kth-distance result. Five clean
+alternating samples measure 0.623028204 seconds versus 17.950882850 seconds
+pinned PDAL (28.812312x), 12.558731% below B0062 candidate wall. A same-binary
+serial/parallel control measures 0.652247040 versus 0.591965696 seconds, a
+9.242103% reduction. Default selection is confined to B0062's exact
+direct-LAS/device-only NND-to-assignment endpoint; generic resident callers
+retain the serial repair. All four CUDA sanitizers and the hash-pinned 16M v2
+lane pass.
+
+The fresh promoted profile records 141.519872 milliseconds across 22 launches:
+137.767712 milliseconds (97.3487%) in the reusable kNN gather, 2.232480
+milliseconds (1.5775%) in repair, and 1.519680 milliseconds elsewhere. B0053
+already found no stable complete-process gain from bounded gather launch-shape
+tuning. With no clear reusable path likely to remove another 5--10% without a
+new algorithm, this endpoint is sufficiently optimized for now.
+
+The single next smallest task is B0065: resume the catalog with a measurement,
+not a port. Establish a same-machine stock-PDAL baseline and profile for the
+already GPU-native but performance-unmeasured `filters.outlier` statistical
+lane, then cheaply compare its complete resident composition with a compatible
+adjacent consumer. Name the dominant cost and proceed only if planner-owned
+shared-index/data reuse or an avoided residency boundary produces material
+pipeline value. Otherwise record the negative result and choose the next
+unmeasured shared-index or fusion candidate.
 
 ## Execution status — 2026-08-09
 
