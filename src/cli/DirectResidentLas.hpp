@@ -45,13 +45,15 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
                      std::size_t deviceMemoryBudgetBytes);
 
 // Experimental second endpoint envelope: execute the planner-owned resident
-// region through PDAL, then publish its final UserData column through the
-// canonical default LAS image. Static support checks have no output side
-// effects; publication is atomic and throws after cleaning its temporary.
+// region through PDAL, then publish its final UserData or Classification
+// column through the canonical default LAS image. Static support checks have
+// no output side effects; publication is atomic and throws after cleaning its
+// temporary.
 [[nodiscard]] bool supportsDirectResidentLasOutput(
-    const Plan& plan, bool allowSingleStageRadiusAssign = false);
+    const Plan& plan, bool allowSingleStageCanonicalFilter = false);
 void publishDirectResidentLasOutput(const Plan& plan,
                                     const pdal::PointView& view,
-                                    bool allowSingleStageRadiusAssign = false);
+                                    bool allowSingleStageCanonicalFilter =
+                                        false);
 
 } // namespace pdg::cli
