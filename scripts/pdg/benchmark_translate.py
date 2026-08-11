@@ -244,6 +244,16 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def companion_engine_provenance(candidate: Path) -> dict[str, str | None]:
+    engine = candidate.resolve(strict=True).with_name("pdg-engine")
+    if not engine.is_file():
+        return {"engine_path": None, "engine_binary_sha256": None}
+    return {
+        "engine_path": str(engine),
+        "engine_binary_sha256": sha256_file(engine),
+    }
+
+
 def sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
@@ -1203,6 +1213,7 @@ def main() -> int:
         output_hash = all_runs[0]["output_sha256"]
         candidate_build_dir = args.candidate.parent.parent
         oracle_build_dir = args.oracle.parent.parent
+        candidate_engine = companion_engine_provenance(args.candidate)
         report = {
             "schema": 1,
             "recorded_at_utc": time.strftime(
@@ -1235,6 +1246,7 @@ def main() -> int:
             "candidate": {
                 "path": str(args.candidate),
                 "binary_sha256": sha256_file(args.candidate),
+                **candidate_engine,
                 "version": command_output([str(args.candidate), "version"]),
                 "build": parse_cache(candidate_build_dir),
                 "execution_mode": args.candidate_mode,

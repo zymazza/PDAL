@@ -28,6 +28,33 @@ SPEC.loader.exec_module(RUNNER)
 
 
 class BenchmarkOutputTest(unittest.TestCase):
+    def test_companion_engine_provenance_is_hash_bound(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            candidate = Path(root) / "pdg"
+            candidate.write_bytes(b"dispatcher")
+            self.assertEqual(RUNNER.companion_engine_provenance(candidate), {
+                "engine_path": None,
+                "engine_binary_sha256": None,
+            })
+
+            engine = Path(root) / "pdg-engine"
+            engine.write_bytes(b"engine")
+            self.assertEqual(RUNNER.companion_engine_provenance(candidate), {
+                "engine_path": str(engine),
+                "engine_binary_sha256": hashlib.sha256(b"engine").hexdigest(),
+            })
+
+            links = Path(root) / "links"
+            links.mkdir()
+            linked_candidate = links / "pdg"
+            linked_candidate.symlink_to(candidate)
+            self.assertEqual(
+                RUNNER.companion_engine_provenance(linked_candidate), {
+                    "engine_path": str(engine),
+                    "engine_binary_sha256":
+                        hashlib.sha256(b"engine").hexdigest(),
+                })
+
     def test_run_once_wires_and_observes_nndistance_handoff(self) -> None:
         with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
             directory = Path(root)
