@@ -1225,7 +1225,9 @@ makeResidentNeighborhood(PointView& view, CudaNeighborhoodRegion region,
     resident->pinnedMemory = pdg::makeCudaPinnedMemoryResource();
     const bool directLasSource = !ActiveLasSource.empty();
     if (directLasSource &&
-        (!resident->indexRequired || resident->spatialDimensions != 3U))
+        (!resident->indexRequired ||
+         (resident->spatialDimensions != 2U &&
+          resident->spatialDimensions != 3U)))
         throw NeighborhoodProofFailure(
             "direct resident LAS source reached an incompatible region");
     if (resident->indexRequired && !directLasSource)

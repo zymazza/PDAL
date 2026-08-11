@@ -57,6 +57,51 @@ def write_hag_pipeline(path, source, destination, count=4,
     ]})
 
 
+def write_hag_delaunay_fixture_pipeline(path, destination):
+    return write_json(path, {"pipeline": [
+        {"type": "readers.faux",
+         "bounds": "([0,7],[0,3],[0,1])", "mode": "grid"},
+        {"type": "filters.assign", "value": [
+            "Classification = 1",
+            "Classification = 2 WHERE Y == 0 || Y == 2 || Y == 3",
+        ]},
+        {"type": "filters.assign", "value": "X = X + Y * Y / 10"},
+        {"type": "filters.assign", "value": "Z = X / 1000 + Y"},
+        {"type": "writers.las", "filename": str(destination),
+         "minor_version": 4, "dataformat_id": 7, "extra_dims": "all"},
+    ]})
+
+
+def write_hag_delaunay_rows_fixture_pipeline(path, csv, destination, rows):
+    lines = ["X,Y,Z,Classification,OffsetTime\n"]
+    lines.extend(
+        f"{x},{y},{z},{classification},{offset_time}\n"
+        for x, y, z, classification, offset_time in rows)
+    csv.write_text("".join(lines), encoding="utf-8")
+    return write_json(path, {"pipeline": [
+        {"type": "readers.text", "filename": str(csv)},
+        {"type": "writers.las", "filename": str(destination),
+         "minor_version": 4, "dataformat_id": 7,
+         "extra_dims": "OffsetTime=float"},
+    ]})
+
+
+def write_hag_delaunay_pipeline(path, source, destination, count=3,
+                                allow_extrapolation=None,
+                                extra_dims="all"):
+    producer = {"type": "filters.hag_delaunay", "count": count}
+    if allow_extrapolation is not None:
+        producer["allow_extrapolation"] = allow_extrapolation
+    writer = {"type": "writers.las", "filename": str(destination)}
+    if extra_dims is not None:
+        writer["extra_dims"] = extra_dims
+    return write_json(path, {"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        producer,
+        writer,
+    ]})
+
+
 def write_nndistance_pipeline(path, source, destination, k=10, mode="kth",
                               extra_dims="all"):
     writer = {"type": "writers.las", "filename": str(destination)}
@@ -378,6 +423,178 @@ def main():
         assert nnd_fallback.stderr == nnd_fallback_oracle.stderr
         assert nnd_fallback_output.read_bytes() == (
             nnd_fallback_oracle_output.read_bytes())
+
+        delaunay_source = root / "delaunay-source.las"
+        delaunay_fixture = run([
+            str(oracle), "pipeline",
+            str(write_hag_delaunay_fixture_pipeline(
+                root / "delaunay-fixture.json", delaunay_source)),
+        ])
+        assert delaunay_fixture.returncode == 0, delaunay_fixture.stderr
+        delaunay_source_bytes, delaunay_source_offset, \
+            delaunay_source_stride, delaunay_source_count = las_layout(
+                delaunay_source)
+        assert (delaunay_source_offset, delaunay_source_stride) == (621, 40)
+        assert delaunay_source_count > 3
+
+        delaunay_candidate_output = root / "delaunay-candidate.las"
+        delaunay_oracle_output = root / "delaunay-oracle.las"
+        delaunay_stats = root / "delaunay-candidate-stats.json"
+        delaunay_candidate_pipeline = write_hag_delaunay_pipeline(
+            root / "delaunay-candidate.json", delaunay_source,
+            delaunay_candidate_output)
+        delaunay_oracle_pipeline = write_hag_delaunay_pipeline(
+            root / "delaunay-oracle.json", delaunay_source,
+            delaunay_oracle_output)
+        delaunay_candidate = run([
+            str(pdg), "resident", str(delaunay_candidate_pipeline), "--stats",
+            str(delaunay_stats),
+        ], nndistance_source_environment())
+        delaunay_oracle = run([
+            str(oracle), "pipeline", str(delaunay_oracle_pipeline),
+        ])
+        assert (
+            delaunay_candidate.returncode ==
+            delaunay_oracle.returncode == 0
+        ), (delaunay_candidate.stderr, delaunay_oracle.stderr)
+        assert delaunay_candidate.stdout == delaunay_oracle.stdout
+        assert delaunay_candidate.stderr == delaunay_oracle.stderr
+        assert delaunay_candidate_output.read_bytes() == (
+            delaunay_oracle_output.read_bytes())
+
+        delaunay_bytes, delaunay_offset, delaunay_stride, delaunay_count = \
+            las_layout(delaunay_candidate_output)
+        assert (delaunay_offset, delaunay_stride, delaunay_count) == (
+            813, 48, delaunay_source_count)
+        assert delaunay_bytes[429:621] == delaunay_source_bytes[429:621]
+        delaunay_descriptor = delaunay_bytes[621:813]
+        assert delaunay_descriptor[2] == 10
+        assert delaunay_descriptor[4:21] == b"HeightAboveGround"
+        assert delaunay_descriptor[160:179] == b"Height Above Ground"
+        delaunay_values = [struct.unpack_from(
+            "<Q", delaunay_bytes,
+            delaunay_offset + point * delaunay_stride + 40)[0]
+                           for point in range(delaunay_count)]
+        assert any(value not in (0, 1 << 63) for value in delaunay_values)
+
+        delaunay_report = json.loads(
+            delaunay_stats.read_text(encoding="utf-8"))
+        delaunay_execution = delaunay_report["execution"]
+        assert delaunay_execution["executor"] == (
+            "planner_resident_shared_index_direct_las")
+        assert delaunay_execution["direct_las_resident_source"] is True
+        assert delaunay_execution["direct_las_record_summary"] is True
+        assert delaunay_execution["direct_las_host_xyz_mirror"] is False
+        assert delaunay_execution["direct_extra_double_output"] is True
+        assert delaunay_execution["terminal_spill_elided"] is True
+        assert delaunay_execution["index_builds"] == {
+            "predicted": 1, "observed": 1, "matches_prediction": True,
+        }
+        assert delaunay_execution["totals"]["boundary_spill"]["count"] == 0
+        assert delaunay_execution["totals"]["fallback_boundary"][
+            "count"] == 0
+
+        repair_cases = (
+            ("delaunay-tie-repair", (
+                (1.0, 0.0, 10.0, 2, 0.0),
+                (0.0, 1.0, 14.0, 2, 1.0),
+                (-1.0, 0.0, 18.0, 2, 2.0),
+                (0.0, -1.0, 22.0, 2, 3.0),
+                (0.0, 0.0, 30.0, 1, 4.0),
+            ), {
+                "PDG_REQUIRE_HAG_DELAUNAY_TIE_FALLBACK": "1",
+            }),
+            ("delaunay-incomplete-repair", (
+                (0.0, 0.0, 10.0, 2, 0.0),
+                (5001.0, 0.0, 20.0, 2, 1.0),
+                (5002.0, 0.0, 11.0, 2, 2.0),
+                (1.0, 1.0, 30.0, 1, 3.0),
+            ), {
+                "PDG_FORCE_UNIFORM_GRID": "1",
+                "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
+                "PDG_REQUIRE_HAG_DELAUNAY_HOST_FALLBACK": "1",
+            }),
+        )
+        for name, rows, proof in repair_cases:
+            repair_source = root / f"{name}-source.las"
+            repair_fixture = run([
+                str(oracle), "pipeline",
+                str(write_hag_delaunay_rows_fixture_pipeline(
+                    root / f"{name}-fixture.json",
+                    root / f"{name}-fixture.csv", repair_source, rows)),
+            ])
+            assert repair_fixture.returncode == 0, (
+                name, repair_fixture.stderr)
+            repair_source_bytes, repair_offset, repair_stride, repair_count = \
+                las_layout(repair_source)
+            assert (repair_offset, repair_stride, repair_count) == (
+                621, 40, len(rows)), (
+                    name, repair_offset, repair_stride, repair_count)
+            repair_source_bytes = bytearray(repair_source_bytes)
+            repair_source_bytes[429:621] = delaunay_source_bytes[429:621]
+            repair_source.write_bytes(repair_source_bytes)
+
+            repair_candidate_output = root / f"{name}-candidate.las"
+            repair_oracle_output = root / f"{name}-oracle.las"
+            repair_candidate_pipeline = write_hag_delaunay_pipeline(
+                root / f"{name}-candidate.json", repair_source,
+                repair_candidate_output)
+            repair_oracle_pipeline = write_hag_delaunay_pipeline(
+                root / f"{name}-oracle.json", repair_source,
+                repair_oracle_output)
+            repair_environment = nndistance_source_environment()
+            repair_environment.update(proof)
+            repair_candidate = run([
+                str(pdg), "resident", str(repair_candidate_pipeline),
+            ], repair_environment)
+            repair_oracle = run([
+                str(oracle), "pipeline", str(repair_oracle_pipeline),
+            ])
+            assert (
+                repair_candidate.returncode == repair_oracle.returncode == 0
+            ), (name, repair_candidate.stderr, repair_oracle.stderr)
+            assert repair_candidate.stdout == repair_oracle.stdout, name
+            assert repair_candidate.stderr == repair_oracle.stderr, name
+            assert repair_candidate_output.read_bytes() == (
+                repair_oracle_output.read_bytes()), name
+            assert not list(root.glob("*.pdg-resident-output-*")), name
+
+        delaunay_disabled_output = root / "delaunay-source-disabled.las"
+        delaunay_disabled_pipeline = write_hag_delaunay_pipeline(
+            root / "delaunay-source-disabled.json", delaunay_source,
+            delaunay_disabled_output)
+        delaunay_disabled_environment = nndistance_source_environment()
+        delaunay_disabled_environment[
+            "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
+        delaunay_disabled = run([
+            str(pdg), "resident", str(delaunay_disabled_pipeline),
+        ], delaunay_disabled_environment)
+        assert delaunay_disabled.returncode != 0, delaunay_disabled
+        assert not delaunay_disabled_output.exists()
+
+        delaunay_unsupported_output = root / "delaunay-unsupported.las"
+        delaunay_unsupported_pipeline = write_hag_delaunay_pipeline(
+            root / "delaunay-unsupported.json", unsupported_source,
+            delaunay_unsupported_output)
+        delaunay_unsupported = run([
+            str(pdg), "resident", str(delaunay_unsupported_pipeline),
+        ], nndistance_source_environment())
+        assert delaunay_unsupported.returncode != 0, delaunay_unsupported
+        assert not delaunay_unsupported_output.exists()
+
+        for name, options in (
+                ("delaunay-count-four", {"count": 4}),
+                ("delaunay-explicit-default",
+                 {"allow_extrapolation": False}),
+                ("delaunay-no-extra", {"extra_dims": None})):
+            output = root / f"{name}.las"
+            pipeline = write_hag_delaunay_pipeline(
+                root / f"{name}.json", delaunay_source, output, **options)
+            rejected = run([
+                str(pdg), "resident", str(pipeline),
+            ], exact_environment())
+            assert rejected.returncode != 0, (name, rejected)
+            assert not output.exists(), (name, output)
 
         rejected_case(root, "changed-count", pdg, source, count=3)
         rejected_case(root, "missing-extra-dims", pdg, source,

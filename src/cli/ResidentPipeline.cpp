@@ -173,6 +173,14 @@ private:
             std::memcpy(m_nnDistance.data() + point, value, sizeof(double));
             return;
         }
+        if (id == pdal::Dimension::Id::HeightAboveGround)
+        {
+            if (m_heightAboveGround.empty())
+                m_heightAboveGround.resize(m_userData.size());
+            std::memcpy(m_heightAboveGround.data() + point, value,
+                        sizeof(double));
+            return;
+        }
         throw pdal::pdal_error(
             "direct resident LAS source received an unsupported field write");
     }
@@ -203,6 +211,14 @@ private:
             const double nnDistance =
                 m_nnDistance.empty() ? 0.0 : m_nnDistance[point];
             std::memcpy(value, &nnDistance, sizeof(nnDistance));
+            return;
+        }
+        if (id == pdal::Dimension::Id::HeightAboveGround)
+        {
+            const double heightAboveGround =
+                m_heightAboveGround.empty() ? 0.0 : m_heightAboveGround[point];
+            std::memcpy(value, &heightAboveGround,
+                        sizeof(heightAboveGround));
             return;
         }
         if (id == pdal::Dimension::Id::ReturnNumber)
@@ -242,6 +258,7 @@ private:
     std::vector<std::uint8_t> m_classification;
     std::vector<std::uint8_t> m_returnNumber;
     std::vector<double> m_nnDistance;
+    std::vector<double> m_heightAboveGround;
     pdal::PointId m_pointCount = 0;
 };
 
@@ -771,6 +788,12 @@ bool experimentalResidentExtraDoubleOutputEnvelope(
             producer.contains("count") &&
             producer.at("count").is_number_unsigned() &&
             producer.at("count").get<std::uint64_t>() == 4U;
+        const bool hagDelaunayCountThree =
+            producer.is_object() && producer.size() == 2U &&
+            producer.value("type", "") == "filters.hag_delaunay" &&
+            producer.contains("count") &&
+            producer.at("count").is_number_unsigned() &&
+            producer.at("count").get<std::uint64_t>() == 3U;
         const bool nnDistanceKthTen =
             producer.is_object() && producer.size() == 3U &&
             producer.value("type", "") == "filters.nndistance" &&
@@ -782,7 +805,8 @@ bool experimentalResidentExtraDoubleOutputEnvelope(
             reader.value("type", "") != "readers.las" ||
             !reader.contains("filename") ||
             !reader.at("filename").is_string() ||
-            (!hagCountFour && !nnDistanceKthTen) ||
+            (!hagCountFour && !hagDelaunayCountThree &&
+             !nnDistanceKthTen) ||
             !writer.is_object() || writer.size() != 3U ||
             writer.value("type", "") != "writers.las" ||
             !writer.contains("filename") ||
@@ -2396,6 +2420,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             plan.stages().size() == 3U &&
             std::holds_alternative<NnDistanceProgram>(
                 plan.stages()[1U].payload);
+        const bool experimentalDirectExtraDoubleHagDelaunay =
+            experimentalDirectExtraDoubleOutput &&
+            plan.stages().size() == 3U &&
+            std::holds_alternative<HagDelaunayProgram>(
+                plan.stages()[1U].payload);
         if (requireDirectExtraDoubleOutput &&
             !supportsDirectExtraDoubleOutput)
             throw pdal::pdal_error(
@@ -2815,7 +2844,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                  directClassificationOutput ||
                  directRadiusAssign ||
                  experimentalDirectRadialDensityAssign ||
-                 experimentalDirectExtraDoubleNnDistance))
+                 experimentalDirectExtraDoubleNnDistance ||
+                 experimentalDirectExtraDoubleHagDelaunay))
             {
                 try
                 {
@@ -2830,7 +2860,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                         std::make_unique<pdg::las::FileView>(
                             directSourceMapping->bytes());
                     const bool supportedSource =
-                        experimentalDirectExtraDoubleNnDistance
+                        (experimentalDirectExtraDoubleNnDistance ||
+                         experimentalDirectExtraDoubleHagDelaunay)
                             ? pdg::las::supportsExtraDoubleTranslation(
                                   *directSourceFile)
                             : pdg::las::supportsDefaultTranslation(
@@ -3041,7 +3072,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     executionTable =
                         std::make_unique<DirectResidentPointTable>(
                             *directSourceFile,
-                            directClassificationOutput,
+                            directClassificationOutput ||
+                                experimentalDirectExtraDoubleHagDelaunay,
                             directRadiusAssign);
                 }
                 else
