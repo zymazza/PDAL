@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0134/D0195 HAG-NN count-five implementation
-  checkpoint. D0098 is still the last new stage port; B0050 through B0134 are
+- Branch: `p3-skewness-resident`, B0135/D0196 HAG-NN count-five qualification
+  checkpoint. D0098 is still the last new stage port; B0050 through B0135 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -96,6 +96,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   direction is 0.359718221 seconds direct versus 1.042808916 seconds pinned
   PDAL, or 2.898961x, with one index and zero spills. This is not a performance
   qualification; count six stays host-owned and no selector/model is added.
+- B0135 current-clean qualifies that explicit count-five route at 0.343845512
+  seconds versus 1.007641329 seconds pinned PDAL, or 2.930506x. The exact
+  profile records 20 launches/4.391810 milliseconds, only 1.277263% of wall;
+  publication is a 4.352942% full-elimination ceiling. B0108 already rejected
+  the attributed placement shortcut, and no independent reusable manager
+  component clears 5--10%, so the endpoint is sufficiently optimized,
+  explicit, and unselected.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1469,12 +1476,12 @@ projection path, 8.419990% and 89.906906% of the filter respectively. This
 clears a cheap reuse prototype and identifies the dominant cost; it changes no
 coverage or selection.
 
-The single next task is B0135: from the clean B0134 commit, run five alternating
-exact current-binary pairs and one fresh exact-output profile of the explicit
-count-five route. Retain a performance qualification only if the complete
-pipeline remains at least 5--10% faster, then stop the endpoint unless the
-profile names another clear reusable 5--10% opportunity. Do not add a private
-index, new kernel family, calibration ladder, model, or automatic selector.
+The single next task is B0136: measure pinned PDAL `hag_nn(count=6)` and an
+output-shaped control on a deterministic fixture with a distinct sixth ground
+candidate before changing code. The hypothesis is reuse of the same mapped
+source, planner-owned masked 2D index, ordered projection, and one-binary64
+publisher. Do not add a private index, new kernel family, calibration ladder,
+model, or automatic selector before that evidence.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=6`) and the raster/overlay catalog remain goals, but

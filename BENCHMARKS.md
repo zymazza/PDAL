@@ -8429,3 +8429,74 @@ mapped source, planner-owned masked 2D index, repair semantics, and generic
 one-binary64 publisher for a strict explicit count-five prototype, tests first.
 Retain it only for byte-exact current-binary complete-process improvement of at
 least 5--10%; do not add a model or automatic selector.
+
+## B0135 — Exact direct HAG-NN count five is qualified and stopped
+
+- Recorded: 2026-08-11.
+- Source state: clean implementation commit
+  `7ca04e89992d1d2aceb843c88947455eb96e0c0d`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Nsight Compute 2026.2.1, Linux 7.1.3, NVMe/ext4, `powersave`, Release
+  GCC/nvcc `-O3 -DNDEBUG`. Dispatcher/engine/oracle are
+  1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `a6875e2abfd92cfae9ee1060d23f5080d967f9aa969741ac00f464d65ed0160c`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained 1,000,002-point LAS 1.4 format-7/40-byte count-five
+  fixture, 40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  The graph is `readers.las -> filters.hag_nn(count=5) ->
+  writers.las(extra_dims=all)`.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable. All return codes are zero and
+  stdout/stderr are empty and identical. The paired gate, NCU capture, and
+  unprofiled stats execution reproduce one 48,000,909-byte LAS at SHA-256
+  `7050b7b8fb73d7303a7986506fcd94286786a5caf4ad9a7977db3b6f39e18f73`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL | 1.007641329 (1.003191300--1.028448272) | baseline |
+| Required explicit direct count five | 0.343845512 (0.330722185--0.350328122) | **2.930506x paired PDAL; 65.876200% lower wall** |
+
+The route proves `planner_resident_shared_index_direct_las`, mapped source,
+record-summary index configuration, no complete host XYZ mirror, one predicted
+and observed planner-owned index, direct one-binary64 output, matching boundary
+accounting, zero fallback/spill, and terminal-spill elision.
+
+The fresh output-bound NCU capture records 20 launches totaling 4.391810
+milliseconds, only 1.277263% of candidate median. The shared
+`knnGatherKernel` is 3.960000 milliseconds/1.151680% of wall and the ordered
+count-five HAG projection is 0.090500 milliseconds/0.026320%. An unprofiled
+stats pass reconciles 0.261765017 seconds of engine command work:
+0.164509074 validation/placement/preflight, 0.081668472 rewritten manager,
+0.014967396 canonical publication, and 0.000620075 other control. Publication
+is only a 4.352942% full-elimination ceiling. The full manager is 23.751502%
+of process wall, but owns the exact shared-index query, transfers, and result
+path and would need a 21.051301% reduction merely to save 5% complete wall.
+No independent reusable component at that scale is identified. B0108 already
+proved that bypassing the apparent placement interval moves startup and saves
+only 3.636364%. The count-five endpoint is sufficiently optimized for now.
+
+Retained evidence:
+
+- paired report: 34,232 bytes/SHA-256
+  `bbb7eed4772022bed8aeddb49d2d1b96fe88630be79623c09ff3e64ee5b65639`;
+- NCU report: 1,543,885 bytes/SHA-256
+  `c664d0131e78d75253ee7cd19d8098882a86b55d118ab9061b0badf47c78078e`;
+- profiled/unprofiled stats: 10,295/10,304 bytes at SHA-256
+  `9f14a3b06da7d5b0720ec3fd073f6475c50ed380e23cd323167935cdd096c046` /
+  `4e66f701bab5812fb63f82beebd7bcb16cfab59e144c8430b8bcd327d20b6e19`;
+- complete command/input/binary/output/profile/stopping manifest:
+  `build/benchmarks/b0135-hag-nn-count5-direct-profile-manifest.json`, 11,857
+  bytes/SHA-256
+  `c8b9e38c694eafc4987064213e79233ab042f326e745e0041e7ea383abaf9e7b`.
+
+Four-category record: functionally supported yes; GPU-native only for the
+bounded count-five masked-index query and ordered projection while rejected
+rows and canonical output retain exact host ownership; performance-qualified
+only for this named explicit 1,000,002-point direct fixture on the recorded
+SM89 machine; automatically selected no. B0136 next measures pinned PDAL
+`hag_nn(count=6)` plus an output-shaped control before implementation, testing
+reuse of the same shared-index/direct-publication architecture without a new
+kernel family, model, selector, or calibration ladder.

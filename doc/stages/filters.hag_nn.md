@@ -134,10 +134,9 @@ placement model or automatic selector. Current-clean complete-process evidence
 qualifies only named 1,000,002-point fixtures: B0123 records 2.518270x pinned
 PDAL for the count-one direct composition, B0121 records 2.606656x for count
 two, B0122 records 2.655409x for count three, and B0105 records 1.562755x for
-the count-four forced fixture. Count five remains unmeasured as retained
-acceleration until B0135; B0134's one-pair dirty-snapshot result is directional
-only. These explicit proofs do not establish automatic selection or complete
-the broader HAG family.
+the count-four forced fixture. B0135 records 2.930506x for the explicit
+count-five direct composition. These explicit proofs do not establish
+automatic selection or complete the broader HAG family.
 
 ## Options
 

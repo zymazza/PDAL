@@ -2036,6 +2036,19 @@ B0135 requires a clean implementation commit, five alternating exact pairs,
 all direct-source/index/publication proof fields, and a fresh output-bound
 profile before any performance claim or stopping decision.
 
+B0135's clean gate satisfies that contract: five exact pairs preserve the
+48,000,909-byte artifact at SHA-256
+`7050b7b8fb73d7303a7986506fcd94286786a5caf4ad9a7977db3b6f39e18f73`
+and measure 2.930506x pinned PDAL. The output-bound profile reproduces the same
+hash and records 4.391810 milliseconds across 20 kernels, only 1.277263% of
+candidate median. Publication is a 4.352942% full-elimination ceiling, while
+the larger mixed-manager interval has no independently isolated reusable
+5--10% component and the B0108 placement shortcut remains rejected. Count five
+is qualified only for this explicit named fixture and remains unselected.
+B0136 must start with pinned-PDAL count-six and output-control measurements on
+a fixture with a distinct sixth retained ground candidate; no count-six code
+or selection change precedes that profile.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

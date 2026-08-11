@@ -8625,3 +8625,43 @@ their historical text.
 - Next: B0135 commits this implementation cleanly, runs five current-binary
   exact pairs and one fresh exact-output profile, and then applies the endpoint
   stopping rule. No calibration ladder, model, or selector follows.
+
+## D0196 — Qualify and stop the explicit HAG-NN count-five endpoint
+
+- Date: 2026-08-11.
+- Status: accepted a current-clean named-fixture performance qualification;
+  retained the explicit endpoint without a model or automatic selector.
+- Measure: from clean implementation commit
+  `7ca04e89992d1d2aceb843c88947455eb96e0c0d`, five exact alternating pairs
+  measure 1.007641329 seconds pinned PDAL and 0.343845512 seconds direct, or
+  2.930506x. Every route emits the same 48,000,909-byte artifact at SHA-256
+  `7050b7b8fb73d7303a7986506fcd94286786a5caf4ad9a7977db3b6f39e18f73`.
+- Proof: every candidate observes the strict direct shared-index executor,
+  mapped source and record summary, no host XYZ mirror, one predicted/observed
+  planner-owned index, zero fallback/spill, direct binary64 output, matching
+  boundaries, and terminal-spill elision.
+- Profile/stop: the exact-output NCU capture records 20 launches totaling
+  4.391810 milliseconds/1.277263% of candidate wall; the shared kNN gather is
+  3.960000 milliseconds/1.151680% and the HAG projection 0.090500
+  milliseconds/0.026320%. Canonical publication is a 4.352942% full-elimination
+  ceiling. The full exact manager is 23.751502%, but needs a 21.051301%
+  reduction merely to save 5% process wall and exposes no independent reusable
+  component at that scale. B0108 already rejects the apparent placement
+  shortcut at 3.636364%. Stop this endpoint.
+- Coverage: functionally supported yes; GPU-native only inside the bounded
+  count-five query/projection envelope; performance-qualified only for the
+  named explicit 1M SM89 fixture; automatically selected no.
+- Next: B0136 measures pinned PDAL `hag_nn(count=6)` and an output-shaped
+  control on a deterministic sixth-candidate fixture before implementation.
+  This tests reuse of the same planner-owned 2D index and direct publisher;
+  no private index, new kernel family, model, selector, or calibration ladder
+  precedes the evidence.
+- Evidence: paired report 34,232 bytes/SHA-256
+  `bbb7eed4772022bed8aeddb49d2d1b96fe88630be79623c09ff3e64ee5b65639`;
+  NCU report 1,543,885 bytes/
+  `c664d0131e78d75253ee7cd19d8098882a86b55d118ab9061b0badf47c78078e`;
+  profiled/unprofiled stats 10,295/10,304 bytes at
+  `9f14a3b06da7d5b0720ec3fd073f6475c50ed380e23cd323167935cdd096c046` /
+  `4e66f701bab5812fb63f82beebd7bcb16cfab59e144c8430b8bcd327d20b6e19`;
+  complete manifest 11,857 bytes/
+  `c8b9e38c694eafc4987064213e79233ab042f326e745e0041e7ea383abaf9e7b`.

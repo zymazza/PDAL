@@ -1191,11 +1191,27 @@ and proves one planner-owned index, mapped source/summary, no host XYZ mirror,
 direct binary64 output, zero spills, and exact publication. This clears the
 retention direction but is not a performance qualification.
 
-The single next smallest high-value task is B0135: from the clean B0134 commit,
-run five alternating exact current-binary pairs and one fresh exact-output
-profile of that explicit count-five endpoint. Retain a performance claim only
-if the complete pipeline remains at least 5--10% faster; then apply the endpoint
-stopping rule. No calibration ladder, model, or automatic selector follows.
+B0135 current-clean qualifies that explicit count-five endpoint on implementation
+commit `7ca04e899`. Five alternating exact pairs measure 1.007641329 seconds
+pinned PDAL versus 0.343845512 seconds direct, or 2.930506x, while proving the
+mapped source, record summary, no host XYZ mirror, one planner-owned index,
+zero spills, direct binary64 publication, and exact 48,000,909-byte output.
+The fresh output-bound profile records 20 launches totaling 4.391810
+milliseconds/1.277263% of candidate wall; the shared kNN gather is 3.960000
+milliseconds/1.151680% and the HAG projection only 0.090500 milliseconds.
+Canonical publication is a 4.352942% full-elimination ceiling. The complete
+manager is 23.751502%, but would need a 21.051301% reduction merely to save 5%
+process wall and exposes no independent reusable component at that scale.
+B0108 already rejects the apparent placement shortcut below 5%. The explicit
+count-five endpoint is therefore performance-qualified only for the named 1M
+SM89 fixture and sufficiently optimized; no model or automatic selector follows.
+
+The single next smallest high-value task is B0136: measure pinned PDAL
+`hag_nn(count=6)` and an output-shaped control on a deterministic fixture with
+six uniquely ordered grounds before changing code. This is an explicit
+hypothesis that another bounded width can reuse the same planner-owned 2D
+index and direct publication boundary; no implementation, kernel, model,
+selector, or calibration ladder precedes that evidence.
 
 ## Execution status — 2026-08-09
 
