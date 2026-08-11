@@ -746,15 +746,23 @@ to first allocation rather than removing a clear reusable 5--10%. This endpoint
 is sufficiently optimized for now. The lane remains explicit, uncalibrated,
 and not automatically selected.
 
-The single next smallest high-value task is B0102. Measure and profile the
-existing unqualified ordinal compaction path in an exact direct-LAS
-`decimation(step=2) -> assign` pipeline before changing implementation. The
-explicit hypothesis is that one fused compaction/assignment/publication region
-can avoid PointView materialization and a residency boundary while covering an
-otherwise unmeasured compiled catalog stage. First run the physical exactness
-and sanitizer gates, then retain a prototype only if complete-process evidence
-clears the same roughly 5--10% threshold. Do not add an ordinal selector or
-calibration model first.
+B0102 physically qualifies the existing exact ordinal CUDA envelope without
+promoting its performance. Eight focused device/process gates and all four
+Compute Sanitizer tools pass. Directional exact `decimation(step=2) -> assign`
+rows are only 0.449898x pinned PDAL at 1M and 0.762657x at 4M. The 1M profile
+records 241.376 milliseconds across 64 decode/mask/CUB-select/assign/repack
+launches; a reversible one-chunk control is also slower. The bounded ordinal
+programs are therefore GPU-native force-only coverage, not
+performance-qualified or automatically selected, and optimization is deferred.
+
+The single next smallest high-value task is B0103. Physically qualify, measure,
+and profile the existing exact first-tie `filters.locate` reduction before
+changing code. The explicit hypothesis is that standalone reduction is likely
+GPU-negative, but a terminal consumer of already-resident data may avoid a
+full boundary. Retain runtime changes only if a cheap complete-pipeline
+prototype identifies and clears a material transfer/residency cost; otherwise
+record forced native coverage and continue the catalog. Do not add a selector
+or model first.
 
 ## Execution status — 2026-08-09
 

@@ -7206,3 +7206,44 @@ their historical text.
   `f80e4c2972fe447e09327efb27c199d1beb3aa108390ba63ab5a9cdf8ad3d730`;
   command/input/binary/output/proof manifest, 6,736 bytes at SHA-256
   `a4c8afbb9643670c36ea488510bad64814d611cc3cdbc6ece27f7ad40c8a1487`.
+
+## D0163 — Physically accept ordinal CUDA coverage but reject performance
+
+- Date: 2026-08-11
+- Status: accepted exact forced GPU-native ordinal coverage; performance
+  qualification and automatic selection rejected.
+- Validation: the existing `filters.decimation`, `filters.head`, and
+  `filters.tail` device implementation passes eight focused physical unit and
+  process gates across standard/streaming modes, global sequence, chunk
+  boundaries, split graphs, and all three ordinal kinds. Memcheck, initcheck,
+  racecheck, and synccheck are clean. This closes D0014's physical-runtime gap
+  without changing code or widening its exact option envelope.
+- Directional measurement: on clean commit `090d5a9aa`, the exact VLR-free
+  format-7 `decimation(step=2) -> assign(UserData=1)` pipeline is only
+  0.449898x pinned PDAL at 1M (0.218874453 versus 0.486497717 seconds) and
+  0.762657x at 4M (0.788491272 versus 1.033874358 seconds). These one-pair rows
+  are directional diagnostics, not performance qualification.
+- Profile and prototype: the output-bound 1M NCU capture reproduces the exact
+  18,000,375-byte artifact and records 64 launches totaling 241.376
+  milliseconds. Per-column stable compaction owns 107.200 milliseconds;
+  unpack, ordinal mask, assignment, and repack own the rest. Raising the
+  existing chunk control to one whole-view chunk is slower at both 1M and 4M,
+  so synchronization amortization is rejected without a code change. A deeper
+  packed-record compaction/JIT would be a substantial new engine path whose
+  ideal 1M ceiling still does not establish a CPU win; defer it pending a
+  composition with measured resident value.
+- Coverage: functionally supported yes; GPU-native yes for the bounded exact
+  ordinal program envelopes; performance-qualified no; automatically selected
+  no. Slower exact CUDA remains force-only coverage and is never described as
+  a speedup.
+- Next: B0103 physically qualifies, measures, and profiles the existing typed
+  first-tie `filters.locate` reduction. The measured hypothesis is a resident
+  terminal consumer that avoids a boundary, not a standalone reduction kernel
+  assumed to win. No model or selector precedes that evidence.
+- Evidence: 1M/4M diagnostic reports, 9,842/9,840 bytes at SHA-256
+  `8964c0b2b4cfc3d76e4f75f5e4845ff22fe3405fe66ac9c8655bf1f9c911a6c0` /
+  `47ff7714c764546c8a7bfdcca9a0c681493ec7f47cd9b8de28b3053fd51cc319`;
+  NCU report, 3,504,725 bytes at SHA-256
+  `f90620a114d7ebce86d64c0448768bd015768b87bbf83ba0e0535b77041c2784`;
+  command/input/binary/output manifest, 5,199 bytes at SHA-256
+  `1ea6fb242949d9ff6217f6bb016e44e0879f9fa3a82f9bfdffbc142f343bdb7e`.

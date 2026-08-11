@@ -1537,6 +1537,24 @@ retaining code; kernel timing alone does not qualify the stage, and no selector
 or calibration ladder starts unless the exact complete-process prototype wins
 by roughly 5--10%.
 
+B0102's accepted coverage record is explicitly non-performance evidence. The
+existing ordinal device/ordered-LAS units and process gates must cover
+decimation/head/tail, standard/streaming modes, chunk boundaries, split graphs,
+global sequence, and exact output, followed by memcheck, initcheck, racecheck,
+and synccheck. One bounded 1M profile must reproduce the directional output and
+attribute decode, ordinal mask, stable compaction, assignment, and repack. A
+larger direction point may test amortization, but one-shot negative rows are
+diagnostics only. If CUDA loses and a reversible chunk-size control does not
+help, mark the exact envelope GPU-native force-only and keep performance and
+automatic selection false.
+
+B0103 applies the same loop to the already-compiled first-tie
+`filters.locate` reduction. Physical exactness and all four sanitizer tools
+precede timing. Measure pinned PDAL and profile the complete current candidate;
+only prototype a resident terminal consumer if the profile names a material
+boundary that can plausibly clear roughly 5--10%. Preserve typed values,
+sentinels, NaN/infinity behavior, original source index, and first-tie order.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

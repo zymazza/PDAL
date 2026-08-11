@@ -6299,3 +6299,55 @@ Retained evidence:
   `f80e4c2972fe447e09327efb27c199d1beb3aa108390ba63ab5a9cdf8ad3d730`;
 - command/input/binary/output/proof manifest: 6,736 bytes at SHA-256
   `a4c8afbb9643670c36ea488510bad64814d611cc3cdbc6ece27f7ad40c8a1487`.
+
+## B0102 — Ordinal CUDA physical qualification and negative direction gate
+
+The unchanged binary at clean commit `090d5a9aa` physically executes the
+existing exact ordinal implementation before any new optimization. Eight
+focused device/process tests cover `filters.decimation`, `filters.head`, and
+`filters.tail`; standard and streaming modes; global sequence; chunk
+boundaries; and split graphs. Memcheck, initcheck, racecheck, and synccheck all
+report zero errors or hazards. This establishes GPU-native execution for the
+bounded ordinal envelopes, independently from performance.
+
+The directional complete pipeline is the VLR-free LAS 1.4/format-7 graph
+`readers.las -> filters.decimation(step=2) ->
+filters.assign(UserData=1) -> writers.las` on the reference Ryzen 9 7900/RTX
+4090, driver 610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG`, warm ext4 cache, and
+frozen epoch 1704067200. At 1M points, pinned PDAL takes 0.218874453 seconds and
+forced exact CUDA takes 0.486497717 seconds, or 0.449898x. At 4M, PDAL takes
+0.788491272 seconds and CUDA takes 1.033874358 seconds, or 0.762657x. Both are
+one-warmup/one-pair directional diagnostics, not performance qualifications.
+The exact outputs are respectively 18,000,375 bytes at SHA-256
+`756d9faba48e59b8c1c647d8d4564d735a524f7d3feb9fc515070233b4ac0bf8`
+and 72,000,375 bytes at SHA-256
+`3619145c6163364c4485238093938d330c4b638dbf5a195df39cb2a7813b2c3f`.
+
+The output-bound 1M Nsight Compute `basic` capture reproduces the first hash
+and records 64 launches totaling 241.376 milliseconds: unpack 53.600,
+ordinal-mask 18.912, CUB compact initialization 25.408, CUB selection 81.792,
+assignment 27.488, and repack 34.176 milliseconds. Stable per-column
+compaction is the largest named cost, but it is not enough by itself to justify
+a specialized packed-record path: even the ideal zero-device-work 1M ceiling
+does not prove a PDAL win after fixed process/boundary costs.
+
+The cheap no-code prototype changes only the existing
+`PDG_CUDA_CHUNK_POINTS` control from 131,072 to one whole-view chunk. It is
+slower at 1M (0.515 seconds) and 4M (1.067 seconds), so launch/synchronization
+amortization is rejected. No implementation, model, or selector change follows.
+The ordinal envelopes are now reported as functionally supported and
+GPU-native, but not performance-qualified and not automatically selected.
+
+B0103 next applies the measurement-first loop to the existing first-tie
+`filters.locate` reduction, with resident-terminal reuse as a hypothesis rather
+than an assumed standalone speedup.
+
+Retained evidence:
+
+- 1M/4M directional reports: 9,842/9,840 bytes at SHA-256
+  `8964c0b2b4cfc3d76e4f75f5e4845ff22fe3405fe66ac9c8655bf1f9c911a6c0` /
+  `47ff7714c764546c8a7bfdcca9a0c681493ec7f47cd9b8de28b3053fd51cc319`;
+- NCU report: 3,504,725 bytes at SHA-256
+  `f90620a114d7ebce86d64c0448768bd015768b87bbf83ba0e0535b77041c2784`;
+- command/input/binary/output profile manifest: 5,199 bytes at SHA-256
+  `1ea6fb242949d9ff6217f6bb016e44e0879f9fa3a82f9bfdffbc142f343bdb7e`.

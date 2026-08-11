@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0101/D0162 resident radial-density
-  composition checkpoint. D0098 is still the last new stage port; B0050 through B0101 are
+- Branch: `p3-skewness-resident`, B0102/D0163 ordinal-coverage checkpoint.
+  D0098 is still the last new stage port; B0050 through B0102 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -31,6 +31,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   unique raw calibration-report references verify.
 - B0101's focused shared-radius planner unit, exact direct process gate, two
   existing radial-density CUDA differentials, memcheck, and racecheck pass.
+- B0102's eight focused ordinal device/process gates and all four Compute
+  Sanitizer tools pass; its timing rows are diagnostic-only negatives.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1101,13 +1103,21 @@ span is required CUDA driver/context initialization and actual-free-memory
 input; no clear reusable 5--10% removal remains. The endpoint is sufficiently
 optimized for now, explicit-only, uncalibrated, and not automatically selected.
 
-The single next task is B0102: physically qualify, measure, and profile the
-existing compiled ordinal path using a bounded direct-LAS
-`decimation(step=2) -> assign` pipeline. The hypothesis is that fusing
-compaction, point assignment, and publication can cover an unmeasured catalog
-stage while avoiding PointView/residency boundaries. Do not retain a prototype,
-run a calibration ladder, or add a selector before exact current-binary
-complete-process evidence clears roughly 5--10%.
+B0102 physically qualifies the existing ordinal CUDA envelope: eight focused
+device/process gates and all four Compute Sanitizer tools pass. The exact
+`decimation(step=2) -> assign` direction is nevertheless only 0.449898x pinned
+PDAL at 1M and 0.762657x at 4M. NCU records 241.376 milliseconds across 64
+decode/mask/CUB-select/assign/repack launches, and a reversible one-chunk
+control is slower. Report this as GPU-native force-only coverage, not a
+performance qualification or automatic selector.
+
+The single next task is B0103: physically qualify, measure, and profile the
+existing first-tie `filters.locate` reduction. The hypothesis is that
+standalone execution will be GPU-negative but a terminal consumer of already
+resident data might remove a material boundary. Prototype only if the current
+complete profile supports that hypothesis; otherwise record forced native
+coverage and continue the measured catalog. Do not add a model or selector
+first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
