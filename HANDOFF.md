@@ -22,10 +22,10 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   skewness-balancing, and HAG host/CUDA process matrices are exact. Device-source,
   full-device, host-tiled, bounded, primitive ambiguity-rejection, and adjacent
   PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
-  under memcheck, initcheck, racecheck, and synccheck. Frozen placement audit
-  remains 112/112 at winner
-  accuracy 1.000 over 29 stage models because the negative standalone gate
-  correctly adds no model.
+  under memcheck, initcheck, racecheck, and synccheck. At that checkpoint the
+  frozen placement audit was 112/112 at winner accuracy 1.000 over 29 stage
+  models. B0074 advances the current audit to 119/119 over 30 models by adding
+  the separately measured eigen-family composition.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -642,12 +642,18 @@ stderr, and exact LAS bytes. Five alternating 1M samples measure
 14.507773633 seconds pinned PDAL versus 1.397204802 seconds resident, or
 10.383427x.
 
-B0074 is the single next task. Re-run B0072's seven-cardinality ladder through
-the selected explicit resident executor and replace the forced-hybrid
-calibration provenance only if every row remains exact and positive. Until
-then `selected_device_calibration_matches_executor` stays false and automatic
-`pdg pipeline`/direct-output admission stays closed. B0075 may evaluate the
-option-free public selector only after B0074 closes that provenance gate.
+B0074 is complete. The exact 50K control selects host; every 250K-through-16M
+row selects `planner_resident_shared_index` and wins by 6.406690x through
+11.915007x. The replacement resident fit is
+`host=120.004601 ms + 14,659.538987 ns/point` and
+`device=155.357778 ms + 1,234.745145 ns/point`. All seven raw pins now name
+resident reports, and the executor-calibration flag is truthfully true.
+
+B0075 is the single next task. Cheaply test option-free public `pdg pipeline`
+admission for only this exact shape, including negative option/topology and
+no-side-effect fallback probes. Retain it only if the automatic complete
+process preserves the measured win. Direct LAS output and any wider envelope
+remain separate hypotheses.
 
 ## Rules that bite
 
@@ -840,9 +846,10 @@ planner's truthful `mixed_calibration_models` rejection, not device work, is
 the integration gap. B0072's exact seven-row ladder is positive throughout and
 fits a separate composition model. B0073 now owns a narrow, exact 1M
 explicit-resident qualification at 10.383427x, while correctly retaining the
-model-wide calibration/executor mismatch diagnostic. B0074 replaces the
-forced-hybrid ladder with resident rows before any public automatic gate. The
-remaining HAG
+model-wide calibration/executor mismatch diagnostic. B0074 now replaces the
+forced-hybrid ladder with exact resident rows, refits the model, and promotes
+the executor-match diagnostic. B0075 owns the separate public automatic gate.
+The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
 stage count no longer determines their order.

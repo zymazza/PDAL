@@ -4643,3 +4643,52 @@ replace those rows with resident-executor provenance before the flag or an
 automatic public selector changes. The retained raw report is 23,277 bytes at
 SHA-256
 `4b3319beb557e1e698c4480b2afd78a3dc42d1b5618a4610605a09fb9070b91f`.
+
+## B0074 — Resident-provenance eigen-family calibration ladder
+
+- Recorded: 2026-08-10.
+- Source state: clean B0073 qualification commit
+  `8b55b61f6b581f4f502b1952233adb9eea6abc87`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/protocol: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3 Release `-O3 -DNDEBUG`, warm tmpfs, frozen epoch 1704067200,
+  zero warmups, and one measured pinned-PDAL/resident pair per row. Candidate
+  and oracle binary SHA-256s remain
+  `eb1cdc72e3d4885393f2eff62d01275e79901eb3338c4f785236e42c7ae1e154`
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Shape/proof: the B0073 exact template is unchanged. Rows at or above 250K
+  require `planner_resident_shared_index`, neighborhood reuse, and the
+  13-neighbor eigensystem cache. Every row matches pinned status, stdout,
+  warning stderr, and complete LAS bytes. The 50K row deliberately omits the
+  executor requirement and proves host selection below the calibrated floor.
+
+| Points | Pinned PDAL | `pdg resident` | Choice/executor | Speedup |
+| ---: | ---: | ---: | --- | ---: |
+| 50,000 | 0.727312991 s | 1.016269861 s | host / `pdal_standard_host` | 0.715669x |
+| 250,000 | 3.558135917 s | 0.555378153 s | device / shared index | **6.406690x** |
+| 1,000,000 | 14.542379779 s | 1.483116793 s | device / shared index | **9.805283x** |
+| 2,000,000 | 29.230554671 s | 2.559036038 s | device / shared index | **11.422487x** |
+| 4,000,000 | 58.813275086 s | 4.936067175 s | device / shared index | **11.915007x** |
+| 8,000,000 | 118.569671473 s | 10.031681767 s | device / shared index | **11.819521x** |
+| 16,000,000 | 234.116604010 s | 19.952652519 s | device / shared index | **11.733608x** |
+
+Ordinary least squares over the six selected 250K-through-16M rows yields the
+replacement resident model:
+
+- `host_fixed_ns = 120004600.90127563`
+- `host_ns_per_point = 14659.538986578957`
+- `device_fixed_ns = 155357777.57434177`
+- `device_ns_per_point = 1234.7451449457265`
+- `minimum_device_points = 250000`
+- `maximum_device_points = 16000000`
+
+The prior forced-hybrid cases are replaced, not accumulated, in the calibration
+manifest. All seven raw resident reports are hash-pinned; the source/JSON model
+matrix and 125/125 unique raw-report verification pass. The physical process
+gate then observes
+`selected_device_calibration_matches_executor=true`. These one-sample rows are
+calibration provenance, while B0073 remains the repeated 1M performance claim.
+No automatic public selection follows.
+
+The retained aggregate manifest is 6,198 bytes at SHA-256
+`0e0e788967a05fa58cb2177e98d0d68682a146028512dbc085be1d8cf8781595`.

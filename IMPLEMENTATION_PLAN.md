@@ -439,14 +439,23 @@ bytes. Five alternating 1M samples measure 14.507773633 seconds pinned PDAL
 versus 1.397204802 seconds explicit resident, or **10.383427x**. This exact 1M
 pipeline is performance-qualified but not automatically selected.
 
-The single next smallest task is B0074. Replace B0072's forced-hybrid
-calibration rows with a clean explicit-resident ladder across the same 50K,
-250K, 1M, 2M, 4M, 8M, and 16M fixtures. This is a measured provenance gate,
-not a new kernel or stage port. Keep
-`selected_device_calibration_matches_executor=false` until the resident fit
-and every measured winner are pinned; only then may a separate B0075 consider
-option-free public `pdg pipeline` admission. Direct LAS output remains a
-separate hypothesis.
+B0074 replaces B0072's forced-hybrid calibration rows with a clean
+explicit-resident ladder. The 50K below-floor control is exact and host-
+selected; every 250K-through-16M row selects the shared-index resident
+executor, remains exact, and wins by 6.406690x through 11.915007x. The
+resident-only fit is `host = 120.004601 ms + 14,659.538987 ns/point` versus
+`device = 155.357778 ms + 1,234.745145 ns/point`. Both calibration
+representations and all seven raw-report pins now use resident provenance, so
+the exact model may report
+`selected_device_calibration_matches_executor=true`.
+
+The single next smallest task is B0075. Evaluate option-free public
+`pdg pipeline` admission for only the exact B0073/B0074 shape. **Hypothesis:**
+the automatic handoff preserves the already-qualified 10.383427x 1M value
+because it invokes the same placement, preflight, and resident executor. First
+run a cheap exact public-command timing and fallback/side-effect probe; proceed
+only if the complete process still wins materially. Do not combine direct LAS
+output or broaden any option/topology envelope in that gate.
 
 ## Execution status — 2026-08-09
 
@@ -1152,8 +1161,8 @@ completing the spec §7.5 flagship family; D0080 added
 ordered assignment-expression finale retained on the host; D0082 added exact
 adjacent-predecessor `filters.label_duplicates` as a non-index resident
 producer whose standalone CUDA gate is negative. Ten neighborhood stages still
-execute resident with measured, resident-provenance models (audit 112/112 over
-   29 models), and label_duplicates can retain its output for downstream bridges
+  execute resident with measured, resident-provenance models (audit 119/119 over
+   30 models), and label_duplicates can retain its output for downstream bridges
    without claiming a measured selector. D0099 supersedes the former
    catalog-order queue: no additional grid/morphology or HAG stage starts until
    the active performance-first work order above chooses it from a complete

@@ -270,10 +270,11 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
         pdg::placementStageCalibration(*profile, "eigen-family-compose");
     ASSERT_NE(eigenFamily, nullptr);
     EXPECT_TRUE(eigenFamily->calibrated);
-    EXPECT_DOUBLE_EQ(eigenFamily->hostNanosecondsPerPoint, 14812.948623061053);
-    EXPECT_DOUBLE_EQ(eigenFamily->deviceFixedNanoseconds, 185808307.7237236);
+    EXPECT_DOUBLE_EQ(eigenFamily->hostFixedNanoseconds, 120004600.90127563);
+    EXPECT_DOUBLE_EQ(eigenFamily->hostNanosecondsPerPoint, 14659.538986578957);
+    EXPECT_DOUBLE_EQ(eigenFamily->deviceFixedNanoseconds, 155357777.57434177);
     EXPECT_DOUBLE_EQ(eigenFamily->deviceNanosecondsPerPoint,
-                     1005.4255825490451);
+                     1234.7451449457265);
     EXPECT_EQ(eigenFamily->minimumDevicePointCount, 250000U);
     EXPECT_EQ(eigenFamily->maximumDevicePointCount, 16000000U);
     EXPECT_EQ(pdg::placementStageCalibration(*profile, "unknown"), nullptr);

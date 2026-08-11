@@ -121,13 +121,14 @@ constexpr std::array<PlacementStageCalibration, 30> Sm89StageModels{{
       .deviceNanosecondsPerPoint = 1086.5715638581526,
       .minimumDevicePointCount = 250000U,
       .calibrated = true}},
-    // B0072 exact forced-composition ladder. RuntimePlacement admits this
+    // B0074 exact explicit-resident ladder. RuntimePlacement admits this
     // residual only for the measured same-k three-consumer and point-program
     // shape; unrelated combinations retain mixed-model rejection.
     {"eigen-family-compose",
-     {.deviceFixedNanoseconds = 185808307.7237236,
-      .hostNanosecondsPerPoint = 14812.948623061053,
-      .deviceNanosecondsPerPoint = 1005.4255825490451,
+     {.hostFixedNanoseconds = 120004600.90127563,
+      .deviceFixedNanoseconds = 155357777.57434177,
+      .hostNanosecondsPerPoint = 14659.538986578957,
+      .deviceNanosecondsPerPoint = 1234.7451449457265,
       .minimumDevicePointCount = 250000U,
       .maximumDevicePointCount = 16000000U,
       .calibrated = true}},

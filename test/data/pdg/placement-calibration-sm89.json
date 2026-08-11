@@ -177,10 +177,10 @@
    "minimum_device_points": 250000
   },
   "eigen-family-compose": {
-   "host_fixed_ns": 0.0,
-   "device_fixed_ns": 185808307.7237236,
-   "host_ns_per_point": 14812.948623061053,
-   "device_ns_per_point": 1005.4255825490451,
+   "host_fixed_ns": 120004600.90127563,
+   "device_fixed_ns": 155357777.57434177,
+   "host_ns_per_point": 14659.538986578957,
+   "device_ns_per_point": 1234.7451449457265,
    "minimum_device_points": 250000,
    "maximum_device_points": 16000000
   },
@@ -2362,115 +2362,115 @@
    }
   },
   {
-   "id": "forced-eigen-family-compose-50k",
+   "id": "resident-eigen-family-compose-50k-host-control",
    "model": "eigen-family-compose",
    "pipeline": "eigen-family-compose",
    "input_points": 50000,
    "output_points": 50000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 0.753500091,
-   "device_seconds": 0.349610484,
+   "host_seconds": 0.727312991,
+   "device_seconds": 1.016269861,
    "report": {
-    "path": "build/benchmarks/b0072-eigen-family-compose-50k.json",
-    "sha256": "2f36982d6a02e1a48f6b702529c6f178b1bbef2b303a507fd0b68cedd7db6414",
-    "status": "clean-forced-shared-index-composition"
+    "path": "build/benchmarks/b0074-eigen-family-resident-50k.json",
+    "sha256": "8b0ce0b4210c2765c48ccdfa85df04365634a31dacf3662aa160fbffc07ae5b9",
+    "status": "clean-resident-host-negative-control"
    }
   },
   {
-   "id": "forced-eigen-family-compose-250k",
+   "id": "resident-eigen-family-compose-250k",
    "model": "eigen-family-compose",
    "pipeline": "eigen-family-compose",
    "input_points": 250000,
    "output_points": 250000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 3.556176118,
-   "device_seconds": 0.524926146,
+   "host_seconds": 3.558135917,
+   "device_seconds": 0.555378153,
    "report": {
-    "path": "build/benchmarks/b0072-eigen-family-compose-250k.json",
-    "sha256": "4e293c409ebf192547382989a2b2ddccb0595b1891d22a4b63d386392619d13a",
-    "status": "clean-forced-shared-index-composition"
+    "path": "build/benchmarks/b0074-eigen-family-resident-250k.json",
+    "sha256": "00daaedc9a057cc9e87eeb72212a002211b9b185f5f569325b1d6da545415294",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-eigen-family-compose-1m",
+   "id": "resident-eigen-family-compose-1m",
    "model": "eigen-family-compose",
    "pipeline": "eigen-family-compose",
    "input_points": 1000000,
    "output_points": 1000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 14.436322889,
-   "device_seconds": 1.195924146,
+   "host_seconds": 14.542379779,
+   "device_seconds": 1.483116793,
    "report": {
-    "path": "build/benchmarks/b0072-eigen-family-compose-1m.json",
-    "sha256": "35f79ff5a86ef46c68e64548383e8eb42d5b75b1df4f5cd24ee22caa9b73957e",
-    "status": "clean-forced-shared-index-composition"
+    "path": "build/benchmarks/b0074-eigen-family-resident-1m.json",
+    "sha256": "b345ef9aa3267441dfb75765c3bb6b8b64190b9c9bb89aa4d4f7f0bea68e5b08",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-eigen-family-compose-2m",
+   "id": "resident-eigen-family-compose-2m",
    "model": "eigen-family-compose",
    "pipeline": "eigen-family-compose",
    "input_points": 2000000,
    "output_points": 2000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 29.232047971,
-   "device_seconds": 2.123859869,
+   "host_seconds": 29.230554671,
+   "device_seconds": 2.559036038,
    "report": {
-    "path": "build/benchmarks/b0072-eigen-family-compose-2m.json",
-    "sha256": "2e74297fd96266623e977e28239faeae59da141edb3444cd4f88f18e33e4159a",
-    "status": "clean-forced-shared-index-composition"
+    "path": "build/benchmarks/b0074-eigen-family-resident-2m.json",
+    "sha256": "4990a98f0fb5630a99f84dca0ce796f9a93c0d02bcb3ba2b52797dbfc490ad55",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-eigen-family-compose-4m",
+   "id": "resident-eigen-family-compose-4m",
    "model": "eigen-family-compose",
    "pipeline": "eigen-family-compose",
    "input_points": 4000000,
    "output_points": 4000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 58.83487725,
-   "device_seconds": 4.09409737,
+   "host_seconds": 58.813275086,
+   "device_seconds": 4.936067175,
    "report": {
-    "path": "build/benchmarks/b0072-eigen-family-compose-4m.json",
-    "sha256": "a68464ee28113ac1f85fe6f3b915551ec48253868b18fd93d6878c90ca275a26",
-    "status": "clean-forced-shared-index-composition"
+    "path": "build/benchmarks/b0074-eigen-family-resident-4m.json",
+    "sha256": "1556d9856a966703e5acbb63ff6466242e49bf6c9525a75a79896f932b631b93",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-eigen-family-compose-8m",
+   "id": "resident-eigen-family-compose-8m",
    "model": "eigen-family-compose",
    "pipeline": "eigen-family-compose",
    "input_points": 8000000,
    "output_points": 8000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 117.97053464,
-   "device_seconds": 8.345157607,
+   "host_seconds": 118.569671473,
+   "device_seconds": 10.031681767,
    "report": {
-    "path": "build/benchmarks/b0072-eigen-family-compose-8m.json",
-    "sha256": "17c9ef4530c2b2a6587f1405065e990be872d7b0154b4476542a833aeb814c0f",
-    "status": "clean-forced-shared-index-composition"
+    "path": "build/benchmarks/b0074-eigen-family-resident-8m.json",
+    "sha256": "3a89dadda136d20faea77dd7a10958a763cef4046dce407a919f165ab8ca6b90",
+    "status": "clean-resident-shared-index"
    }
   },
   {
-   "id": "forced-eigen-family-compose-16m",
+   "id": "resident-eigen-family-compose-16m",
    "model": "eigen-family-compose",
    "pipeline": "eigen-family-compose",
    "input_points": 16000000,
    "output_points": 16000000,
    "input_record_bytes": 36,
    "output_record_bytes": 36,
-   "host_seconds": 236.766862078,
-   "device_seconds": 16.250434163,
+   "host_seconds": 234.11660401,
+   "device_seconds": 19.952652519,
    "report": {
-    "path": "build/benchmarks/b0072-eigen-family-compose-16m.json",
-    "sha256": "7a6463992c0200c371a49578db59e12bd8a293655386975cea9b9b5a1c3f1b2d",
-    "status": "clean-forced-shared-index-composition"
+    "path": "build/benchmarks/b0074-eigen-family-resident-16m.json",
+    "sha256": "8d0100a30c62f668e33ea6425bb3e8eb5abe6496607a42ef2cf70294199b540b",
+    "status": "clean-resident-shared-index"
    }
   }
  ]

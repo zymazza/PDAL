@@ -6265,3 +6265,31 @@ their historical text.
   separate later gates.
 - Evidence: the B0073 report is 23,277 bytes at SHA-256
   `4b3319beb557e1e698c4480b2afd78a3dc42d1b5618a4610605a09fb9070b91f`.
+
+## D0137 — Replace forced eigen-family provenance with resident measurements
+
+- Date: 2026-08-10
+- Status: accepted resident calibration provenance; explicit selection remains
+  bounded and automatic public admission remains off.
+- Evidence: B0074 reruns the exact B0072 cardinalities through `pdg resident`.
+  The 50K row is byte-exact and host-selected at 0.715669x. Every
+  250K-through-16M row requires `planner_resident_shared_index`, one shared
+  index, and the 13-neighbor eigensystem cache; all are byte-exact and win by
+  6.406690x through 11.915007x.
+- Fit: the selected resident rows yield
+  `host_fixed_ns=120004600.90127563`,
+  `host_ns_per_point=14659.538986578957`,
+  `device_fixed_ns=155357777.57434177`, and
+  `device_ns_per_point=1234.7451449457265`, bounded to 250K--16M.
+- Decision: replace the seven forced-hybrid calibration cases with the seven
+  resident reports and update both coefficient representations bit-for-bit.
+  The selected executor now has full-envelope provenance, so
+  `eigen-family-compose` may join `ResidentCalibratedModels` and the physical
+  gate must report `selected_device_calibration_matches_executor=true`.
+  Preserve the exact shape matcher and every mixed-model negative.
+- Next: B0075 cheaply evaluates automatic `pdg pipeline` admission for only
+  this shape. It must preserve early fallback/no-side-effect behavior and
+  complete-process value. Direct LAS output and broader options remain
+  separate hypotheses.
+- Evidence: the B0074 aggregate is 6,198 bytes at SHA-256
+  `0e0e788967a05fa58cb2177e98d0d68682a146028512dbc085be1d8cf8781595`.

@@ -540,12 +540,14 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredEigenFamilyCompositionModel)
     EXPECT_EQ(result.regionCalibrations[0].model, "eigen-family-compose");
     EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
     EXPECT_EQ(result.estimate.selectedRegionCount, 1U);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostFixedNanoseconds,
+                     120004600.90127563);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostNanosecondsPerPoint,
-                     14812.948623061053);
+                     14659.538986578957);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceFixedNanoseconds,
-                     185808307.7237236);
+                     155357777.57434177);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceNanosecondsPerPoint,
-                     1005.4255825490451);
+                     1234.7451449457265);
     for (std::size_t stage : {2U, 3U, 4U})
     {
         EXPECT_TRUE(result.request.stageCosts[stage].calibrated);

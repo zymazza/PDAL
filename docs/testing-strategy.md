@@ -1121,10 +1121,13 @@ warning stderr, and byte-identical output with first-byte diagnostics.
 
 The retained clean 1M qualification alternates five pinned-PDAL and explicit
 resident samples after one warmup. It qualifies only that exact complete
-pipeline. Because B0072's fit rows were forced hybrid rather than resident,
-`selected_device_calibration_matches_executor` remains false. B0074 must
-replace the seven-cardinality ladder with explicit-resident rows before that
-flag or any automatic public admission can change.
+pipeline. B0074 then replaces B0072's forced rows with a clean resident ladder:
+50K must remain an exact host-selected negative control, while every
+250K-through-16M row must require the shared-index executor and both reuse
+proofs. Refit from only those six selected rows, pin every report hash, rerun
+the source/JSON matrix audit, and prove the physical executor-match diagnostic
+before setting it true. B0075 keeps automatic public admission as a separate
+fallback/side-effect and complete-process gate.
 
 ## NVIDIA architecture qualification
 
