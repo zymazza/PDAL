@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0110/D0171 direct NNDistance Extra Bytes
-  checkpoint. D0098 is still the last new stage port; B0050 through B0110 are
+- Branch: `p3-skewness-resident`, B0111/D0172 mapped-source NNDistance Extra
+  Bytes checkpoint. D0098 is still the last new stage port; B0050 through B0111 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -62,6 +62,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   process and host sanitizer gates pass, and all four Compute Sanitizer tools
   are clean. The profile has only 25.856256 milliseconds of kernels; B0111 may
   test the still-unused mapped LAS resident source.
+- B0111 retains that mapped source for the same explicit endpoint. The clean
+  source-disabled/source-enabled pair is 0.58/0.38 seconds (34.483% lower),
+  with exact pinned output, record-summary-configured Morton-BVH, no host XYZ
+  mirror, one index, zero spill, physical/host sanitizer proof, and all four
+  Compute Sanitizer lanes clean. The fresh profile has only 26.086656
+  milliseconds of kernels, and B0108 already rejected the remaining apparent
+  startup/placement surface below 5%; endpoint tuning stops.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1193,12 +1200,21 @@ unsupported-shape fallback. The fresh profile totals 25.856256 milliseconds,
 including 25.446208 milliseconds in the existing shared gather, so do not tune
 the kernel.
 
-The single next task is B0111: cheaply compose the existing direct mapped LAS
-resident source with this same explicit endpoint. Unprofiled B0110 stats spend
-0.238845412 seconds in rewritten manager execution and explicitly report that
-the direct source was not used. Require source, record-summary/index backend,
-and no-host-XYZ proof; retain only for another exact current-binary 5--10%
-complete-process win. Do not change calibrated or automatic admission.
+The B0111 mapped-source composition is retained after the exact current-binary
+pair improves from 0.58 to 0.38 seconds. Its fresh profile totals only
+26.086656 milliseconds/6.865% of wall, almost entirely in the existing shared
+gather; publication is below 4%, and B0108 already rejected the attributed
+startup/placement shortcut at 3.636%. The endpoint is sufficiently optimized
+for now. It remains explicit, directionally measured, unqualified, and not
+automatically selected.
+
+The single next task is B0112: repeat and profile the existing exact 1M
+`filters.hag_delaunay(count=3) -> writers.las(extra_dims=all)` graph on its
+deterministic strict one-extra-dimension fixture and the current clean binary.
+B0034's only complete-process result is a dirty-snapshot 1.314x diagnostic.
+Consider the generic direct publisher or mapped source only after a current
+same-binary control proves a reusable 5--10% boundary; do not write a new stage
+kernel or change selection first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

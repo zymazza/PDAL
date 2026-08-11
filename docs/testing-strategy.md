@@ -1661,6 +1661,24 @@ artifact. Run a same-binary source-disabled/source-enabled pair first and
 retain only for another 5--10% complete-process win; calibrated and automatic
 admission remain unchanged.
 
+B0111 retains that bounded source composition after the clean pair improves
+from 0.58 to 0.38 seconds and the required process, ASan/UBSan, and all four
+Compute Sanitizer proofs pass. Its fresh exact profile totals 26.086656
+milliseconds/6.865% of wall, almost all in the existing shared gather; the
+B0108 startup/placement negative and the 14.145771-millisecond publication
+interval leave no clear reusable 5--10% surface. Treat the endpoint as
+sufficiently optimized and do not infer qualification or automatic selection
+from the directional pair.
+
+B0112 repeats pinned PDAL and the current exact
+`readers.las -> filters.hag_delaunay(count=3) ->
+writers.las(extra_dims=all)` complete process on B0034's deterministic strict
+one-extra-dimension fixture, then profiles it before any code. This replaces
+the dirty-snapshot 1.314x diagnostic with a current clean direction. A direct
+publisher or mapped-source extension is eligible only if a same-binary control
+exposes a reusable 5--10% boundary and the output remains byte-identical; no
+new kernel or selector is part of the measurement slice.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

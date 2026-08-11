@@ -6778,3 +6778,61 @@ NCU report: 2,207,116 bytes at SHA-256
 unprofiled/profile stats: 10,071/10,068 bytes at SHA-256
 `d663c52c91ab294e53e63f53468ba7708675526d1ff8ef5d9bf6e5e6167ae1e6` /
 `7c1825d6289b8af0d96c4ea4b890f4ce8edbad1b7fe0ae717f597dbdbe0fbff8`.
+
+## B0111 — Reuse the mapped LAS source and stop the NNDistance endpoint
+
+Clean implementation commit `43237c2f8` composes the existing mapped LAS
+resident source only with B0110's explicit exact
+`readers.las -> filters.nndistance(mode=kth,k=10) ->
+writers.las(extra_dims=all)` endpoint. The strict one-Extra-Bytes input is
+hydrated from raw mapped records; its retained record summary configures the
+planner-owned Morton-BVH without a host XYZ mirror. The generic binary64
+publisher remains atomic and every unsupported layout or unrequested route
+keeps the prior exact behavior.
+
+The expanded physical process differential reproduces the pinned 48,000,909-
+byte LAS at SHA-256
+`a95bad2a632244e76aaf205a3d8174a87cbaf631b9982c5185b43b2e3576da56`
+and proves the direct source, record summary, Morton-BVH backend, no host XYZ
+mirror, one predicted/observed index, direct Extra Bytes output, and zero
+terminal/fallback spill. Source-disabled and unsupported-descriptor required
+routes fail without an artifact. Four focused LAS/plan tests pass under
+ASan/UBSan with the documented leak-check exception. Memcheck, initcheck, and
+synccheck report zero errors; racecheck reports zero errors and zero warnings.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one warmup
+per route followed by one clean stats-free same-binary pair measures 0.58
+seconds with the direct source disabled and 0.38 seconds with the mapped source.
+The retained path is 1.526316x/34.4828% better. This one-pair retention result
+is directional, not a repeated performance qualification, and changes no
+automatic route.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces the same exact
+artifact. Thirty-eight launches total 26.086656 milliseconds/6.86491% of
+directional wall: the already shared `bvhKnnGatherKernel` owns 25.613088
+milliseconds, Morton-BVH levels 0.129472 milliseconds, radix/scan 0.217536
+milliseconds, coordinate decode/expand 0.063040 milliseconds, and other work
+0.063520 milliseconds. Unprofiled proof records 14.145771 milliseconds of
+publication. Its 188.365601-millisecond placement/preflight label is not an
+independent optimization: B0108's exact disposable shortcut showed that this
+startup merely moves between placement subphases and saved only 3.636% of
+complete wall. With no clear reusable independent 5--10% surface, this endpoint
+is sufficiently optimized for now.
+
+Four-category record: functionally supported yes; GPU-native unchanged for the
+existing bounded NNDistance shared-index envelope; no new performance
+qualification; automatically selected no. Retained manifest: 7,284 bytes at
+SHA-256
+`292ad9867ee4a2825c172625eea94f274ce70a7a39e7edeac4834e6350d5099a`;
+NCU report: 2,322,014 bytes at SHA-256
+`a409b3b9b939062f436b69979c54fd4f162fbc1bf4d65976553583d03444255e`;
+unprofiled/profile stats: 9,822/9,818 bytes at SHA-256
+`8ea2f5e64724e2af308aec67daba9ab5ad756e4e43f7abc56a9b3ac52242305a` /
+`4a2fc4c2a18108d19b536b406c3e0352996bf84c682a1180df4ee4f5bc5eb387`.
+
+B0112 next repeats and profiles the existing exact
+`filters.hag_delaunay(count=3) -> writers.las(extra_dims=all)` pipeline on the
+current clean binary before any publisher/source extension. B0034's only
+complete-process result is a dirty-snapshot 1.314x diagnostic; new code earns
+its way only if the clean measurement identifies a reusable 5--10% boundary.

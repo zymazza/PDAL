@@ -7571,3 +7571,45 @@ their historical text.
   direction/profile stats, 10,071/10,068 bytes at SHA-256
   `d663c52c91ab294e53e63f53468ba7708675526d1ff8ef5d9bf6e5e6167ae1e6` /
   `7c1825d6289b8af0d96c4ea4b890f4ce8edbad1b7fe0ae717f597dbdbe0fbff8`.
+
+## D0172 — Retain mapped-source NNDistance composition and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted as an explicit exact reusable source/output composition;
+  endpoint tuning stops, with no new qualification, model, or automatic route.
+- Envelope and proof: only B0110's strict
+  `readers.las -> filters.nndistance(mode=kth,k=10) ->
+  writers.las(extra_dims=all)` force may hydrate the canonical one-extra-double
+  layout through the mapped source. The physical process gate proves direct
+  source use, record-summary-configured Morton-BVH, no host XYZ mirror, one
+  planner-owned index, zero terminal/fallback spill, atomic publication, exact
+  bytes/streams/status, and no-output source/layout rejection. Focused
+  ASan/UBSan and all four Compute Sanitizer lanes pass.
+- Directional gate: on clean commit `43237c2f8`, one warmup per route plus one
+  stats-free same-binary pair improves from 0.58 seconds with mapped source
+  disabled to 0.38 seconds enabled, or 1.526316x/34.4828%. Both routes and the
+  profile match the pinned 48,000,909-byte artifact at SHA-256
+  `a95bad2a632244e76aaf205a3d8174a87cbaf631b9982c5185b43b2e3576da56`.
+  One pair is a retention gate, not performance qualification.
+- Stopping decision: the fresh exact profile totals 26.086656
+  milliseconds/6.86491% of wall, with 25.613088 milliseconds in the existing
+  shared gather; publication is 14.145771 milliseconds. B0108 already proved
+  the apparent startup/placement label is not independently removable and
+  saves only 3.636% when bypassed. No clear reusable 5--10% surface remains, so
+  the endpoint is sufficiently optimized for now.
+- Coverage: functionally supported yes; GPU-native unchanged for the bounded
+  NNDistance shared-index envelope; performance-qualified unchanged;
+  automatically selected no.
+- Next: B0112 repeats and profiles the existing exact
+  `filters.hag_delaunay(count=3) -> writers.las(extra_dims=all)` graph on the
+  current clean binary before any direct publisher/source extension. B0034's
+  prior 1.314x row is a dirty-snapshot diagnostic; code requires a measured
+  current-process 5--10% boundary opportunity.
+- Evidence: command/input/binary/output/profile manifest, 7,284 bytes at
+  SHA-256
+  `292ad9867ee4a2825c172625eea94f274ce70a7a39e7edeac4834e6350d5099a`;
+  NCU report, 2,322,014 bytes at SHA-256
+  `a409b3b9b939062f436b69979c54fd4f162fbc1bf4d65976553583d03444255e`;
+  direction/profile stats, 9,822/9,818 bytes at SHA-256
+  `8ea2f5e64724e2af308aec67daba9ab5ad756e4e43f7abc56a9b3ac52242305a` /
+  `4a2fc4c2a18108d19b536b406c3e0352996bf84c682a1180df4ee4f5bc5eb387`.

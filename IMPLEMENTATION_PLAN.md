@@ -847,13 +847,26 @@ the retention gate but is one directional pair, not qualification or automatic
 selection. The fresh profile reproduces the exact output and records only
 25.856256 milliseconds/4.536% of direct wall across all 36 kernels.
 
-The single next smallest high-value task is B0111. The unprofiled direct stats
-still spend 0.238845412 seconds in rewritten manager execution and report
-`direct_las_resident_source=false`. Prototype reuse of the existing mapped LAS
-resident source for only this explicit NNDistance/direct-publisher envelope.
-Retain it only for another exact current-binary 5--10% complete-process win;
-preserve record-summary/index proof, no host XYZ mirror, repair semantics,
-atomic publication, and all calibrated/automatic behavior.
+B0111 retains mapped-LAS source reuse only for B0110's explicit exact endpoint.
+The clean source-disabled/source-enabled pair improves from 0.58 to 0.38
+seconds, a 34.483% reduction, while preserving the pinned output, record-summary
+configured Morton-BVH, no host XYZ mirror, one planner-owned index, zero spill,
+and atomic direct publication. The physical process, focused ASan/UBSan, and all
+four Compute Sanitizer gates pass. The fresh profile totals 26.086656
+milliseconds/6.865% of wall, almost entirely the existing shared gather;
+publication is 14.145771 milliseconds, and B0108 already rejected the apparent
+startup/placement surface at only 3.636%. The endpoint is sufficiently optimized
+for now. This directional pair adds no performance qualification, model, or
+automatic selection.
+
+The single next smallest high-value task is B0112: repeat and profile the
+existing exact `filters.hag_delaunay(count=3) ->
+writers.las(extra_dims=all)` pipeline on its deterministic strict
+one-extra-dimension fixture and the current clean binary. Its only prior
+complete-process evidence is B0034's dirty-snapshot 1.314x result. Reuse the
+generic direct publisher or mapped source only if a current measurement shows
+a 5--10% boundary opportunity; do not add a stage kernel or widen selection to
+answer that question.
 
 ## Execution status — 2026-08-09
 
