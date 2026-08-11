@@ -73,6 +73,10 @@ private:
                  "Internal resident-region neighbor envelope",
                  m_region.maximumNeighbors, std::uint32_t(0))
             .setHidden();
+        args.add("pdg_region_gather_neighbors",
+                 "Internal resident max-k projection width",
+                 m_region.gatherNeighbors, std::uint32_t(0))
+            .setHidden();
         args.add("pdg_region_reuse", "Internal resident-region reuse marker",
                  m_region.reuseExpected, false)
             .setHidden();

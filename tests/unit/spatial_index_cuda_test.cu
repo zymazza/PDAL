@@ -707,6 +707,42 @@ TEST(CudaSpatialIndex, KnnGatherMatchesUniqueHostOrder)
         EXPECT_EQ(actualIds, expectedIds);
         EXPECT_EQ(actualDistances, expectedDistances);
 
+        constexpr std::uint32_t ProjectedNeighbors = 6U;
+        std::vector<double> expectedProjectedMeans(Count);
+        pdg::projectKnnMeanDistances(
+            hostIndex, Neighbors, ProjectedNeighbors,
+            expectedDistances.data(), expectedProjectedMeans.data());
+        std::unique_ptr<pdg::Allocation> deviceProjected =
+            deviceMemory->allocate(Count * sizeof(double), alignof(double));
+        pdg::projectKnnMeanDistances(
+            deviceIndex, Neighbors, ProjectedNeighbors,
+            static_cast<const double*>(deviceDistances->data()),
+            static_cast<double*>(deviceProjected->data()));
+        std::vector<double> actualProjected(Count);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            actualProjected.data(), deviceProjected->data(),
+            Count * sizeof(double), cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        EXPECT_EQ(actualProjected, expectedProjectedMeans);
+
+        for (const pdg::KnnDistanceMode mode :
+             {pdg::KnnDistanceMode::Kth, pdg::KnnDistanceMode::Average})
+        {
+            std::vector<double> expectedProjectedValues(Count);
+            pdg::projectKnnDistanceValues(
+                hostIndex, Neighbors, ProjectedNeighbors, mode,
+                expectedDistances.data(), expectedProjectedValues.data());
+            pdg::projectKnnDistanceValues(
+                deviceIndex, Neighbors, ProjectedNeighbors, mode,
+                static_cast<const double*>(deviceDistances->data()),
+                static_cast<double*>(deviceProjected->data()));
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                actualProjected.data(), deviceProjected->data(),
+                Count * sizeof(double), cudaMemcpyDeviceToHost, stream));
+            PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            EXPECT_EQ(actualProjected, expectedProjectedValues);
+        }
+
         std::vector<double> expectedMeans(Count);
         std::vector<std::uint8_t> expectedMeanStatus(Count);
         pdg::knnMeanDistances(hostIndex, Neighbors, expectedMeans.data(),

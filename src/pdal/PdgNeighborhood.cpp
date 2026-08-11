@@ -197,6 +197,15 @@ constexpr pdg::DimensionId X(pdg::StandardDimension::X);
 constexpr pdg::DimensionId Y(pdg::StandardDimension::Y);
 constexpr pdg::DimensionId Z(pdg::StandardDimension::Z);
 
+std::size_t checkedProduct(std::size_t left, std::size_t right,
+                           const char* message)
+{
+    if (right != 0U &&
+        left > (std::numeric_limits<std::size_t>::max)() / right)
+        throw std::overflow_error(message);
+    return left * right;
+}
+
 thread_local std::span<const std::byte> ActiveLasSource;
 thread_local bool* ActiveLasSourceUsed = nullptr;
 thread_local bool* ActiveLasRecordSummaryUsed = nullptr;
@@ -205,6 +214,7 @@ thread_local bool ActiveDeviceOnlyNnDistanceHandoff = false;
 thread_local bool* ActiveNnDistanceDeviceOnlyHandoffUsed = nullptr;
 thread_local bool* ActiveNnDistanceHostRestoreUsed = nullptr;
 thread_local bool* ActiveNnDistanceAssignmentDeviceColumnReused = nullptr;
+thread_local bool* ActiveKnnGatherReuseUsed = nullptr;
 
 class NeighborhoodProofFailure final : public std::runtime_error
 {
@@ -509,7 +519,8 @@ CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
       m_previousNnDistanceHostRestoreUsed(
           ActiveNnDistanceHostRestoreUsed),
       m_previousNnDistanceAssignmentDeviceColumnReused(
-          ActiveNnDistanceAssignmentDeviceColumnReused)
+          ActiveNnDistanceAssignmentDeviceColumnReused),
+      m_previousKnnGatherReuseUsed(ActiveKnnGatherReuseUsed)
 {
     if (mappedLasBytes.empty())
         throw std::invalid_argument(
@@ -524,6 +535,7 @@ CudaNeighborhoodLasSourceScope::CudaNeighborhoodLasSourceScope(
     ActiveNnDistanceHostRestoreUsed = &m_nnDistanceHostRestoreUsed;
     ActiveNnDistanceAssignmentDeviceColumnReused =
         &m_nnDistanceAssignmentDeviceColumnReused;
+    ActiveKnnGatherReuseUsed = &m_knnGatherReuseUsed;
 }
 
 CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
@@ -539,6 +551,7 @@ CudaNeighborhoodLasSourceScope::~CudaNeighborhoodLasSourceScope()
     ActiveNnDistanceHostRestoreUsed = m_previousNnDistanceHostRestoreUsed;
     ActiveNnDistanceAssignmentDeviceColumnReused =
         m_previousNnDistanceAssignmentDeviceColumnReused;
+    ActiveKnnGatherReuseUsed = m_previousKnnGatherReuseUsed;
 }
 
 bool CudaNeighborhoodLasSourceScope::used() const noexcept
@@ -571,6 +584,11 @@ bool CudaNeighborhoodLasSourceScope::nnDistanceAssignmentDeviceColumnReused()
     const noexcept
 {
     return m_nnDistanceAssignmentDeviceColumnReused;
+}
+
+bool CudaNeighborhoodLasSourceScope::knnGatherReuseUsed() const noexcept
+{
+    return m_knnGatherReuseUsed;
 }
 
 std::shared_ptr<void> ResidentPointViewAccess::get(const PointView& view)
@@ -850,6 +868,14 @@ struct CachedCudaEigenSystems
     bool exact = false;
 };
 
+struct CachedCudaKnnGather
+{
+    std::uint32_t neighbors = 0U;
+    std::unique_ptr<pdg::Allocation> pointIds;
+    std::unique_ptr<pdg::Allocation> squaredDistances;
+    std::unique_ptr<pdg::Allocation> status;
+};
+
 struct ResidentNeighborhood
 {
     std::uint64_t region = 0;
@@ -867,6 +893,7 @@ struct ResidentNeighborhood
     std::unique_ptr<pdg::SpatialIndex> index;
     std::map<std::uint32_t, std::unique_ptr<CachedCudaEigenSystems>>
         eigenSystems;
+    std::unique_ptr<CachedCudaKnnGather> knnGather;
 };
 
 std::int32_t directLasRawCoordinate(const std::byte* record,
@@ -2225,7 +2252,32 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         const bool deviceOnlyHandoff =
             ActiveDeviceOnlyNnDistanceHandoff && !ActiveLasSource.empty() &&
             region.id != 0U && !region.last;
+        const bool plannerGatherReuse = region.gatherNeighbors != 0U;
+        const bool requireGatherReuse =
+            std::getenv("PDG_REQUIRE_KNN_GATHER_REUSE") != nullptr;
+        if (requireGatherReuse && !plannerGatherReuse)
+            throw NeighborhoodProofFailure(
+                "required resident k-nearest gather reuse lacks planner "
+                "provenance");
+        if (plannerGatherReuse &&
+            (region.gatherNeighbors < neighbors ||
+             region.gatherNeighbors > resident->maximumNeighbors))
+            throw NeighborhoodProofFailure(
+                "planner-declared k-nearest gather reuse is outside the "
+                "resident index envelope");
+        CachedCudaKnnGather* cachedGather =
+            plannerGatherReuse && resident->knnGather &&
+                    neighbors <= resident->knnGather->neighbors &&
+                    resident->knnGather->neighbors == region.gatherNeighbors
+                ? resident->knnGather.get()
+                : nullptr;
+        if (requireGatherReuse && !cachedGather)
+            throw NeighborhoodProofFailure(
+                "required resident k-nearest gather reuse did not occur");
+        if (cachedGather && ActiveKnnGatherReuseUsed)
+            *ActiveKnnGatherReuseUsed = true;
         std::unique_ptr<pdg::Allocation> deviceStatus;
+        std::uint8_t* deviceStatusData = nullptr;
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::outputPreparation);
@@ -2241,16 +2293,31 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             }
             else
                 prepareOutputColumns(*resident, view, NnDistanceColumns);
-            deviceStatus = resident->deviceMemory->allocate(
-                resident->pointCount, alignof(std::uint8_t));
+            if (cachedGather)
+                deviceStatusData = static_cast<std::uint8_t*>(
+                    cachedGather->status->data());
+            else
+            {
+                deviceStatus = resident->deviceMemory->allocate(
+                    resident->pointCount, alignof(std::uint8_t));
+                deviceStatusData =
+                    static_cast<std::uint8_t*>(deviceStatus->data());
+            }
         }
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::querySubmission);
-            pdg::knnDistanceValues(
-                *resident->index, neighbors, mode,
-                resident->device->data<double>(nnDistance),
-                static_cast<std::uint8_t*>(deviceStatus->data()));
+            if (cachedGather)
+                pdg::projectKnnDistanceValues(
+                    *resident->index, cachedGather->neighbors, neighbors, mode,
+                    static_cast<const double*>(
+                        cachedGather->squaredDistances->data()),
+                    resident->device->data<double>(nnDistance));
+            else
+                pdg::knnDistanceValues(
+                    *resident->index, neighbors, mode,
+                    resident->device->data<double>(nnDistance),
+                    deviceStatusData);
         }
 
         std::vector<std::uint8_t> status;
@@ -2277,7 +2344,7 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
         {
             ResidentNnDistanceDetailTimer timer(
                 &ResidentNnDistanceDetailSeconds::statusTransferCall);
-            PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
+            PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatusData,
                                            resident->pointCount,
                                            cudaMemcpyDeviceToHost, stream));
             observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
@@ -2291,6 +2358,15 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
             accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
                                    waitStarted);
+        }
+        // The cached rowset has reached its planner-declared consumer. The
+        // projected NNDistance column and copied status are now canonical, so
+        // release the adjacency before any selective repair allocations.
+        if (cachedGather)
+        {
+            resident->knnGather.reset();
+            cachedGather = nullptr;
+            deviceStatusData = nullptr;
         }
         // The k-distance is tie-invariant, so only incomplete rows need
         // repair. The host path uses the compatibility index; the bounded
@@ -2571,13 +2647,85 @@ bool tryCudaStatisticalOutlier(
         std::unique_ptr<pdg::Allocation> deviceDistances =
             resident->deviceMemory->allocate(
                 resident->pointCount * sizeof(double), alignof(double));
-        std::unique_ptr<pdg::Allocation> deviceStatus =
-            resident->deviceMemory->allocate(resident->pointCount,
-                                             alignof(std::uint8_t));
-        pdg::knnMeanDistances(
-            *resident->index, neighbors,
-            static_cast<double*>(deviceDistances->data()),
-            static_cast<std::uint8_t*>(deviceStatus->data()));
+        const bool plannerGatherReuse = region.gatherNeighbors != 0U;
+        const bool requireGatherReuse =
+            std::getenv("PDG_REQUIRE_KNN_GATHER_REUSE") != nullptr;
+        if (requireGatherReuse && !plannerGatherReuse)
+            throw NeighborhoodProofFailure(
+                "required resident k-nearest gather reuse lacks planner "
+                "provenance");
+        const std::uint32_t gatherNeighbors = plannerGatherReuse
+                                                  ? region.gatherNeighbors
+                                                  : resident->maximumNeighbors;
+        if (plannerGatherReuse &&
+            (region.gatherNeighbors < neighbors ||
+             region.gatherNeighbors > resident->maximumNeighbors))
+            throw NeighborhoodProofFailure(
+                "planner-declared k-nearest gather cache is outside the "
+                "resident index envelope");
+        CachedCudaKnnGather* cachedGather =
+            plannerGatherReuse && resident->knnGather &&
+                    neighbors <= resident->knnGather->neighbors &&
+                    resident->knnGather->neighbors == region.gatherNeighbors
+                ? resident->knnGather.get()
+                : nullptr;
+        if (!cachedGather && plannerGatherReuse && region.id != 0U &&
+            !region.last && gatherNeighbors >= neighbors &&
+            gatherNeighbors <= resident->maximumNeighbors &&
+            resident->pointCount >= gatherNeighbors)
+        {
+            auto gathered = std::make_unique<CachedCudaKnnGather>();
+            gathered->neighbors = gatherNeighbors;
+            const std::size_t entries =
+                checkedProduct(resident->pointCount, gathered->neighbors,
+                               "resident k-nearest gather row count "
+                               "overflows size_t");
+            gathered->pointIds = resident->deviceMemory->allocate(
+                checkedProduct(entries, sizeof(std::uint32_t),
+                               "resident k-nearest gather id bytes overflow"),
+                alignof(std::uint32_t));
+            gathered->squaredDistances = resident->deviceMemory->allocate(
+                checkedProduct(
+                    entries, sizeof(double),
+                    "resident k-nearest gather distance bytes overflow"),
+                alignof(double));
+            gathered->status = resident->deviceMemory->allocate(
+                resident->pointCount, alignof(std::uint8_t));
+            pdg::knnGather(
+                *resident->index, gathered->neighbors,
+                static_cast<std::uint32_t*>(gathered->pointIds->data()),
+                static_cast<double*>(gathered->squaredDistances->data()),
+                static_cast<std::uint8_t*>(gathered->status->data()));
+            resident->knnGather = std::move(gathered);
+            cachedGather = resident->knnGather.get();
+        }
+        if (requireGatherReuse && !cachedGather)
+            throw NeighborhoodProofFailure(
+                "required resident k-nearest gather cache was not created");
+
+        std::unique_ptr<pdg::Allocation> deviceStatus;
+        std::uint8_t* deviceStatusData = nullptr;
+        if (cachedGather)
+        {
+            pdg::projectKnnMeanDistances(
+                *resident->index, cachedGather->neighbors, neighbors,
+                static_cast<const double*>(
+                    cachedGather->squaredDistances->data()),
+                static_cast<double*>(deviceDistances->data()));
+            deviceStatusData =
+                static_cast<std::uint8_t*>(cachedGather->status->data());
+        }
+        else
+        {
+            deviceStatus = resident->deviceMemory->allocate(
+                resident->pointCount, alignof(std::uint8_t));
+            deviceStatusData =
+                static_cast<std::uint8_t*>(deviceStatus->data());
+            pdg::knnMeanDistances(
+                *resident->index, neighbors,
+                static_cast<double*>(deviceDistances->data()),
+                deviceStatusData);
+        }
 
         std::vector<double> distances(resident->pointCount);
         std::vector<std::uint8_t> status(resident->pointCount);
@@ -2588,7 +2736,7 @@ bool tryCudaStatisticalOutlier(
             resident->pointCount * sizeof(double), cudaMemcpyDeviceToHost,
             stream));
         PDG_CUDA_CHECK(cudaMemcpyAsync(
-            status.data(), deviceStatus->data(), resident->pointCount,
+            status.data(), deviceStatusData, resident->pointCount,
             cudaMemcpyDeviceToHost, stream));
         observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
                         resident->region,

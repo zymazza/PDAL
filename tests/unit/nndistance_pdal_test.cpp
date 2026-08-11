@@ -352,7 +352,7 @@ TEST(PdgNnDistanceFilter, DirectLasSourceHydratesPlannerNeighborhood)
 
 }
 
-TEST(PdgNnDistanceFilter, StatisticalOutlierReusesOneResidentIndex)
+TEST(PdgNnDistanceFilter, StatisticalOutlierReusesOneResidentIndexAndGather)
 {
     if (!cudaDeviceAvailable())
         GTEST_SKIP() << "no CUDA device is available";
@@ -452,6 +452,7 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierReusesOneResidentIndex)
     candidateOutlierOptions.add("pdg_region_id",
                                 static_cast<std::uint64_t>(region + 1U));
     candidateOutlierOptions.add("pdg_region_neighbors", 5U);
+    candidateOutlierOptions.add("pdg_region_gather_neighbors", 5U);
     candidateOutlierOptions.add("pdg_region_last", false);
     candidateOutlierOptions.add("pdg_resident_context", true);
     candidateOutlierOptions.add("pdg_execution_region",
@@ -463,6 +464,7 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierReusesOneResidentIndex)
     candidateNnOptions.add("pdg_region_id",
                            static_cast<std::uint64_t>(region + 1U));
     candidateNnOptions.add("pdg_region_neighbors", 5U);
+    candidateNnOptions.add("pdg_region_gather_neighbors", 5U);
     candidateNnOptions.add("pdg_region_reuse", true);
     candidateNnOptions.add("pdg_region_last", true);
     candidateNnOptions.add("pdg_resident_context", true);
@@ -473,6 +475,8 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierReusesOneResidentIndex)
     candidateNn->setInput(*candidateOutlier);
     candidateNn->prepare(candidateTable);
     ScopedEnvironment requireReuse("PDG_REQUIRE_NEIGHBORHOOD_REUSE", "1");
+    ScopedEnvironment requireGatherReuse("PDG_REQUIRE_KNN_GATHER_REUSE",
+                                         "1");
     const pdal::PointViewSet output = candidateNn->execute(candidateTable);
     ASSERT_EQ(output.size(), 1U);
     context.enterBoundary(
@@ -527,7 +531,8 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierPreflightRejectsTooFewRows)
                  std::invalid_argument);
 }
 
-TEST(PdgNnDistanceFilter, StatisticalOutlierRepairsIncompleteRowsExactly)
+TEST(PdgNnDistanceFilter,
+     StatisticalOutlierCachedGatherRepairsEachIncompleteConsumerExactly)
 {
     if (!cudaDeviceAvailable())
         GTEST_SKIP() << "no CUDA device is available";
@@ -540,7 +545,94 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierRepairsIncompleteRowsExactly)
     const auto populate = [&](pdal::PointTable& table)
     {
         table.layout()->registerDims({Id::X, Id::Y, Id::Z,
-                                      Id::Classification});
+                                      Id::Classification, Id::NNDistance});
+        pdal::PointViewPtr view(new pdal::PointView(table));
+        for (pdal::PointId point = 0U; point < points.size(); ++point)
+        {
+            const Point& value = points.at(static_cast<std::size_t>(point));
+            view->setField(Id::X, point, value[0]);
+            view->setField(Id::Y, point, value[1]);
+            view->setField(Id::Z, point, value[2]);
+            view->setField(Id::Classification, point, std::uint8_t{2U});
+        }
+        return view;
+    };
+
+    pdal::PointTable oracleTable;
+    pdal::PointViewPtr expected = populate(oracleTable);
+    pdal::BufferReader oracleReader;
+    oracleReader.addView(expected);
+    pdal::StageFactory factory;
+    pdal::Stage* oracle = factory.createStage("filters.outlier");
+    pdal::Stage* oracleNn = factory.createStage("filters.nndistance");
+    ASSERT_NE(oracle, nullptr);
+    ASSERT_NE(oracleNn, nullptr);
+    pdal::Options options;
+    options.add("method", "statistical");
+    options.add("mean_k", 3);
+    options.add("multiplier", 1.25);
+    options.add("class", 18U);
+    oracle->setOptions(options);
+    oracle->setInput(oracleReader);
+    pdal::Options nnOptions;
+    nnOptions.add("mode", "kth");
+    nnOptions.add("k", 3U);
+    oracleNn->setOptions(nnOptions);
+    oracleNn->setInput(*oracle);
+    oracleNn->prepare(oracleTable);
+    static_cast<void>(oracleNn->execute(oracleTable));
+
+    pdal::PointTable candidateTable;
+    pdal::PointViewPtr actual = populate(candidateTable);
+    pdal::pdg_detail::CudaNeighborhoodRegion region;
+    region.id = 1U;
+    region.maximumNeighbors = 4U;
+    region.gatherNeighbors = 4U;
+    region.last = false;
+    pdal::pdg_detail::CudaStatisticalOutlierResult result;
+    ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
+    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+    ScopedEnvironment requireGatherReuse("PDG_REQUIRE_KNN_GATHER_REUSE",
+                                         "1");
+    ASSERT_TRUE(pdal::pdg_detail::tryCudaStatisticalOutlier(
+        *actual, 4U, 1.25, 18U, region, result, /*requireCuda=*/true));
+    EXPECT_GT(result.repairedRows, 0U);
+    region.reuseExpected = true;
+    region.last = true;
+    ScopedEnvironment requireIndexReuse("PDG_REQUIRE_NEIGHBORHOOD_REUSE",
+                                        "1");
+    ScopedEnvironment disableDeviceRepair("PDG_DISABLE_NND_DEVICE_REPAIR",
+                                          "1");
+    ASSERT_TRUE(pdal::pdg_detail::tryCudaNnDistanceColumns(
+        *actual, 4U, region, pdg::KnnDistanceMode::Kth,
+        /*requireCuda=*/true));
+    for (pdal::PointId point = 0U; point < points.size(); ++point)
+    {
+        EXPECT_EQ(actual->getFieldAs<std::uint8_t>(Id::Classification, point),
+                  expected->getFieldAs<std::uint8_t>(Id::Classification,
+                                                     point));
+        EXPECT_EQ(actual->getFieldAs<double>(Id::NNDistance, point),
+                  expected->getFieldAs<double>(Id::NNDistance, point));
+    }
+}
+
+TEST(PdgNnDistanceFilter,
+     StatisticalOutlierDeclinesWiderGatherForSmallViewExactly)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    std::vector<Point> points;
+    for (std::size_t point = 0U; point < 10U; ++point)
+        points.push_back({static_cast<double>(point),
+                          static_cast<double>(point % 3U),
+                          static_cast<double>(point % 2U)});
+    const auto populate = [&](pdal::PointTable& table)
+    {
+        using pdal::Dimension::Id;
+        table.layout()->registerDims(
+            {Id::X, Id::Y, Id::Z, Id::Classification});
         pdal::PointViewPtr view(new pdal::PointView(table));
         for (pdal::PointId point = 0U; point < points.size(); ++point)
         {
@@ -562,7 +654,7 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierRepairsIncompleteRowsExactly)
     ASSERT_NE(oracle, nullptr);
     pdal::Options options;
     options.add("method", "statistical");
-    options.add("mean_k", 3);
+    options.add("mean_k", 8U);
     options.add("multiplier", 1.25);
     options.add("class", 18U);
     oracle->setOptions(options);
@@ -574,19 +666,18 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierRepairsIncompleteRowsExactly)
     pdal::PointViewPtr actual = populate(candidateTable);
     pdal::pdg_detail::CudaNeighborhoodRegion region;
     region.id = 1U;
-    region.maximumNeighbors = 4U;
-    region.last = true;
+    region.maximumNeighbors = 11U;
+    region.gatherNeighbors = 11U;
+    region.last = false;
     pdal::pdg_detail::CudaStatisticalOutlierResult result;
-    ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
-    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
-    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
     ASSERT_TRUE(pdal::pdg_detail::tryCudaStatisticalOutlier(
-        *actual, 4U, 1.25, 18U, region, result, /*requireCuda=*/true));
-    EXPECT_GT(result.repairedRows, 0U);
+        *actual, 9U, 1.25, 18U, region, result, /*requireCuda=*/true));
     for (pdal::PointId point = 0U; point < points.size(); ++point)
-        EXPECT_EQ(actual->getFieldAs<std::uint8_t>(Id::Classification, point),
-                  expected->getFieldAs<std::uint8_t>(Id::Classification,
-                                                     point));
+        EXPECT_EQ(actual->getFieldAs<std::uint8_t>(
+                      pdal::Dimension::Id::Classification, point),
+                  expected->getFieldAs<std::uint8_t>(
+                      pdal::Dimension::Id::Classification, point));
+    pdal::pdg_detail::clearCudaNeighborhood(*actual);
 }
 
 TEST(PdgNnDistanceFilter, StatisticalOutlierRefreshesResidentClassification)
@@ -679,6 +770,21 @@ TEST(PdgNnDistanceFilter, StatisticalOutlierRefreshesResidentClassification)
 }
 
 } // unnamed namespace
+
+TEST(PdgNnDistanceFilter, RequiredGatherReuseFailsClosedWithoutProducer)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    const std::vector<Point> points{{0.0, 0.0, 0.0},
+                                    {1.0, 0.0, 0.0},
+                                    {2.0, 0.0, 0.0},
+                                    {3.0, 0.0, 0.0}};
+    ScopedEnvironment requireGatherReuse("PDG_REQUIRE_KNN_GATHER_REUSE",
+                                         "1");
+    EXPECT_THROW(static_cast<void>(runResidentNnDistance(points, false, 3U)),
+                 std::runtime_error);
+}
 
 TEST(PdgNnDistanceFilter, ForcedIncompleteRowsRepairExactlyAndOnlyWithStats)
 {

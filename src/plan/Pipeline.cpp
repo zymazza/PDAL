@@ -1953,6 +1953,50 @@ void finishPlan(std::vector<PlannedStage>& stages,
         outputIndex.at(stage.id) = invalidates ? NoResidentRegion : available;
     }
 
+    // A linear statistical-outlier -> NNDistance pair can project both exact
+    // distance-valued results from one ordered max-k rowset. Keep the contract
+    // explicit in the plan: index compatibility alone does not authorize a
+    // retained query product, and branches or intervening stages decline it.
+    for (std::size_t index = 0U; index + 1U < stages.size(); ++index)
+    {
+        PlannedStage& outlierStage = stages[index];
+        PlannedStage& nnDistanceStage = stages[index + 1U];
+        const auto* outlier =
+            std::get_if<OutlierProgram>(&outlierStage.payload);
+        const auto* nnDistance =
+            std::get_if<NnDistanceProgram>(&nnDistanceStage.payload);
+        if (!outlier || !nnDistance ||
+            outlier->method != OutlierMethod::Statistical ||
+            outlierStage.preferredResidency != MemoryKind::Device ||
+            nnDistanceStage.preferredResidency != MemoryKind::Device ||
+            outlierStage.residentRegion == NoResidentRegion ||
+            outlierStage.residentRegion != nnDistanceStage.residentRegion ||
+            outlierStage.inputs.size() != 1U ||
+            nnDistanceStage.inputs.size() != 1U ||
+            nnDistanceStage.inputs.front() != outlierStage.id ||
+            consumers[outlierStage.id].size() != 1U ||
+            outlierStage.descriptor.index.kind != IndexKind::Knn ||
+            nnDistanceStage.descriptor.index.kind != IndexKind::Knn ||
+            outlierStage.descriptor.index.dimensions !=
+                nnDistanceStage.descriptor.index.dimensions ||
+            outlierStage.descriptor.index.neighbors == 0U ||
+            nnDistanceStage.descriptor.index.neighbors < 2U)
+            continue;
+        const std::uint32_t gatherNeighbors =
+            (std::max)(outlierStage.descriptor.index.neighbors,
+                       nnDistanceStage.descriptor.index.neighbors);
+        if (gatherNeighbors > 64U)
+            continue;
+        const std::size_t queryBytesPerPoint =
+            static_cast<std::size_t>(gatherNeighbors) *
+                (sizeof(std::uint32_t) + sizeof(double)) +
+            sizeof(std::uint8_t);
+        outlierStage.deviceKnnGatherNeighbors = gatherNeighbors;
+        nnDistanceStage.deviceKnnGatherNeighbors = gatherNeighbors;
+        outlierStage.deviceQueryBytesPerPoint = queryBytesPerPoint;
+        nnDistanceStage.deviceQueryBytesPerPoint = queryBytesPerPoint;
+    }
+
     // Assemble maximal point-program chains from descriptor contracts. This
     // code deliberately knows no stage names: descriptors own both the
     // semantic legality of embedding a point operation and the implementation
@@ -2133,8 +2177,14 @@ void finishPlan(std::vector<PlannedStage>& stages,
         summary.peakDeviceColumnBytesPerPoint =
             (std::max)(summary.peakDeviceColumnBytesPerPoint,
                        stage.deviceColumnBytesPerPoint);
+        summary.peakDeviceQueryBytesPerPoint =
+            (std::max)(summary.peakDeviceQueryBytesPerPoint,
+                       stage.deviceQueryBytesPerPoint);
         const std::size_t stageBytes = checkedAdd(
-            stage.deviceColumnBytesPerPoint, stage.deviceIndexBytesPerPoint,
+            checkedAdd(stage.deviceColumnBytesPerPoint,
+                       stage.deviceIndexBytesPerPoint,
+                       "pipeline device-memory estimate overflows"),
+            stage.deviceQueryBytesPerPoint,
             "pipeline device-memory estimate overflows");
         summary.peakDeviceBytesPerPoint =
             (std::max)(summary.peakDeviceBytesPerPoint, stageBytes);

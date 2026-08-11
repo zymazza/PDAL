@@ -270,6 +270,9 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
             }
             else
                 replacement["pdg_region_neighbors"] = maximumNeighbors;
+            if (plan.stages()[index].deviceKnnGatherNeighbors != 0U)
+                replacement["pdg_region_gather_neighbors"] =
+                    plan.stages()[index].deviceKnnGatherNeighbors;
             if (regionIndexKind == IndexKind::Knn &&
                 plan.stages()[index].descriptor.index.dimensions != 3U)
                 replacement["pdg_region_dimensions"] =

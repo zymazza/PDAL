@@ -71,6 +71,17 @@ void knnMeanDistancesDevice(const SpatialIndex& index, std::uint32_t neighbors,
 void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
                              KnnDistanceMode mode, double* values,
                              std::uint8_t* status);
+void projectKnnMeanDistancesDevice(const SpatialIndex& index,
+                                   std::uint32_t rowNeighbors,
+                                   std::uint32_t meanNeighbors,
+                                   const double* squaredDistances,
+                                   double* means);
+void projectKnnDistanceValuesDevice(const SpatialIndex& index,
+                                    std::uint32_t rowNeighbors,
+                                    std::uint32_t distanceNeighbors,
+                                    KnnDistanceMode mode,
+                                    const double* squaredDistances,
+                                    double* values);
 void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
                                              std::uint32_t neighbors,
                                              double* values,
@@ -262,6 +273,14 @@ private:
                                                 KnnDistanceMode mode,
                                                 double* values,
                                                 std::uint8_t* status);
+    friend void detail::projectKnnMeanDistancesDevice(
+        const SpatialIndex& index, std::uint32_t rowNeighbors,
+        std::uint32_t meanNeighbors, const double* squaredDistances,
+        double* means);
+    friend void detail::projectKnnDistanceValuesDevice(
+        const SpatialIndex& index, std::uint32_t rowNeighbors,
+        std::uint32_t distanceNeighbors, KnnDistanceMode mode,
+        const double* squaredDistances, double* values);
     friend void detail::repairIncompleteKthDistanceValuesDevice(
         const SpatialIndex& index, std::uint32_t neighbors, double* values,
         const std::uint32_t* queryIds, std::size_t queryCount,
@@ -320,6 +339,14 @@ private:
     friend void knnDistanceValues(const SpatialIndex& index,
                                   std::uint32_t neighbors, KnnDistanceMode mode,
                                   double* values, std::uint8_t* status);
+    friend void projectKnnMeanDistances(
+        const SpatialIndex& index, std::uint32_t rowNeighbors,
+        std::uint32_t meanNeighbors, const double* squaredDistances,
+        double* means);
+    friend void projectKnnDistanceValues(
+        const SpatialIndex& index, std::uint32_t rowNeighbors,
+        std::uint32_t distanceNeighbors, KnnDistanceMode mode,
+        const double* squaredDistances, double* values);
     friend void knnCovariances(const SpatialIndex& index,
                                std::uint32_t neighbors,
                                Covariance3d* covariances, std::uint8_t* status);
@@ -427,6 +454,21 @@ void knnMeanDistances(const SpatialIndex& index, std::uint32_t neighbors,
 void knnDistanceValues(const SpatialIndex& index, std::uint32_t neighbors,
                        KnnDistanceMode mode, double* values,
                        std::uint8_t* status);
+
+// Reprojects a planner-owned ordered max-k squared-distance rowset without a
+// second spatial query. `rowNeighbors` is the fixed row stride and must cover
+// the requested self-inclusive projection width. These operations preserve
+// the exact serial arithmetic of knnMeanDistances/knnDistanceValues; callers
+// retain and interpret the rowset query status independently.
+void projectKnnMeanDistances(const SpatialIndex& index,
+                             std::uint32_t rowNeighbors,
+                             std::uint32_t meanNeighbors,
+                             const double* squaredDistances, double* means);
+void projectKnnDistanceValues(const SpatialIndex& index,
+                              std::uint32_t rowNeighbors,
+                              std::uint32_t distanceNeighbors,
+                              KnnDistanceMode mode,
+                              const double* squaredDistances, double* values);
 
 // Computes PDAL's exact sample covariance for every k-nearest row. The
 // centroid follows upstream's ordered online mean; each demeaned coordinate is

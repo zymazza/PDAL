@@ -1777,6 +1777,94 @@ void knnDistanceValues(const SpatialIndex& index, std::uint32_t neighbors,
     }
 }
 
+void projectKnnMeanDistances(const SpatialIndex& index,
+                             std::uint32_t rowNeighbors,
+                             std::uint32_t meanNeighbors,
+                             const double* squaredDistances, double* means)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before projecting");
+    validateKnnNeighbors(rowNeighbors);
+    validateKnnNeighbors(meanNeighbors);
+    if (meanNeighbors > rowNeighbors)
+        throw std::invalid_argument(
+            "k-nearest mean projection exceeds the gathered row width");
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0U)
+        return;
+    if (!squaredDistances || !means)
+        throw std::invalid_argument(
+            "k-nearest mean projection inputs cannot be null");
+    if (batch.memoryKind() == MemoryKind::Device)
+    {
+        detail::projectKnnMeanDistancesDevice(
+            index, rowNeighbors, meanNeighbors, squaredDistances, means);
+        return;
+    }
+
+    for (std::size_t point = 0U; point < batch.size(); ++point)
+    {
+        const std::size_t row =
+            point * static_cast<std::size_t>(rowNeighbors);
+        double mean = 0.0;
+        for (std::uint32_t neighbor = 1U; neighbor < meanNeighbors; ++neighbor)
+        {
+            const double delta =
+                std::sqrt(squaredDistances[row + neighbor]) - mean;
+            mean += delta / static_cast<double>(neighbor);
+        }
+        means[point] = mean;
+    }
+}
+
+void projectKnnDistanceValues(const SpatialIndex& index,
+                              std::uint32_t rowNeighbors,
+                              std::uint32_t distanceNeighbors,
+                              KnnDistanceMode mode,
+                              const double* squaredDistances, double* values)
+{
+    if (!index.m_valid)
+        throw std::logic_error("spatial index must be built before projecting");
+    validateKnnNeighbors(rowNeighbors);
+    validateKnnNeighbors(distanceNeighbors);
+    if (distanceNeighbors < 2U || distanceNeighbors > rowNeighbors)
+        throw std::invalid_argument(
+            "k-nearest distance projection has an invalid requested width");
+    if (mode != KnnDistanceMode::Kth && mode != KnnDistanceMode::Average)
+        throw std::invalid_argument("invalid k-nearest distance mode");
+    const PointBatch& batch = *index.m_batch;
+    if (batch.size() == 0U)
+        return;
+    if (!squaredDistances || !values)
+        throw std::invalid_argument(
+            "k-nearest distance projection inputs cannot be null");
+    if (batch.memoryKind() == MemoryKind::Device)
+    {
+        detail::projectKnnDistanceValuesDevice(
+            index, rowNeighbors, distanceNeighbors, mode, squaredDistances,
+            values);
+        return;
+    }
+
+    for (std::size_t point = 0U; point < batch.size(); ++point)
+    {
+        const std::size_t row =
+            point * static_cast<std::size_t>(rowNeighbors);
+        if (mode == KnnDistanceMode::Kth)
+        {
+            values[point] =
+                std::sqrt(squaredDistances[row + distanceNeighbors - 1U]);
+            continue;
+        }
+        double value = 0.0;
+        for (std::uint32_t neighbor = 1U; neighbor < distanceNeighbors;
+             ++neighbor)
+            value += std::sqrt(squaredDistances[row + neighbor]);
+        values[point] =
+            value / static_cast<double>(distanceNeighbors - 1U);
+    }
+}
+
 void knnCovariances(const SpatialIndex& index, std::uint32_t neighbors,
                     Covariance3d* covariances, std::uint8_t* status)
 {

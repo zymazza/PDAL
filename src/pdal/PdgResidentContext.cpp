@@ -614,10 +614,11 @@ public:
         if (delegatedPlan)
         {
             // Whole-view shared-index execution: no context tiles. The
-            // planner estimate carries columns and persistent index bytes;
-            // the attach machinery's adjacency/eigensystem caches and
-            // per-point statuses are the declared executor scratch on top of
-            // it. Regions run sequentially through their planned
+            // planner estimate carries columns, persistent index bytes, and
+            // any explicitly declared max-k query product; stage-local
+            // eigensystems, projections, and statuses are the conservative
+            // executor scratch on top of it. Regions run sequentially through
+            // their planned
             // upload/spill boundaries, so a plan mixing delegated and tiled
             // point-program regions stays fail-closed.
             if (delegatedRegions != m_selectedRegions.size())

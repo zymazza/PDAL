@@ -48,6 +48,9 @@ struct CudaNeighborhoodRegion
 {
     std::uint64_t id = 0;
     std::uint32_t maximumNeighbors = 0;
+    // Nonzero only for a planner-proved adjacent projection pair that shares
+    // one ordered max-k result. It is independent of the index envelope.
+    std::uint32_t gatherNeighbors = 0;
     double maximumRadius = 0.0;
     std::uint32_t dimensions = 3;
     bool radiusIndex = false;
@@ -130,6 +133,7 @@ public:
     [[nodiscard]] bool nnDistanceDeviceOnlyHandoffUsed() const noexcept;
     [[nodiscard]] bool nnDistanceHostRestoreUsed() const noexcept;
     [[nodiscard]] bool nnDistanceAssignmentDeviceColumnReused() const noexcept;
+    [[nodiscard]] bool knnGatherReuseUsed() const noexcept;
 
 private:
     std::span<const std::byte> m_previous;
@@ -140,12 +144,14 @@ private:
     bool* m_previousNnDistanceDeviceOnlyHandoffUsed = nullptr;
     bool* m_previousNnDistanceHostRestoreUsed = nullptr;
     bool* m_previousNnDistanceAssignmentDeviceColumnReused = nullptr;
+    bool* m_previousKnnGatherReuseUsed = nullptr;
     bool m_used = false;
     bool m_recordSummaryUsed = false;
     bool m_hostXyzMirrored = false;
     bool m_nnDistanceDeviceOnlyHandoffUsed = false;
     bool m_nnDistanceHostRestoreUsed = false;
     bool m_nnDistanceAssignmentDeviceColumnReused = false;
+    bool m_knnGatherReuseUsed = false;
 };
 
 // Reproduces pdal::math::computeCovariance and the fixed-size

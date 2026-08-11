@@ -1066,6 +1066,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                bool nnDistanceDeviceOnlyHandoff,
                bool nnDistanceHostRestore,
                bool nnDistanceAssignmentDeviceColumnReuse,
+               bool knnGatherReuse,
                std::optional<std::size_t> validationBudgetOverride)
 {
     Json placement{{"available", runtime.available()},
@@ -1539,6 +1540,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     execution["nndistance_host_restore"] = nnDistanceHostRestore;
     execution["nndistance_assignment_device_column_reuse"] =
         nnDistanceAssignmentDeviceColumnReuse;
+    execution["knn_gather_reuse"] =
+        directResidentLasSource ? Json(knnGatherReuse) : Json(nullptr);
     execution["pipeline_phase_seconds"] =
         commandPhases
             ? Json{{"command_before_stats", commandPhases->commandBeforeStats},
@@ -2128,6 +2131,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         bool nnDistanceDeviceOnlyHandoff = false;
         bool nnDistanceHostRestore = false;
         bool nnDistanceAssignmentDeviceColumnReuse = false;
+        bool knnGatherReuse = false;
         std::unique_ptr<MappedInput> directSourceMapping;
         std::unique_ptr<pdg::las::FileView> directSourceFile;
         if (direct)
@@ -2398,6 +2402,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     nnDistanceAssignmentDeviceColumnReuse =
                         directSourceScope
                             ->nnDistanceAssignmentDeviceColumnReused();
+                    knnGatherReuse =
+                        directSourceScope->knnGatherReuseUsed();
                 }
                 if (directResidentLasSource &&
                     (!directSourceScope || !directSourceScope->used()))
@@ -2500,6 +2506,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           directLasRecordSummary, directLasHostXyzMirror,
                           nnDistanceDeviceOnlyHandoff, nnDistanceHostRestore,
                           nnDistanceAssignmentDeviceColumnReuse,
+                          knnGatherReuse,
                           validationBudgetOverride)))
             throw pdal::pdal_error("Can't write resident stats output.");
         return 0;

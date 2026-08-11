@@ -264,6 +264,11 @@ struct PlannedStage
     std::size_t residentRegion = NoResidentRegion;
     std::size_t deviceColumnBytesPerPoint = 0;
     std::size_t deviceIndexBytesPerPoint = 0;
+    // One planner-owned ordered kNN rowset may remain live between adjacent
+    // compatible projections. The width is explicit so the rewrite and
+    // executor cannot infer reuse from stage names or a larger index envelope.
+    std::uint32_t deviceKnnGatherNeighbors = 0U;
+    std::size_t deviceQueryBytesPerPoint = 0U;
     std::size_t deviceIndexBuildBytesPerPoint = 0;
     std::size_t deviceIndexReleaseBytesPerPoint = 0;
     std::size_t deviceGridBuildBytesPerCell = 0U;
@@ -278,6 +283,7 @@ struct PlanSummary
     std::size_t bytesPerPoint = 0;
     std::size_t indexBytesPerPoint = 0;
     std::size_t peakDeviceColumnBytesPerPoint = 0;
+    std::size_t peakDeviceQueryBytesPerPoint = 0U;
     std::size_t peakDeviceBytesPerPoint = 0;
     std::size_t hostDeviceTransferBytesPerPoint = 0;
     std::size_t hostDeviceTransfers = 0;

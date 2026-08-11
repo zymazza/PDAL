@@ -1078,6 +1078,58 @@ __global__ void knnGatherKernel(
     }
 }
 
+__global__ void projectKnnMeanDistancesKernel(
+    const double* squaredDistances, std::size_t size,
+    std::uint32_t rowNeighbors, std::uint32_t meanNeighbors, double* means)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t point = thread; point < size; point += grid)
+    {
+        const std::size_t row =
+            point * static_cast<std::size_t>(rowNeighbors);
+        double mean = 0.0;
+        for (std::uint32_t neighbor = 1U; neighbor < meanNeighbors; ++neighbor)
+        {
+            const double distance =
+                __dsqrt_rn(squaredDistances[row + neighbor]);
+            const double delta = __dsub_rn(distance, mean);
+            mean = __dadd_rn(
+                mean, __ddiv_rn(delta, static_cast<double>(neighbor)));
+        }
+        means[point] = mean;
+    }
+}
+
+__global__ void projectKnnDistanceValuesKernel(
+    const double* squaredDistances, std::size_t size,
+    std::uint32_t rowNeighbors, std::uint32_t distanceNeighbors,
+    KnnDistanceMode mode, double* values)
+{
+    const std::size_t thread =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::size_t grid = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+    for (std::size_t point = thread; point < size; point += grid)
+    {
+        const std::size_t row =
+            point * static_cast<std::size_t>(rowNeighbors);
+        if (mode == KnnDistanceMode::Kth)
+        {
+            values[point] = __dsqrt_rn(
+                squaredDistances[row + distanceNeighbors - 1U]);
+            continue;
+        }
+        double value = 0.0;
+        for (std::uint32_t neighbor = 1U; neighbor < distanceNeighbors;
+             ++neighbor)
+            value = __dadd_rn(
+                value, __dsqrt_rn(squaredDistances[row + neighbor]));
+        values[point] = __ddiv_rn(
+            value, static_cast<double>(distanceNeighbors - 1U));
+    }
+}
+
 // Bounded selective fallback for distance-valued consumers. A full scan is
 // planner-composable because it reads the resident coordinate columns and
 // allocates no index state. The kth distance is independent of tie ordering.
@@ -2221,6 +2273,53 @@ void knnDistanceValuesDevice(const SpatialIndex& index, std::uint32_t neighbors,
         knnPrefilterConstants(config), knnDeviceShellBudget(), neighbors,
         nullptr, nullptr, nullptr, values, mode, nullptr, status, nullptr,
         nullptr, static_cast<std::uint32_t>(batch.size()));
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void projectKnnMeanDistancesDevice(const SpatialIndex& index,
+                                   std::uint32_t rowNeighbors,
+                                   std::uint32_t meanNeighbors,
+                                   const double* squaredDistances,
+                                   double* means)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest mean projection requires a device spatial index");
+    if (batch.size() == 0U)
+        return;
+
+    NvtxRange range("pdg::index.knn_mean_distances.project_cached");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    projectKnnMeanDistancesKernel<<<launchBlocks(batch.size()), BlockSize, 0,
+                                    stream>>>(
+        squaredDistances, batch.size(), rowNeighbors, meanNeighbors, means);
+    PDG_CUDA_CHECK(cudaGetLastError());
+}
+
+void projectKnnDistanceValuesDevice(const SpatialIndex& index,
+                                    std::uint32_t rowNeighbors,
+                                    std::uint32_t distanceNeighbors,
+                                    KnnDistanceMode mode,
+                                    const double* squaredDistances,
+                                    double* values)
+{
+    const PointBatch& batch = *index.m_batch;
+    if (batch.memoryKind() != MemoryKind::Device)
+        throw std::invalid_argument(
+            "CUDA k-nearest distance projection requires a device spatial "
+            "index");
+    if (batch.size() == 0U)
+        return;
+
+    NvtxRange range("pdg::index.knn_distance_values.project_cached");
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(batch.nativeStreamHandle());
+    projectKnnDistanceValuesKernel<<<launchBlocks(batch.size()), BlockSize, 0,
+                                     stream>>>(
+        squaredDistances, batch.size(), rowNeighbors, distanceNeighbors, mode,
+        values);
     PDG_CUDA_CHECK(cudaGetLastError());
 }
 

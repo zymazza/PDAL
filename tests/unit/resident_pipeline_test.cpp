@@ -689,6 +689,11 @@ TEST(ResidentPipeline, LabelingCanPrecedeAPlannerOwnedSharedIndex)
     const pdg::Plan plan = compile(Pipeline);
     ASSERT_EQ(plan.summary().residentRegions, 1U);
     ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    EXPECT_EQ(plan.stages().at(1U).deviceKnnGatherNeighbors, 13U);
+    EXPECT_EQ(plan.stages().at(2U).deviceKnnGatherNeighbors, 13U);
+    EXPECT_EQ(plan.stages().at(1U).deviceQueryBytesPerPoint, 157U);
+    EXPECT_EQ(plan.stages().at(2U).deviceQueryBytesPerPoint, 157U);
+    EXPECT_EQ(plan.summary().peakDeviceQueryBytesPerPoint, 157U);
     const pdg::ResidentPipelineRewrite rewritten =
         pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
     ASSERT_TRUE(rewritten.executable) << rewritten.reason;
@@ -984,13 +989,40 @@ TEST(ResidentPipeline, MaterializesASharedStatisticalOutlierKnnRegion)
     const Json& nndistance = document.at("pipeline").at(3U);
     EXPECT_EQ(outlier.at("type"), pdg::HybridOutlierStage);
     EXPECT_EQ(outlier.at("pdg_region_neighbors"), 13U);
+    EXPECT_EQ(outlier.at("pdg_region_gather_neighbors"), 13U);
     EXPECT_TRUE(outlier.at("pdg_resident_context").get<bool>());
     EXPECT_FALSE(outlier.at("pdg_region_last").get<bool>());
     EXPECT_EQ(nndistance.at("type"), pdg::HybridNnDistanceStage);
     EXPECT_EQ(nndistance.at("pdg_region_id"),
               outlier.at("pdg_region_id"));
     EXPECT_EQ(nndistance.at("pdg_region_neighbors"), 13U);
+    EXPECT_EQ(nndistance.at("pdg_region_gather_neighbors"), 13U);
     EXPECT_TRUE(nndistance.at("pdg_region_last").get<bool>());
+}
+
+TEST(ResidentPipeline, DoesNotRetainKnnGatherAcrossAnInterveningBridge)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.outlier","method":"statistical","mean_k":8},
+      {"type":"filters.assign","value":"UserData = Classification"},
+      {"type":"filters.nndistance","mode":"avg","k":10},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    EXPECT_EQ(plan.summary().peakDeviceQueryBytesPerPoint, 0U);
+    EXPECT_EQ(plan.stages().at(1U).deviceKnnGatherNeighbors, 0U);
+    EXPECT_EQ(plan.stages().at(3U).deviceKnnGatherNeighbors, 0U);
+
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json document = Json::parse(rewritten.json);
+    const Json& outlier = document.at("pipeline").at(2U);
+    const Json& nndistance = document.at("pipeline").at(4U);
+    EXPECT_FALSE(outlier.contains("pdg_region_gather_neighbors"));
+    EXPECT_FALSE(nndistance.contains("pdg_region_gather_neighbors"));
 }
 
 TEST(ResidentPipeline, LeavesRadiusOutlierOutsideTheKnnResidentAdapter)

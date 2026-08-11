@@ -394,8 +394,11 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
         // calibration-default requests retain stage-local accounting.
         const std::size_t residentBytesPerPoint =
             request.boundaryExecutionFacts.empty()
-                ? checkedAdd(stage.deviceColumnBytesPerPoint,
-                             stage.deviceIndexBytesPerPoint,
+                ? checkedAdd(checkedAdd(stage.deviceColumnBytesPerPoint,
+                                        stage.deviceIndexBytesPerPoint,
+                                        "placement resident byte estimate "
+                                        "overflows"),
+                             stage.deviceQueryBytesPerPoint,
                              "placement resident byte estimate overflows")
                 : plan.summary().peakDeviceBytesPerPoint;
         std::size_t stageBytes =
