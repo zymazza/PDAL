@@ -681,13 +681,14 @@ def validate_resident_stats(stats_path: Path,
         raise BenchmarkError(
             "required planner-owned max-k kNN gather reuse was not observed"
         )
-    index_builds_predicted = execution.get("index_builds_predicted")
-    index_builds_observed = execution.get("index_builds_observed")
+    index_builds = execution.get("index_builds")
     if (require_knn_gather_reuse
-            and (type(index_builds_predicted) is not int
-                 or index_builds_predicted != 1
-                 or type(index_builds_observed) is not int
-                 or index_builds_observed != 1)):
+            and (not isinstance(index_builds, dict)
+                 or index_builds.get("matches_prediction") is not True
+                 or type(index_builds.get("predicted")) is not int
+                 or index_builds.get("predicted") != 1
+                 or type(index_builds.get("observed")) is not int
+                 or index_builds.get("observed") != 1)):
         raise BenchmarkError(
             "max-k kNN gather reuse did not use exactly one shared index"
         )
@@ -711,8 +712,7 @@ def validate_resident_stats(stats_path: Path,
         "boundary_accounting_matches_prediction": execution.get(
             "boundary_accounting_matches_prediction"),
         "knn_gather_reuse": execution.get("knn_gather_reuse"),
-        "index_builds_predicted": index_builds_predicted,
-        "index_builds_observed": index_builds_observed,
+        "index_builds": index_builds,
         "placement_choice": placement.get("choice"),
         "schedule": execution.get("schedule"),
     }
