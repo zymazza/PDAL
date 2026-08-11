@@ -1451,15 +1451,26 @@ index-build layout, and counts outside 250K--16M. A selected direct-output
 process must report executor-calibration match true while continuing to report
 boundary-accounting match false; the latter is an intentional diagnostic of
 calibration-default byte accounting, not permission to claim direct-source
-execution. B0096 adds no automatic selection.
+execution. B0096 itself adds no automatic selection; B0097 separately proves
+the public gate below.
 
-B0097 may add automatic admission only after process negatives cover options,
-topology, layout, cardinality, device/profile, source/output, preflight, and
-post-execution proof failure without publication. Its positive gate must use
-the ordinary `pdg pipeline` command, reproduce B0096's exact output and
-diagnostics, observe one index and positive pinned-KD3 repair, and retain a
-same-machine pinned-PDAL baseline. Any expansion beyond the measured default
-shape requires a new ladder rather than inference from this model.
+B0097's automatic admission retains process negatives for options, topology,
+both thresholds, layout, cardinality, device, compressed source/output,
+preflight, and post-execution proof failure without publication. Each
+pre-execution negative also runs option-free and byte/diagnostic-compares the
+unchanged fallback with pinned PDAL. Its positive gate uses the ordinary
+`pdg pipeline` command, reproduces B0096's exact output and diagnostics,
+observes one index and positive pinned-KD3 repair through a fail-closed runtime
+proof, and retains a same-machine pinned-PDAL baseline plus output-bound
+profile. Any expansion beyond the measured default shape requires a new ladder
+rather than inference from this model.
+
+B0098 begins with measurement only. Repeat the already-native, calibrated
+`filters.neighborclassifier` route on the current binary with a bounded 1M
+stock-PDAL/candidate pair, then bind a complete-process profile to the exact
+output before choosing a fused endpoint, shared-index composition, public
+admission, optimized host bridge, or deferral. The older dirty 22M 3.743x row
+is a hypothesis, not accepted qualification or selector authority.
 
 ## NVIDIA architecture qualification
 

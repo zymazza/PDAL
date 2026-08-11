@@ -5970,3 +5970,79 @@ Retained reports, in ascending cardinality, are:
   `b333f291fec0d55229ec23d06240df64474cc649255b96867c6eeab0bbac391f`;
 - 16M: 24,584 bytes, SHA-256
   `7407e524b86a3eb518cda57fe399c550f98cd679a9f49ca75c036b2d0e5a4a38`.
+
+## B0097 — Automatically selected direct approximate-coplanar composition
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean implementation commit `e36ac6bbd`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs,
+  frozen UTC epoch 1704067200. Dispatcher, resolved engine, pinned oracle, and
+  frozen-time library SHA-256s are
+  `3fa6a27d62daa1c21a6b3b19dc675241d9a5af1ad45bddfb355db04690edce0e`,
+  `2f013a58edbfe34da6e340bc370420cbb6aa06a7ccac96fca9b70dd97c7c5cae`,
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`,
+  and `e53dd72fba998bfc9f15184a43f426ce28a02b20e321079b022ac43042fc1690`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact `approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` template at
+  SHA-256
+  `fb178d5458fdd8222561218b41186081276b7fb262e31827f209db539b776e7d`
+  and normalized materialization at SHA-256
+  `19a71e154db8ab0e6a15aca73f6d456c3c2f1f3f97513e157a13427d9d7bc04f`.
+
+The qualification uses one warmup and five alternating complete-process pairs.
+Candidate execution is the ordinary option-free `pdg pipeline` command. Every
+candidate process requires both automatic direct LAS publication and the
+exact automatic approximate-coplanar composition. Before publication, that
+qualification proof requires device placement on the isolated B0096 model,
+one selected region/index, direct output without the mapped direct-source path
+or host-XYZ summary claims, and one positive pinned-KD3 repair with symmetric
+transfer bytes. Ordinary option-free automatic execution retains the same
+placement/output/index proof without making a data-dependent repair mandatory.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 4.161496506, 4.116385923, 4.150524909, 4.101719638, 4.185719730 | 4.150524909 s | 4.104652895 / 4.180875085 s |
+| Automatic PDG | 0.964646869, 0.994172627, 0.981067757, 0.933099736, 0.992652802 | 0.981067757 s | 0.939409163 / 0.993868662 s |
+
+Median exact end-to-end speedup is **4.230620x**. All warmup/measured
+processes exit zero with empty stdout/stderr, one artifact, and identical
+36,000,375 output bytes at SHA-256
+`0c52732a847e4427955a1b22525d58d3b4638d7fa35e2afebde7e437786b3245`.
+The physical gate separately proves required and genuinely option-free 1M
+execution, a 50K below-floor fallback, option-free byte/diagnostic fallback for
+changed `knn`, both thresholds, ferry/topology and reader/writer options,
+format-6 and compressed source/output controls, no-device and rejected-
+preflight fallback, and injected post-execution proof failure before artifact
+publication.
+
+The fresh output-bound automatic Nsight capture succeeds under the same frozen
+environment and proof variables and reproduces that output hash. Its 20
+kernels total 21.257320 milliseconds: 18.460000 milliseconds in the shared kNN
+gather, 2.440000 milliseconds in eigensystem solve, and 0.357320 milliseconds
+in all other kernels. Total device work is only **2.166754%** of the automatic
+process median; the gather, eigensystem, and remainder have ideal complete-wall
+ceilings of 1.881623%, 0.248709%, and 0.036422%. B0095 already named exact host
+KD3 repair as the dominant host interval, while B0070's selective-transfer
+prototype removed 99.377286% of that transfer for only 0.491159% shell-wall
+improvement. No new reusable optimization clears the 5--10% gate, so this
+endpoint remains sufficiently optimized for now.
+
+B0097 changes no kernel or placement coefficient. It automatically selects
+only B0096's exact measured 250K--16M format-7/default-threshold/direct-output
+composition when device/profile/plan/preflight proofs accept. The stage is
+functionally supported; its neighborhood, eigensystem, and projection work are
+GPU-native in that bounded envelope while tied/incomplete repair remains host;
+the composition is performance-qualified; and this exact envelope is now
+automatically selected. Broader options and layouts inherit none of those
+selection claims.
+
+Retained qualification report: 16,790 bytes at SHA-256
+`942843e9d3f1d8adc8189eecef8660d5719befdf99ca3aaff8c57b40432d1f3f`.
+Fresh profile report: 1,557,511 bytes at SHA-256
+`b61a5e4a895af66772483b78995662b50fb189cb49884656f57e6f7d56e8ec29`.
+The output/command/proof-bound profile manifest is 4,963 bytes at SHA-256
+`3414a5fdf9b593ddd9a92caaf38b2bfe33c08cdb8256520e020c9af798d48070`.

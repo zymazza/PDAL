@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0096/D0157 direct-coplanar calibration
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0096 are
+- Branch: `p3-skewness-resident`, B0097/D0158 automatic direct-coplanar
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0097 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -98,9 +98,15 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   at 1M. Commit `04a6803de` adds the isolated bounded
   `approximatecoplanar-direct-compose` model and strict measured-shape matcher;
   `cba52b2ca` additionally pins the measured LAS point format instead of
-  accepting record width alone. The ordinary model and automatic selection
-  remain unchanged; B0097 owns the later cheap public option/topology/fail-
-  closed gate.
+  accepting record width alone. The ordinary model remains unchanged.
+- B0097 completes the cheap public gate on implementation commit `e36ac6bbd`.
+  Required and genuinely option-free 1M processes are exact, while option,
+  topology, both-threshold, layout/compression, cardinality, device, preflight,
+  and execution-proof controls fall back exactly or publish no artifact. Five
+  clean automatic pairs reach 4.230620x pinned PDAL. The fresh automatic
+  capture records only 21.257320 milliseconds of kernels, 2.166754% of
+  complete wall, so the endpoint remains sufficiently optimized. The exact
+  B0096 250K--16M composition is now automatic; broader shapes are unchanged.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -845,12 +851,12 @@ model. Five option-free 1M pairs are exact at 5.366005x pinned PDAL; the exact
 250K--16M direct-radiusassign envelope is now automatic, while broader shapes
 remain explicit/host fallback.
 
-Next, B0097 should put a cheap option-free automatic-admission gate around the
-unchanged B0096 `approximatecoplanar(knn=8) -> Coplanar=>UserData` route. Prove
-option, topology, layout, cardinality, profile/source/output, preflight, and
-post-execution failure before publication; then retain an alternating exact 1M
-automatic pair only if it preserves material value. Do not reopen kernels or
-broaden the B0096 250K--16M model.
+B0097 completes the cheap option-free automatic-admission gate around the
+unchanged B0096 `approximatecoplanar(knn=8) -> Coplanar=>UserData` route. Its
+five exact 1M pairs retain 4.230620x pinned-PDAL value, and the fresh automatic
+profile reconfirms the endpoint has no reusable 5--10% optimization surface.
+B0098 next measures and profiles the already-native calibrated
+`neighborclassifier` lane before any selector or kernel work.
 
 ## Rules that bite
 
@@ -1064,8 +1070,14 @@ approximate-coplanar/ferry composition at 4.148518x but finds its current
 profile and repair provenance insufficient for calibration. B0095 supplies
 that telemetry and a fresh exact profile and closes further endpoint tuning
 below the 5--10% gate. B0096's current-binary 50K--16M ladder then qualifies
-the explicit route and fits its separate bounded model. B0097's cheap public
-admission/fail-closed gate is the next measured integration task.
+the explicit route and fits its separate bounded model. B0097 now promotes
+only that exact measured composition through an option-free 4.230620x public
+gate and reconfirms the stopping decision with a current output-bound profile.
+The single next task is B0098: a bounded current-binary pinned-PDAL pair and
+complete-process profile for the already-native, calibrated
+`filters.neighborclassifier` lane. Its older dirty 22M 3.743x row is only a
+hypothesis; do not add a selector or kernel before the new profile names the
+limiter.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

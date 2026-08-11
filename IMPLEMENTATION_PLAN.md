@@ -667,8 +667,9 @@ explicitly qualified exact compositions through cheap option-free gates;
 (3) prefer shared products and fused endpoints when the profile names a
 material boundary; (4) retain measured-negative terrain/global stages on host;
 then (5) resume catalog ports when coverage, rather than assumed speed, is the
-explicit value. This order is based on B0043/B0045/B0075/B0080/B0092/B0093 automatic
-wins and the B0037/B0053/B0061/B0070 rejected hypotheses.
+explicit value. This order is based on
+B0043/B0045/B0075/B0080/B0092/B0093/B0097 automatic wins and the
+B0037/B0053/B0061/B0070 rejected hypotheses.
 
 B0095 completes that proof on clean implementation commit `f69fe3204`. The
 repair-triggering unit remains exact and now positively observes its trigger,
@@ -694,16 +695,25 @@ required direct output. The ordinary resident model and automatic selector are
 unchanged. The current audit is 149/149 over 34 models and all 155 raw reports
 verify.
 
-The single next smallest high-value task is B0097: put a cheap option-free
-automatic-admission gate around that unchanged B0096 route. It must first add
-negative process cases for option, topology, record-layout, cardinality,
-device/profile, source/output, preflight, and post-execution proof drift; then
-run a current exact alternating automatic 1M gate. Promote only the measured
-250K--16M envelope if the automatic command preserves B0096's direct-output,
-one-index, positive-repair, and byte/diagnostic proofs. Do not add a CUDA
-kernel, broaden approximate-coplanar options, or claim the host KD3 repair as
-GPU-native. If the cheap public gate does not reproduce material end-to-end
-value, keep the route explicit and resume the next measured composition.
+B0097 completes that cheap public gate on clean implementation commit
+`e36ac6bbd`. Required and genuinely option-free 1M commands are exact; 50K,
+option, topology, both thresholds, format/compression, device, and preflight
+controls either fall back byte-for-byte or fail closed without publication.
+Five current automatic pairs retain 4.230620x pinned-PDAL value. A fresh
+output-bound automatic profile records 21.257320 milliseconds across 20
+kernels, only 2.166754% of complete automatic wall, so B0095's stopping
+decision remains valid and no endpoint optimization reopens. The measured
+250K--16M format-7/default-threshold composition is now automatically selected;
+host KD3 repair remains explicitly non-native.
+
+The single next smallest high-value task is B0098: measure and profile the
+already-native, calibrated `filters.neighborclassifier` lane on the current
+binary, beginning with a bounded 1M complete pipeline and pinned-PDAL baseline.
+**Hypothesis:** its older dirty-tree 22M 3.743x result can become a useful
+shared-index resident/public composition, but that result has no accepted
+current profile and authorizes neither a selector nor new kernel work. Name the
+dominant current cost first, cheaply test the best fusion/residency direction,
+and proceed only if complete-pipeline value clears the decision loop.
 
 ## Execution status — 2026-08-09
 

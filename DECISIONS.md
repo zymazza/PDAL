@@ -6998,3 +6998,49 @@ their historical text.
 - Evidence: the seven B0096 reports and hashes are recorded append-only in
   `BENCHMARKS.md`; implementation commit `04a6803de` contains the isolated
   model and strict matcher, and `cba52b2ca` closes the reviewed format-7 gate.
+
+## D0158 — Automatically admit the measured direct coplanar composition
+
+- Date: 2026-08-11
+- Status: accepted exact bounded automatic admission and current-binary
+  performance qualification; no kernel/model change and no broader envelope.
+- Admission: clean implementation commit `e36ac6bbd` recognizes only the
+  four-stage regular-LAS graph
+  `approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` with an
+  uncompressed LAS output. RuntimePlacement remains authoritative and must
+  select the isolated `approximatecoplanar-direct-compose` model, one region,
+  and the B0096 format-7/layout/cardinality envelope. Options, topology,
+  source/output format, model/device mismatch, and preflight rejection decline
+  before publication and execute the unchanged pinned fallback when the proof
+  variable is absent.
+- Execution proof: automatic success requires direct LAS publication without
+  the mapped direct-source route, record-summary claim, or host-XYZ mirror;
+  exactly one observed index; and, for the qualification proof, exactly one
+  positive pinned-KD3 repair with positive symmetric transfer bytes. Injected
+  proof failure occurs before atomic publication. The physical matrix proves
+  required and option-free success, exact fallback across the negative
+  controls, and no artifact after preflight/proof failure.
+- Performance: one warmup and five alternating current-binary 1M pairs are
+  byte- and diagnostic-exact at 4.150524909 seconds pinned PDAL versus
+  0.981067757 seconds automatic PDG, or 4.230620x. The fresh automatic capture
+  reproduces the exact output and records 21.257320 milliseconds across 20
+  kernels, only 2.166754% of automatic wall. B0095/B0070 already close the
+  dominant pinned host-repair direction, so no reusable optimization reaches
+  the 5--10% gate and endpoint tuning remains closed.
+- Coverage: functional support remains catalog-wide through exact fallback.
+  The bounded neighborhood/eigensystem/projection work is GPU-native, but
+  tied/incomplete eigensystems still repair on host. The exact B0096
+  composition is performance-qualified and now automatically selected only
+  from 250K through 16M on the measured format-7 SM89 profile. None of these
+  categories broadens the others.
+- Next: B0098 is measurement-only: repeat and profile the already-native,
+  calibrated `filters.neighborclassifier` lane on the current binary, starting
+  with a bounded 1M complete pipeline. The hypothesis is that a shared-index
+  resident/public composition can preserve the older 3.743x diagnostic value;
+  do not add a selector or kernel until the current profile names the limiter.
+- Evidence: B0097 paired report, 16,790 bytes at SHA-256
+  `942843e9d3f1d8adc8189eecef8660d5719befdf99ca3aaff8c57b40432d1f3f`;
+  profile report, 1,557,511 bytes at SHA-256
+  `b61a5e4a895af66772483b78995662b50fb189cb49884656f57e6f7d56e8ec29`;
+  profile manifest, 4,963 bytes at SHA-256
+  `3414a5fdf9b593ddd9a92caaf38b2bfe33c08cdb8256520e020c9af798d48070`.
