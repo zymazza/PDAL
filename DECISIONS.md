@@ -8426,3 +8426,42 @@ their historical text.
   `94387ab0843539b09a04052d4b892dca5383388be01b93a3e85a61d8f64fa5bf`;
   complete manifest 10,452 bytes/
   `ad07a5a73ff3c4116fe100ef1fb7ade24656afe4812e8372798e8e3b840e3607`.
+
+## D0191 — Measure sort, keep host selection, and prototype boundary reuse
+
+- Date: 2026-08-11.
+- Status: accepted a current-clean named-fixture forced-CUDA qualification and
+  one strict direct-boundary prototype; retained host selection and rejected a
+  new sort kernel, calibration model, automatic selector, and broader sort
+  claim.
+- Measure first: on the exact nonidentity comparator-unique 1M Z graph, five
+  clean pairs measure 1.562019960 seconds pinned PDAL and 1.117247334 seconds
+  forced CUDA, or 1.398097x. A separate exact same-binary host wrapper median
+  is 0.903809508 seconds, 1.236154x/23.615355% faster than CUDA. Therefore a
+  direct prototype must beat the host route, not merely upstream PDAL.
+- Profile: the fresh exact-output NCU capture has 13 launches totaling
+  0.271040 milliseconds/0.024260% of CUDA wall. A directional Release-symbol
+  profile measures the filter at 0.204735422 seconds: 0.112223505 in the CUDA
+  wrapper, 0.007759453 applying the full-view permutation, and 0.084752464 in
+  remaining key gather/setup. The named limiter is source/publication and CUDA
+  setup around an already-tiny ordering sequence.
+- Decision: B0131 may implement only canonical LAS 1.4 format-7/36-byte
+  `sort(Z,ASC,NORMAL)` on finite comparator-unique physical binary64 Z through
+  an explicit mapped-source/permutation-publisher composition. Reuse B0129's
+  source identity, exact CUDA ordering, and canonical publisher contract.
+  Retain only below 0.858619033 seconds, 5% under the exact 0.903809508-second
+  host median. Differential and fail-closed proof precede code; no model or
+  automatic selection follows.
+- Coverage: functionally supported yes; GPU-native inside the existing exact
+  tie-free ordering envelope; performance-qualified only for the named forced
+  1M CUDA fixture at 1.398097x pinned PDAL, even though host remains faster;
+  automatically selected no.
+- Evidence: CUDA/host reports 17,009/17,029 bytes at SHA-256
+  `11b9026576615b6983a79b740fc563c792c05cd1d421647bad29196074e9ecd0` /
+  `7572f0aef0c4504fa6051472085ba128cb626dc38d846aa60ed47dff47013e90`;
+  NCU report 2,653,104 bytes/
+  `e363ab01da75db966d7651bed6a6ab1b9c9615bf7b051cf5f8109da94ee9472c`;
+  phase log 3,377 bytes/
+  `98d2406579249952269bfd815b4034e7db171dace9018c608597756387430dec`;
+  complete manifest 9,582 bytes/
+  `6204a3cabe53ad9565abf509fa20d694f8f2c1bf8ce9dceb3260730dd687406c`.

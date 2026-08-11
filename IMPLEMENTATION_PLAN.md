@@ -1110,13 +1110,28 @@ the reusable shortcut at 3.636364%. No clear independent 5--10% surface
 remains, so the explicit endpoint is sufficiently optimized. No model or
 automatic selection follows.
 
-The single next smallest high-value task is B0130: remeasure the existing exact
-`filters.sort` path from a clean current binary on a deterministic nonidentity
-ordering fixture and profile it only if positive. A strict mapped-source plus
-permutation-publisher composition is an explicit hypothesis, not an approved
-implementation; retain any prototype only after a 5--10% same-binary
-complete-process win. This reuses B0129's global-order boundary and does not
-start a new per-stage kernel.
+B0130 remeasures the existing exact `filters.sort` path from clean commit
+`43e57d7e2` on the deterministic nonidentity comparator-unique 1M Z fixture.
+The forced CUDA median is 1.117247334 seconds versus 1.562019960 seconds
+pinned PDAL, or 1.398097x, but the fork's exact host wrapper is faster still at
+0.903809508 seconds. Therefore this names GPU-native coverage and a measured
+boundary hypothesis without justifying automatic selection.
+
+The exact-output NCU capture records 13 launches totaling 0.271040
+milliseconds, only 0.024260% of CUDA process wall. A directional Release-
+symbol profile measures 0.204735422 seconds in the filter: 0.112223505 in the
+CUDA wrapper, 0.007759453 in full-view permutation, and 0.084752464 in the
+remaining key gather/setup. The dominant opportunity is the host source and
+publication boundary plus CUDA setup around an already-tiny ordering
+sequence, not another kernel.
+
+The single next smallest high-value task is B0131: prototype one strict,
+explicit mapped-source/permutation-publisher composition for LAS 1.4
+format-7/36-byte `sort(Z,ASC,NORMAL)` with finite comparator-unique Z. Reuse
+B0129's global-order boundary and preserve the existing exact sort program.
+Retain it only below 0.858619033 seconds, at least 5% faster than B0130's
+faster 0.903809508-second same-binary host median. No model, automatic
+selector, new sort kernel, or wider sort envelope precedes that gate.
 
 ## Execution status — 2026-08-09
 

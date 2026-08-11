@@ -1954,14 +1954,31 @@ clear 5%. With no independent reusable 5--10% surface, stop this explicit
 endpoint. Do not fit or automatically select it without a separate 10% gate
 and bounded cardinality ladder.
 
-B0130 next remeasures the current exact `filters.sort` route before code. Use
-a deterministic nonidentity ordering whose full LAS bytes expose permutation,
-run a clean pinned-PDAL/current-binary pair, and profile only if positive. The
-measured hypothesis is reuse of B0129's mapped-source/permutation-publisher
-boundary for another global-order consumer. Do not add a sort kernel, resident
-product, model, or selector until a cheap same-binary prototype proves a
-5--10% complete-process win and the pinned normal/stable pass sequence remains
-byte exact.
+B0130 remeasures the current exact `filters.sort` route before code on a
+deterministic nonidentity, finite comparator-unique 1M Z fixture whose full LAS
+bytes expose permutation. Five clean pairs measure 1.562019960 seconds pinned
+PDAL versus 1.117247334 seconds forced CUDA, or 1.398097x. A separate exact
+same-binary host control is faster at 0.903809508 seconds; future retention
+must beat that control rather than merely PDAL. The fresh output-bound profile
+reproduces the accepted artifact and records 13 launches/0.271040
+milliseconds. A bounded Release-symbol profile separates the 0.204735422-
+second filter into 0.112223505 CUDA wrapper, 0.007759453 full-view
+permutation, and 0.084752464 remaining gather/setup. This selects boundary
+reuse, not a sort-kernel change.
+
+B0131 may add only a strict explicit mapped-source/permutation-publisher
+composition for canonical LAS 1.4 format 7 with 36-byte records and the exact
+one-stage `sort(Z,ASC,NORMAL)` graph on finite comparator-unique physical
+binary64 Z. Reuse B0129's source identity and genericize its publisher without
+letting the generic direct-output switch activate either route. The process
+proof must require the dedicated route, mapped-source use, zero indexes, the
+exact 8-byte key upload and 8-byte permutation download, complete nonidentity
+record permutation, terminal-spill elision, boundary accounting, and atomic
+publication. Cover ties including signed zero, nonfinite Z, dimension/order/
+algorithm drift, unsupported layout, source/output aliasing, existing and
+symbolic-link outputs, disabled source, injected proof failure, generic-direct
+isolation, and preflight fallback. Retain only below 0.858619033 seconds, 5%
+under the faster B0130 host median. No model or automatic selector follows.
 
 ## NVIDIA architecture qualification
 

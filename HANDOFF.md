@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0129/D0190 explicit direct skewness
-  composition checkpoint. D0098 is still the last new stage port; B0050 through B0129 are
+- Branch: `p3-skewness-resident`, B0130/D0191 measured sort-boundary
+  checkpoint. D0098 is still the last new stage port; B0050 through B0130 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -58,6 +58,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   7.519276% full-elimination ceiling, while B0108 already rejects the apparent
   reusable startup shortcut below 5%; the endpoint is sufficiently optimized,
   explicit, and unselected.
+- B0130 changes no product code. On the exact nonidentity comparator-unique 1M
+  Z graph, five clean pairs measure 1.562019960 seconds pinned PDAL,
+  1.117247334 seconds forced CUDA, and 0.903809508 seconds for the exact
+  same-binary host wrapper. The fresh CUDA profile reproduces the artifact but
+  its 13 launches total only 0.271040 milliseconds. Directional symbol timing
+  locates the opportunity in key gather, CUDA setup/copies, and the ordinary
+  source/publication boundary. B0131 may reuse B0129's strict direct boundary;
+  it must beat the faster host control by at least 5%.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1421,12 +1429,12 @@ save 5% complete wall; B0108 already rejects the apparent reusable startup
 shortcut at 3.636364%. The endpoint is sufficiently optimized, explicit, and
 unselected.
 
-The single next task is B0130: measure the existing exact `filters.sort` path
-from a clean current binary on a deterministic nonidentity full-record
-ordering fixture. Profile only if positive. A strict mapped-source and
-permutation-publisher composition is the explicit reuse hypothesis; prototype
-it cheaply and retain only for a 5--10% same-binary complete-process win. Do
-not add a new sort kernel, model, or selector first.
+The single next task is B0131: differential-first, strict explicit direct
+composition for canonical format-7/36-byte `sort(Z,ASC,NORMAL)` with finite
+comparator-unique Z. Reuse B0129's mapped source and permutation publisher,
+retain the existing exact CUDA sort program, and fail closed on every drift.
+Keep it only below 0.858619033 seconds, 5% faster than B0130's exact host
+control. Do not add a sort kernel, model, or selector first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

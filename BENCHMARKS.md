@@ -8134,3 +8134,80 @@ named explicit direct 1M format-7/36-byte fixture on the recorded SM89
 machine; automatically selected no. B0130 next measures the existing exact
 `filters.sort` path before code and tests reuse of this mapped-source/global-
 permutation boundary only if the current-clean result exposes a 5--10% seam.
+
+## B0130 — Clean sort profile selects the reusable global-order boundary
+
+- Recorded: 2026-08-11.
+- Source state: clean documentation checkpoint
+  `43e57d7e2c2b7e384647abba6254e20100b7c02f`; no product code changes.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: the B0129 Ryzen 9 7900/RTX 4090 SM89 machine, driver
+  610.43.03, CUDA 13.3.73, Linux 7.1.3, NVMe/ext4, `powersave`, Release
+  GCC/nvcc `-O3 -DNDEBUG`. Dispatcher/engine/oracle remain
+  1,838,896/11,411,152/286,832 bytes at SHA-256
+  `336c30542d1ac391ce9288888e6611e844e3ae5e87aca3a6a20568efd8e182a2`,
+  `82fc08f5ee479081d6479685be93a4e1dafa35044eafe32abdbac15a45529bbc`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the exact 1,000,000-point LAS 1.4 format-7/36-byte fixture at
+  36,000,375 bytes/SHA-256
+  `4851c11fdd15505c3c4381dc5b67e9acb9b1fe7778c8c23be130cf8225e793c9`.
+  Its finite physical binary64 Z values are comparator-unique and in a
+  deterministic nonidentity source order. The graph is `readers.las ->
+  filters.sort(dimension=Z,order=ASC,algorithm=NORMAL) ->
+  writers.las(extra_dims=all)`; template/materialized SHA-256 are
+  `ef8a635193ba3ba46107e8e9324304fd186a130d9e427efa13c7c02f0a3ba82d` /
+  `d1f599bdeb64cc9917a9c0d65ffb50585372e2d60ca306fadc1a9e57b1580476`.
+- Protocol: frozen UTC epoch 1704067200, warm cache after one untimed run,
+  one warmup plus five alternating pairs for forced exact CUDA and a separate
+  one-warmup/five-pair exact host control. All routes return zero with empty
+  matching stdout/stderr and one identical nonidentity reordered LAS,
+  36,000,375 bytes/SHA-256
+  `a757dc40991bf624fdcfb53d8accf1bba26a33f3da9dd795ea2422ac44495c03`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL, CUDA pair | 1.562019960 (1.407283858--1.774316688) | baseline |
+| Forced exact CUDA sort | 1.117247334 (1.077822843--1.275880204) | **1.398097x paired PDAL** |
+| Same-binary exact host sort | 0.903809508 (0.896623022--0.914910678) | 1.236154x/23.615355% faster than CUDA |
+
+The host control has its own paired PDAL median of 1.470634384 seconds and is
+1.627151x that baseline. Cross-pair comparisons are directional, but the exact
+same-binary host median is the stricter retention control: future direct work
+must beat 0.858619033 seconds, not merely beat upstream PDAL.
+
+The fresh output-bound Nsight Compute 2026.2.1 `basic` capture reproduces the
+accepted artifact. Thirteen launches total 0.271040 milliseconds, only
+0.024260% of CUDA median. A bounded GDB Python profile times existing Release
+symbols without changing the binary; debugger values are directional. The
+sort filter is 0.204735422 seconds, including 0.112223505 seconds in its CUDA
+wrapper, 0.007759453 seconds applying the full-record PointView permutation,
+and 0.084752464 seconds of remaining key gather/setup. The kernel itself is
+not the limiter; ordinary PointView source/publication work and CUDA
+allocation/copies/synchronization surround it.
+
+This selects B0131's cheapest reusable path: compose the existing exact CUDA
+sort with B0129's strict mapped source and permutation-aware canonical
+publisher. It is a hypothesis, not yet a retained route. B0131 must preserve
+the pinned sort program and exact full-record artifact, fail closed on every
+shape/data/layout drift, and beat the faster host control by at least 5%.
+There is no justification for a new sort kernel, model, or automatic selector.
+
+Retained evidence:
+
+- CUDA/host reports: 17,009/17,029 bytes at SHA-256
+  `11b9026576615b6983a79b740fc563c792c05cd1d421647bad29196074e9ecd0` /
+  `7572f0aef0c4504fa6051472085ba128cb626dc38d846aa60ed47dff47013e90`;
+- NCU report: 2,653,104 bytes/SHA-256
+  `e363ab01da75db966d7651bed6a6ab1b9c9615bf7b051cf5f8109da94ee9472c`;
+- GDB timing script/log: 1,368/3,377 bytes at SHA-256
+  `7a6b11756d5d25fbdab121232a035bb126cd30c962fbb591e6b8e97f466f8854` /
+  `98d2406579249952269bfd815b4034e7db171dace9018c608597756387430dec`;
+- complete manifest:
+  `build/benchmarks/b0130-sort-z-profile-manifest.json`, 9,582 bytes/SHA-256
+  `6204a3cabe53ad9565abf509fa20d694f8f2c1bf8ce9dceb3260730dd687406c`.
+
+Four-category record: functionally supported yes; GPU-native inside the
+existing exact tie-free ordering envelope while PointView gather/permutation
+and LAS publication remain host work; performance-qualified only for this
+named forced-CUDA comparator-unique 1M Z fixture at 1.398097x pinned PDAL,
+with the exact host wrapper still faster; automatically selected no.
