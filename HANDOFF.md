@@ -634,11 +634,20 @@ positive (2.155256x to 14.569879x) and require one shared index plus the
 `host=14,812.948623 ns/point` and
 `device=185.808308 ms + 1,005.425583 ns/point`, with a 250K floor.
 
-B0073 is the single next task: integrate that separately named model for only
-the measured exact region, keep all other mixed models fail-closed, prove
-explicit resident execution and exact diagnostics/bytes, and run repeated
-complete-process qualification. Do not widen automatic `pdg pipeline` or
-direct-output admission in the same slice.
+B0073 is complete at `32b864711`. Only the measured exact region resolves to
+`eigen-family-compose`; all changed-k/option/assignment/topology shapes retain
+`mixed_calibration_models`. The physical explicit-resident gate proves one
+index and the reused 13-neighbor eigensystem, accepted preflight, exact warning
+stderr, and exact LAS bytes. Five alternating 1M samples measure
+14.507773633 seconds pinned PDAL versus 1.397204802 seconds resident, or
+10.383427x.
+
+B0074 is the single next task. Re-run B0072's seven-cardinality ladder through
+the selected explicit resident executor and replace the forced-hybrid
+calibration provenance only if every row remains exact and positive. Until
+then `selected_device_calibration_matches_executor` stays false and automatic
+`pdg pipeline`/direct-output admission stays closed. B0075 may evaluate the
+option-free public selector only after B0074 closes that provenance gate.
 
 ## Rules that bite
 
@@ -829,9 +838,11 @@ prototype is reverted. B0071 now measures the existing composed normal/
 eigenvalue/covariance pipeline. It is exact at 11.901305x pinned PDAL; the
 planner's truthful `mixed_calibration_models` rejection, not device work, is
 the integration gap. B0072's exact seven-row ladder is positive throughout and
-fits a separate composition model. B0073 owns its narrow explicit-resident
-integration and repeated qualification before any public automatic gate.
-The remaining HAG
+fits a separate composition model. B0073 now owns a narrow, exact 1M
+explicit-resident qualification at 10.383427x, while correctly retaining the
+model-wide calibration/executor mismatch diagnostic. B0074 replaces the
+forced-hybrid ladder with resident rows before any public automatic gate. The
+remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
 stage count no longer determines their order.

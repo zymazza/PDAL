@@ -430,14 +430,23 @@ index and 13-neighbor eigensystem reuse. The separately named fit over
 250K-through-16M is `host=14,812.948623 ns/point` versus
 `device=185.808308 ms + 1,005.425583 ns/point`; no existing model changes.
 
-The single next smallest task is B0073. Recognize only the measured exact
-normal/eigenvalues/covariancefeatures/three-assignment region as
-`eigen-family-compose`, add the model and raw-case pins to both calibration
-representations, and preserve `mixed_calibration_models` for all other shapes.
-Prove explicit resident selection, one index/eigensystem, exact output and
-warning diagnostics, then run a repeated complete-process qualification. Do
-not widen automatic public `pdg pipeline` admission or direct LAS output in the
-same slice; those remain separately measured gates.
+B0073 integrates only the measured exact normal/eigenvalues/
+covariancefeatures/three-assignment region as `eigen-family-compose`; eleven
+option/content/topology negatives retain `mixed_calibration_models`. The
+hash-pinned physical gate proves explicit resident selection, accepted
+preflight, one index/eigensystem, exact warning diagnostics, and exact LAS
+bytes. Five alternating 1M samples measure 14.507773633 seconds pinned PDAL
+versus 1.397204802 seconds explicit resident, or **10.383427x**. This exact 1M
+pipeline is performance-qualified but not automatically selected.
+
+The single next smallest task is B0074. Replace B0072's forced-hybrid
+calibration rows with a clean explicit-resident ladder across the same 50K,
+250K, 1M, 2M, 4M, 8M, and 16M fixtures. This is a measured provenance gate,
+not a new kernel or stage port. Keep
+`selected_device_calibration_matches_executor=false` until the resident fit
+and every measured winner are pinned; only then may a separate B0075 consider
+option-free public `pdg pipeline` admission. Direct LAS output remains a
+separate hypothesis.
 
 ## Execution status — 2026-08-09
 

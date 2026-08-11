@@ -4599,3 +4599,47 @@ The seven raw reports, exact output hashes, provenance, and fit are bound by
 `build/benchmarks/b0072-eigen-family-compose-ladder.json`, 5,475 bytes at
 SHA-256
 `7c5c64ccc4be0ea947592c9e0d60f63367543a2dd98db99db2ac267df17eb9a2`.
+
+## B0073 — Explicit-resident eigen-family qualification
+
+- Recorded: 2026-08-10.
+- Source state: clean integration commit
+  `32b864711368a7f65afb0640f5d128e86134045d`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3, Release `-O3 -DNDEBUG`, warm tmpfs, CPU governor `powersave`.
+  Candidate binary SHA-256 is
+  `eb1cdc72e3d4885393f2eff62d01275e79901eb3338c4f785236e42c7ae1e154`;
+  pinned-PDAL binary SHA-256 is
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  checked-in template SHA-256
+  `938c1d2b60577be9eff3f766412c885c7bc3b8e9446b5efaf95f3ca0f4ec946c`
+  and materialized pipeline SHA-256
+  `4ad05aec0408e931d8432f2f4751102554fcf753823d67e7ed49b62bce43f34b`.
+- Protocol: frozen epoch 1704067200, one warmup per executable, five measured
+  samples per executable in alternating order, exact status/stdout/warning
+  stderr/artifact comparison, required `planner_resident_shared_index`,
+  neighborhood reuse, and 13-neighbor eigensystem reuse.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 14.783611542, 14.799632151, 14.460623116, 14.450394620, 14.507773633 | 14.507773633 s | 14.452440319 / 14.796428029 s |
+| Explicit resident | 1.362206081, 1.406549372, 1.454987607, 1.341446190, 1.397204802 | 1.397204802 s | 1.345598168 / 1.445299960 s |
+
+The exact complete-pipeline speedup is **10.383426690x**. Every measured
+artifact is 36,000,375 bytes at SHA-256
+`3ed8c2a9276efe4a7f2b29c95242e4752f1f3cf5c32cdeece1a01c054156a8d6`.
+The registered physical gate separately proves accepted preflight, stages
+1--4 selected in one region, one predicted/observed index build, exact warning
+diagnostics, and zero repair rows on this fixture.
+
+This qualifies only the exact 1M explicit-resident composition. The report
+honestly records `selected_device_calibration_matches_executor=false` because
+B0072's full cardinality ladder used forced hybrid composition. B0074 must
+replace those rows with resident-executor provenance before the flag or an
+automatic public selector changes. The retained raw report is 23,277 bytes at
+SHA-256
+`4b3319beb557e1e698c4480b2afd78a3dc42d1b5618a4610605a09fb9070b91f`.

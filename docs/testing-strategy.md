@@ -1111,6 +1111,21 @@ mixed-model regions. A physical explicit-resident process must prove accepted
 preflight, one index, eigensystem reuse, warning stderr, and exact LAS bytes
 before repeated qualification.
 
+B0073 recognizes that shape from compiled programs and options rather than a
+stage-name alias. The focused matrix includes changed k, normal orientation,
+eigenvalue normalization, covariance mode/features, assignment operation,
+order/count, missing/extra consumers, and an unrelated mixed-model stage. The
+optional physical process gate requires a hash-pinned 250K--16M LAS source,
+one index, 13-neighbor eigensystem reuse, accepted resident preflight, exact
+warning stderr, and byte-identical output with first-byte diagnostics.
+
+The retained clean 1M qualification alternates five pinned-PDAL and explicit
+resident samples after one warmup. It qualifies only that exact complete
+pipeline. Because B0072's fit rows were forced hybrid rather than resident,
+`selected_device_calibration_matches_executor` remains false. B0074 must
+replace the seven-cardinality ladder with explicit-resident rows before that
+flag or any automatic public admission can change.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

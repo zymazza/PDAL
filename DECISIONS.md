@@ -6236,3 +6236,32 @@ their historical text.
   explicit resident placement.
 - Evidence: the aggregate ladder manifest is 5,475 bytes at SHA-256
   `7c5c64ccc4be0ea947592c9e0d60f63367543a2dd98db99db2ac267df17eb9a2`.
+
+## D0136 — Qualify the exact 1M explicit-resident eigen-family composition
+
+- Date: 2026-08-10
+- Status: accepted exact 1M performance qualification and explicit-resident
+  placement; not automatically selected and not model-wide resident
+  calibration provenance.
+- Implementation: commit `32b864711` adds the separately named
+  `eigen-family-compose` residual to both calibration representations and
+  recognizes only the exact compiled six-stage shape. Changed k, normal
+  orientation, eigenvalue normalization, covariance mode/features, assignment
+  operation/order/count, missing/extra consumers, and unrelated mixed regions
+  remain fail-closed.
+- Exactness: the hash-pinned physical process gate requires one shared index
+  and 13-neighbor eigensystem reuse, observes accepted preflight and one
+  predicted/observed index build, matches pinned warning stderr, and produces
+  byte-identical LAS output.
+- Performance: five clean alternating 1M samples measure 14.507773633 seconds
+  pinned PDAL versus 1.397204802 seconds explicit resident, or
+  **10.383426690x**. The complete artifact remains exact at 36,000,375 bytes.
+- Decision: qualify only this exact 1M explicit-resident pipeline. Keep
+  `selected_device_calibration_matches_executor=false`: B0072's seven model
+  rows came from forced hybrid composition, and one resident cardinality does
+  not replace that provenance. B0074 reruns the same seven-cardinality ladder
+  through explicit resident mode. Only an exact positive resident fit may
+  promote that flag; automatic `pdg pipeline` and direct-output admission stay
+  separate later gates.
+- Evidence: the B0073 report is 23,277 bytes at SHA-256
+  `4b3319beb557e1e698c4480b2afd78a3dc42d1b5618a4610605a09fb9070b91f`.

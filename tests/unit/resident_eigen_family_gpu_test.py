@@ -160,6 +160,12 @@ def main():
         assert execution["executor"] == "planner_resident_shared_index", (
             execution)
         assert execution["direct_las_output"] is False, execution
+        # B0072's coefficients came from forced hybrid composition. One
+        # repeated resident cardinality qualifies this 1M pipeline, but the
+        # model-wide executor-provenance flag stays false until B0074 replaces
+        # the complete calibration ladder with resident-mode rows.
+        assert execution[
+            "selected_device_calibration_matches_executor"] is False, execution
         assert execution["rewrite_executable"] is True, execution
         assert execution["resident_preflight"]["accepted"] is True, execution
         assert execution["selected_regions"] == [0], execution
