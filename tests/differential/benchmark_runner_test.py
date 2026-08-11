@@ -83,6 +83,7 @@ required = (
     "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
     "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT",
     "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
+    "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION",
 )
 if any(os.environ.get(name) != "1" for name in required):
     raise SystemExit(9)
@@ -187,6 +188,7 @@ stats.write_text(json.dumps({
                 require_resident_boundary_accounting=True,
                 experimental_direct_classification_output=True,
                 require_direct_extra_double_output=True,
+                require_radius_outlier_radialdensity_composition=True,
             )
             self.assertTrue(result["resident"][
                 "nndistance_device_only_handoff"])

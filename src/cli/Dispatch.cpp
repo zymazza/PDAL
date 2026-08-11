@@ -48,7 +48,7 @@ constexpr std::array<std::string_view, 31> CandidateStages{
     "filters.transformation",
 };
 
-constexpr std::array<std::string_view, 57> EngineEnvironmentVariables{
+constexpr std::array<std::string_view, 58> EngineEnvironmentVariables{
     "PDG_CUDA_CHUNK_POINTS",
     "PDG_CUDA_SCHEDULER_LANES",
     "PDG_DEBUG_HYBRID",
@@ -89,6 +89,7 @@ constexpr std::array<std::string_view, 57> EngineEnvironmentVariables{
     "PDG_REQUIRE_OUTLIER_DEVICE_REPAIR",
     "PDG_DISABLE_OUTLIER_DEVICE_REPAIR",
     "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
+    "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION",
     "PDG_DISABLE_OUTLIER_PARALLEL_REPAIR",
     "PDG_REQUIRE_KNN_GATHER_REUSE",
     "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA",

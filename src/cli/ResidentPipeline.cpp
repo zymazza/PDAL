@@ -831,6 +831,70 @@ bool experimentalResidentRadialDensityAssignEnvelope(
     }
 }
 
+bool experimentalResidentRadiusOutlierRadialDensityAssignEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 5U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& outlier = position->at(1U);
+        const Json& density = position->at(2U);
+        const Json& assign = position->at(3U);
+        const Json& writer = position->at(4U);
+        if (!reader.is_object() || reader.size() != 2U ||
+            reader.value("type", "") != "readers.las" ||
+            !reader.contains("filename") ||
+            !reader.at("filename").is_string() || !outlier.is_object() ||
+            outlier.size() != 5U ||
+            outlier.value("type", "") != "filters.outlier" ||
+            outlier.value("method", "") != "radius" ||
+            !outlier.contains("radius") ||
+            !outlier.at("radius").is_number() ||
+            outlier.at("radius").get<double>() != 1.01 ||
+            !outlier.contains("min_k") ||
+            !outlier.at("min_k").is_number_integer() ||
+            outlier.at("min_k").get<std::int64_t>() != 2 ||
+            !outlier.contains("class") ||
+            !outlier.at("class").is_number_integer() ||
+            outlier.at("class").get<std::int64_t>() != 7 ||
+            !density.is_object() || density.size() != 2U ||
+            density.value("type", "") != "filters.radialdensity" ||
+            !density.contains("radius") ||
+            !density.at("radius").is_number() ||
+            density.at("radius").get<double>() != 1.01 ||
+            !assign.is_object() || assign.size() != 2U ||
+            assign.value("type", "") != "filters.assign" ||
+            !assign.contains("value") || !assign.at("value").is_string() ||
+            assign.at("value").get_ref<const std::string&>() !=
+                "UserData = 1 WHERE RadialDensity >= 0.2" ||
+            !writer.is_object() || writer.size() != 2U ||
+            writer.value("type", "") != "writers.las" ||
+            !writer.contains("filename") ||
+            !writer.at("filename").is_string())
+            return false;
+        std::string extension = std::filesystem::path(
+            writer.at("filename").get_ref<const std::string&>())
+                                    .extension()
+                                    .string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char value)
+                       { return static_cast<char>(std::tolower(value)); });
+        return extension == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool experimentalResidentExtraDoubleOutputEnvelope(
     std::string_view pipelineJson) noexcept
 {
@@ -2348,6 +2412,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         experimentalResidentNeighborClassifierEnvelope(*pipelineText);
     const bool radialDensityAssignEnvelope =
         experimentalResidentRadialDensityAssignEnvelope(*pipelineText);
+    const bool radiusOutlierRadialDensityAssignEnvelope =
+        experimentalResidentRadiusOutlierRadialDensityAssignEnvelope(
+            *pipelineText);
+    const bool requireRadiusOutlierRadialDensityComposition =
+        std::getenv(
+            "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION") !=
+        nullptr;
     const bool experimentalDirectRadialDensityAssign =
         !automaticAdmission && radialDensityAssignEnvelope &&
         ((std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=
@@ -2386,7 +2457,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     const bool requireDirectResidentLasOutput =
         std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr ||
         std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") != nullptr ||
-        requireDirectExtraDoubleOutput;
+        requireDirectExtraDoubleOutput ||
+        requireRadiusOutlierRadialDensityComposition;
     const bool requireDirectResidentLasSource =
         std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr ||
         std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") != nullptr ||
@@ -2395,7 +2467,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr ||
         std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") != nullptr ||
         std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr ||
-        std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
+        std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr ||
+        requireRadiusOutlierRadialDensityComposition;
     const bool requireNnDistanceDeviceRepair =
         std::getenv("PDG_REQUIRE_NND_DEVICE_REPAIR") != nullptr;
     const bool requireNnDistanceParallelRepair =
@@ -2421,11 +2494,16 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     const bool directStandaloneOutlierOutput =
         !automaticAdmission && standaloneOutlierEnvelope &&
         experimentalDirectClassificationOutput;
+    const bool directRadiusOutlierRadialDensityAssignOutput =
+        !automaticAdmission && radiusOutlierRadialDensityAssignEnvelope &&
+        (experimentalDirectClassificationOutput ||
+         requireRadiusOutlierRadialDensityComposition);
     const bool directClassificationOutput =
         (outlierNnDistanceEnvelope &&
          (automaticOutlierNnDistance ||
           experimentalDirectClassificationOutput)) ||
-        directNeighborClassifierOutput || directStandaloneOutlierOutput;
+        directNeighborClassifierOutput || directStandaloneOutlierOutput ||
+        directRadiusOutlierRadialDensityAssignOutput;
     const bool requiredDirectStandaloneOutlierExecutor =
         directStandaloneOutlierOutput &&
         std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr &&
@@ -2467,6 +2545,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         throw pdal::pdal_error(
             "required direct Extra Bytes binary64 output envelope was not "
             "used");
+    if (requireRadiusOutlierRadialDensityComposition &&
+        (automaticAdmission ||
+         !radiusOutlierRadialDensityAssignEnvelope))
+        throw pdal::pdal_error(
+            "required radius-outlier/radial-density resident composition "
+            "was not used");
     if (automaticAdmission &&
         !automaticResidentLasOutputEnvelope(*pipelineText) &&
         !automaticEigenFamily && !automaticRankOptimal &&
@@ -2729,7 +2813,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         {
             if (experimentalDirectRadialDensityAssign ||
                 experimentalDirectExtraDoubleOutput ||
-                requiredDirectStandaloneOutlierExecutor)
+                requiredDirectStandaloneOutlierExecutor ||
+                directRadiusOutlierRadialDensityAssignOutput)
             {
                 runtimeFacts->boundaryExecutionFacts =
                     directResidentLasBoundaryFacts(
@@ -2757,7 +2842,6 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 PlanPlacementEstimate forced;
                 forced.choice = PlacementChoice::Device;
                 forced.reason = PlacementReason::UncalibratedStage;
-                forced.regions.push_back(std::move(forcedRegion));
                 forced.selectedRegionCount = 1U;
                 const auto bytesFor = [](std::size_t bytesPerPoint,
                                          std::size_t points)
@@ -2780,6 +2864,18 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     total += bytes;
                 };
                 const std::size_t points = runtimeFacts->inputPointCount;
+                for (const std::size_t stageId : forcedRegion.stageIds)
+                {
+                    const PlannedStage& selected = plan.stages().at(stageId);
+                    addBytes(
+                        forced.stageResultBytes,
+                        bytesFor(
+                            selected.descriptor
+                                .deviceToHostBytesPerInputPoint,
+                            points));
+                    addBytes(forced.stageResultBytes,
+                             selected.descriptor.deviceToHostFixedBytes);
+                }
                 for (std::size_t boundaryId = 0;
                      boundaryId <
                      plan.summary().residencyBoundaries.size(); ++boundaryId)
@@ -2804,24 +2900,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     if (boundary.kind == ResidencyBoundaryKind::Upload)
                         addBytes(forced.hostToDeviceBytes, transferBytes);
                     else
-                    {
                         addBytes(forced.deviceToHostBytes, transferBytes);
-                        const PlannedStage& producer =
-                            plan.stages().at(boundary.producer);
-                        addBytes(
-                            forced.stageResultBytes,
-                            bytesFor(
-                                producer.descriptor
-                                    .deviceToHostBytesPerInputPoint,
-                                points));
-                        addBytes(
-                            forced.stageResultBytes,
-                            producer.descriptor.deviceToHostFixedBytes);
-                    }
                     addBytes(forced.packingBytes,
                              bytesFor(fact.packingBytesPerPoint, points));
                     ++forced.synchronizationCount;
                 }
+                forced.regions.push_back(std::move(forcedRegion));
                 runtime.estimate = std::move(forced);
                 runtime.request.deviceMemoryBudgetBytes =
                     runtimeFacts->deviceMemoryBudgetBytes;

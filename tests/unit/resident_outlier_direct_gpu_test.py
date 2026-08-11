@@ -65,6 +65,21 @@ def write_radius_standalone_pipeline(path, source, destination, radius=1.0,
     return path
 
 
+def write_radius_composition_pipeline(path, source, destination,
+                                      outlier_radius=1.01,
+                                      density_radius=1.01):
+    path.write_text(json.dumps({"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        {"type": "filters.outlier", "method": "radius",
+         "radius": outlier_radius, "min_k": 2, "class": 7},
+        {"type": "filters.radialdensity", "radius": density_radius},
+        {"type": "filters.assign",
+         "value": "UserData = 1 WHERE RadialDensity >= 0.2"},
+        {"type": "writers.las", "filename": str(destination)},
+    ]}), encoding="utf-8")
+    return path
+
+
 def assert_no_direct_output_temp(output):
     assert not list(output.parent.glob(
         output.name + ".pdg-resident-output-*")), output
@@ -77,6 +92,14 @@ def exact_environment():
     environment["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
     environment["PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY"] = "1"
     environment["PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
+    return environment
+
+
+def radius_composition_environment():
+    environment = exact_environment()
+    environment[
+        "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION"] = "1"
+    environment["PDG_REQUIRE_NEIGHBORHOOD_REUSE"] = "1"
     return environment
 
 
@@ -106,6 +129,13 @@ def las_classifications(path):
         else:
             values.append(data[record + 16])
     return values
+
+
+def las_user_data(path):
+    data = path.read_bytes()
+    point_offset, _, point_stride, point_count = las_layout(data, path)
+    return [data[point_offset + point * point_stride + 17]
+            for point in range(point_count)]
 
 
 def classification_sources(root, oracle, source):
@@ -464,6 +494,71 @@ def run_radius_standalone_exact_case(root, name, pdg, oracle, source,
     return report
 
 
+def run_radius_composition_exact_case(root, pdg, oracle, source):
+    candidate_output = root / "radius-composition-candidate.las"
+    oracle_output = root / "radius-composition-oracle.las"
+    candidate_stats = root / "radius-composition-candidate-stats.json"
+    candidate_pipeline = write_radius_composition_pipeline(
+        root / "radius-composition-candidate.json", source,
+        candidate_output)
+    oracle_pipeline = write_radius_composition_pipeline(
+        root / "radius-composition-oracle.json", source, oracle_output)
+    environment = radius_composition_environment()
+    candidate = run([
+        str(pdg), "resident", str(candidate_pipeline), "--stats",
+        str(candidate_stats),
+    ], environment)
+    reference = run([
+        str(oracle), "pipeline", str(oracle_pipeline),
+    ])
+    assert candidate.returncode == reference.returncode == 0, (
+        candidate.returncode, candidate.stderr,
+        reference.returncode, reference.stderr)
+    assert candidate.stdout == reference.stdout
+    assert candidate.stderr == reference.stderr
+    assert candidate_output.read_bytes() == oracle_output.read_bytes()
+    assert las_classifications(candidate_output) != las_classifications(
+        source), "composition must positively exercise Classification"
+    assert las_user_data(candidate_output) != las_user_data(
+        source), "composition must positively exercise UserData"
+
+    report = json.loads(candidate_stats.read_text(encoding="utf-8"))
+    execution = report["execution"]
+    assert execution["executor"] == (
+        "planner_resident_shared_index_direct_las"), execution
+    assert execution["schedule"]["pipeline_class"] == (
+        "whole_view_neighborhood"), execution
+    assert execution["direct_las_output"] is True, execution
+    assert execution["direct_las_resident_source"] is True, execution
+    assert execution["direct_las_record_summary"] is True, execution
+    assert execution["direct_las_host_xyz_mirror"] is False, execution
+    assert execution["boundary_accounting_matches_prediction"] is True, (
+        execution)
+    assert execution["selected_regions"] == [0], execution
+    assert execution["selected_stage_ids"] == [1, 2, 3], execution
+    assert execution["index_builds"] == {
+        "matches_prediction": True,
+        "observed": 1,
+        "predicted": 1,
+    }, execution["index_builds"]
+    assert execution["totals"]["fallback_boundary"]["count"] == 0, (
+        execution)
+    _, _, _, point_count = las_layout(source.read_bytes(), source)
+    assert report["placement"]["predicted"]["stage_result_bytes"] == (
+        point_count * 4), report["placement"]
+    assert execution["totals"]["boundary_spill"] == {
+        "bytes": point_count * 10,
+        "count": 1,
+        "packing_bytes": 0,
+    }, execution
+    device_to_host = [event["bytes"] for event in execution["events"]
+                      if event["kind"] == "device_to_host"]
+    assert device_to_host == [point_count * 4, point_count], (
+        execution["events"])
+    assert point_count * 8 not in device_to_host, execution["events"]
+    return report
+
+
 def run_standalone_incomplete_repair_case(root, pdg, oracle, source):
     candidate_output = root / "standalone-incomplete-candidate.las"
     oracle_output = root / "standalone-incomplete-oracle.las"
@@ -532,9 +627,12 @@ def main():
             run_standalone_exact_case(root, name, pdg, oracle, exact_source)
             run_radius_standalone_exact_case(
                 root, name, pdg, oracle, exact_source)
+        radius_positive_source = radius_mutation_source(root, oracle)
         run_radius_standalone_exact_case(
             root, "radius-positive", pdg, oracle,
-            radius_mutation_source(root, oracle), require_mutation=True)
+            radius_positive_source, require_mutation=True)
+        run_radius_composition_exact_case(
+            root, pdg, oracle, radius_positive_source)
         run_radius_standalone_exact_case(
             root, "radius-boundary", pdg, oracle,
             radius_boundary_source(root, oracle), require_mutation=True)
@@ -607,6 +705,20 @@ def main():
         assert not radius_disabled_output.exists()
         assert_no_direct_output_temp(radius_disabled_output)
 
+        composition_disabled_output = root / "composition-disabled.las"
+        composition_disabled_pipeline = write_radius_composition_pipeline(
+            root / "composition-disabled.json", exact_sources[0][1],
+            composition_disabled_output)
+        composition_disabled = run([
+            str(pdg), "resident", str(composition_disabled_pipeline),
+        ], {**radius_composition_environment(),
+            "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE": "1"})
+        assert composition_disabled.returncode != 0, composition_disabled
+        assert "required direct LAS resident source path was not used" in (
+            composition_disabled.stderr), composition_disabled.stderr
+        assert not composition_disabled_output.exists()
+        assert_no_direct_output_temp(composition_disabled_output)
+
         unsupported_radius_output = root / "radius-unsupported-source.las"
         unsupported_radius_pipeline = write_radius_standalone_pipeline(
             root / "radius-unsupported-source.json",
@@ -657,6 +769,17 @@ def main():
             assert rejected.returncode != 0, (option_name, rejected)
             assert not rejected_output.exists(), option_name
             assert_no_direct_output_temp(rejected_output)
+
+        composition_mismatch_output = root / "composition-mismatch.las"
+        composition_mismatch_pipeline = write_radius_composition_pipeline(
+            root / "composition-mismatch.json", exact_sources[0][1],
+            composition_mismatch_output, density_radius=1.0)
+        composition_mismatch = run([
+            str(pdg), "resident", str(composition_mismatch_pipeline),
+        ], radius_composition_environment())
+        assert composition_mismatch.returncode != 0, composition_mismatch
+        assert not composition_mismatch_output.exists()
+        assert_no_direct_output_temp(composition_mismatch_output)
 
         for option_name, option_values in (
                 ("radius", {"radius": 1.01}),

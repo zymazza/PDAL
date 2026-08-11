@@ -170,6 +170,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-radius-outlier-radialdensity-composition",
+        action="store_true",
+        help=(
+            "enable and fail unless the exact explicit radius-outlier/"
+            "radial-density resident composition is used"
+        ),
+    )
+    parser.add_argument(
         "--require-nnd-device-repair",
         action="store_true",
         help=(
@@ -574,6 +582,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_DISABLE_OUTLIER_DEVICE_REPAIR",
         "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
         "PDG_DISABLE_OUTLIER_PARALLEL_REPAIR",
+        "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION",
         "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE",
@@ -1010,6 +1019,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_resident_boundary_accounting: bool = False,
              experimental_direct_classification_output: bool = False,
              require_direct_extra_double_output: bool = False,
+             require_radius_outlier_radialdensity_composition: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -1065,6 +1075,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         if require_direct_extra_double_output:
             env["PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
             env["PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
+        if require_radius_outlier_radialdensity_composition:
+            env[
+                "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION"
+            ] = "1"
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_nnd_parallel_repair:
@@ -1274,6 +1288,13 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-direct-extra-double-output requires a resident "
             "pipeline"
         )
+    if (args.require_radius_outlier_radialdensity_composition
+            and (args.candidate_mode != "resident"
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-radius-outlier-radialdensity-composition requires "
+            "a resident pipeline"
+        )
     if args.require_nnd_device_repair and args.pipeline is None:
         raise BenchmarkError(
             "--require-nnd-device-repair requires a pipeline"
@@ -1437,6 +1458,7 @@ def main() -> int:
                             args.require_resident_boundary_accounting,
                             args.experimental_direct_classification_output,
                             args.require_direct_extra_double_output,
+                            args.require_radius_outlier_radialdensity_composition,
                         )
                         result.update(
                             {
@@ -1491,6 +1513,7 @@ def main() -> int:
                     args.require_resident_boundary_accounting,
                     args.experimental_direct_classification_output,
                     args.require_direct_extra_double_output,
+                    args.require_radius_outlier_radialdensity_composition,
                 )
                 if expected is None or exact_signature(proof) != expected:
                     raise BenchmarkError(
@@ -1622,6 +1645,8 @@ def main() -> int:
                     args.experimental_direct_classification_output,
                 "direct_extra_double_output_required":
                     args.require_direct_extra_double_output,
+                "radius_outlier_radialdensity_composition_required":
+                    args.require_radius_outlier_radialdensity_composition,
                 "nnd_device_repair_required":
                     args.require_nnd_device_repair,
                 "nnd_parallel_repair_required":
