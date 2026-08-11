@@ -823,14 +823,24 @@ forcing residency, with a full pinned-oracle process regression. Together with
 the B0107 kernel and publication ceilings, this negative gate declares the HAG
 direct-output endpoint sufficiently optimized for now.
 
-The single next smallest high-value task is B0109, a measurement rather than a
-stage port. Measure and profile the exact 1M
+B0109 measures and profiles the exact 1M
 `readers.las -> filters.nndistance(k=10) -> writers.las(extra_dims=all)` graph
-on the same canonical format-7/`OffsetTime` input. Hypothesis: NNDistance is an
-existing shared-index binary64 producer, so the reusable B0107 publisher could
-remove its terminal spill/upstream writer boundary. Do not extend the envelope
-unless a same-binary boundary control first shows a 5--10% complete-process
-opportunity; no automatic admission follows from the prototype.
+on the same canonical format-7/`OffsetTime` input. One warmup plus one
+directional sample measures 2.01 seconds for pinned PDAL, 0.66 seconds for the
+exact CUDA hybrid, and 0.39 seconds for a same-binary output-shaped control.
+The fresh exact-output profile records 25.767520 milliseconds across 36
+kernels, including 25.358368 milliseconds in the already shared Morton-BVH kNN
+gather. The 0.27-second/40.91% gap above the output control is therefore a
+material non-kernel lifecycle/boundary hypothesis, not a kernel target. These
+single rows are directional and add no qualification or selection.
+
+The single next smallest high-value task is B0110. Explicitly force the
+already-implemented NNDistance region through the generic B0107 one-binary64
+publisher. Retain the extension only if full pinned-oracle bytes and
+diagnostics pass and a same-binary stats-free comparison improves complete
+wall by 5--10%. Preserve tie/incomplete repair, one planner-owned index,
+atomic publication, and strict unsupported-shape delegation. Do not add a
+placement model or automatic admission.
 
 ## Execution status — 2026-08-09
 

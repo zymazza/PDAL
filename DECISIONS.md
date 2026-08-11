@@ -7498,3 +7498,35 @@ their historical text.
   `bc8e64f3a723884347711a05f23852ee65c3359b56ae09f25b2c94c68481141c`.
   The manifest preserves the prototype's uncommitted/overwritten-binary
   limitation and forbids using this row for a positive claim.
+
+## D0170 — Prototype NNDistance direct binary64 publication next
+
+- Date: 2026-08-11
+- Status: accepted as a measurement-backed prototype direction; no code,
+  qualification, placement model, or automatic-selection change yet.
+- Measurement: on clean commit `e9f360855`, one warmup plus one directional
+  sample of the exact 1M `filters.nndistance(k=10) ->
+  writers.las(extra_dims=all)` graph measures 2.01 seconds pinned PDAL and
+  0.66 seconds exact CUDA hybrid, or 3.045455x. Both write the same
+  48,000,909-byte artifact at SHA-256
+  `a95bad2a632244e76aaf205a3d8174a87cbaf631b9982c5185b43b2e3576da56`.
+  These single rows are directional and unqualified.
+- Profile and hypothesis: a same-binary output-shaped assignment control takes
+  0.39 seconds, leaving a 0.27-second/40.9091% ceiling above it. The fresh
+  exact-output NCU capture totals only 25.767520 milliseconds across 36
+  kernels, of which the existing planner-owned Morton-BVH gather owns
+  25.358368 milliseconds. The material hypothesis is resident lifecycle and
+  direct output, not a new kNN kernel.
+- Next: B0110 may explicitly admit only this existing NNDistance `kth,k=10`
+  region to B0107's generic one-binary64 publisher. Retain it only for exact
+  bytes/diagnostics and a 5--10% stats-free same-binary process win. Preserve
+  tie/incomplete repair, one planner-owned index, atomic output, and fallback
+  before side effects; add no automatic route or model.
+- Coverage: functionally supported yes; GPU-native unchanged for the existing
+  proved NNDistance envelopes; performance-qualified unchanged; automatically
+  selected unchanged.
+- Evidence: command/input/binary/output/profile manifest, 4,950 bytes at
+  SHA-256
+  `df2d9ec36ca5b91d5a60788aa5fec86e790278552ba7fda486c8ab8e594a8526`;
+  NCU report, 2,209,063 bytes at SHA-256
+  `d74c559c252802fa181962e46c879aec45702fdb7a3914ef4f5f99d7fb0851a8`.

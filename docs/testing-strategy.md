@@ -1634,15 +1634,24 @@ reverted and the endpoint stopped. Retain the separate regression proving that
 an experimental request with an unsupported Extra Bytes descriptor delegates
 to pinned PDAL with identical bytes, streams, and status.
 
-B0109 begins with measurement only. Run pinned PDAL and the current exact
+B0109 measures pinned PDAL and the current exact
 `readers.las -> filters.nndistance(k=10) -> writers.las(extra_dims=all)` graph
-on the canonical B0107 input, then capture a complete-process profile. A cheap
-same-binary writer/boundary control must expose a 5--10% opportunity before the
-one-binary64 publisher envelope may be extended. Any prototype must retain
-NNDistance tie/incomplete repair, one planner-owned index, raw binary64 output
-bits, atomic publication, and exact unsupported-shape delegation. It supplies
-no automatic admission or performance claim without the ordinary repeated
-baseline and profile protocol.
+on the canonical B0107 input, then captures a complete-process NCU profile.
+The oracle/hybrid artifacts must be byte-identical; the output-shaped control
+is a lower-bound shape and intentionally has different values. The retained
+2.01/0.66/0.39-second directional rows and 25.767520-millisecond kernel total
+clear only the cheap prototype gate, not qualification or automatic admission.
+
+B0110 may extend only the explicit Extra Bytes force to NNDistance
+`mode=kth,k=10`. Before timing, add a full process differential that proves raw
+binary64 output bytes, streams/status, one planner-owned index, terminal-spill
+elision, atomic no-overwrite behavior, and exact fallback for mode/k/layout/
+descriptor/writer changes. Preserve tie/incomplete host or device repair. Run
+one current-binary stats-free control/prototype pair before broader gates;
+retain only for a 5--10% complete-process win. A retained implementation then
+requires the focused physical regression and applicable host/CUDA sanitizer
+lanes, but still adds no automatic admission or positive performance claim
+without the ordinary repeated baseline protocol.
 
 ## NVIDIA architecture qualification
 

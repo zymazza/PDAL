@@ -6687,3 +6687,41 @@ shortcut/control stats, 10,077/10,111 bytes at SHA-256
 The manifest explicitly records that the disposable uncommitted prototype
 binary was overwritten by the post-revert rebuild before its hash was retained;
 these artifacts cannot support a positive performance claim.
+
+## B0109 — Measure NNDistance with one binary64 Extra Bytes output
+
+B0109 changes no code. On clean commit `e9f360855`, it measures the exact 1M
+`readers.las -> filters.nndistance(mode=kth,k=10) ->
+writers.las(extra_dims=all)` graph on B0107's canonical format-7/`OffsetTime`
+input. The reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200 remain
+unchanged. After one warmup per route, one shell-timed sample measures pinned
+PDAL at 2.01 seconds and exact CUDA hybrid at 0.66 seconds, or 3.045455x. Both
+write the same 48,000,909-byte artifact at SHA-256
+`a95bad2a632244e76aaf205a3d8174a87cbaf631b9982c5185b43b2e3576da56`.
+These single samples are directional, not performance qualification.
+
+A same-binary output-shaped control replaces NNDistance with a constant
+binary64 assignment and takes 0.39 seconds. Its 48,000,909-byte shape is the
+same but its values intentionally differ. The exact hybrid is 0.27 seconds, or
+40.9091% of its wall, above this lower bound. This is a prototype ceiling, not
+a claim that a publisher alone saves the entire gap.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces the exact hybrid
+output hash. Thirty-six launches total only 25.767520 milliseconds/3.90417% of
+directional wall: `bvhKnnGatherKernel` owns 25.358368 milliseconds, Morton-BVH
+level construction 0.128384 milliseconds, radix/scan work 0.217536
+milliseconds, and the remainder 0.063232 milliseconds. The dominant measured
+surface is therefore complete-process non-kernel lifecycle and the host output
+boundary; the only significant kernel is already the planner-owned shared
+gather. B0110 may cheaply force the existing resident NNDistance region through
+the generic B0107 publisher, retaining it only for an exact 5--10% same-binary
+complete-process win. No automatic admission follows.
+
+Four-category record: functionally supported yes through exact CUDA or host
+fallback; GPU-native unchanged for the existing proved NNDistance envelopes;
+no new performance qualification; automatically selected unchanged. Retained
+manifest: 4,950 bytes at SHA-256
+`df2d9ec36ca5b91d5a60788aa5fec86e790278552ba7fda486c8ab8e594a8526`;
+NCU report: 2,209,063 bytes at SHA-256
+`d74c559c252802fa181962e46c879aec45702fdb7a3914ef4f5f99d7fb0851a8`.

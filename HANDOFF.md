@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0108/D0169 stopping checkpoint. D0098 is
-  still the last new stage port; B0050 through B0108 are
+- Branch: `p3-skewness-resident`, B0109/D0170 measurement checkpoint. D0098 is
+  still the last new stage port; B0050 through B0109 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -52,6 +52,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   3.636%, and stats show startup moving between placement subphases rather than
   disappearing. Only unsupported-descriptor fallback hardening remains; the
   focused physical process gate passes after the revert.
+- B0109 changes no code. Its exact 1M NNDistance/Extra-Bytes graph measures
+  2.01 seconds pinned PDAL, 0.66 seconds CUDA hybrid, and 0.39 seconds for the
+  output-shaped control. The fresh exact-output profile totals 25.767520
+  milliseconds of kernels, so B0110 may test the measured resident/publication
+  boundary without touching the shared kNN kernel.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1167,14 +1172,20 @@ there is no reusable 5--10% surface. The HAG direct-output endpoint is
 sufficiently optimized for now. Only exact unsupported-descriptor fallback
 hardening remains from B0108.
 
-The single next task is B0109: measure stock pinned PDAL and the current exact
-path for `readers.las -> filters.nndistance(k=10) ->
-writers.las(extra_dims=all)` on the same canonical format-7/`OffsetTime`
-fixture, then profile the complete process. The hypothesis is that the
-dimension-generic B0107 publisher can remove a material terminal spill/writer
-boundary for another existing shared-index binary64 producer. Do not implement
-or widen admission unless the current-binary boundary control first clears the
-5--10% gate; no automatic-selection change follows.
+The B0109 exact 1M `filters.nndistance(k=10) ->
+writers.las(extra_dims=all)` measurement is positive: pinned PDAL takes 2.01
+seconds, CUDA hybrid 0.66 seconds, and the same-binary output-shaped lower bound
+0.39 seconds. Its fresh profile reproduces the output hash and records only
+25.767520 milliseconds of kernels, including 25.358368 milliseconds in the
+already shared Morton-BVH gather. The 0.27-second/40.91% gap is a material
+resident lifecycle/direct-output hypothesis, not a kernel target.
+
+The single next task is B0110: extend only the explicit B0107 force to the
+existing NNDistance `mode=kth,k=10` resident plan and generic one-binary64
+publisher. First add a full pinned-oracle process differential, then run one
+same-binary stats-free pair. Retain only for a 5--10% complete-process win.
+Preserve tie/incomplete repair, one planner-owned index, atomic publication,
+strict unsupported-shape fallback, and all calibrated/automatic behavior.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
