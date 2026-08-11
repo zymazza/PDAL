@@ -1688,6 +1688,25 @@ prior exact path or fail without an artifact when required. Run a current
 same-binary disabled/enabled pair before certification and retain only for a
 5--10% complete-process win; do not change automatic selection or a kernel.
 
+B0113 retains that bounded source composition after the clean pair improves
+from 0.55 to 0.41 seconds and the required physical process, focused
+ASan/UBSan, and all four Compute Sanitizer proofs pass. Its fresh exact profile
+totals 2.411420 milliseconds/0.588151% of wall; the output-shaped control
+removes the whole spatial query and B0108 already rejects the apparent
+placement shortcut below 5%. Treat the endpoint as sufficiently optimized.
+This is directional retention evidence, not performance qualification or
+automatic selection.
+
+B0114 may enable the same mapped source only for B0107's already-exact strict
+HAG-NN count-four direct one-binary64 endpoint. First extend the process proof
+to require direct source use, record-summary-configured masked 2D index, no host
+XYZ mirror, one index, exact native and repaired HAG bits, zero spill, and
+atomic output. Unsupported inputs/options and a disabled required source must
+fail without an artifact. Run one current-binary source-disabled/source-enabled
+pair before retaining the path and require a 5--10% complete-process win. No
+kernel, placement model, calibration, or automatic selector may change in this
+prototype.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

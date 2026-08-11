@@ -7649,3 +7649,48 @@ their historical text.
   `1b36ae397f4af401e2efb561650be9547369e7dea2c962440f038147600266aa`;
   NCU report, 1,431,585 bytes at SHA-256
   `7bb787dc6d45e1a2cf1b3de5aab264b7b6a24d3b134f09275ab6ae282240a162`.
+
+## D0174 — Retain mapped-source HAG Delaunay composition and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted as an explicit exact reusable source/output composition;
+  endpoint tuning stops, with no new qualification, model, or automatic route.
+- Envelope and proof: only B0112's strict
+  `readers.las -> filters.hag_delaunay(count=3) ->
+  writers.las(extra_dims=all)` force may hydrate the canonical one-extra-double
+  layout through the mapped source. The physical process gate proves direct
+  source use, record-summary configuration, no host XYZ mirror, one
+  planner-owned masked 2D index, zero terminal/fallback spill, atomic
+  publication, and exact bytes/streams/status. Positive fourth-candidate-tie
+  and forced-grid incomplete-search fixtures prove that pinned host repair
+  still feeds the direct publisher; required source/layout/option rejections
+  leave no artifact. Focused ASan/UBSan and all four Compute Sanitizer lanes
+  pass.
+- Directional gate: on clean commit `59886d80d`, one warmup per route plus one
+  stats-free same-binary pair improves from 0.55 seconds with the mapped source
+  disabled to 0.41 seconds enabled, or 1.341463x/25.4545%. Both routes and the
+  profile match the pinned 48,000,909-byte artifact at SHA-256
+  `4f4847ef2f48a18158a5ea1c5921c640f58071d3880292a7f02e4a8e9c8290e3`.
+  One pair is a retention gate, not performance qualification.
+- Stopping decision: the fresh exact profile totals 2.411420 milliseconds/
+  0.588151% of directional wall, with 1.960000 milliseconds in the existing
+  shared gather; publication is 15.792846 milliseconds. The current 0.34-second
+  output-shaped control removes the entire spatial query and intentionally
+  changes HAG values, while B0108 already rejected the apparent independent
+  startup/placement shortcut at 3.636%. No clear reusable independent 5--10%
+  surface remains, so the endpoint is sufficiently optimized for now.
+- Coverage: functionally supported yes; GPU-native unchanged for the bounded
+  count-three shared masked-index envelope; performance-qualified no;
+  automatically selected no.
+- Next: B0114 cheaply tests mapped-source reuse for B0107's already-exact
+  explicit HAG-NN count-four direct binary64 endpoint. Retain only for another
+  exact 5--10% source-disabled/source-enabled process win; do not change a
+  kernel, placement model, calibration, or automatic selector.
+- Evidence: command/input/binary/output/profile manifest, 8,442 bytes at
+  SHA-256
+  `0cd2446c585d4ee90765affe02ffada6917cb2863c5ed7eb8f894e6386f9ab00`;
+  NCU report, 1,548,174 bytes at SHA-256
+  `5481fb0bae252423c4ff7e054915820c15639b1159c2f948126363b83d76e6ca`;
+  direction/profile stats, 9,815/9,816 bytes at SHA-256
+  `97fc8f3af8b2f559218f4dc13995276e39874b600150ace9a966246639e5c554` /
+  `ddac5a45a4befcc3e9dac1151cc0fb83a40f1fa89dd4d387e2c2cc99997a8754`.

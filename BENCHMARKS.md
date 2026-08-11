@@ -6880,3 +6880,66 @@ one-binary64 publisher around this exact resident stage. It is retained only
 for byte-exact output and a current-binary 5--10% complete-process win; tie and
 incomplete repair, one shared masked index, atomic output, and every automatic
 route remain unchanged.
+
+## B0113 — Reuse the mapped LAS source and stop the HAG Delaunay endpoint
+
+Clean implementation commit `59886d80d` composes the existing mapped LAS
+resident source only with B0112's explicit exact
+`readers.las -> filters.hag_delaunay(count=3) ->
+writers.las(extra_dims=all)` endpoint. The bounded envelope remains LAS 1.4,
+format 7, a canonical 40-byte `OffsetTime` record, exact producer options, and
+the generic atomic one-binary64 publisher. The retained record summary
+configures the planner-owned masked 2D index without a host XYZ mirror. No
+kernel, placement model, calibration, or automatic selector changes.
+
+The expanded physical process differential reproduces the pinned
+48,000,909-byte LAS at SHA-256
+`4f4847ef2f48a18158a5ea1c5921c640f58071d3880292a7f02e4a8e9c8290e3`.
+It proves direct source use, record-summary configuration, no host XYZ mirror,
+one predicted/observed index, direct Extra Bytes output, and zero terminal or
+fallback spill. Separate strict sources positively require the
+fourth-candidate tie and forced-grid one-shell incomplete-search host-repair
+paths; both match pinned bytes, streams, and status through the same direct
+composition. Disabled source, unsupported descriptor, count four, explicit
+default options, and missing `extra_dims` fail without publication when the
+bounded route is required. Eleven focused CUDA Release tests, five focused
+ASan/UBSan tests, and the expanded process gate pass. Memcheck, initcheck, and
+synccheck report zero errors; racecheck reports zero errors and zero warnings.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one
+warmup per route followed by one clean stats-free same-binary pair measures
+0.55 seconds with the mapped source disabled and 0.41 seconds enabled. The
+retained path is 1.341463x/25.4545% better. Both routes and the profile match
+the pinned artifact above. This one-pair retention result is directional, not
+a repeated performance qualification.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture records 20 launches totaling
+2.411420 milliseconds/0.588151% of directional wall: the existing masked kNN
+gather owns 1.960000 milliseconds, index construction 0.275360 milliseconds,
+HAG interpolation 0.111420 milliseconds, and coordinate decode/expand
+0.064640 milliseconds. Unprofiled proof records 15.792846 milliseconds of
+publication. A current same-binary 48-byte output-shaped control takes 0.34
+seconds, but intentionally changes every HAG value and removes the entire
+spatial query; its 0.07-second gap is not one independently removable
+boundary. B0108 already showed that bypassing the apparent placement/startup
+label merely moves work between subphases and saves 3.636% of complete wall.
+No clear reusable independent 5--10% surface remains, so this endpoint is
+sufficiently optimized for now.
+
+Four-category record: functionally supported yes; GPU-native unchanged for the
+exact count-three shared masked-index envelope; no new performance
+qualification; automatically selected no. Retained manifest: 8,442 bytes at
+SHA-256
+`0cd2446c585d4ee90765affe02ffada6917cb2863c5ed7eb8f894e6386f9ab00`;
+NCU report: 1,548,174 bytes at SHA-256
+`5481fb0bae252423c4ff7e054915820c15639b1159c2f948126363b83d76e6ca`;
+unprofiled/profile stats: 9,815/9,816 bytes at SHA-256
+`97fc8f3af8b2f559218f4dc13995276e39874b600150ace9a966246639e5c554` /
+`ddac5a45a4befcc3e9dac1151cc0fb83a40f1fa89dd4d387e2c2cc99997a8754`.
+
+B0114 next cheaply tests the same mapped-source reuse for B0107's already
+exact explicit HAG-NN count-four direct one-binary64 endpoint. This is a 2D
+source-boundary composition, not a new stage or kernel. Retain it only for
+exact current-binary output and another 5--10% source-disabled/source-enabled
+complete-process win; leave calibration and automatic selection unchanged.

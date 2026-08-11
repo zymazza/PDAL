@@ -869,11 +869,22 @@ HeightAboveGround output-shaped control takes 0.40 seconds, leaving a
 0.207849511-second/34.1942% non-kernel source/PointView/publication boundary
 hypothesis. This directional result adds no qualification or selection.
 
-The single next smallest high-value task is B0113: cheaply compose the existing
-strict mapped LAS source and generic one-binary64 publisher around only this
-already-native count-three HAG Delaunay envelope. Retain it only for exact
-current-binary output and another 5--10% complete-process win; preserve one
-planner-owned masked index, tie/incomplete repair, atomic publication, and all
+B0113 retains the strict mapped-source and one-binary64 publisher composition
+around only the already-native count-three HAG Delaunay envelope. Its clean
+source-disabled/source-enabled pair improves from 0.55 to 0.41 seconds
+(25.4545%) with exact pinned output, one planner-owned masked 2D index, positive
+tie/incomplete repair, zero spill, and atomic publication. The fresh profile
+totals only 2.411420 milliseconds/0.588151% of wall; publication is 15.792846
+milliseconds and B0108 already rejected the apparent placement shortcut below
+5%. The endpoint is sufficiently optimized for now. This directional result
+adds no performance qualification, model, or automatic selection.
+
+The single next smallest high-value task is B0114: cheaply reuse that same
+mapped LAS source for B0107's already-exact explicit HAG-NN count-four direct
+one-binary64 endpoint. This is a bounded 2D source composition, not a new stage
+or kernel. Run one current-binary source-disabled/source-enabled pair first and
+retain only for exact output and another 5--10% complete-process win; preserve
+host repair, one planner-owned index, atomic publication, and all
 automatic/calibrated behavior.
 
 ## Execution status — 2026-08-09
