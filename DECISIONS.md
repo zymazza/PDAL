@@ -6327,3 +6327,32 @@ their historical text.
   composition for shared-index value before widening HAG or adding a stage.
 - Evidence: the B0075 report is 16,039 bytes at SHA-256
   `8ddb01a385f8293267629bcc082b20b3940e39254810da35faa0d3327d5c50f6`.
+
+## D0139 — Prefer rank/optimal region calibration over another kernel
+
+- Date: 2026-08-11
+- Status: accepted directional composition/profile evidence; no performance
+  qualification, model, or automatic selection yet.
+- Evidence: B0076 measures an ordinary 1M exact
+  `estimaterank(knn=14) -> optimalneighborhood(10..14) -> assign -> LAS`
+  pipeline at 11.303210336 seconds pinned PDAL versus 1.246256090 seconds
+  forced shared resident, or 9.069733x. An exact identity-coordinate boundary
+  forces two index regions and preserves the final LAS hash but takes
+  1.697469160 seconds, so one compatible region removes 26.581518% of the
+  candidate wall.
+- Profile: 19 kernels total 88.786784 milliseconds. The two existing kNN
+  gathers take 44.095552 and 44.339328 milliseconds; assignment takes 0.060800
+  milliseconds and the index/setup remainder is below 0.3 milliseconds.
+  Perfectly removing one gather has only a 3.557802% complete-process ceiling.
+- Decision: do not fuse neighbor-list kernels, port a new stage, or widen HAG.
+  Treat the current integration gap as the same truthful mixed-model problem
+  B0071 exposed: compatible existing stages execute quickly when forced but
+  ordinary resident placement cannot borrow either per-stage residual.
+- Next: B0077 measures exact forced composition at 50K, 250K, 1M, 2M, 4M, 8M,
+  and 16M, proves shared-index reuse, and fits a separately named bounded
+  residual only if every selected row remains positive. Shape recognition,
+  resident-provenance replacement, and public admission remain later gates.
+- Evidence: the B0076 shared report is 7,327 bytes at SHA-256
+  `5797eded6271f54aa6114f25a59c32cf8d8858657109478e05cb73b8139fedea`;
+  the profile is 1,421,750 bytes at SHA-256
+  `3bc9fac6d0d7c863c5e8449b8bb708f227ddd4c678e4b0549d4a1a734ef64786`.

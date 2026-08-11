@@ -458,15 +458,22 @@ placement, and injected preflight failure decline before output. Normal,
 eigenvalues, and covariancefeatures are automatically selected only inside
 this measured composition. Direct LAS output remains separate.
 
-The single next smallest task is B0076. Measure and profile an exact ordinary-
-data `estimaterank(knn=14) -> optimalneighborhood(min_k=10,max_k=14) ->`
-three-field assignment/default-LAS composition through one shared 3D index.
-**Hypothesis:** the two already-positive resident stages can amortize one index
-and neighborhood product, while their exact host SVD/entropy finales may cap
-the gain. Start with a disposable 1M forced-resident/private-control/pinned
-prefix gate and retain nothing unless complete wall improves materially.
-Do not add HAG count five: the ordinary count-four probe failed its exact
-native envelope, and the controlled forced result does not justify widening.
+B0076 confirms the exact ordinary-data rank/optimal composition is valuable:
+11.303210336 seconds pinned PDAL versus 1.246256090 seconds forced shared
+resident, or 9.069733x. An exact identity-coordinate boundary produces the
+same LAS bytes but forces two index regions and takes 1.697469160 seconds, so
+one compatible region removes 26.581518% of candidate wall. The profile's two
+kNN gathers dominate 88.786784 milliseconds of device work, but deleting one
+perfectly has only a 3.557802% process ceiling. Kernel work is rejected; the
+missing value is truthful compatible-region placement.
+
+The single next smallest task is B0077. Run the exact forced composition at
+50K, 250K, 1M, 2M, 4M, 8M, and 16M with shared-index reuse required. Fit a
+separately named `rank-optimal-compose` residual from only positive selected
+rows; do not change either per-stage model. This is calibration evidence, not
+shape recognition or automatic selection. Stop if ordinary inputs introduce
+repair cliffs or any measured row loses. HAG count five and new stage ports
+remain deferred.
 
 ## Execution status — 2026-08-09
 

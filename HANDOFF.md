@@ -657,13 +657,20 @@ Five alternating 1M samples measure 14.452746005 seconds pinned PDAL versus
 1.409086026 seconds automatic PDG, or 10.256823x. Direct LAS output remains
 outside this exact three-field finale.
 
-B0076 is the single next task. Cheaply measure an ordinary-data
-`estimaterank(knn=14) -> optimalneighborhood(10..14) -> assign -> LAS`
-composition through one shared index, with pinned and two-private-stage
-controls plus a profile. Retain a distinct composition model/admission slice
-only if complete wall clears the material-value gate. The existing direct-
-output path rejected the eigen finale, and ordinary ALS rejected native HAG
-count four before timing; do not widen either path speculatively.
+B0076 is complete as a directional gate. The ordinary 1M rank/optimal pipeline
+is exact at 11.303210336 seconds pinned PDAL versus 1.246256090 seconds forced
+shared resident, or 9.069733x. An identity coordinate boundary preserves the
+output hash, forces two regions, and takes 1.697469160 seconds: shared residency
+removes 26.581518% of candidate wall. The two 44-millisecond gathers dominate
+the 88.786784-millisecond kernel profile, but even deleting one perfectly has
+only a 3.557802% process ceiling. Do not optimize kernels.
+
+B0077 is the single next task. Run a 50K-through-16M exact forced composition
+ladder, require shared-index reuse, and fit a separately named bounded
+`rank-optimal-compose` residual only if every selected row is positive. Do not
+alter the per-stage models or add shape recognition/public admission yet. The
+existing direct-output path rejected the eigen finale, and ordinary ALS
+rejected native HAG count four before timing; do not widen either path.
 
 ## Rules that bite
 
@@ -859,8 +866,9 @@ explicit-resident qualification at 10.383427x, while correctly retaining the
 model-wide calibration/executor mismatch diagnostic. B0074 now replaces the
 forced-hybrid ladder with exact resident rows, refits the model, and promotes
 the executor-match diagnostic. B0075 now closes the separate public automatic
-gate at 10.256823x. B0076 measures the existing rank/optimal shared-index
-composition before any new stage port.
+gate at 10.256823x. B0076 then measures the existing rank/optimal composition
+at 9.069733x and rejects kernel work; B0077 owns its bounded calibration
+ladder before any new stage port.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

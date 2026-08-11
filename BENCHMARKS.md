@@ -4753,3 +4753,67 @@ finale, and the ordinary 1M ALS prefix does not satisfy the exact native
 `hag_nn,count=4` envelope. Neither rejection authorizes new code. B0076 instead
 profiles an existing ordinary-data shared-index composition before any new
 stage port.
+
+## B0076 — Rank/optimal shared-index composition profile
+
+- Recorded: 2026-08-11.
+- Source state: clean B0075 qualification commit
+  `0ececb9820f6210680e6ce0b6a0a0368e9bbd3c7`; no implementation or selector
+  changes are measured here. Pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/input: the B0075 Ryzen 9 7900, RTX 4090/SM 89, driver
+  610.43.03, CUDA 13.3 Release `-O3 -DNDEBUG` environment and the ordinary
+  1,000,000-point format-7 LAS at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`.
+  Candidate and oracle binary SHA-256s remain
+  `f7f406a29c7bf3dc8d6a5a2a164a6d1c435aa352310c6d741846325ee1117dd8`
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`;
+  timed work files use warm tmpfs.
+- Shape: `estimaterank(knn=14,thresh=0.01) ->
+  optimalneighborhood(min_k=10,max_k=14) ->` exact assignments of Rank,
+  OptimalKNN, and OptimalRadius into Classification, Intensity, and
+  PointSourceId -> default LAS. The checked-in template is 529 bytes at
+  SHA-256
+  `5600e3057485963db7271a6254a76392c0ce6b121697c6e441771fe26072d0e5`;
+  the materialized pipeline SHA-256 is
+  `cb6b95b18ad1aeb08339344a4504ec736d78db08a87e6e03c86f2c7f26a1aa22`.
+- Protocol: disposable direction gate, zero warmups and one complete-process
+  pair per variant, frozen epoch 1704067200. Candidate execution is exact
+  forced hybrid CUDA; the shared variant also requires neighborhood reuse.
+  These one-sample rows choose the next path and are not a performance
+  qualification.
+
+| Variant | Pinned PDAL | Exact candidate | Speedup |
+| --- | ---: | ---: | ---: |
+| Shared rank/optimal region | 11.303210336 s | 1.246256090 s | **9.069733x** |
+| Identity-coordinate boundary / two index regions | 11.663428669 s | 1.697469160 s | **6.871070x** |
+| Estimate-rank-only control | 5.569842299 s | 1.017978475 s | **5.471474x** |
+| Optimal-neighborhood-only control | 6.333460696 s | 1.129200365 s | **5.608801x** |
+
+The shared and identity-boundary variants produce the same exact
+36,000,375-byte artifact at SHA-256
+`07b88e638b5ef3192c356bc4f7e1c91a825668d70e7ba37d7f181550a4e8e6d2`.
+Keeping the two consumers in one compatible region reduces candidate wall by
+**26.581518%** relative to the exact same-process/two-index control. As a
+directional cross-check, summing the two standalone candidates and removing
+B0065's one read/write floor estimates 1.868 seconds, still well above the
+shared 1.246 seconds.
+
+Nsight Compute 2026.2.1.0 records 19 launches and 88.786784 milliseconds,
+7.124281% of candidate wall. The two existing `knnGatherKernel` launches take
+44.095552 and 44.339328 milliseconds. Assignment takes 0.060800 milliseconds;
+the index build, sort, and all remaining setup launches total less than 0.3
+milliseconds. Perfectly removing one gather has only a 3.557802% complete-wall
+ceiling, below the requested 5--10% gate. The selected path is therefore a
+truthful compatible-region calibration/admission slice, not neighbor-list
+fusion or a new kernel.
+
+The exact profile artifact is 1,421,750 bytes at SHA-256
+`3bc9fac6d0d7c863c5e8449b8bb708f227ddd4c678e4b0549d4a1a734ef64786`.
+The four raw reports are respectively 7,327, 7,320, 7,317, and 7,340 bytes at
+SHA-256 `5797eded6271f54aa6114f25a59c32cf8d8858657109478e05cb73b8139fedea`,
+`e59ec4cd4d47a0abbf47140e73081ee77d71c715a70a5ce76c9a93d9c6c4df25`,
+`efab010c4db5a8d4118331913da7a2320188952fbc5d57cb0cf7018054361efa`,
+and `11dc1528c8dbb38ec5f22dafb9e4a1b4fba37f2df9689c1b7b4266d57b8cefe2`.
+B0077 next runs a bounded forced-composition ladder before any model or public
+selection changes.

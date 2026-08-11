@@ -1139,6 +1139,21 @@ and five measured public-command pairs; the proof environment variable fails
 closed but does not opt the pipeline into admission. The B0071 profile applies
 unchanged because B0075 changes only admission and invokes the same executor.
 
+B0076 uses an ordinary 1M ALS prefix and an observable three-field assignment
+finale. The shared forced-hybrid path requires neighborhood reuse. A second
+pipeline inserts the exact identity transformation between estimate-rank and
+optimal-neighborhood; it must preserve the final LAS hash while splitting the
+two neighborhood regions, making the same-process boundary comparison
+reviewable. Standalone stage controls and a basic-set Nsight Compute profile
+separate resident value from kernel value. These zero-warmup one-sample rows
+are directional and do not performance-qualify or select the composition.
+
+B0077 reuses the checked-in exact B0076 shape at seven bounded cardinalities.
+Every candidate row must require shared-index reuse and match pinned status,
+stdout, stderr, and LAS bytes. Fit a distinct composition residual only from
+positive device rows; retain a below-floor host control and do not borrow or
+modify the existing estimate-rank/optimal-neighborhood coefficients.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by
