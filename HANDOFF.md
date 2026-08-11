@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0102/D0163 ordinal-coverage checkpoint.
-  D0098 is still the last new stage port; B0050 through B0102 are
+- Branch: `p3-skewness-resident`, B0103/D0164 locate-coverage checkpoint.
+  D0098 is still the last new stage port; B0050 through B0103 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -33,6 +33,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   existing radial-density CUDA differentials, memcheck, and racecheck pass.
 - B0102's eight focused ordinal device/process gates and all four Compute
   Sanitizer tools pass; its timing rows are diagnostic-only negatives.
+- B0103's five focused locate device/process gates and all four Compute
+  Sanitizer tools pass; its 1M/4M timing rows are diagnostic-only negatives.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1111,13 +1113,21 @@ decode/mask/CUB-select/assign/repack launches, and a reversible one-chunk
 control is slower. Report this as GPU-native force-only coverage, not a
 performance qualification or automatic selector.
 
-The single next task is B0103: physically qualify, measure, and profile the
-existing first-tie `filters.locate` reduction. The hypothesis is that
-standalone execution will be GPU-negative but a terminal consumer of already
-resident data might remove a material boundary. Prototype only if the current
-complete profile supports that hypothesis; otherwise record forced native
-coverage and continue the measured catalog. Do not add a model or selector
-first.
+B0103 physically qualifies the exact first-tie locate envelope: five focused
+CUDA gates and all four Compute Sanitizer tools pass. Exact
+`assign(UserData=1) -> locate(Z,min)` is only 0.387892x pinned PDAL at 1M and
+0.706034x at 4M. The 1M profile has 54.272 milliseconds of device work inside
+0.432344452 seconds candidate wall. Direct-boundary reuse could remove the
+roughly constant 250-millisecond deficit but only reaches estimated break-even,
+and no cheap 5--10% prototype exists. Report locate as GPU-native force-only,
+not performance-qualified or selected.
+
+The single next task is B0104: physically qualify and remeasure the existing
+`filters.info` reduction, whose historical complete-pipeline diagnostic was
+0.859x. Profile before changing code and prefer reuse of the direct LAS record
+summary over a new kernel/private summary. Retain a change only for an exact
+complete-process 5--10% win; otherwise record forced native coverage and
+continue without a model or selector.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

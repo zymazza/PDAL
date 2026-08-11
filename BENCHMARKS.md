@@ -6351,3 +6351,64 @@ Retained evidence:
   `f90620a114d7ebce86d64c0448768bd015768b87bbf83ba0e0535b77041c2784`;
 - command/input/binary/output profile manifest: 5,199 bytes at SHA-256
   `1ea6fb242949d9ff6217f6bb016e44e0879f9fa3a82f9bfdffbc142f343bdb7e`.
+
+## B0103 — Locate CUDA physical qualification and negative direction gate
+
+The unchanged binary at clean commit `fe4931ab2` physically executes the
+existing exact `filters.locate` implementation before any new optimization.
+Five focused device/process tests cover typed first ties, PDAL sentinels,
+NaNs/infinities, coordinate decode, chunk-global source indices, and chained
+assignment. Memcheck, initcheck, racecheck, and synccheck all report zero
+errors or hazards. This establishes GPU-native execution for the bounded
+first-tie envelope, independently from performance.
+
+The directional complete pipeline is the VLR-free LAS 1.4/format-7 graph
+`readers.las -> filters.assign(UserData=1) ->
+filters.locate(dimension=Z, mode=min) -> writers.las` on the reference Ryzen 9
+7900/RTX 4090, driver 610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG` with SM-89
+real code, warm ext4 cache, and frozen epoch 1704067200. At 1M points, pinned
+PDAL takes 0.167703020 seconds and forced exact CUDA takes 0.432344452 seconds,
+or 0.387892x. At 4M, PDAL takes 0.600216677 seconds and CUDA takes 0.850124517
+seconds, or 0.706034x. Each row is one warmup plus one alternating pair, so its
+minimum/median/maximum/p5/p95 are the displayed single sample. These are
+directional diagnostics, not performance qualifications. The exact one-point
+outputs are respectively 411 bytes at SHA-256
+`1d7874b3116b964f66440ea1e2eb8ff37dfc90d04cb373e6136f4d08415a32d4`
+and 411 bytes at SHA-256
+`d45b6218b8e2fb712a170d22596092ad33bb1fe065c2ac15523239211e58de08`.
+
+The output-bound 1M Nsight Compute `basic` capture reproduces the first hash
+and records ten launches totaling 54.272 milliseconds: assignment 34.304,
+locate block reduction 15.488, and locate final reduction 4.480 milliseconds.
+The remaining 378.072452 milliseconds of candidate wall are outside kernels.
+The dispatcher/engine/oracle hashes are
+`3fa6a27d62daa1c21a6b3b19dc675241d9a5af1ad45bddfb355db04690edce0e`,
+`d6d4029a1c867067913c3d86f0c294d9a988fb1887680ac96f2f14627582beab`,
+and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+The 1M/4M materialized pipeline hashes are
+`d271463b7ccb15ddc1cc9d762aafce32bf558ebf0aa40091dc1240d8d230672f`
+and `f6b7b89d154cc5fa484f8d2ba2896f9841d13670826eb8e78e374e7728665510`;
+the output-bound profile pipeline hash is
+`cb61e6f254f084aa94aa10661b967f47a03c386f95c5eaeac4e680fc2e6d80d7`.
+
+Candidate wall exceeds pinned PDAL by roughly 250 milliseconds at both sizes.
+A direct mapped source plus legal point-program pushdown could remove a
+boundary, but a B0101-sized removal only brings the 4M row near break-even and
+does not cheaply establish another 5--10% complete-process win. No code, model,
+or selector change follows. Locate is functionally supported and GPU-native in
+the bounded forced envelope, but is not performance-qualified and is not
+automatically selected.
+
+B0104 next applies the measurement-first loop to the existing `filters.info`
+reduction, testing direct LAS record-summary reuse rather than assuming that a
+new reduction kernel is valuable.
+
+Retained evidence:
+
+- 1M/4M directional reports: 9,775/9,783 bytes at SHA-256
+  `03a7265b49f429e6701715855240538671c98a8300fe612bad3f46e5a9e61f7e` /
+  `dca31125f0d4ef1b935d668435e9b433d3df6b67c83021b21a84838d6a68b9aa`;
+- NCU report: 566,363 bytes at SHA-256
+  `d64a0a9739f023d0e83b9ab033d8d878d31cddb39ebf2a4a655d36007307b637`;
+- command/input/binary/output profile manifest: 5,003 bytes at SHA-256
+  `86e7813c721d401a1dc29480aca77512511f15f0a7118d00ec57d9c7667f0427`.

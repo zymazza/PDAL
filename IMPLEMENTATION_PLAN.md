@@ -755,14 +755,25 @@ launches; a reversible one-chunk control is also slower. The bounded ordinal
 programs are therefore GPU-native force-only coverage, not
 performance-qualified or automatically selected, and optimization is deferred.
 
-The single next smallest high-value task is B0103. Physically qualify, measure,
-and profile the existing exact first-tie `filters.locate` reduction before
-changing code. The explicit hypothesis is that standalone reduction is likely
-GPU-negative, but a terminal consumer of already-resident data may avoid a
-full boundary. Retain runtime changes only if a cheap complete-pipeline
-prototype identifies and clears a material transfer/residency cost; otherwise
-record forced native coverage and continue the catalog. Do not add a selector
-or model first.
+B0103 physically qualifies the existing exact first-tie `filters.locate` CUDA
+envelope: five focused device/process gates and all four Compute Sanitizer
+tools pass. The measured `assign(UserData=1) -> locate(Z,min)` composition is
+only 0.387892x pinned PDAL at 1M and 0.706034x at 4M. Its 1M profile records
+54.272 milliseconds across ten assignment/reduction launches inside 0.432344452
+seconds candidate wall; the roughly 378-millisecond non-kernel span is the
+hybrid/PointView boundary. A B0101-sized direct-boundary removal would bring
+the 4M row only near break-even, not prove a 5--10% win, and the required
+pushdown/direct executor is not a cheap prototype. Locate is therefore
+GPU-native force-only coverage, not performance-qualified or selected; the
+resident-terminal hypothesis is deferred until a stronger measured consumer.
+
+The single next smallest high-value task is B0104. Physically qualify and
+remeasure the existing `filters.info` reduction, beginning from its historical
+0.859x complete-pipeline diagnostic. The hypothesis is that direct LAS record
+summary reuse can avoid duplicate bounds/count work and may cross break-even
+without another stage kernel. Profile the complete current binary first; if
+the reusable summary path cannot clear roughly 5--10%, accept exact force-only
+coverage and continue. Do not add a selector or private summary structure.
 
 ## Execution status — 2026-08-09
 

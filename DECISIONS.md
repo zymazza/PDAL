@@ -7247,3 +7247,45 @@ their historical text.
   `f90620a114d7ebce86d64c0448768bd015768b87bbf83ba0e0535b77041c2784`;
   command/input/binary/output manifest, 5,199 bytes at SHA-256
   `1ea6fb242949d9ff6217f6bb016e44e0879f9fa3a82f9bfdffbc142f343bdb7e`.
+
+## D0164 — Physically accept locate CUDA coverage but reject performance
+
+- Date: 2026-08-11
+- Status: accepted exact forced GPU-native locate coverage; performance
+  qualification and automatic selection rejected.
+- Validation: the existing `filters.locate` device implementation passes five
+  focused physical unit/process gates covering typed first ties, PDAL
+  sentinels, NaNs/infinities, coordinate decoding, chunk-global indices, and
+  chained assignment. Memcheck, initcheck, racecheck, and synccheck are clean.
+  This closes the physical-runtime gap without changing code or widening the
+  exact option envelope.
+- Directional measurement: on clean commit `fe4931ab2`, the exact VLR-free
+  format-7 `assign(UserData=1) -> locate(Z,min)` pipeline is only 0.387892x
+  pinned PDAL at 1M (0.167703020 versus 0.432344452 seconds) and 0.706034x at
+  4M (0.600216677 versus 0.850124517 seconds). These one-warmup/one-pair rows
+  are directional diagnostics, not performance qualification.
+- Profile and decision: the output-bound 1M NCU capture reproduces the exact
+  411-byte one-point artifact and records ten launches totaling 54.272
+  milliseconds: assignment 34.304, locate block reduction 15.488, and final
+  reduction 4.480 milliseconds. The remaining 378.072452 milliseconds are
+  outside kernels. The current candidate loses by roughly 250 milliseconds at
+  both 1M and 4M; even a B0101-sized direct-boundary removal only brings the 4M
+  row near break-even. Legal point-program pushdown plus a direct mapped source
+  would be a substantial new executor, not a cheap prototype proving a 5--10%
+  complete-process win, so optimization is deferred until an already-resident
+  consumer supplies stronger measured value.
+- Coverage: functionally supported yes; GPU-native yes for the bounded exact
+  typed first-tie reduction envelope; performance-qualified no; automatically
+  selected no. Slower exact CUDA remains force-only coverage and is never
+  described as a speedup.
+- Next: B0104 physically qualifies, measures, and profiles the existing
+  `filters.info` reduction. Its record-summary reuse hypothesis must be tested
+  against the current complete process before any implementation, model, or
+  selector change.
+- Evidence: 1M/4M diagnostic reports, 9,775/9,783 bytes at SHA-256
+  `03a7265b49f429e6701715855240538671c98a8300fe612bad3f46e5a9e61f7e` /
+  `dca31125f0d4ef1b935d668435e9b433d3df6b67c83021b21a84838d6a68b9aa`;
+  NCU report, 566,363 bytes at SHA-256
+  `d64a0a9739f023d0e83b9ab033d8d878d31cddb39ebf2a4a655d36007307b637`;
+  command/input/binary/output manifest, 5,003 bytes at SHA-256
+  `86e7813c721d401a1dc29480aca77512511f15f0a7118d00ec57d9c7667f0427`.

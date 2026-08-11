@@ -1555,6 +1555,23 @@ only prototype a resident terminal consumer if the profile names a material
 boundary that can plausibly clear roughly 5--10%. Preserve typed values,
 sentinels, NaN/infinity behavior, original source index, and first-tie order.
 
+B0103's accepted record requires the two typed/coordinate device units, three
+forced-CUDA process graphs, and all four sanitizer tools. Its directional
+composition is `assign(UserData=1) -> locate(Z,min)` so the terminal selected
+row positively preserves an upstream point operation. The output-bound profile
+must reproduce the one-point artifact and separate assignment, block reduction,
+and final reduction from non-kernel wall. Negative one-pair rows may establish
+forced native coverage and reject optimization, but never performance
+qualification. A direct/resident hypothesis advances only if a cheap prototype
+proves a complete-process 5--10% win.
+
+B0104 next remeasures the existing `filters.info` reduction. Physical device
+and sanitizer gates precede timing; the current-binary profile must distinguish
+reduction work from reader/writer and metadata publication. Prefer reuse of the
+direct LAS record summary over a new kernel or private summary. If that path
+does not clear the complete-process gate, keep exact CUDA force-only and move
+on without a model or selector.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by
