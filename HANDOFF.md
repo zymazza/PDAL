@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0107/D0168 direct Extra Bytes publisher
-  checkpoint. D0098 is still the last new stage port; B0050 through B0107 are
+- Branch: `p3-skewness-resident`, B0108/D0169 stopping checkpoint. D0098 is
+  still the last new stage port; B0050 through B0108 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -47,6 +47,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   gate. Its directional 0.98-second PDAL, 0.64-second same-binary hybrid, and
   0.59-second direct trio retains the reusable boundary at 7.8125% below the
   control; no model, automatic selector, or new qualification follows.
+- B0108's disposable explicit-force placement shortcut is fully reverted. Its
+  0.53-second direction against the 0.55-second same-binary control saves only
+  3.636%, and stats show startup moving between placement subphases rather than
+  disappearing. Only unsupported-descriptor fallback hardening remains; the
+  focused physical process gate passes after the revert.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1154,14 +1159,22 @@ through one ordinary shared-index region and remains byte-exact, but takes
 interval explain why ordinary residency does not remove the B0105 endpoint.
 
 The retained B0107 publisher appends one standard binary64 Extra Bytes column,
-elides the terminal spill, and keeps full HAG output exact. Its fresh profile
-has 3.43344 milliseconds of kernels; the separate unprofiled stats run records
-about 15.9 milliseconds of direct publication but 176.6 milliseconds/31.54%
-of wall in validation/placement/preflight. The single next task is B0108: cheaply
-prototype a reusable explicit-force fast path that avoids the superseded
-95.28-millisecond initial placement calculation while preserving device-memory
-feasibility and every proof. Retain it only for an exact current-binary 5--10%
-complete-process win. Do not change calibrated or automatic admission.
+elides the terminal spill, and keeps full HAG output exact. B0108 tested its
+last measured placement hypothesis and fully reverted it: 0.53 seconds versus
+the 0.55-second same-binary control is only a 3.636% reduction. Stats show the
+removed initial-placement interval reappearing in device/profile startup, so
+there is no reusable 5--10% surface. The HAG direct-output endpoint is
+sufficiently optimized for now. Only exact unsupported-descriptor fallback
+hardening remains from B0108.
+
+The single next task is B0109: measure stock pinned PDAL and the current exact
+path for `readers.las -> filters.nndistance(k=10) ->
+writers.las(extra_dims=all)` on the same canonical format-7/`OffsetTime`
+fixture, then profile the complete process. The hypothesis is that the
+dimension-generic B0107 publisher can remove a material terminal spill/writer
+boundary for another existing shared-index binary64 producer. Do not implement
+or widen admission unless the current-binary boundary control first clears the
+5--10% gate; no automatic-selection change follows.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

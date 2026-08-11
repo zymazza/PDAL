@@ -7455,3 +7455,46 @@ their historical text.
   direction/profile stats, 10,073/10,067 bytes at SHA-256
   `8067e94921f99cdc9e7b49dcd73243a152dfbeb2973eda60818dc12c7e1b73b1` /
   `75e4b12d5632802165318769e02bd49ddebaf067daa466eca83308bb0c99460c`.
+
+## D0169 — Reject the explicit-force placement shortcut and stop the HAG endpoint
+
+- Date: 2026-08-11
+- Status: rejected and fully reverted; the B0107 strict publisher and B0105
+  named-fixture qualification remain unchanged.
+- Gate: on the same 1,000,002-point B0107 graph and disposable prototype
+  binary, one warmup plus one stats-free pair measures 0.55 seconds for the
+  existing control and 0.53 seconds for the explicit-force shortcut. Both
+  produce the exact 48,000,909-byte pinned-PDAL artifact at SHA-256
+  `6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+  The 3.636364% reduction misses the required 5--10%; it is directional
+  rejection evidence, not a qualification.
+- Attribution: stats-enabled diagnostics record
+  validation/placement/preflight at 0.166577409 seconds for the control and
+  0.163389308 seconds for the shortcut. Removing 0.086755750 seconds labeled
+  initial placement causes device/profile work to rise from 0.076631200 to
+  0.160171180 seconds, and command-before-stats is slightly slower. The
+  measured interval is chiefly CUDA startup attribution rather than a
+  reusable independent optimization.
+- Retained change: the fast path, disable switch, and telemetry are gone. The
+  B0107 experimental request now checks the compiled strict publisher plan
+  before forcing residency, so an unsupported descriptor delegates to pinned
+  PDAL. The focused physical process gate proves exact bytes, stdout, stderr,
+  and status for that fallback.
+- Stopping decision: together with B0107's sub-1% kernel and sub-3%
+  publication fractions, the rejected shortcut leaves no clear reusable
+  5--10% surface. The HAG direct-output endpoint is sufficiently optimized for
+  now. Functional support remains yes; GPU-native remains the proved HAG
+  count-one-through-four envelopes; performance-qualified remains only
+  B0105's named forced count-four fixture; automatically selected remains no.
+- Next: B0109 measures and profiles the existing exact
+  `filters.nndistance(k=10) -> writers.las(extra_dims=all)` pipeline on the
+  same canonical Extra Bytes input. Extending the reusable publisher is only a
+  hypothesis and requires a 5--10% current-binary boundary opportunity before
+  code.
+- Evidence: rejected-prototype manifest, 4,075 bytes at SHA-256
+  `68509722ec9e459177b8433d01a8bedbfa8900f0f3b118e9f7b27d66796226c3`;
+  shortcut/control stats, 10,077/10,111 bytes at SHA-256
+  `efd766d6a9485387d951a70fe9d1e277eec7ad265a7cbccbe81d68f399366271` /
+  `bc8e64f3a723884347711a05f23852ee65c3359b56ae09f25b2c94c68481141c`.
+  The manifest preserves the prototype's uncommitted/overwritten-binary
+  limitation and forbids using this row for a positive claim.

@@ -6639,3 +6639,51 @@ Retained evidence:
   `75e4b12d5632802165318769e02bd49ddebaf067daa466eca83308bb0c99460c`;
 - NCU report: 1,431,054 bytes at SHA-256
   `6d7e8b10b17f3e266b1584121ffafeccb3cd59f3a77daeae5a85294823c80481`.
+
+## B0108 — Reject the explicit-force placement shortcut
+
+B0108 tested the only remaining B0107 profile hypothesis with a disposable
+same-binary prototype. The shortcut kept the strict direct-output envelope and
+device-memory budget but skipped the calibrated placement calculation whose
+result the explicit force would replace. The reference Ryzen 9 7900/RTX 4090,
+SM 89, driver 610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG`, warm ext4 cache,
+frozen epoch 1704067200, and the B0107 1,000,002-point graph were unchanged.
+After one warmup, one stats-free pair takes 0.55 seconds for the current
+same-binary control and 0.53 seconds for the shortcut. The 3.636364% reduction
+misses the required 5--10% gate, so it is directional rejection evidence, not
+performance qualification.
+
+Both routes write the exact pinned-PDAL 48,000,909-byte LAS at SHA-256
+`6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`.
+Separate stats-enabled diagnostics explain the miss. The control spends
+0.166577409 seconds in validation/placement/preflight, split into 0.076631200
+seconds of device/profile startup and 0.086755750 seconds of initial placement.
+The shortcut removes the latter but records 0.160171180 seconds in
+device/profile startup and 0.163389308 seconds in the same combined interval.
+Its stats-enabled command-before-stats time is 0.412869403 seconds versus
+0.403537049 seconds for the control. The apparent placement calculation was
+therefore mostly CUDA startup attribution, not an independently removable
+complete-process cost.
+
+The shortcut, its environment switch, and its telemetry are fully reverted.
+No placement model, automatic admission, qualification, or coverage category
+changes. The retained compatibility hardening makes experimental-only B0107
+execution delegate an unsupported Extra Bytes descriptor to pinned PDAL before
+forcing residency; its process regression matches output bytes, stdout,
+stderr, and status. With B0107's 3.43344-millisecond kernel total,
+15.886878-millisecond publication interval, and this sub-5% placement result,
+the HAG direct-output endpoint is sufficiently optimized for now.
+
+The next measured hypothesis is B0109: profile
+`readers.las -> filters.nndistance(k=10) -> writers.las(extra_dims=all)` on the
+same strict input, then test publisher reuse only if its current-binary
+terminal boundary has a 5--10% complete-process ceiling.
+
+Retained diagnostic evidence: rejection manifest, 4,075 bytes at SHA-256
+`68509722ec9e459177b8433d01a8bedbfa8900f0f3b118e9f7b27d66796226c3`;
+shortcut/control stats, 10,077/10,111 bytes at SHA-256
+`efd766d6a9485387d951a70fe9d1e277eec7ad265a7cbccbe81d68f399366271` /
+`bc8e64f3a723884347711a05f23852ee65c3359b56ae09f25b2c94c68481141c`.
+The manifest explicitly records that the disposable uncommitted prototype
+binary was overwritten by the post-revert rebuild before its hash was retained;
+these artifacts cannot support a positive performance claim.

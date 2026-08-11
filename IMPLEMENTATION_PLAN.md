@@ -811,14 +811,26 @@ seconds direct. The direct boundary is 7.8125% below its same-binary control,
 so the reusable boundary survives. This is not a five-pair performance
 qualification and adds no model or automatic selector.
 
-The single next smallest high-value task is B0108. The fresh B0107 profile
-records only 3.43344 milliseconds across all 18 kernels. A separate unprofiled
-stats run records 15.886878 milliseconds in direct publication but
-0.176617650 seconds/31.54% of wall in validation, placement, and preflight,
-including a 0.095280021-second initial placement result superseded by the
-strict explicit force. Prototype one reusable exact explicit-force
-placement/preflight fast path. Retain it only for a current-binary 5--10%
-complete-process win; do not alter calibrated or automatic admission.
+B0108 fully reverts the explicit-force placement shortcut after its cheap
+same-binary gate. The exact control takes 0.55 seconds and the shortcut 0.53
+seconds, only a 3.636% reduction rather than the required 5--10%. Stats show
+why: removing the 0.086755750-second initial-placement subphase moves startup
+into device/profile work, leaving validation/placement/preflight nearly flat
+at 0.166577409 versus 0.163389308 seconds; the stats-enabled shortcut is not
+faster overall. No fast path, telemetry, model, or selector survives. B0107's
+strict publisher now delegates an unsupported Extra Bytes descriptor before
+forcing residency, with a full pinned-oracle process regression. Together with
+the B0107 kernel and publication ceilings, this negative gate declares the HAG
+direct-output endpoint sufficiently optimized for now.
+
+The single next smallest high-value task is B0109, a measurement rather than a
+stage port. Measure and profile the exact 1M
+`readers.las -> filters.nndistance(k=10) -> writers.las(extra_dims=all)` graph
+on the same canonical format-7/`OffsetTime` input. Hypothesis: NNDistance is an
+existing shared-index binary64 producer, so the reusable B0107 publisher could
+remove its terminal spill/upstream writer boundary. Do not extend the envelope
+unless a same-binary boundary control first shows a 5--10% complete-process
+opportunity; no automatic admission follows from the prototype.
 
 ## Execution status — 2026-08-09
 

@@ -209,6 +209,32 @@ def main():
         assert unforced.returncode == 0, unforced.stderr
         assert unforced_output.read_bytes() == oracle_output.read_bytes()
 
+        unsupported_source = root / "unsupported-descriptor.las"
+        unsupported_bytes = bytearray(source_bytes)
+        unsupported_bytes[433] = ord("P")
+        unsupported_source.write_bytes(unsupported_bytes)
+        unsupported_candidate_output = root / "unsupported-candidate.las"
+        unsupported_oracle_output = root / "unsupported-oracle.las"
+        unsupported_candidate_pipeline = write_hag_pipeline(
+            root / "unsupported-candidate.json", unsupported_source,
+            unsupported_candidate_output)
+        unsupported_oracle_pipeline = write_hag_pipeline(
+            root / "unsupported-oracle.json", unsupported_source,
+            unsupported_oracle_output)
+        unsupported_candidate = run([
+            str(pdg), "resident", str(unsupported_candidate_pipeline),
+        ], experimental_environment())
+        unsupported_oracle = run([
+            str(oracle), "pipeline", str(unsupported_oracle_pipeline),
+        ])
+        assert unsupported_candidate.returncode == (
+            unsupported_oracle.returncode) == 0, (
+                unsupported_candidate.stderr, unsupported_oracle.stderr)
+        assert unsupported_candidate.stdout == unsupported_oracle.stdout
+        assert unsupported_candidate.stderr == unsupported_oracle.stderr
+        assert unsupported_candidate_output.read_bytes() == (
+            unsupported_oracle_output.read_bytes())
+
         rejected_case(root, "changed-count", pdg, source, count=3)
         rejected_case(root, "missing-extra-dims", pdg, source,
                       extra_dims=None)

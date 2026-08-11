@@ -1625,12 +1625,24 @@ must reproduce SHA-256
 `6e59b3a5b41cc5e219a5d39743c39ac7b2f09c84aa74b67e9b943e4cf41fe293`
 and bind its command, binaries, pipeline, stats, and report.
 
-B0108 may optimize only the measured explicit-force placement/preflight
-interval. The baseline is the same B0107 graph and current binary. The
-prototype must preserve strict envelope checks, device-memory feasibility,
-planner boundary accounting, fail-closed proof, and ordinary calibrated and
-automatic behavior. Retain only after an exact current-binary 5--10%
-complete-process win; otherwise revert and record the stopping decision.
+B0108 optimizes only the measured explicit-force placement/preflight interval
+in a disposable same-binary prototype. It preserves the strict envelope,
+device-memory feasibility, planner boundary accounting, fail-closed proof, and
+ordinary calibrated/automatic behavior, but its exact stats-free pair improves
+only from 0.55 to 0.53 seconds (3.636%). The prototype must therefore be fully
+reverted and the endpoint stopped. Retain the separate regression proving that
+an experimental request with an unsupported Extra Bytes descriptor delegates
+to pinned PDAL with identical bytes, streams, and status.
+
+B0109 begins with measurement only. Run pinned PDAL and the current exact
+`readers.las -> filters.nndistance(k=10) -> writers.las(extra_dims=all)` graph
+on the canonical B0107 input, then capture a complete-process profile. A cheap
+same-binary writer/boundary control must expose a 5--10% opportunity before the
+one-binary64 publisher envelope may be extended. Any prototype must retain
+NNDistance tie/incomplete repair, one planner-owned index, raw binary64 output
+bits, atomic publication, and exact unsupported-shape delegation. It supplies
+no automatic admission or performance claim without the ordinary repeated
+baseline and profile protocol.
 
 ## NVIDIA architecture qualification
 

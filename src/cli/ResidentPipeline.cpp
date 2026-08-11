@@ -2261,7 +2261,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         experimentalResidentExtraDoubleOutputEnvelope(*pipelineText);
     const bool requireDirectExtraDoubleOutput =
         std::getenv("PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT") != nullptr;
-    const bool experimentalDirectExtraDoubleOutput =
+    const bool experimentalDirectExtraDoubleOutputRequested =
         !automaticAdmission && extraDoubleOutputEnvelope &&
         (std::getenv("PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT") !=
              nullptr ||
@@ -2354,7 +2354,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         !automaticApproximateCoplanar)
         return std::nullopt;
     if (requireDirectExtraDoubleOutput &&
-        !experimentalDirectExtraDoubleOutput)
+        !experimentalDirectExtraDoubleOutputRequested)
         throw pdal::pdal_error(
             "required direct Extra Bytes binary64 output envelope was not "
             "used");
@@ -2376,8 +2376,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     : std::nullopt;
         DimensionRegistry dimensions;
         const Plan plan = compilePipeline(*pipelineText, dimensions);
+        const bool supportsDirectExtraDoubleOutput =
+            supportsDirectResidentExtraDoubleOutput(plan);
+        const bool experimentalDirectExtraDoubleOutput =
+            experimentalDirectExtraDoubleOutputRequested &&
+            supportsDirectExtraDoubleOutput;
         if (requireDirectExtraDoubleOutput &&
-            !supportsDirectResidentExtraDoubleOutput(plan))
+            !supportsDirectExtraDoubleOutput)
             throw pdal::pdal_error(
                 "required direct Extra Bytes binary64 output plan was not "
                 "supported");
