@@ -7044,3 +7044,47 @@ their historical text.
   `b61a5e4a895af66772483b78995662b50fb189cb49884656f57e6f7d56e8ec29`;
   profile manifest, 4,963 bytes at SHA-256
   `3414a5fdf9b593ddd9a92caaf38b2bfe33c08cdb8256520e020c9af798d48070`.
+
+## D0159 — Retain the exact direct neighborclassifier boundary and target tie repair
+
+- Date: 2026-08-11
+- Status: accepted explicit bounded performance qualification and next-task
+  routing. Functional support is unchanged; GPU-native work remains partial;
+  no model or automatic selection is added.
+- Measure/profile first: the unchanged ordinary 1M resident route is byte- and
+  diagnostic-exact at 3.597672579 seconds pinned PDAL versus 1.057894184
+  seconds PDG, or 3.400787x. Its fresh 18-launch profile totals only 16.184340
+  milliseconds, so another neighbor query or vote kernel cannot clear the
+  roughly 5--10% complete-wall gate.
+- Reused boundary: clean commit `d59d3d151` extends B0068's exact mapped-LAS
+  Classification storage/overlay only to the strict explicit
+  `neighborclassifier(k=7)` three-stage shape. It retains the planner-owned
+  index, record-summary configuration, no-host-XYZ proof, canonical atomic
+  output, and host fallback outside the envelope. Changed `k` and disabled
+  source fail without publication. The lane remains behind
+  `PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT`.
+- Performance: five alternating clean exact pairs measure 3.590663835 seconds
+  pinned PDAL versus 0.906745056 seconds direct PDG, or 3.959949x. The direct
+  boundary removes 14.287736% from the preceding ordinary median. Output is
+  36,000,375 bytes at SHA-256
+  `0c37dfecf3e3e261b768b055b4dbb3cc756dcc77111a4eee977c8f69b6cc4d78`.
+  This exact explicit 1M composition is performance-qualified. It remains
+  uncalibrated and is not automatically selected.
+- Fresh stopping profile: the direct capture records 20 launches totaling
+  16.164030 milliseconds, only 1.782643% of direct process wall. Device work
+  is sufficiently optimized for now. A disposable, reverted attribution probe
+  instead finds 1,947 conservative tied rows and about 580 milliseconds in the
+  full pinned KD3 build/ordered repair. That measured bridge is a material,
+  reusable hypothesis and prevents closing the endpoint.
+- Next: B0099 adds exact neighborclassifier repair counters/timing, then tests
+  whether every candidate at a conservative tied boundary has the same vote
+  on the existing planner-owned query. Invariant rows may bypass KD3; a
+  positive non-invariant tie must still repair exactly. Retain only an exact
+  complete-pipeline improvement of roughly 5--10%. Do not add a general kNN
+  kernel, model, broader envelope, or selector first.
+- Evidence: B0098 direct report, 36,366 bytes at SHA-256
+  `581402fdc200f9d7ce5f19387feb8be2d393a5ec3145bb17a91d71c20481ef6c`;
+  profile report, 1,490,313 bytes at SHA-256
+  `5cca54155ea6939c9943294d2a405b05b35a4780c99dcf81c3d0a0ec46c9cd5a`;
+  profile manifest, 4,933 bytes at SHA-256
+  `d4f0776249c59f6970cc7c0c2db99ecefca79fdbf7945cafc1aa770005f3d9e7`.

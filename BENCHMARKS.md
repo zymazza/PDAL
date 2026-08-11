@@ -6046,3 +6046,118 @@ Fresh profile report: 1,557,511 bytes at SHA-256
 `b61a5e4a895af66772483b78995662b50fb189cb49884656f57e6f7d56e8ec29`.
 The output/command/proof-bound profile manifest is 4,963 bytes at SHA-256
 `3414a5fdf9b593ddd9a92caaf38b2bfe33c08cdb8256520e020c9af798d48070`.
+
+## B0098 — Exact direct neighborclassifier boundary
+
+- Recorded: 2026-08-11.
+- Source/oracle: the ordinary measurement is on clean B0097 evidence commit
+  `9e27dee25`; the retained direct boundary and qualification are on clean
+  implementation commit `d59d3d151`; pinned upstream is
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs,
+  frozen UTC epoch 1704067200.
+- Binaries: ordinary dispatcher/engine SHA-256s are
+  `3fa6a27d62daa1c21a6b3b19dc675241d9a5af1ad45bddfb355db04690edce0e`
+  and `2f013a58edbfe34da6e340bc370420cbb6aa06a7ccac96fca9b70dd97c7c5cae`;
+  the direct engine is
+  `417562c3c98e8c9f79aece5b1f2d73d20d9f9a8f2393b799278d77d3e27e1c76`;
+  pinned oracle and frozen-time library SHA-256s are
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`
+  and `e53dd72fba998bfc9f15184a43f426ce28a02b20e321079b022ac43042fc1690`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte LAS 1.4 format-7
+  prefix at SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact `readers.las -> filters.neighborclassifier(k=7) -> writers.las`.
+  Ordinary template/materialized SHA-256s are
+  `e7435333b90d7e1addacb2da2d38ee170351b72008939ba741f73de8917ceebb`
+  and `4014a705a280990a74fd669f90c0f5537481b5677c0e4e63d03e5e9fb91ed833`;
+  direct template/materialized SHA-256s are
+  `c5b888d2c6cb32a7b3cc1431759f070683f8cea502433b26acefe6600826831a`
+  and `65c439d251ee8f8a4732f3ca21dfa7898e78014382a612a17ea0b6547712d804`.
+
+Measurement begins on the unchanged ordinary resident route. After two
+warmups, five alternating exact pairs take 3.597672579 seconds pinned PDAL
+versus 1.057894184 seconds PDG, or **3.400787x**. Every candidate proves
+device placement, `planner_resident_shared_index`, the measured
+`neighborclassifier` calibration, accepted resident preflight, and one
+predicted/observed index. The calibration-default packing estimate does not
+match the whole-view boundary events, so boundary-accounting proof is
+truthfully false and was not required.
+
+| Ordinary route | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 3.574682798, 3.597672579, 3.570771003, 3.604552882, 3.652805923 | 3.597672579 s | 3.571553362 / 3.643155315 s |
+| Resident PDG | 1.057894184, 1.033073566, 1.104900409, 1.034781740, 1.082395206 | 1.057894184 s | 1.033415201 / 1.100399368 s |
+
+The first fresh output-bound profile records 18 launches and 16.184340
+milliseconds total: 15.850000 milliseconds in `knnGatherKernel`, 0.041410
+milliseconds in `neighborVoteKernel`, and 0.292930 milliseconds elsewhere.
+That is only 1.529864% of the ordinary resident median. Kernel or query fusion
+therefore cannot meet the roughly 5--10% complete-pipeline gate.
+
+The next cheap prototype reuses B0068's mapped-LAS source and exact
+Classification overlay instead of adding a stage kernel. The retained code
+admits only the explicit three-stage `k=7` shape when
+`PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT` is set. It includes original
+Classification in the sparse source table, configures the one planner-owned
+index from mapped records, keeps host XYZ unmaterialized, and publishes the
+canonical Classification byte atomically. Changed `k` and disabled-source
+process tests fail without an artifact. The existing outlier direct process
+gate and 41 resident-planner unit tests remain green.
+
+The clean direct qualification uses two warmups and five alternating complete
+process pairs:
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 3.595808771, 3.624003733, 3.590663835, 3.586628429, 3.581817046 | 3.590663835 s | 3.582779323 / 3.618364741 s |
+| Explicit direct PDG | 0.916786406, 0.880745380, 0.906745056, 0.893939440, 0.930009362 | 0.906745056 s | 0.883384192 / 0.927364771 s |
+
+Median exact end-to-end speedup is **3.959949x**. The direct boundary removes
+14.287736% relative to the immediately preceding ordinary-resident median.
+All warmup and measured processes preserve exit status, empty stdout/stderr,
+artifact count, and all 36,000,375 output bytes at SHA-256
+`0c37dfecf3e3e261b768b055b4dbb3cc756dcc77111a4eee977c8f69b6cc4d78`.
+Every direct candidate requires the
+`planner_resident_shared_index_direct_las` executor, mapped source,
+record-summary configuration, no host XYZ mirror, exact output, and one
+predicted/observed index. It honestly reports executor-calibration and generic
+boundary-accounting matches false; this opt-in route borrows no placement
+model and is not automatically selected.
+
+The fresh direct Nsight Compute `basic` capture records 20 launches and
+16.164030 milliseconds total:
+
+| Device work | Time | Share of complete direct median |
+| --- | ---: | ---: |
+| `knnGatherKernel` | 15.770000 ms | 1.739188% |
+| `neighborVoteKernel` | 0.041570 ms | 0.004584% |
+| LAS decode/expand and all other kernels | 0.352460 ms | 0.038871% |
+| **All kernels** | **16.164030 ms** | **1.782643%** |
+
+Device optimization is closed for this endpoint, but the endpoint itself is
+not. A disposable, fully reverted timing probe finds 1,947 conservative
+boundary-tie rows and about 580 milliseconds in their full pinned KD3
+construction and ordered repair; setup/allocation, submission, copy/wait,
+canonical refresh, publication, and terminal cleanup together take about 42
+milliseconds. B0099 therefore starts with production repair attribution and a
+bounded invariant-vote proof on the existing planner-owned query. It may be
+retained only after exact positive/non-invariant tie tests and a roughly
+5--10% complete-process win. No wider envelope, calibration, selector, or new
+general kNN kernel follows from B0098.
+
+Retained artifacts:
+
+- ordinary paired report: 32,327 bytes at SHA-256
+  `1ee313f1c7d6394f4601136b2c64c042f1ea1c56d2deff0515b0527899acd88a`;
+- ordinary profile report: 1,375,183 bytes at SHA-256
+  `fed8a1fa54342ed1bcf1847d97b7c132d8a54f7ece13b71bcd0beddf5f2c47b8`;
+- direct qualification report: 36,366 bytes at SHA-256
+  `581402fdc200f9d7ce5f19387feb8be2d393a5ec3145bb17a91d71c20481ef6c`;
+- direct profile report: 1,490,313 bytes at SHA-256
+  `5cca54155ea6939c9943294d2a405b05b35a4780c99dcf81c3d0a0ec46c9cd5a`;
+- direct profiled stats: 11,177 bytes at SHA-256
+  `7bce059e704175a2bd1ae57b6feff449918ec6343d785d66db209b18e1088d5d`;
+- output/command/proof-bound profile manifest: 4,933 bytes at SHA-256
+  `d4f0776249c59f6970cc7c0c2db99ecefca79fdbf7945cafc1aa770005f3d9e7`.

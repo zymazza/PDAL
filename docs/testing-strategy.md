@@ -1465,12 +1465,25 @@ proof, and retains a same-machine pinned-PDAL baseline plus output-bound
 profile. Any expansion beyond the measured default shape requires a new ladder
 rather than inference from this model.
 
-B0098 begins with measurement only. Repeat the already-native, calibrated
-`filters.neighborclassifier` route on the current binary with a bounded 1M
-stock-PDAL/candidate pair, then bind a complete-process profile to the exact
-output before choosing a fused endpoint, shared-index composition, public
-admission, optimized host bridge, or deferral. The older dirty 22M 3.743x row
-is a hypothesis, not accepted qualification or selector authority.
+B0098 first repeats the ordinary calibrated `filters.neighborclassifier(k=7)`
+route at 1M, then profiles it before changing execution. The retained ordinary
+pair must prove the resident shared-index executor, one index, exact output,
+and calibration provenance; its profile binds the same output and names the
+device ceiling. The direct-boundary prototype may be retained only after a
+clean current-binary pair requires mapped LAS source, record-summary index
+configuration, no host XYZ mirror, canonical Classification publication, and
+one index. Changed `k` and disabled source must fail closed without an output.
+B0098 does not fit or borrow a model and does not enable automatic selection.
+
+B0099 starts with telemetry, not a new stage or general query kernel. Count and
+time conservative neighbor-vote tie repair without adding a synchronization.
+A cheap prototype may avoid pinned KD3 construction only when it proves the
+vote invariant across every candidate at the tied boundary on the existing
+planner-owned query. Compare the full output and diagnostics with pinned PDAL,
+include a positive non-invariant tie that still takes exact repair, and retain
+the optimization only if a bounded complete-process gate improves roughly
+5--10%. Any wider CUDA tie semantics, calibration, or public selector requires
+separate evidence.
 
 ## NVIDIA architecture qualification
 

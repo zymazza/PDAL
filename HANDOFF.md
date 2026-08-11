@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0097/D0158 automatic direct-coplanar
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0097 are
+- Branch: `p3-skewness-resident`, B0098/D0159 explicit direct-neighborclassifier
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0098 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -855,8 +855,11 @@ B0097 completes the cheap option-free automatic-admission gate around the
 unchanged B0096 `approximatecoplanar(knn=8) -> Coplanar=>UserData` route. Its
 five exact 1M pairs retain 4.230620x pinned-PDAL value, and the fresh automatic
 profile reconfirms the endpoint has no reusable 5--10% optimization surface.
-B0098 next measures and profiles the already-native calibrated
-`neighborclassifier` lane before any selector or kernel work.
+B0098 then measures the already-native `neighborclassifier(k=7)` lane at
+3.400787x through ordinary residency and retains the reusable exact direct-LAS
+Classification boundary at 3.959949x. It remains explicit, uncalibrated, and
+not automatic. B0099 next targets only the measured pinned-KD3 tie-repair
+bridge; all device kernels together are just 1.782643% of direct process wall.
 
 ## Rules that bite
 
@@ -938,6 +941,10 @@ measured, resident-provenance models, all byte-exact on the 22M fixture:
 producer. It is not in this speedup table because B0020 is a negative
 standalone gate (0.959x at 22M), and no resident end-to-end performance model
 has been accepted.
+
+B0098 separately performance-qualifies the explicit exact 1M
+`neighborclassifier(k=7)` direct-LAS boundary at 3.959949x; it is not a 22M
+resident-model row and does not alter this table.
 
 P3 has started with the bounded D0083 SMRF, D0084 PMF, D0085 CSF, D0086 ELM,
 D0087 skewness-balancing, and D0088-D0093 tiled-PMF foundation slices.
@@ -1073,11 +1080,14 @@ below the 5--10% gate. B0096's current-binary 50K--16M ladder then qualifies
 the explicit route and fits its separate bounded model. B0097 now promotes
 only that exact measured composition through an option-free 4.230620x public
 gate and reconfirms the stopping decision with a current output-bound profile.
-The single next task is B0098: a bounded current-binary pinned-PDAL pair and
-complete-process profile for the already-native, calibrated
-`filters.neighborclassifier` lane. Its older dirty 22M 3.743x row is only a
-hypothesis; do not add a selector or kernel before the new profile names the
-limiter.
+The single next task is B0099: add production attribution for the exact
+neighborclassifier boundary-tie repair, then test whether tied candidate votes
+can be proved invariant without constructing pinned KD3. B0098 found only
+1,947 conservative repair rows yet about 580 milliseconds in that host bridge;
+the exact direct endpoint is already 3.959949x pinned PDAL and its complete
+device timeline has only a 1.782643% ideal ceiling. Keep the existing `k=7`
+direct boundary opt-in and uncalibrated until a separate ladder and public gate
+exist.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

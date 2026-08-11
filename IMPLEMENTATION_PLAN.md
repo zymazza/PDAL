@@ -706,14 +706,25 @@ decision remains valid and no endpoint optimization reopens. The measured
 250K--16M format-7/default-threshold composition is now automatically selected;
 host KD3 repair remains explicitly non-native.
 
-The single next smallest high-value task is B0098: measure and profile the
-already-native, calibrated `filters.neighborclassifier` lane on the current
-binary, beginning with a bounded 1M complete pipeline and pinned-PDAL baseline.
-**Hypothesis:** its older dirty-tree 22M 3.743x result can become a useful
-shared-index resident/public composition, but that result has no accepted
-current profile and authorizes neither a selector nor new kernel work. Name the
-dominant current cost first, cheaply test the best fusion/residency direction,
-and proceed only if complete-pipeline value clears the decision loop.
+B0098 measures the already-native `filters.neighborclassifier(k=7)` lane on the
+current binary before changing its kernel. The ordinary resident route is exact
+at 3.400787x pinned PDAL. Its fresh profile puts all 18 kernels at only
+16.184340 milliseconds, so kernel work is not the limiter. A bounded reuse of
+the existing mapped-LAS/Classification-overlay boundary then clears the cheap
+gate, and clean commit `d59d3d151` is exact at 3.959949x pinned PDAL. The
+direct route is performance-qualified only for this explicit 1M format-7
+shape; it remains deliberately uncalibrated, opt-in, and not automatically
+selected.
+
+The single next smallest high-value task is B0099. Add production telemetry
+for neighborclassifier's conservative boundary-tie repair, then cheaply test a
+proof that avoids the full pinned KD3 bridge when every tied boundary choice
+has the same vote. **Measured hypothesis:** a reverted timing probe found only
+1,947 repair rows but about 580 milliseconds in their full KD3 build/ordered
+repair, while the final direct profile leaves every device kernel together at
+only 1.782643% of complete wall. Do not add another general kNN kernel, widen
+the opt-in envelope, fit a model, or add automatic selection until an exact
+complete-process prototype removes roughly 5--10%.
 
 ## Execution status — 2026-08-09
 
