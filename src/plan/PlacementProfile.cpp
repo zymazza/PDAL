@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 31> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 32> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -183,6 +183,20 @@ constexpr std::array<PlacementStageCalibration, 31> Sm89StageModels{{
       .deviceNanosecondsPerPoint = 0.0,
       .minimumDevicePointCount = 250000U,
       .maximumDevicePointCount = 21970934U,
+      .calibrated = true}},
+    // B0083 exact direct-LAS radiusassign ladder. The raw fit is the complete
+    // cold-process wall curve. These residual coefficients subtract the
+    // planner-owned cold start, two boundary synchronizations, 25 B/point
+    // upload, 1 B/point spill, and 28 B/point shared-index terms so evaluating
+    // the plan reconstructs that absolute curve exactly. Ordinary
+    // radiusassign remains the independent B0081 shared-index model above.
+    {"radiusassign-direct",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 66189962.889582455,
+      .hostNanosecondsPerPoint = 1985.1180564323188,
+      .deviceNanosecondsPerPoint = 67.0868094224532,
+      .minimumDevicePointCount = 250000U,
+      .maximumDevicePointCount = 16000000U,
       .calibrated = true}},
 }};
 

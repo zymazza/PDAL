@@ -541,13 +541,23 @@ The separately named bounded absolute-wall fit is
 rows, not repeated performance qualification, and no runtime model changes in
 B0083.
 
-The single next smallest task is B0084: integrate `radiusassign-direct` as a
-separate exact-shape/direct-executor calibration in both coefficient
-representations. Add positive/negative runtime-placement tests, replace neither
-the ordinary `radiusassign` model nor its raw rows, and make the explicit
-physical gate report truthful executor calibration and boundary provenance.
-Do not enable option-free automatic admission or publish a speedup until a
-later repeated complete-process gate passes.
+B0084 integrates `radiusassign-direct` without changing the ordinary
+`radiusassign` model or any of its raw rows. The C++ and JSON residuals subtract
+only planner-owned infrastructure terms and reconstruct B0083's absolute wall
+curve exactly. Runtime matching additionally requires the strict serialized
+shape, explicit direct source/output/summary/no-host-XYZ proof, and the measured
+36-byte LAS record. Executor-declared zero-pack boundary facts now match both
+format-7 and format-3 physical crossings; only the measured format-7 row claims
+executor-calibration provenance. Exact-shape, option/topology/layout negatives,
+profile parity, and the physical two-format gate pass. Automatic admission and
+performance qualification remain unchanged.
+
+The single next smallest task is B0085: run a clean repeated alternating
+pinned-PDAL/direct-radiusassign complete-process gate inside the integrated
+250K--16M envelope. Require `radiusassign-direct`, executor and boundary
+provenance, exact bytes/diagnostics, and retained raw reports. Promote a public
+performance claim or option-free admission only if that repeated gate wins;
+then return immediately to the measured fusion/residency/shared-product queue.
 
 ## Execution status — 2026-08-09
 

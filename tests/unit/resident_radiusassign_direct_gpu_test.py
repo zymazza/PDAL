@@ -125,6 +125,7 @@ def convert_format(root, oracle, source, point_format):
 
 
 def exact_case(root, name, pdg, oracle, source):
+    _, _, _, point_stride, point_count = las_layout(source)
     candidate_output = root / f"{name}-candidate.las"
     oracle_output = root / f"{name}-oracle.las"
     stats_path = root / f"{name}-stats.json"
@@ -153,6 +154,15 @@ def exact_case(root, name, pdg, oracle, source):
     assert placement["available"] is True, placement
     assert placement["choice"] == "device", placement
     assert placement["selected_region_count"] == 1, placement
+    assert placement["boundary_accounting_model"] == "executor_declared", (
+        placement)
+    assert placement["predicted"]["host_to_device_bytes"] == (
+        25 * point_count), placement
+    assert placement["predicted"]["device_to_host_bytes"] == point_count, (
+        placement)
+    assert placement["predicted"]["packing_bytes"] == 0, placement
+    assert placement["predicted"]["configured_device_lane_count"] == 1, (
+        placement)
     execution = report["execution"]
     assert execution["executor"] == (
         "planner_resident_shared_index_direct_las"), execution
@@ -163,15 +173,22 @@ def exact_case(root, name, pdg, oracle, source):
     assert execution["selected_regions"] == [0], execution
     assert execution["selected_stage_ids"] == [1], execution
     assert execution["resident_preflight"]["accepted"] is True, execution
+    schedule = execution["schedule"]
+    assert schedule["item_count"] == point_count, schedule
+    assert schedule["tile_item_capacity"] == point_count, schedule
+    assert schedule["tile_count"] == 1, schedule
+    assert schedule["configured_lane_count"] == 1, schedule
+    assert schedule["active_lane_count"] == 1, schedule
     assert execution["index_builds"] == {
         "predicted": 1, "observed": 1, "matches_prediction": True,
     }, execution["index_builds"]
-    # B0082 is an opt-in prototype. Its direct-boundary executor must not
-    # borrow the ordinary resident executor's calibration provenance.
-    assert execution["boundary_accounting_matches_prediction"] is False, (
+    assert execution["boundary_accounting_matches_prediction"] is True, (
         execution)
-    assert execution[
-        "selected_device_calibration_matches_executor"] is False, execution
+    # B0083 calibrated the default 36-byte format-7 record shape. The exact
+    # format-3 companion still proves the direct boundary, but truthfully
+    # retains the ordinary radiusassign model rather than borrowing that fit.
+    assert execution["selected_device_calibration_matches_executor"] is (
+        point_stride == 36), execution
     return candidate_output, execution
 
 
@@ -225,12 +242,13 @@ def main():
             root, args.oracle, source, companion_format)))
         outputs = []
         input_formats = []
-        execution = None
+        executions = []
         for name, exact_source in formats:
             input_formats.append(las_layout(exact_source)[2])
             output, execution = exact_case(
                 root, name, args.pdg, args.oracle, exact_source)
             outputs.append(output)
+            executions.append(execution)
 
         rejected_case(root, "changed-radius", args.pdg, source,
                       exact_environment(), radius=2.5)
@@ -246,9 +264,13 @@ def main():
             "points": points,
             "input_formats": input_formats,
             "output_sha256": [sha256(item) for item in outputs],
-            "index_builds": execution["index_builds"],
-            "calibration_matches_executor": execution[
-                "selected_device_calibration_matches_executor"],
+            "index_builds": [item["index_builds"] for item in executions],
+            "calibration_matches_executor": [
+                item["selected_device_calibration_matches_executor"]
+                for item in executions],
+            "boundary_accounting_matches_prediction": [
+                item["boundary_accounting_matches_prediction"]
+                for item in executions],
         }, sort_keys=True))
     return 0
 

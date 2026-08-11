@@ -1247,6 +1247,17 @@ shape positives and topology/option negatives in both profile
 representations, and flip executor provenance only through those direct raw
 rows. Repeated qualification and automatic admission are later gates.
 
+B0084 stores the planner residual in both the compiled SM-89 profile and the
+checked-in JSON record, while preserving the seven B0083 absolute-wall raw
+rows and the independent ordinary radiusassign calibration. A unit reconstructs
+the 250K absolute host/device predictions after planner infrastructure terms,
+pins the 50K outside-envelope host control, and rejects option, topology, and
+record-layout drift. The physical format-7 case must report both executor and
+boundary provenance true; the exact format-3 companion reports boundary true
+but executor calibration false because no format-3 timing row exists. B0085
+owns repeated complete-process qualification and any automatic-admission
+decision.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

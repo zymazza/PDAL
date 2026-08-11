@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0083/D0146 direct radiusassign calibration
+- Branch: `p3-skewness-resident`, B0084/D0147 direct radiusassign integration
   checkpoint. D0098 is still the last code/stage port; B0050 through B0080 are
   measured optimizations, calibration, composition, or admission work on
   already-implemented paths. Nothing from this branch has been merged, and the
@@ -25,8 +25,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   PMF allocation-reuse lanes plus the HAG masked-index/resident lanes are clean
   under memcheck, initcheck, racecheck, and synccheck. At that checkpoint the
   frozen placement audit was 112/112 at winner accuracy 1.000 over 29 stage
-  models. B0079 advances the current audit to 126/126 over 31 models by adding
-  the separately measured eigen-family composition.
+  models. B0084 advances the current audit to 133/133 over 32 models by adding
+  the separately measured eigen/rank compositions and direct-radius executor.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -43,9 +43,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   work. B0082 retains the exact direct-LAS source/output boundary after a
   50.726372% same-binary reduction and pinned format-7/format-3 physical proof.
   It remains opt-in, uncalibrated, and unqualified; no public selector changes.
-- B0083 adds the clean 50K-through-16M direct-executor ladder and separate
-  bounded `radiusassign-direct` fit. It remains a proposal until B0084
-  integrates both calibration representations and proves truthful provenance.
+- B0083 adds the clean 50K-through-16M direct-executor ladder and B0084
+  integrates its separate bounded `radiusassign-direct` model. The physical
+  format-7 path now proves executor and boundary provenance; format 3 proves
+  boundary provenance without borrowing the format-7 timing row. Repeated
+  qualification and automatic admission remain pending.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -730,10 +732,14 @@ with all direct source/output/summary/no-host-XYZ proofs. The bounded proposal
 is `radiusassign-direct`: host `0 + 1,985.118056 ns/point`, device
 `305.407938 ms + 68.335971 ns/point`. These are calibration rows only.
 
-B0084 is next: integrate that separate model and its clean raw pins without
-touching the ordinary radiusassign coefficients, then prove exact-shape and
-negative matching plus truthful direct-executor/boundary provenance. Repeated
-qualification and option-free public admission remain later gates.
+B0084 is complete: the separate model and clean raw pins are integrated without
+touching ordinary radiusassign, exact-shape and negative matching pass, and the
+two-format physical gate reports truthful direct-executor/boundary provenance.
+
+B0085 is next: run the repeated alternating pinned-PDAL/direct complete-process
+qualification with both provenance gates required. Do not enable option-free
+admission unless that retained gate wins; afterward resume the measured
+fusion/residency/shared-product catalog queue.
 
 ## Rules that bite
 

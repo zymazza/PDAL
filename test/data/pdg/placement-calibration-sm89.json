@@ -1,7 +1,7 @@
 {
  "schema": "pdg-placement-calibration-v1",
  "calibration_id": "sm89-2026-08-07-pre-p1.5-matrix",
- "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through D0081 with executor-specific exact ladders, including seven planner-resident shared-radius-index filters.radiusassign rows from 250,000 through 21,970,934 points.",
+ "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through D0146/B0083 with a separately named exact direct-LAS radiusassign ladder; the ordinary shared-index radiusassign rows and coefficients remain unchanged.",
  "device": {
   "name": "NVIDIA GeForce RTX 4090",
   "compute_capability": "8.9",
@@ -227,6 +227,14 @@
    "device_ns_per_point": 0.0,
    "minimum_device_points": 250000,
    "maximum_device_points": 21970934
+  },
+  "radiusassign-direct": {
+   "host_fixed_ns": 0.0,
+   "device_fixed_ns": 66189962.889582455,
+   "host_ns_per_point": 1985.1180564323188,
+   "device_ns_per_point": 67.0868094224532,
+   "minimum_device_points": 250000,
+   "maximum_device_points": 16000000
   }
  },
  "pipelines": {
@@ -590,6 +598,18 @@
    "output.las"
   ],
   "radiusassign": [
+   "input.las",
+   {
+    "type": "filters.radiusassign",
+    "radius": 2.0,
+    "src_domain": "ReturnNumber[1:1]",
+    "reference_domain": "ReturnNumber[2:15]",
+    "is3d": true,
+   "update_expression": "UserData = 9"
+   },
+   "output.las"
+  ],
+  "radiusassign-direct": [
    "input.las",
    {
     "type": "filters.radiusassign",
@@ -2389,6 +2409,125 @@
     "path": "build/benchmarks/resident-radiusassign-22m.json",
     "sha256": "55e6c109652f5910e2c2775082852a38fa8b800a1887f5564537fb125df2814b",
     "status": "clean-resident-shared-index"
+   }
+  },
+  {
+   "id": "direct-radiusassign-50k-host-control",
+   "model": "radiusassign-direct",
+   "pipeline": "radiusassign-direct",
+   "input_points": 50000,
+   "output_points": 50000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 0.154305791,
+   "device_seconds": 0.430580179,
+   "report": {
+    "path": "build/benchmarks/b0083-direct-radiusassign-50k.json",
+    "sha256": "98a56a64c769425adc51973e6bef11228c0df93b004cb54da253f23a7fea24c2",
+    "status": "clean-direct-radiusassign-host-control"
+   }
+  },
+  {
+   "id": "direct-radiusassign-250k",
+   "model": "radiusassign-direct",
+   "pipeline": "radiusassign-direct",
+   "input_points": 250000,
+   "output_points": 250000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 0.504814312,
+   "device_seconds": 0.331352186,
+   "report": {
+    "path": "build/benchmarks/b0083-direct-radiusassign-250k.json",
+    "sha256": "da560e0cfe977f533c10b640a25af13e32779ecff0595943c7d974d5a1903f65",
+    "status": "clean-direct-radiusassign-calibration"
+   }
+  },
+  {
+   "id": "direct-radiusassign-1m",
+   "model": "radiusassign-direct",
+   "pipeline": "radiusassign-direct",
+   "input_points": 1000000,
+   "output_points": 1000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 1.951242721,
+   "device_seconds": 0.388072548,
+   "report": {
+    "path": "build/benchmarks/b0083-direct-radiusassign-1m.json",
+    "sha256": "dd34e9ccb9a6a785d1efcc1d4fcf0040439fb23d64185cc3aebf315989b81235",
+    "status": "clean-direct-radiusassign-calibration"
+   }
+  },
+  {
+   "id": "direct-radiusassign-2m",
+   "model": "radiusassign-direct",
+   "pipeline": "radiusassign-direct",
+   "input_points": 2000000,
+   "output_points": 2000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 4.000031577,
+   "device_seconds": 0.462615141,
+   "report": {
+    "path": "build/benchmarks/b0083-direct-radiusassign-2m.json",
+    "sha256": "287c7505bd42024a3a0f51c75a3f30cf0a0089feb55cde3e595b2d3bbb3eec72",
+    "status": "clean-direct-radiusassign-calibration"
+   }
+  },
+  {
+   "id": "direct-radiusassign-4m",
+   "model": "radiusassign-direct",
+   "pipeline": "radiusassign-direct",
+   "input_points": 4000000,
+   "output_points": 4000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 7.924508606,
+   "device_seconds": 0.544995722,
+   "report": {
+    "path": "build/benchmarks/b0083-direct-radiusassign-4m.json",
+    "sha256": "2af5aea1ff8b8e9c5e7835a00c5f334a271fd64ee49b7de153c6c300f243efcf",
+    "status": "clean-direct-radiusassign-calibration"
+   }
+  },
+  {
+   "id": "direct-radiusassign-8m",
+   "model": "radiusassign-direct",
+   "pipeline": "radiusassign-direct",
+   "input_points": 8000000,
+   "output_points": 8000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 15.782843931,
+   "device_seconds": 0.822483327,
+   "report": {
+    "path": "build/benchmarks/b0083-direct-radiusassign-8m.json",
+    "sha256": "70071d55c9c0c89d786a7b2f7e7e685bd020c584b8fdc2ece7c0e14f690b3c75",
+    "status": "clean-direct-radiusassign-calibration"
+   }
+  },
+  {
+   "id": "direct-radiusassign-16m",
+   "model": "radiusassign-direct",
+   "pipeline": "radiusassign-direct",
+   "input_points": 16000000,
+   "output_points": 16000000,
+   "input_record_bytes": 36,
+   "output_record_bytes": 36,
+   "intrinsic_single_lane_executor": true,
+   "host_seconds": 31.785048257,
+   "device_seconds": 1.418427803,
+   "report": {
+    "path": "build/benchmarks/b0083-direct-radiusassign-16m.json",
+    "sha256": "285c5cac825c48967ab0a8bc2fe9b11b03266179684eaceb4fde20d8dd0c5474",
+    "status": "clean-direct-radiusassign-calibration"
    }
   },
   {

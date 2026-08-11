@@ -47,6 +47,17 @@ struct RuntimePlacementFacts
     std::size_t additionalSynchronizations = 0;
     std::size_t deviceMemoryBudgetBytes = 0;
     bool cudaContextWarm = false;
+    // The caller has proved the strict serialized direct-radiusassign shape
+    // and required direct LAS source/output boundary. This admits the fixed
+    // whole-view lane and zero-pack boundary facts for exact layouts that do
+    // not have a timing calibration of their own.
+    bool directRadiusAssignBoundaryExecutor = false;
+    // The caller has proved the strict B0083 serialized-pipeline envelope,
+    // required direct LAS source/output/summary/no-host-XYZ executor, and the
+    // calibrated 36-byte LAS record layout. The compiled plan deliberately
+    // does not retain radius-domain bounds, so this may never be inferred
+    // from descriptor reads alone.
+    bool exactDirectRadiusAssignExecutor = false;
 };
 
 struct RuntimePlacementResult

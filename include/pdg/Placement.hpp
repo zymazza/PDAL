@@ -141,6 +141,9 @@ struct PlacementRequest
     // count, but never silently downshifts below that calibrated width merely
     // to fit VRAM. Zero is valid only for the calibration-default model.
     std::size_t executorLaneCount = 0;
+    // A fixed whole-view executor may declare its measured intrinsic width of
+    // one without weakening the generic scheduler's swept [2, 6] contract.
+    bool intrinsicSingleLaneExecutor = false;
     std::size_t inputRecordBytes = 0;
     std::size_t outputRecordBytes = 0;
     std::size_t fallbackRecordBytes = 0;

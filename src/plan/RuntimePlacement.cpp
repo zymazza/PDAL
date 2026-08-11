@@ -60,9 +60,18 @@ bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
         facts.stageAdditionalSynchronizations.size() != stageCount)
         return false;
     if (facts.boundaryExecutionFacts.empty())
-        return true;
-    if (facts.executorLaneCount < MinimumSweptLaneCount ||
-        facts.executorLaneCount > MaximumSweptLaneCount)
+        return !facts.directRadiusAssignBoundaryExecutor &&
+            !facts.exactDirectRadiusAssignExecutor;
+    if (facts.exactDirectRadiusAssignExecutor &&
+        !facts.directRadiusAssignBoundaryExecutor)
+        return false;
+    if (facts.directRadiusAssignBoundaryExecutor)
+    {
+        if (facts.executorLaneCount != 1U)
+            return false;
+    }
+    else if (facts.executorLaneCount < MinimumSweptLaneCount ||
+             facts.executorLaneCount > MaximumSweptLaneCount)
         return false;
     if (facts.boundaryExecutionFacts.size() !=
         plan.summary().residencyBoundaries.size())
@@ -217,6 +226,44 @@ const AssignProgram& measuredRankOptimalAssignments()
     return program;
 }
 
+const AssignProgram& measuredDirectRadiusAssignUpdates()
+{
+    static const AssignProgram program = []
+    {
+        DimensionRegistry dimensions;
+        const std::vector<std::string> specifications{"UserData = 9"};
+        return compileAssignments(specifications, dimensions);
+    }();
+    return program;
+}
+
+std::optional<std::size_t> measuredDirectRadiusAssignRegion(const Plan& plan)
+{
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 3U || plan.summary().residentRegions != 1U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* radius = std::get_if<RadiusAssignProgram>(&stages[1].payload);
+    if (!radius || stages[1].descriptor.type != "filters.radiusassign" ||
+        stages[1].descriptor.placementModel != "radiusassign" ||
+        radius->radius != 2.0 || !radius->search3d ||
+        radius->maximumAbove != -1.0 || radius->maximumBelow != -1.0 ||
+        !sameAssignProgram(radius->updates,
+                           measuredDirectRadiusAssignUpdates()))
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (!stages[1].native ||
+        stages[1].preferredResidency != MemoryKind::Device ||
+        region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    return region;
+}
+
 std::optional<std::size_t> measuredRankOptimalRegion(const Plan& plan)
 {
     const std::vector<PlannedStage>& stages = plan.stages();
@@ -294,6 +341,17 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         measuredEigenFamilyRegion(plan);
     const std::optional<std::size_t> rankOptimalRegion =
         measuredRankOptimalRegion(plan);
+    if (facts.exactDirectRadiusAssignExecutor && facts.inputRecordBytes != 36U)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directRadiusAssignBoundaryRegion =
+        facts.directRadiusAssignBoundaryExecutor
+            ? measuredDirectRadiusAssignRegion(plan)
+            : std::nullopt;
+    if (facts.directRadiusAssignBoundaryExecutor &&
+        !directRadiusAssignBoundaryRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
     std::vector<std::string_view> regionModels(plan.summary().residentRegions,
                                                std::string_view{});
     std::vector<AssignProgram> pointPrograms(plan.summary().residentRegions);
@@ -365,6 +423,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         regionModels[*eigenFamilyRegion] = "eigen-family-compose";
     if (rankOptimalRegion)
         regionModels[*rankOptimalRegion] = "rank-optimal-compose";
+    if (facts.exactDirectRadiusAssignExecutor)
+        regionModels[*directRadiusAssignBoundaryRegion] = "radiusassign-direct";
 
     for (std::size_t region = 0U; region < regionModels.size(); ++region)
     {
@@ -410,6 +470,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         facts.stageAdditionalSynchronizations;
     result.request.boundaryExecutionFacts = facts.boundaryExecutionFacts;
     result.request.executorLaneCount = facts.executorLaneCount;
+    result.request.intrinsicSingleLaneExecutor =
+        facts.directRadiusAssignBoundaryExecutor;
     result.request.inputRecordBytes = facts.inputRecordBytes;
     result.request.outputRecordBytes = facts.outputRecordBytes;
     result.request.fallbackRecordBytes = facts.fallbackRecordBytes;

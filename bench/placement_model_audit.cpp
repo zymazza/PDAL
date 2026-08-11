@@ -44,6 +44,7 @@ struct CalibrationCase
     double hostSeconds = 0.0;
     double deviceSeconds = 0.0;
     bool cudaContextWarm = false;
+    bool intrinsicSingleLaneExecutor = false;
 };
 
 [[nodiscard]] Options parseOptions(int argc, char** argv)
@@ -213,6 +214,8 @@ sameCoefficients(const pdg::PlacementModelCoefficients& left,
     result.deviceSeconds = nonnegativeNumber(value, "device_seconds");
     result.cudaContextWarm =
         optionalBool(value, "cuda_context_warm", false);
+    result.intrinsicSingleLaneExecutor =
+        optionalBool(value, "intrinsic_single_lane_executor", false);
     if (result.inputPoints == 0U || result.pointCapacity == 0U)
         throw std::invalid_argument("placement calibration counts must be positive");
     return result;
@@ -268,6 +271,29 @@ makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase)
     request.additionalSynchronizations =
         calibrationCase.additionalSynchronizations;
     request.cudaContextWarm = calibrationCase.cudaContextWarm;
+    if (calibrationCase.intrinsicSingleLaneExecutor)
+    {
+        if (calibrationCase.model != "radiusassign-direct" ||
+            calibrationCase.pointCapacity != calibrationCase.inputPoints)
+            throw std::invalid_argument(
+                "intrinsic single-lane calibration case has wrong shape: " +
+                calibrationCase.id);
+        request.executorLaneCount = 1U;
+        request.intrinsicSingleLaneExecutor = true;
+        for (std::size_t boundaryId = 0U;
+             boundaryId < plan.summary().residencyBoundaries.size();
+             ++boundaryId)
+        {
+            const pdg::ResidencyBoundary& boundary =
+                plan.summary().residencyBoundaries[boundaryId];
+            request.boundaryExecutionFacts.push_back(
+                {.boundaryId = boundaryId,
+                 .transferBytesPerPoint = boundary.bytesPerPoint,
+                 .packingBytesPerPoint = 0U,
+                 .deviceStagingBytesPerPoint =
+                     calibrationCase.inputRecordBytes});
+        }
+    }
     return request;
 }
 

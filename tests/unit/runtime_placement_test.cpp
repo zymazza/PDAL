@@ -38,6 +38,13 @@ constexpr std::string_view RankOptimalComposePipeline = R"(["in.las",
     "PointSourceId = OptimalRadius"]},
   "out.las"])";
 
+constexpr std::string_view DirectRadiusAssignPipeline = R"(["in.las",
+  {"type":"filters.radiusassign","radius":2.0,"is3d":true,
+   "src_domain":"ReturnNumber[1:1]",
+   "reference_domain":"ReturnNumber[2:15]",
+   "update_expression":"UserData = 9"},
+  "out.las"])";
+
 const pdg::PlacementCalibrationProfile& sm89Profile()
 {
     const pdg::PlacementCalibrationProfile* profile =
@@ -63,7 +70,110 @@ pdg::RuntimePlacementFacts factsFor(const pdg::Plan& plan,
     facts.deviceMemoryBudgetBytes = 2U * 1024U * 1024U * 1024U;
     return facts;
 }
+
+pdg::RuntimePlacementFacts directRadiusFactsFor(const pdg::Plan& plan,
+                                                std::size_t pointCount)
+{
+    pdg::RuntimePlacementFacts facts = factsFor(plan, pointCount);
+    facts.inputRecordBytes = 36U;
+    facts.tilePointCapacity = pointCount;
+    facts.executorLaneCount = 1U;
+    facts.directRadiusAssignBoundaryExecutor = true;
+    facts.exactDirectRadiusAssignExecutor = true;
+    for (std::size_t boundaryId = 0U;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const pdg::ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        facts.boundaryExecutionFacts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = boundary.bytesPerPoint,
+             .packingBytesPerPoint = 0U,
+             .deviceStagingBytesPerPoint = 36U});
+    }
+    return facts;
+}
 } // unnamed namespace
+
+TEST(RuntimePlacement, SelectsOnlyTheMeasuredDirectRadiusAssignExecutor)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan =
+        pdg::compilePipeline(DirectRadiusAssignPipeline, dimensions);
+    const pdg::RuntimePlacementResult selected = pdg::buildRuntimePlacement(
+        plan, directRadiusFactsFor(plan, 250'000U), sm89Profile());
+    ASSERT_TRUE(selected.available());
+    ASSERT_EQ(selected.regionCalibrations.size(), 1U);
+    EXPECT_EQ(selected.regionCalibrations[0].model, "radiusassign-direct");
+    EXPECT_EQ(selected.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_EQ(selected.estimate.selectedRegionCount, 1U);
+    EXPECT_NEAR(selected.estimate.allHostPlacement.totalNanoseconds,
+                1985.1180564323188 * 250'000.0, 0.01);
+    EXPECT_NEAR(selected.estimate.selectedPlacement.totalNanoseconds,
+                305407938.01419646 + 68.33597116527429 * 250'000.0, 0.01);
+    ASSERT_EQ(selected.estimate.boundaries.size(), 2U);
+    EXPECT_EQ(selected.estimate.boundaries[0].predictedTransferBytes,
+              25U * 250'000U);
+    EXPECT_EQ(selected.estimate.boundaries[1].predictedTransferBytes,
+              1U * 250'000U);
+    EXPECT_EQ(selected.estimate.packingBytes, 0U);
+    EXPECT_EQ(selected.estimate.configuredDeviceLaneCount, 1U);
+    EXPECT_EQ(selected.estimate.activeDeviceLaneCount, 1U);
+    EXPECT_TRUE(selected.request.intrinsicSingleLaneExecutor);
+
+    const pdg::RuntimePlacementResult below = pdg::buildRuntimePlacement(
+        plan, directRadiusFactsFor(plan, 50'000U), sm89Profile());
+    ASSERT_TRUE(below.available());
+    EXPECT_EQ(below.regionCalibrations[0].model, "radiusassign-direct");
+    EXPECT_EQ(below.estimate.choice, pdg::PlacementChoice::Host);
+    EXPECT_EQ(below.estimate.reason,
+              pdg::PlacementReason::OutsideCalibrationEnvelope);
+
+    const pdg::RuntimePlacementResult ordinary = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 1'000'000U), sm89Profile());
+    ASSERT_TRUE(ordinary.available());
+    EXPECT_EQ(ordinary.regionCalibrations[0].model, "radiusassign");
+}
+
+TEST(RuntimePlacement, RejectsDirectRadiusAssignShapeAndLayoutDrift)
+{
+    for (const std::string_view pipeline : {
+             R"(["in.las", {"type":"filters.radiusassign","radius":3.0,
+                  "is3d":true,"src_domain":"ReturnNumber[1:1]",
+                  "reference_domain":"ReturnNumber[2:15]",
+                  "update_expression":"UserData = 9"}, "out.las"])",
+             R"(["in.las", {"type":"filters.radiusassign","radius":2.0,
+                  "is3d":true,"src_domain":"ReturnNumber[1:1]",
+                  "reference_domain":"ReturnNumber[2:15]",
+                  "update_expression":"UserData = 8"}, "out.las"])",
+             R"(["in.las", {"type":"filters.radiusassign","radius":2.0,
+                  "is3d":true,"src_domain":"ReturnNumber[1:1]",
+                  "reference_domain":"ReturnNumber[2:15]",
+                  "update_expression":"UserData = 9"},
+                  {"type":"filters.ferry",
+                   "dimensions":"UserData=>Classification"}, "out.las"])",
+         })
+    {
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan = pdg::compilePipeline(pipeline, dimensions);
+        EXPECT_EQ(
+            pdg::buildRuntimePlacement(
+                plan, directRadiusFactsFor(plan, 1'000'000U), sm89Profile())
+                .unavailableReason,
+            pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    }
+
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan =
+        pdg::compilePipeline(DirectRadiusAssignPipeline, dimensions);
+    pdg::RuntimePlacementFacts wrongLayout =
+        directRadiusFactsFor(plan, 1'000'000U);
+    wrongLayout.inputRecordBytes = 34U;
+    EXPECT_EQ(
+        pdg::buildRuntimePlacement(plan, wrongLayout, sm89Profile())
+            .unavailableReason,
+        pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+}
 
 TEST(RuntimePlacement, BuildsFusedPointProgramRequestFromExactFacts)
 {
@@ -244,6 +354,20 @@ TEST(RuntimePlacement, ValidatesExecutorBoundaryFactsAsACompleteIdTable)
     pdg::RuntimePlacementFacts zeroLanes = facts;
     zeroLanes.executorLaneCount = 0U;
     EXPECT_EQ(pdg::buildRuntimePlacement(plan, zeroLanes, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts unsweptSingleLane = facts;
+    unsweptSingleLane.executorLaneCount = 1U;
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, unsweptSingleLane, sm89Profile())
+                  .unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+
+    pdg::RuntimePlacementFacts falseDirectBoundaryLane = facts;
+    falseDirectBoundaryLane.executorLaneCount = 1U;
+    falseDirectBoundaryLane.directRadiusAssignBoundaryExecutor = false;
+    EXPECT_EQ(pdg::buildRuntimePlacement(plan, falseDirectBoundaryLane,
+                                         sm89Profile())
                   .unavailableReason,
               pdg::RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
 
@@ -683,9 +807,8 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredRankOptimalCompositionModel)
         R"(["in.las",{"type":"filters.estimaterank","knn":14,"thresh":0.01},{"type":"filters.transformation","matrix":"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"},{"type":"filters.optimalneighborhood","min_k":10,"max_k":14},{"type":"filters.assign","value":["Classification = Rank","Intensity = OptimalKNN","PointSourceId = OptimalRadius"]},"out.las"])",
         invalidatedDimensions);
     const pdg::RuntimePlacementResult invalidatedResult =
-        pdg::buildRuntimePlacement(invalidated,
-                                   factsFor(invalidated, 1'000'000U),
-                                   sm89Profile());
+        pdg::buildRuntimePlacement(
+            invalidated, factsFor(invalidated, 1'000'000U), sm89Profile());
     for (const pdg::PlacementRegionCalibration& calibration :
          invalidatedResult.regionCalibrations)
         EXPECT_NE(calibration.model, "rank-optimal-compose");

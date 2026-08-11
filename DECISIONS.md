@@ -6552,3 +6552,35 @@ their historical text.
   admission remain separate gates.
 - Evidence: aggregate 5,371 bytes, SHA-256
   `8057739482f1e449d5f1581288b90c7cebe41f526dc5e98bb0ef895a74269db8`.
+
+## D0147 — Integrate the bounded direct radiusassign model without widening admission
+
+- Date: 2026-08-11
+- Status: accepted calibration integration; not repeated performance-
+  qualified or automatically selected.
+- Model: retain B0083's absolute curves
+  `host=0+1,985.1180564323188 ns/point` and
+  `device=305,407,938.01419646+68.33597116527429 ns/point`. The compiled and
+  JSON planner residual is independently named `radiusassign-direct` and
+  subtracts the already-modeled cold start, two boundary synchronizations,
+  25-byte upload, one-byte spill, and 28-byte index terms:
+  `device=66,189,962.889582455+67.0868094224532 ns/point`. Planner evaluation
+  reconstructs the absolute curve exactly. The ordinary `radiusassign` model
+  and all seven of its raw rows are unchanged.
+- Envelope: selection requires the strict three-stage serialized B0083 shape,
+  explicit direct output/source/record-summary/no-host-XYZ proofs, a 36-byte
+  LAS input record, 250K--16M points, and the exact compiled radius/update
+  program. Option, topology, update, or layout drift fails closed. Automatic
+  pipeline admission remains off.
+- Boundary truth: mapped input and sparse UserData publication cross the
+  planner's exact 25-byte upload and one-byte spill without PointView packing;
+  the raw record bounds one intrinsic whole-view lane. Format 7 therefore
+  reports both boundary and executor-calibration provenance true. The exact
+  format-3 companion reports boundary provenance true but leaves executor
+  calibration false because B0083 contains no format-3 timing row.
+- Proof: focused host, CUDA, and ASan/UBSan placement/scheduler tests pass;
+  all 139 local calibration reports verify by hash; and the executor-aware
+  placement audit is 133/133 at winner accuracy 1.000. The physical pinned-
+  PDAL format-7/format-3 gate is byte- and diagnostic-exact with the observed
+  whole-view one-lane schedule and one predicted/observed shared index. B0085
+  owns repeated qualification and any option-free admission change.

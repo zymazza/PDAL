@@ -964,6 +964,35 @@ residentPointViewBoundaryFacts(const Plan& plan,
     return facts;
 }
 
+std::vector<PlacementBoundaryExecutionFact>
+directResidentLasBoundaryFacts(const Plan& plan,
+                               std::size_t physicalRecordBytes)
+{
+    if (!physicalRecordBytes)
+        throw std::invalid_argument(
+            "direct resident LAS boundary has an empty physical record");
+    std::vector<PlacementBoundaryExecutionFact> facts;
+    facts.reserve(plan.summary().residencyBoundaries.size());
+    for (std::size_t boundaryId = 0;
+         boundaryId < plan.summary().residencyBoundaries.size(); ++boundaryId)
+    {
+        const ResidencyBoundary& boundary =
+            plan.summary().residencyBoundaries[boundaryId];
+        if (!boundary.bytesPerPoint)
+            throw std::invalid_argument(
+                "direct resident LAS boundary has no logical transfer");
+        // The mapped source and sparse overlay publish the planner's exact
+        // logical columns without PointView packing. The raw LAS record still
+        // bounds the single whole-view staging allocation.
+        facts.push_back(
+            {.boundaryId = boundaryId,
+             .transferBytesPerPoint = boundary.bytesPerPoint,
+             .packingBytesPerPoint = 0U,
+             .deviceStagingBytesPerPoint = physicalRecordBytes});
+    }
+    return facts;
+}
+
 Json plannedBoundariesJson(const Plan& plan,
                            const PlanPlacementEstimate& estimate)
 {
@@ -1360,19 +1389,30 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             "radiusassign"};
         const bool sharedIndex = planDeclaresNeighborhoodRegion(plan);
         const bool globalGrid = planDeclaresGridRegion(plan);
-        const bool calibrationMatchesExecutor =
-            !directResidentLasOutput && sharedIndex &&
+        const bool directRadiusCalibrationMatches =
+            directResidentLasOutput && directResidentLasSource &&
+            directLasRecordSummary && !directLasHostXyzMirror &&
             !runtime.regionCalibrations.empty() &&
             std::all_of(runtime.regionCalibrations.begin(),
                         runtime.regionCalibrations.end(),
                         [](const PlacementRegionCalibration& calibration)
-                        {
-                            return std::find(
-                                       std::begin(ResidentCalibratedModels),
-                                       std::end(ResidentCalibratedModels),
-                                       calibration.model) !=
-                                   std::end(ResidentCalibratedModels);
-                        });
+                        { return calibration.model == "radiusassign-direct"; });
+        const bool calibrationMatchesExecutor =
+            sharedIndex &&
+            (directResidentLasOutput
+                 ? directRadiusCalibrationMatches
+                 : !runtime.regionCalibrations.empty() &&
+                       std::all_of(
+                           runtime.regionCalibrations.begin(),
+                           runtime.regionCalibrations.end(),
+                           [](const PlacementRegionCalibration& calibration)
+                           {
+                               return std::find(
+                                          std::begin(ResidentCalibratedModels),
+                                          std::end(ResidentCalibratedModels),
+                                          calibration.model) !=
+                                      std::end(ResidentCalibratedModels);
+                           }));
         execution = {
             {"executor", directResidentLasOutput
                              ? "planner_resident_shared_index_direct_las"
@@ -1784,6 +1824,25 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         automaticResidentRankOptimalEnvelope(*pipelineText);
     const bool directRadiusAssign =
         directRadiusAssignEnvelope(*pipelineText);
+    const bool requireDirectResidentLasOutput =
+        std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr ||
+        std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") != nullptr;
+    const bool requireDirectResidentLasSource =
+        std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr ||
+        std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") != nullptr ||
+        std::getenv(
+            "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND") != nullptr ||
+        std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr ||
+        std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") != nullptr ||
+        std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr ||
+        std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
+    const bool requiredDirectRadiusAssignExecutor =
+        !automaticAdmission && directRadiusAssign &&
+        std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr &&
+        std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr &&
+        std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") != nullptr &&
+        std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr &&
+        std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") == nullptr;
     if (automaticAdmission && requireAutomaticEigenFamily &&
         !automaticEigenFamily)
         return std::nullopt;
@@ -1901,6 +1960,16 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     plan.stages().size(), 0U);
                 runtimeFacts->deviceMemoryBudgetBytes =
                     freeDeviceBytes - freeDeviceBytes / 4U;
+                if (requiredDirectRadiusAssignExecutor)
+                {
+                    runtimeFacts->tilePointCapacity = las->pointCount;
+                    runtimeFacts->boundaryExecutionFacts =
+                        directResidentLasBoundaryFacts(plan, las->recordBytes);
+                    runtimeFacts->executorLaneCount = 1U;
+                    runtimeFacts->directRadiusAssignBoundaryExecutor = true;
+                    runtimeFacts->exactDirectRadiusAssignExecutor =
+                        las->recordBytes == DefaultLasOutputRecordBytes;
+                }
                 runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
             }
         }
@@ -1927,6 +1996,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         if (automaticAdmission && direct)
             return std::nullopt;
         if (!direct && runtime.available() && runtimeFacts && profile &&
+            !requiredDirectRadiusAssignExecutor &&
             residentPointViewExecutorSupports(*pipelineText, plan))
         {
             validationBudgetOverride = residentValidationBudgetOverride(
@@ -2087,11 +2157,6 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 rewrite.selectedStageIds.clear();
             }
 
-            const bool requireDirectResidentLasOutput =
-                std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") !=
-                    nullptr ||
-                std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") !=
-                    nullptr;
             const bool tryDirectResidentLasOutput =
                 (automaticAdmission && !automaticEigenFamily &&
                  !automaticRankOptimal) ||
@@ -2114,18 +2179,6 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 !automaticEigenFamily && !automaticRankOptimal)
                 return std::nullopt;
 
-            const bool requireDirectResidentLasSource =
-                std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") !=
-                    nullptr ||
-                std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") !=
-                    nullptr ||
-                std::getenv(
-                    "PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY_BACKEND") !=
-                    nullptr ||
-                std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr ||
-                std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") != nullptr ||
-                std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr ||
-                std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
                 (automaticAdmission || requireDirectResidentLasSource ||

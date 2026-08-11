@@ -121,11 +121,22 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
 
     std::vector<const PlacementBoundaryExecutionFact*> boundaryFacts(
         plan.summary().residencyBoundaries.size(), nullptr);
+    if (request.intrinsicSingleLaneExecutor &&
+        request.boundaryExecutionFacts.empty())
+        throw std::invalid_argument(
+            "single-lane placement executor has no boundary facts");
     if (!request.boundaryExecutionFacts.empty())
     {
-        if (!request.executorLaneCount)
+        if (request.intrinsicSingleLaneExecutor)
+        {
+            if (request.executorLaneCount != 1U)
+                throw std::invalid_argument(
+                    "intrinsic single-lane executor width is not one");
+        }
+        else if (request.executorLaneCount < MinimumSweptLaneCount ||
+                 request.executorLaneCount > MaximumSweptLaneCount)
             throw std::invalid_argument(
-                "placement executor lane count is zero");
+                "placement executor lane count is outside [2, 6]");
         if (request.boundaryExecutionFacts.size() != boundaryFacts.size())
             throw std::invalid_argument(
                 "placement boundary facts must cover the plan exactly");
@@ -416,14 +427,28 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
         if (!executorTileItems)
             throw std::invalid_argument(
                 "placement executor tile capacity is zero");
-        const TiledSchedule schedule =
-            makeTiledSchedule({.itemCount = executorItemCount,
-                               .tileItems = executorTileItems,
-                               .bytesPerLane = estimate.peakDeviceBytes,
-                               .requestedLanes = request.executorLaneCount});
-        estimate.configuredDeviceLaneCount = schedule.configuredLaneCount;
-        estimate.activeDeviceLaneCount = schedule.activeLaneCount;
-        estimate.peakDeviceBytes = schedule.peakLaneBytes;
+        if (request.intrinsicSingleLaneExecutor)
+        {
+            if (executorTileItems != executorItemCount)
+                throw std::invalid_argument(
+                    "intrinsic single-lane executor is not whole-view");
+            estimate.configuredDeviceLaneCount = 1U;
+            estimate.activeDeviceLaneCount = executorItemCount ? 1U : 0U;
+            if (!executorItemCount)
+                estimate.peakDeviceBytes = 0U;
+        }
+        else
+        {
+            const TiledSchedule schedule = makeTiledSchedule(
+                {.itemCount = executorItemCount,
+                 .tileItems = executorTileItems,
+                 .bytesPerLane = estimate.peakDeviceBytes,
+                 .requestedLanes = request.executorLaneCount});
+            estimate.configuredDeviceLaneCount =
+                schedule.configuredLaneCount;
+            estimate.activeDeviceLaneCount = schedule.activeLaneCount;
+            estimate.peakDeviceBytes = schedule.peakLaneBytes;
+        }
         estimate.untiledDeviceBytes = checkedProduct(
             checkedAdd(plan.summary().peakDeviceBytesPerPoint,
                        executorStagingBytesPerPoint,
