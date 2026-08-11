@@ -109,7 +109,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help=(
             "enable and fail unless an incomplete nndistance row uses the "
-            "experimental parallel exact device-repair path"
+            "parallel exact device-repair path"
         ),
     )
     parser.add_argument(
@@ -435,6 +435,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
         "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
+        "PDG_DISABLE_NND_PARALLEL_REPAIR",
         "PDG_REQUIRE_NND_PARALLEL_REPAIR",
         "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
@@ -672,7 +673,6 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_nnd_parallel_repair:
-            env["PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR"] = "1"
             env["PDG_REQUIRE_NND_PARALLEL_REPAIR"] = "1"
         if require_direct_las_resident_source:
             env["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"

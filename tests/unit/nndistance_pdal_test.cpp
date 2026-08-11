@@ -369,6 +369,8 @@ TEST(PdgNnDistanceFilter, ForcedIncompleteRowsRepairExactlyAndOnlyWithStats)
     ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
     ScopedEnvironment enableDeviceRepair("PDG_DISABLE_NND_DEVICE_REPAIR",
                                          nullptr);
+    ScopedEnvironment serialDeviceRepair(
+        "PDG_DISABLE_NND_PARALLEL_REPAIR", "1");
 
     const ResidentNnDistanceOutcome ordinary =
         runResidentNnDistance(points, false);
@@ -437,8 +439,10 @@ TEST(PdgNnDistanceFilter, SelectiveDeviceRepairMatchesExactBoundaries)
                                           "1");
     ScopedEnvironment enableDeviceRepair("PDG_DISABLE_NND_DEVICE_REPAIR",
                                          nullptr);
-    ScopedEnvironment parallelRepair(
+    ScopedEnvironment experimentalParallelRepair(
         "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR", "1");
+    ScopedEnvironment parallelRepair("PDG_DISABLE_NND_PARALLEL_REPAIR",
+                                     nullptr);
     ScopedEnvironment requireParallelRepair(
         "PDG_REQUIRE_NND_PARALLEL_REPAIR", "1");
 
@@ -512,8 +516,10 @@ TEST(PdgNnDistanceFilter, SelectiveDeviceRepairFailsClosedOutsideEnvelope)
     {
         ScopedEnvironment requireParallelRepair(
             "PDG_REQUIRE_NND_PARALLEL_REPAIR", "1");
+        ScopedEnvironment experimentalParallelRepair(
+            "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR", "1");
         ScopedEnvironment parallelRepair(
-            "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR", nullptr);
+            "PDG_DISABLE_NND_PARALLEL_REPAIR", "1");
         EXPECT_THROW(runResidentNnDistance(points, true),
                      std::runtime_error);
     }
@@ -527,8 +533,10 @@ TEST(PdgNnDistanceFilter, SelectiveDeviceRepairFailsClosedOutsideEnvelope)
             "PDG_KNN_DEVICE_SHELL_BUDGET", "4096");
         ScopedEnvironment requireParallelRepair(
             "PDG_REQUIRE_NND_PARALLEL_REPAIR", "1");
-        ScopedEnvironment parallelRepair(
+        ScopedEnvironment experimentalParallelRepair(
             "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR", "1");
+        ScopedEnvironment parallelRepair(
+            "PDG_DISABLE_NND_PARALLEL_REPAIR", nullptr);
         EXPECT_THROW(runResidentNnDistance(completePoints, true, 3U),
                      std::runtime_error);
     }

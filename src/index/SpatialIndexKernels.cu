@@ -2228,7 +2228,8 @@ void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
                                              std::uint32_t neighbors,
                                              double* values,
                                              const std::uint32_t* queryIds,
-                                             std::size_t queryCount)
+                                             std::size_t queryCount,
+                                             bool parallelRepair)
 {
     const PointBatch& batch = *index.m_batch;
     if (batch.memoryKind() != MemoryKind::Device)
@@ -2250,8 +2251,6 @@ void repairIncompleteKthDistanceValuesDevice(const SpatialIndex& index,
     const std::size_t sharedBytes =
         static_cast<std::size_t>(KnnBlockSize) * neighbors *
         (sizeof(std::uint32_t) + sizeof(double));
-    const bool parallelRepair =
-        std::getenv("PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR") != nullptr;
     if (parallelRepair)
     {
         const std::size_t naturalPartitions =

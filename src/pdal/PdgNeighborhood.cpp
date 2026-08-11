@@ -2264,7 +2264,9 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             const bool requireParallelRepair =
                 std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
             const bool parallelRepair =
-                std::getenv("PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR") != nullptr;
+                (deviceOnlyHandoff ||
+                 std::getenv("PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR")) &&
+                !std::getenv("PDG_DISABLE_NND_PARALLEL_REPAIR");
             constexpr std::size_t MaximumSelectiveDeviceRepairRows = 16U;
             const bool deviceRepairEligible =
                 mode == pdg::KnnDistanceMode::Kth && neighbors <= 16U &&
@@ -2308,7 +2310,7 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                         resident->device->data<double>(nnDistance),
                         static_cast<const std::uint32_t*>(
                             deviceIncomplete->data()),
-                        incompleteRows);
+                        incompleteRows, parallelRepair);
                     if (!deviceOnlyHandoff)
                     {
                         double* hostValues =

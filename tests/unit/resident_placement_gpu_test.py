@@ -1300,6 +1300,8 @@ def main():
                 "PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
             direct_environment["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
             direct_environment[
+                "PDG_REQUIRE_NND_PARALLEL_REPAIR"] = "1"
+            direct_environment[
                 "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF"] = "1"
             nndistance_direct = run([
                 str(args.pdg), "resident", str(nndistance_direct_pipeline),
@@ -1375,6 +1377,8 @@ def main():
                 large_input, nndistance_host_repair_output)
             host_repair_environment = direct_environment.copy()
             host_repair_environment.pop("PDG_REQUIRE_NND_DEVICE_REPAIR")
+            host_repair_environment.pop(
+                "PDG_REQUIRE_NND_PARALLEL_REPAIR")
             host_repair_environment.pop(
                 "PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF")
             host_repair_environment["PDG_DISABLE_NND_DEVICE_REPAIR"] = "1"
