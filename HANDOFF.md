@@ -9,15 +9,16 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0100/D0161 radial-density qualification
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0100 are
+- Branch: `p3-skewness-resident`, B0101/D0162 resident radial-density
+  composition checkpoint. D0098 is still the last new stage port; B0050 through B0101 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
   `git status` before resuming.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
-- Suites at the B0100 checkpoint (not rerun as an aggregate for B0050):
+- Suites at the B0100 checkpoint (not rerun as an aggregate for B0050 or
+  B0101):
   physical SM-89 CUDA Release passes 669 tests plus
   nine documented skips in 678 registrations; Host ASan/UBSan passes 438 tests
   plus one opt-in corpus skip in 439 registrations. The SMRF, PMF, CSF, ELM,
@@ -28,6 +29,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   frozen placement audit was 112/112 at winner accuracy 1.000 over 29 stage
   models. B0096 advances the current audit to 149/149 over 34 models; all 155
   unique raw calibration-report references verify.
+- B0101's focused shared-radius planner unit, exact direct process gate, two
+  existing radial-density CUDA differentials, memcheck, and racecheck pass.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1088,13 +1091,23 @@ below the 5--10% gate. B0096's current-binary 50K--16M ladder then qualifies
 the explicit route and fits its separate bounded model. B0097 now promotes
 only that exact measured composition through an option-free 4.230620x public
 gate and reconfirms the stopping decision with a current output-bound profile.
-The single next task is B0101: cheaply prototype a strict resident
-`RadialDensity` producer feeding an exact ferry/assignment consumer and
-canonical LAS output while keeping the planner-owned radius product and
-avoiding an intermediate full-record boundary. Retain it only for exact
-bytes/diagnostics and a current-binary complete-process win of roughly 5--10%.
-Do not add a private index, specialized standalone writer, model, or selector
-first.
+The clean B0101 implementation is commit `29451ec13`. Five exact resident
+pairs measure 3.097940201 seconds pinned PDAL versus 0.345532286 seconds PDG,
+or 8.965704x. The matching exact same-binary hybrid control is 0.611763765
+seconds, so resident composition removes 43.518674%. The fresh output-bound
+profile reproduces the accepted LAS and records 19 kernels totaling 3.057664
+milliseconds, only 0.884914% of resident wall. The larger placement/control
+span is required CUDA driver/context initialization and actual-free-memory
+input; no clear reusable 5--10% removal remains. The endpoint is sufficiently
+optimized for now, explicit-only, uncalibrated, and not automatically selected.
+
+The single next task is B0102: physically qualify, measure, and profile the
+existing compiled ordinal path using a bounded direct-LAS
+`decimation(step=2) -> assign` pipeline. The hypothesis is that fusing
+compaction, point assignment, and publication can cover an unmeasured catalog
+stage while avoiding PointView/residency boundaries. Do not retain a prototype,
+run a calibration ladder, or add a selector before exact current-binary
+complete-process evidence clears roughly 5--10%.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

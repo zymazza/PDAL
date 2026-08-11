@@ -733,13 +733,28 @@ index-build, or launch work cannot clear the roughly 5--10% gate; the inferred
 99.550079% host LAS/PointView/extra-dimension boundary is the only material
 surface. The stage remains explicitly forced and not automatically selected.
 
-The single next smallest high-value task is B0101. Cheaply prototype a reusable
-resident direct-LAS composition that keeps the planner-owned radius product,
-carries `RadialDensity` into an exact point-program consumer such as ferry/
-assignment, and publishes canonical LAS without an intermediate full-record
-boundary. Retain it only after byte/diagnostic exactness and a complete-process
-improvement of roughly 5--10%. Do not add a private index, specialized
-standalone writer, placement model, or selector first.
+B0101 retains that reusable boundary on clean commit `29451ec13`. The exact
+1M VLR-free format-7 `radialdensity(radius=1.01) -> assign` composition measures
+3.097940201 seconds pinned PDAL, 0.611763765 seconds through the prior exact
+hybrid path, and 0.345532286 seconds through one resident radius region plus
+direct LAS publication. The retained path is 8.965704x pinned PDAL and removes
+43.518674% from the same-binary hybrid control. Its output-bound profile records
+3.057664 milliseconds across 19 kernels, only 0.884914% of complete resident
+wall. The remaining control interval is CUDA driver/context initialization and
+actual-free-memory placement input; deferring it moves required one-shot work
+to first allocation rather than removing a clear reusable 5--10%. This endpoint
+is sufficiently optimized for now. The lane remains explicit, uncalibrated,
+and not automatically selected.
+
+The single next smallest high-value task is B0102. Measure and profile the
+existing unqualified ordinal compaction path in an exact direct-LAS
+`decimation(step=2) -> assign` pipeline before changing implementation. The
+explicit hypothesis is that one fused compaction/assignment/publication region
+can avoid PointView materialization and a residency boundary while covering an
+otherwise unmeasured compiled catalog stage. First run the physical exactness
+and sanitizer gates, then retain a prototype only if complete-process evidence
+clears the same roughly 5--10% threshold. Do not add an ordinal selector or
+calibration model first.
 
 ## Execution status — 2026-08-09
 

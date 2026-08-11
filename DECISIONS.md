@@ -7155,3 +7155,54 @@ their historical text.
   `cd00a78b5af93c9a805fe78ae75a8ccf0ddbbaf7f327f3fa3cb35b511049919c`;
   profile manifest, 4,353 bytes at SHA-256
   `9f6e2effcd812325420f8832185ab5710e7ea687ab97b7b22727a268600b7de7`.
+
+## D0162 — Retain resident radial-density composition and close the endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact explicit 1M resident composition and measured stopping
+  decision; no placement model, automatic selection, or wider option envelope.
+- Implementation: clean commit `29451ec13` makes the existing planner-owned 3D
+  radius product a resident `RadialDensity` producer for one adjacent exact
+  point program. The bounded public proof is the VLR-free format-7 graph
+  `radialdensity(radius=1.01) -> assign(UserData=1 where
+  RadialDensity>=0.2) -> default LAS`. The binary64 density stays on device;
+  only the one-byte result column returns before atomic canonical publication.
+  Changed radius/assignment, incompatible source/output/profile/layout, and
+  disabled direct source decline or fail closed before publication. A private
+  index and specialized writer remain prohibited.
+- Performance: five clean alternating resident pairs measure 3.097940201
+  seconds pinned PDAL versus 0.345532286 seconds PDG, or 8.965704x. A separate
+  five-pair clean same-binary forced-hybrid control measures 0.611763765
+  seconds, so the resident boundary is 1.770497x that path and removes
+  43.518674% of complete wall. All routes reproduce the same 36,000,375-byte
+  output at SHA-256
+  `a298621dc7341285c945d5cb658a078b1a9840130802e36279bbed33802d3a95`.
+- Profile and stopping decision: the output-bound NCU capture reproduces that
+  hash and records 19 launches totaling 3.057664 milliseconds, only 0.884914%
+  of resident median wall. `radiusCountsKernel` owns 2.701376 milliseconds,
+  `assignKernel` 0.025792 milliseconds, and all other device work 0.330496
+  milliseconds. A matching unprofiled command attributes 0.173310631 seconds
+  to CUDA device/profile discovery and initial placement: driver/context
+  initialization plus actual-free-memory input that would move to first
+  allocation if deferred. No clear reusable 5--10% removal remains, so this
+  endpoint is sufficiently optimized for now.
+- Coverage: functionally supported yes; GPU-native yes for the bounded radius
+  query/scaling and adjacent assignment in this region; performance-qualified
+  only for this explicit 1M VLR-free format-7 shape; automatically selected no.
+- Next: B0102 physically qualifies, measures, and profiles the existing
+  compiled ordinal path in a bounded direct-LAS
+  `decimation(step=2) -> assign` pipeline. The explicit hypothesis is that one
+  compaction/assignment/publication region can cover an unmeasured catalog
+  stage while avoiding PointView/residency boundaries. No selector or model
+  precedes the exact complete-process gate.
+- Evidence: resident paired report, 32,379 bytes at SHA-256
+  `8920adb2ec094e69418a7936a4f4b2bb6a0a2a761a2eecc125cfc6068bea1a3c`;
+  hybrid-control report, 16,807 bytes at SHA-256
+  `a6ccabd56e75f2bf864c9bb78492d93510fccaffb93456e1318e1a53848ed970`;
+  NCU report, 1,483,162 bytes at SHA-256
+  `acdb087cb3d3641b5c7b30df33ecab7dbecac71575c43fc1ade0cd8651ddd326`;
+  profiled/unprofiled stats, 11,271/11,238 bytes at SHA-256
+  `956cdcb222f08337bedb6a448fea8114a89cd75c74c93ba3c07d8096435bff8f` /
+  `f80e4c2972fe447e09327efb27c199d1beb3aa108390ba63ab5a9cdf8ad3d730`;
+  command/input/binary/output/proof manifest, 6,736 bytes at SHA-256
+  `a4c8afbb9643670c36ea488510bad64814d611cc3cdbc6ece27f7ad40c8a1487`.

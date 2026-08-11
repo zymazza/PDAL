@@ -6232,3 +6232,70 @@ Retained evidence:
   `cd00a78b5af93c9a805fe78ae75a8ccf0ddbbaf7f327f3fa3cb35b511049919c`;
 - command/input/binary/output profile manifest: 4,353 bytes at SHA-256
   `9f6e2effcd812325420f8832185ab5710e7ea687ab97b7b22727a268600b7de7`.
+
+## B0101 — Resident radial-density/assignment composition and stopping profile
+
+Clean implementation commit `29451ec13` uses the 1,000,000-point VLR-free LAS
+1.4/format-7 prefix (36,000,375 bytes, 36-byte records, SHA-256
+`e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`)
+for the exact graph `readers.las -> filters.radialdensity(radius=1.01) ->
+filters.assign(UserData=1 where RadialDensity>=0.2) -> writers.las`. The
+machine is the reference Ryzen 9 7900/RTX 4090 SM89, driver 610.43.03, CUDA
+13.3, Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200.
+
+After one warmup, five alternating pinned-PDAL/resident pairs record PDAL
+3.078513929, 3.108911814, 3.124349187, 3.097940201, and 3.094824984 seconds
+(median 3.097940201, p5/p95 3.081776140/3.121261712). The explicit resident
+route records 0.369892509, 0.326197334, 0.346220441, 0.345532286, and
+0.338292935 seconds (median 0.345532286, p5/p95
+0.328616454/0.365158095). It is exact at 8.965704x pinned PDAL.
+
+A second clean one-warmup/five-pair run measures the unchanged forced-hybrid
+control on the same binary and pipeline. Its candidate samples are 0.624048201,
+0.591139252, 0.611763765, 0.578658017, and 0.628806564 seconds (median
+0.611763765, p5/p95 0.581154264/0.627854891), exact at 5.064849x its paired
+PDAL median. Resident composition is therefore 1.770497x the previous exact
+hybrid route and removes 43.518674% of its complete median. Every run emits
+empty matching diagnostics and one identical 36,000,375-byte LAS at SHA-256
+`a298621dc7341285c945d5cb658a078b1a9840130802e36279bbed33802d3a95`.
+
+The resident proof observes executor
+`planner_resident_shared_index_direct_las`, selected stage ids 1/2 in one
+region, one predicted/observed index, matching boundaries, direct source and
+output, record-summary index configuration, no host XYZ mirror, 37,000,000
+H2D bytes, and only the 1,000,000-byte `UserData` D2H result. The binary64
+`RadialDensity` column is not downloaded between stages.
+
+The fresh output-bound Nsight Compute `basic` capture reproduces the accepted
+output hash. Nineteen launches total 3.057664 milliseconds:
+`radiusCountsKernel` 2.701376 milliseconds, `assignKernel` 0.025792
+milliseconds, and all decode/index/support work 0.330496 milliseconds. Device
+work is only 0.884914% of the 0.345532286-second resident median. A matching
+unprofiled stats run records 0.173310631 seconds in device/profile discovery
+plus initial placement; inspection binds that interval to CUDA driver/context
+initialization and the required actual-free-memory query. Deferring those calls
+would move the cost to first allocation, not remove it from this one-shot
+pipeline. No clear reusable optimization remains near the 5--10% gate, so the
+endpoint is sufficiently optimized for now.
+
+This performance-qualifies only the explicit exact 1M VLR-free format-7
+radius-1.01/assignment-0.2 resident shape. It remains uncalibrated and is not
+automatically selected; functional support and the wider bounded native radius
+envelope are independent. B0102 next measures and profiles the existing
+unqualified ordinal compaction path in a bounded direct-LAS
+`decimation(step=2) -> assign` pipeline before any implementation, model, or
+selector change.
+
+Retained evidence:
+
+- resident paired report: 32,379 bytes at SHA-256
+  `8920adb2ec094e69418a7936a4f4b2bb6a0a2a761a2eecc125cfc6068bea1a3c`;
+- hybrid-control paired report: 16,807 bytes at SHA-256
+  `a6ccabd56e75f2bf864c9bb78492d93510fccaffb93456e1318e1a53848ed970`;
+- NCU report: 1,483,162 bytes at SHA-256
+  `acdb087cb3d3641b5c7b30df33ecab7dbecac71575c43fc1ade0cd8651ddd326`;
+- profiled and unprofiled stats: 11,271/11,238 bytes at SHA-256
+  `956cdcb222f08337bedb6a448fea8114a89cd75c74c93ba3c07d8096435bff8f` /
+  `f80e4c2972fe447e09327efb27c199d1beb3aa108390ba63ab5a9cdf8ad3d730`;
+- command/input/binary/output/proof manifest: 6,736 bytes at SHA-256
+  `a4c8afbb9643670c36ea488510bad64814d611cc3cdbc6ece27f7ad40c8a1487`.

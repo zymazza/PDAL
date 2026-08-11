@@ -1514,6 +1514,29 @@ liveness, no intermediate spill/re-upload, exact output/diagnostics, and atomic
 publication; unsupported options/topology/layout must fall back before side
 effects. Retain it only after a current-binary 5--10% complete-process win.
 
+B0101 accepts that prototype only for the exact 1M VLR-free format-7
+`radialdensity(radius=1.01) -> assign(UserData=1 where RadialDensity>=0.2)`
+shape. The qualification record must contain five alternating pinned-PDAL/
+resident pairs, a second five-pair same-binary hybrid control, and an
+output-bound NCU capture that reproduces the retained output hash under the
+same frozen UTC environment. The direct proof requires one selected region and
+index, selected stage ids for the producer and point program, record-summary
+source configuration, no host XYZ mirror, no intermediate binary64
+RadialDensity download, the one-byte `UserData` result download, matching
+boundary accounting, and atomic LAS publication. Unsupported radius,
+assignment, profile, source, output, topology, or layout must fail closed or
+retain the unchanged exact route. This evidence does not authorize a placement
+model or automatic selection.
+
+B0102 returns to an unmeasured compiled catalog surface. Start with physical
+and sanitizer qualification plus a clean pinned-PDAL baseline/profile for a
+bounded direct-LAS `decimation(step=2) -> assign` pipeline. The hypothesis is
+that an exact fused ordinal compaction/assignment/publication region avoids a
+PointView boundary and materially improves complete wall. Measure before
+retaining code; kernel timing alone does not qualify the stage, and no selector
+or calibration ladder starts unless the exact complete-process prototype wins
+by roughly 5--10%.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by
