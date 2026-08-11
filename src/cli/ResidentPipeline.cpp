@@ -53,6 +53,7 @@ using Json = nlohmann::json;
 
 constexpr std::size_t ResidentTilePoints = 131072U;
 constexpr std::size_t DefaultLasOutputRecordBytes = 36U;
+constexpr std::size_t ExtraDoubleLasOutputRecordBytes = 48U;
 constexpr std::uintmax_t MaximumPipelineBytes = 16U * 1024U * 1024U;
 constexpr std::string_view ResidentValidationBudgetEnvironment =
     "PDG_TEST_RESIDENT_VRAM_BUDGET_BYTES";
@@ -257,7 +258,8 @@ double elapsedSeconds(ResidentCommandClock::time_point started,
 }
 
 std::optional<std::string>
-withoutTerminalLasWriter(std::string_view pipelineJson)
+withoutTerminalLasWriter(std::string_view pipelineJson,
+                         bool removeTerminalResidentSpill = false)
 {
     Json document = Json::parse(pipelineJson, nullptr, false);
     if (document.is_discarded())
@@ -278,6 +280,12 @@ withoutTerminalLasWriter(std::string_view pipelineJson)
         type->get<std::string>() != "writers.las")
         return std::nullopt;
     stages->erase(stages->end() - 1);
+    if (removeTerminalResidentSpill && !stages->empty() &&
+        stages->back().is_object() &&
+        stages->back().value("type", "") ==
+            pdg::HybridResidentBoundaryStage &&
+        stages->back().value("pdg_boundary_kind", "") == "spill")
+        stages->erase(stages->end() - 1);
     return document.dump();
 }
 
@@ -741,6 +749,57 @@ bool experimentalResidentRadialDensityAssignEnvelope(
     }
 }
 
+bool experimentalResidentExtraDoubleOutputEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 3U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& hag = position->at(1U);
+        const Json& writer = position->at(2U);
+        if (!reader.is_object() || reader.size() != 2U ||
+            reader.value("type", "") != "readers.las" ||
+            !reader.contains("filename") ||
+            !reader.at("filename").is_string() || !hag.is_object() ||
+            hag.size() != 2U ||
+            hag.value("type", "") != "filters.hag_nn" ||
+            !hag.contains("count") || !hag.at("count").is_number_unsigned() ||
+            hag.at("count").get<std::uint64_t>() != 4U ||
+            !writer.is_object() || writer.size() != 3U ||
+            writer.value("type", "") != "writers.las" ||
+            !writer.contains("filename") ||
+            !writer.at("filename").is_string() ||
+            !writer.contains("extra_dims") ||
+            !writer.at("extra_dims").is_string() ||
+            writer.at("extra_dims").get_ref<const std::string&>() != "all")
+            return false;
+        const auto lasExtension = [](const Json& stage)
+        {
+            std::string extension = std::filesystem::path(
+                stage.at("filename").get_ref<const std::string&>())
+                                        .extension()
+                                        .string();
+            std::transform(extension.begin(), extension.end(),
+                           extension.begin(), [](unsigned char value)
+                           { return static_cast<char>(std::tolower(value)); });
+            return extension == ".las";
+        };
+        return lasExtension(reader) && lasExtension(writer);
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool automaticResidentApproximateCoplanarEnvelope(
     std::string_view pipelineJson) noexcept
 {
@@ -884,15 +943,22 @@ T readLittleEndian(const std::array<char, 375>& bytes, std::size_t offset)
     return value;
 }
 
-std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan)
+std::optional<LasHeaderFacts>
+lasHeaderFacts(const Plan& plan, bool allowExtraDimensionsAll)
 {
+    const FileStagePlan* writer =
+        plan.stages().empty()
+            ? nullptr
+            : std::get_if<FileStagePlan>(&plan.stages().back().payload);
     if (plan.stages().empty() ||
         plan.stages().front().role != StageRole::Reader ||
         plan.stages().front().descriptor.type != "readers.las" ||
         !plan.stages().front().native ||
         plan.stages().back().role != StageRole::Writer ||
         plan.stages().back().descriptor.type != "writers.las" ||
-        !plan.stages().back().native)
+        (!plan.stages().back().native &&
+         (!allowExtraDimensionsAll ||
+          (!writer || !writer->extraDimensionsAll))))
         return std::nullopt;
     const auto* reader =
         std::get_if<FileStagePlan>(&plan.stages().front().payload);
@@ -1221,7 +1287,8 @@ directResidentLasBoundaryFacts(const Plan& plan,
 }
 
 Json plannedBoundariesJson(const Plan& plan,
-                           const PlanPlacementEstimate& estimate)
+                           const PlanPlacementEstimate& estimate,
+                           bool directExtraDoubleOutput)
 {
     Json boundaries = Json::array();
     for (std::size_t boundaryId = 0;
@@ -1243,6 +1310,10 @@ Json plannedBoundariesJson(const Plan& plan,
         if (accounting == estimate.boundaries.end())
             throw std::logic_error(
                 "selected placement boundary has no byte accounting");
+        const bool elidedTerminalSpill =
+            directExtraDoubleOutput &&
+            boundary.kind == ResidencyBoundaryKind::Spill &&
+            boundary.consumer + 1U == plan.stages().size();
         boundaries.push_back(
             {{"id", boundaryId},
              {"kind", boundary.kind == ResidencyBoundaryKind::Upload ? "upload"
@@ -1259,6 +1330,8 @@ Json plannedBoundariesJson(const Plan& plan,
              {"predicted_transfer_bytes", accounting->predictedTransferBytes},
              {"predicted_packing_bytes", accounting->predictedPackingBytes},
              {"fallback", boundary.fallback},
+             {"elided_by_direct_extra_double_output",
+              elidedTerminalSpill},
              {"requires_full_point_record", boundary.requiresFullPointRecord}});
     }
     return boundaries;
@@ -1289,6 +1362,7 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                const pdal::pdg_detail::ResidentManagerPhaseSeconds*
                    managerPhases,
                bool directResidentLasOutput, bool directResidentLasSource,
+               bool directExtraDoubleOutput,
                bool directLasRecordSummary, bool directLasHostXyzMirror,
                bool nnDistanceDeviceOnlyHandoff,
                bool nnDistanceHostRestore,
@@ -1331,7 +1405,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
             {"active_device_lane_count", estimate.activeDeviceLaneCount},
             {"index_build_count", selectedIndexBuildCount(plan, estimate)},
             {"grid_build_count", selectedGridBuildCount(plan, estimate)}};
-        placement["planned_boundaries"] = plannedBoundariesJson(plan, estimate);
+        placement["planned_boundaries"] = plannedBoundariesJson(
+            plan, estimate, directExtraDoubleOutput);
         placement["regions"] = Json::array();
         for (const PlacementRegionEstimate& region : estimate.regions)
             placement["regions"].push_back(
@@ -1480,8 +1555,24 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
     std::optional<bool> boundaryAccountingMatches;
     if (runtime.available() && !observedCrossings.empty())
     {
+        const auto elidedBoundary = [&](std::size_t boundaryId)
+        {
+            if (!directExtraDoubleOutput ||
+                boundaryId >= plan.summary().residencyBoundaries.size())
+                return false;
+            const ResidencyBoundary& boundary =
+                plan.summary().residencyBoundaries[boundaryId];
+            return boundary.kind == ResidencyBoundaryKind::Spill &&
+                boundary.consumer + 1U == plan.stages().size();
+        };
+        const std::size_t predictedCrossings =
+            static_cast<std::size_t>(std::count_if(
+                runtime.estimate.boundaries.begin(),
+                runtime.estimate.boundaries.end(),
+                [&](const PlacementBoundaryEstimate& predicted)
+                { return !elidedBoundary(predicted.boundaryId); }));
         boundaryAccountingMatches =
-            observedCrossings.size() == runtime.estimate.boundaries.size();
+            observedCrossings.size() == predictedCrossings;
         std::vector<std::size_t> matchedBoundaryIds;
         matchedBoundaryIds.reserve(observedCrossings.size());
         for (const Json& crossing : observedCrossings)
@@ -1520,7 +1611,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
         if (*boundaryAccountingMatches)
             for (const PlacementBoundaryEstimate& predicted :
                  runtime.estimate.boundaries)
-                if (std::find(matchedBoundaryIds.begin(),
+                if (!elidedBoundary(predicted.boundaryId) &&
+                    std::find(matchedBoundaryIds.begin(),
                               matchedBoundaryIds.end(),
                               predicted.boundaryId) == matchedBoundaryIds.end())
                 {
@@ -1665,6 +1757,8 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                          : globalGrid ? "planner_resident_global_grid"
                                       : "planner_resident_boundary_batch"},
             {"direct_las_output", directResidentLasOutput},
+            {"direct_extra_double_output", directExtraDoubleOutput},
+            {"terminal_spill_elided", directExtraDoubleOutput},
             {"selected_device_calibration_matches_executor",
              calibrationMatchesExecutor},
             {"boundary_accounting_matches_prediction",
@@ -2163,6 +2257,15 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
               nullptr) ||
          (std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr &&
           std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr));
+    const bool extraDoubleOutputEnvelope =
+        experimentalResidentExtraDoubleOutputEnvelope(*pipelineText);
+    const bool requireDirectExtraDoubleOutput =
+        std::getenv("PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT") != nullptr;
+    const bool experimentalDirectExtraDoubleOutput =
+        !automaticAdmission && extraDoubleOutputEnvelope &&
+        (std::getenv("PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT") !=
+             nullptr ||
+         requireDirectExtraDoubleOutput);
     const bool requireAutomaticOutlierNnDistance =
         std::getenv(
             "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT") != nullptr;
@@ -2183,7 +2286,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         automaticAdmission && approximateCoplanarEnvelope;
     const bool requireDirectResidentLasOutput =
         std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr ||
-        std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") != nullptr;
+        std::getenv("PDG_REQUIRE_AUTOMATIC_RESIDENT_LAS_OUTPUT") != nullptr ||
+        requireDirectExtraDoubleOutput;
     const bool requireDirectResidentLasSource =
         std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr ||
         std::getenv("PDG_REQUIRE_DIRECT_LAS_RECORD_SUMMARY") != nullptr ||
@@ -2249,6 +2353,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
     if (automaticAdmission && requireAutomaticApproximateCoplanar &&
         !automaticApproximateCoplanar)
         return std::nullopt;
+    if (requireDirectExtraDoubleOutput &&
+        !experimentalDirectExtraDoubleOutput)
+        throw pdal::pdal_error(
+            "required direct Extra Bytes binary64 output envelope was not "
+            "used");
     if (automaticAdmission &&
         !automaticResidentLasOutputEnvelope(*pipelineText) &&
         !automaticEigenFamily && !automaticRankOptimal &&
@@ -2267,6 +2376,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     : std::nullopt;
         DimensionRegistry dimensions;
         const Plan plan = compilePipeline(*pipelineText, dimensions);
+        if (requireDirectExtraDoubleOutput &&
+            !supportsDirectResidentExtraDoubleOutput(plan))
+            throw pdal::pdal_error(
+                "required direct Extra Bytes binary64 output plan was not "
+                "supported");
         if (automaticAdmission && !automaticEigenFamily &&
             !automaticRankOptimal &&
             !supportsDirectResidentLasOutput(plan, automaticRadiusAssign))
@@ -2308,7 +2422,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         const PlacementCalibrationProfile* profile = nullptr;
         std::optional<ResidentCommandClock::time_point>
             deviceAndProfileEnded;
-        const std::optional<LasHeaderFacts> las = lasHeaderFacts(plan);
+        const std::optional<LasHeaderFacts> las =
+            lasHeaderFacts(plan, experimentalDirectExtraDoubleOutput);
         if (!las)
             runtime.unavailableReason =
                 RuntimePlacementUnavailableReason::InvalidRuntimeFacts;
@@ -2350,7 +2465,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 runtimeFacts->inputPointCount = las->pointCount;
                 runtimeFacts->inputPointFormat = las->pointFormat;
                 runtimeFacts->inputRecordBytes = las->recordBytes;
-                runtimeFacts->outputRecordBytes = DefaultLasOutputRecordBytes;
+                runtimeFacts->outputRecordBytes =
+                    experimentalDirectExtraDoubleOutput
+                        ? ExtraDoubleLasOutputRecordBytes
+                        : DefaultLasOutputRecordBytes;
                 runtimeFacts->fallbackRecordBytes = pointRecordBytes;
                 runtimeFacts->tilePointCapacity = ResidentTilePoints;
                 runtimeFacts->stageScratchBytes.assign(plan.stages().size(),
@@ -2393,6 +2511,29 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     ? std::optional<ResidentCommandClock::time_point>(
                           ResidentCommandClock::now())
                     : std::nullopt;
+
+        // B0107 is an explicit feasibility force, not a calibrated selector.
+        // Build only the bounded facts needed to exercise its one resident
+        // region when this machine has no exact placement profile. Ordinary
+        // and automatic execution continue to require the profile above.
+        if (experimentalDirectExtraDoubleOutput && las && !runtimeFacts)
+        {
+            const std::size_t freeDeviceBytes =
+                cudaCurrentDeviceFreeMemoryBytes();
+            runtimeFacts.emplace();
+            runtimeFacts->inputPointCount = las->pointCount;
+            runtimeFacts->inputPointFormat = las->pointFormat;
+            runtimeFacts->inputRecordBytes = las->recordBytes;
+            runtimeFacts->outputRecordBytes =
+                ExtraDoubleLasOutputRecordBytes;
+            runtimeFacts->fallbackRecordBytes = pointRecordBytes;
+            runtimeFacts->tilePointCapacity = ResidentTilePoints;
+            runtimeFacts->stageScratchBytes.assign(plan.stages().size(), 0U);
+            runtimeFacts->stageAdditionalSynchronizations.assign(
+                plan.stages().size(), 0U);
+            runtimeFacts->deviceMemoryBudgetBytes =
+                freeDeviceBytes - freeDeviceBytes / 4U;
+        }
 
         ExecutionObservationScope observation;
         std::optional<std::size_t> validationBudgetOverride;
@@ -2452,11 +2593,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                runtime.estimate.choice != PlacementChoice::Device)));
         const bool forceDirectResidentComposition =
             forceDirectClassificationOutput ||
-            experimentalDirectRadialDensityAssign;
+            experimentalDirectRadialDensityAssign ||
+            experimentalDirectExtraDoubleOutput;
         if (forceDirectResidentComposition && runtimeFacts &&
             plan.summary().residentRegions == 1U)
         {
-            if (experimentalDirectRadialDensityAssign)
+            if (experimentalDirectRadialDensityAssign ||
+                experimentalDirectExtraDoubleOutput)
             {
                 runtimeFacts->boundaryExecutionFacts =
                     directResidentLasBoundaryFacts(
@@ -2547,6 +2690,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     RuntimePlacementUnavailableReason::None;
             }
         }
+        if (requireDirectExtraDoubleOutput &&
+            (!runtime.available() ||
+             runtime.estimate.choice != PlacementChoice::Device ||
+             runtime.estimate.selectedRegionCount != 1U))
+            throw pdal::pdal_error(
+                "required direct Extra Bytes binary64 output placement was "
+                "not selected");
         const std::optional<ResidentCommandClock::time_point>
             runtimePlacementEnded =
                 validationStarted
@@ -2564,6 +2714,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::optional<ResidentCommandPhaseSeconds> commandPhases;
         bool directResidentLasOutput = false;
         bool directResidentLasSource = false;
+        bool directExtraDoubleOutput = false;
         bool directLasRecordSummary = false;
         bool directLasHostXyzMirror = false;
         bool nnDistanceDeviceOnlyHandoff = false;
@@ -2603,6 +2754,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 (automaticAdmission && !automaticEigenFamily &&
                  !automaticRankOptimal) ||
                 requireDirectResidentLasOutput ||
+                experimentalDirectExtraDoubleOutput ||
                 std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=
                     nullptr;
             if (tryDirectResidentLasOutput &&
@@ -2611,8 +2763,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     plan,
                     directRadiusAssign || directNeighborClassifierOutput))
             {
+                directExtraDoubleOutput =
+                    supportsDirectResidentExtraDoubleOutput(plan);
                 const std::optional<std::string> withoutWriter =
-                    withoutTerminalLasWriter(rewrite.json);
+                    withoutTerminalLasWriter(rewrite.json,
+                                             directExtraDoubleOutput);
                 if (withoutWriter)
                 {
                     rewrite.json = *withoutWriter;
@@ -2622,6 +2777,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             if (!directResidentLasOutput && automaticAdmission &&
                 !automaticEigenFamily && !automaticRankOptimal)
                 return std::nullopt;
+            if (requireDirectExtraDoubleOutput &&
+                (!directResidentLasOutput ||
+                 !supportsDirectResidentExtraDoubleOutput(plan)))
+                throw pdal::pdal_error(
+                    "required direct Extra Bytes binary64 output path was "
+                    "not used");
 
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
@@ -3064,6 +3225,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                           commandPhases ? &*commandPhases : nullptr,
                           managerPhases ? &*managerPhases : nullptr,
                           directResidentLasOutput, directResidentLasSource,
+                          directExtraDoubleOutput,
                           directLasRecordSummary, directLasHostXyzMirror,
                           nnDistanceDeviceOnlyHandoff, nnDistanceHostRestore,
                           nnDistanceAssignmentDeviceColumnReuse,

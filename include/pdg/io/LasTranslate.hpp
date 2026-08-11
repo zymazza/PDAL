@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace pdg::las
@@ -16,6 +17,12 @@ struct DefaultTranslationMetadata
     std::uint16_t creationDayOfYear = 1;
     std::uint16_t creationYear = 1900;
     std::string softwareId;
+};
+
+struct ExtraDoubleDimension
+{
+    std::string_view name;
+    std::string_view description;
 };
 
 [[nodiscard]] std::string oracleSoftwareId();
@@ -37,5 +44,21 @@ void overlayDefaultClassification(std::span<std::byte> canonicalOutput,
 translateDefault(const FileView& input,
                  const DefaultTranslationMetadata& metadata,
                  std::size_t maximumWorkers = 0);
+
+// Separate, deliberately narrow writer envelope for retaining one existing
+// scalar Extra Bytes field and appending one standard binary64 result. Values
+// are raw IEEE-754 bits so publication cannot canonicalize signed zero, NaNs,
+// or infinities. Unsupported LAS/VLR layouts remain on pinned PDAL.
+[[nodiscard]] bool
+supportsExtraDoubleTranslation(const FileView& input) noexcept;
+[[nodiscard]] std::size_t extraDoubleTranslationSize(const FileView& input);
+void translateExtraDoubleInto(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    ExtraDoubleDimension dimension, std::span<const std::uint64_t> valueBits,
+    std::span<std::byte> output, std::size_t maximumWorkers = 0);
+[[nodiscard]] std::vector<std::byte> translateExtraDouble(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    ExtraDoubleDimension dimension, std::span<const std::uint64_t> valueBits,
+    std::size_t maximumWorkers = 0);
 
 } // namespace pdg::las

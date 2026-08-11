@@ -2538,7 +2538,16 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                            !filename.empty() &&
                            isUncompressedLasFilename(filename) &&
                            supportedOptions;
-            stage.payload = FileStagePlan{filename};
+            const bool extraDimensionsAll =
+                stage.role == StageRole::Writer &&
+                !filename.empty() && isUncompressedLasFilename(filename) &&
+                hasOnlyOptions(
+                    node,
+                    {"type", "filename", "tag", "inputs", "extra_dims"}) &&
+                node.contains("extra_dims") &&
+                node.at("extra_dims").is_string() &&
+                node.at("extra_dims").get<std::string>() == "all";
+            stage.payload = FileStagePlan{filename, extraDimensionsAll};
             if (stage.native)
             {
                 if (stage.role == StageRole::Reader)

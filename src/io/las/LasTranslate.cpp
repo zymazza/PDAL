@@ -29,6 +29,14 @@ constexpr std::size_t OutputHeaderBytes = 375;
 constexpr std::size_t OutputPointBytes = 36;
 constexpr std::size_t CanonicalCopyDefaultWorkers = 5;
 constexpr double OutputScale = 0.01;
+constexpr std::size_t VlrHeaderBytes = 54;
+constexpr std::size_t ExtraBytesDescriptorBytes = 192;
+constexpr std::size_t ExtraDoubleInputPointOffset =
+    OutputHeaderBytes + VlrHeaderBytes + ExtraBytesDescriptorBytes;
+constexpr std::size_t ExtraDoubleOutputPointOffset =
+    ExtraDoubleInputPointOffset + ExtraBytesDescriptorBytes;
+constexpr std::size_t ExtraDoubleInputPointBytes = 40;
+constexpr std::size_t ExtraDoubleOutputPointBytes = 48;
 
 template <typename T>
 T read(std::span<const std::byte> bytes, std::size_t offset)
@@ -55,6 +63,74 @@ void writeString(std::span<std::byte> bytes, std::size_t offset,
         throw Error("native LAS translation exceeded its output header");
     const std::size_t copied = std::min(length, value.size());
     std::memcpy(bytes.data() + offset, value.data(), copied);
+}
+
+std::array<std::byte, ExtraBytesDescriptorBytes>
+extraBytesDescriptor(std::uint8_t type, std::string_view name,
+                     std::string_view description)
+{
+    if (name.empty() || name.size() > 32U || description.size() > 32U)
+        throw Error("native Extra Bytes dimension strings must contain 1 to "
+                    "32 bytes");
+    std::array<std::byte, ExtraBytesDescriptorBytes> descriptor{};
+    descriptor[2U] = static_cast<std::byte>(type);
+    std::memcpy(descriptor.data() + 4U, name.data(), name.size());
+    std::memcpy(descriptor.data() + 160U, description.data(),
+                description.size());
+    return descriptor;
+}
+
+const std::array<std::byte, ExtraBytesDescriptorBytes>&
+offsetTimeDescriptor()
+{
+    static const std::array<std::byte, ExtraBytesDescriptorBytes> descriptor =
+        extraBytesDescriptor(5U, "OffsetTime",
+                             "Milliseconds from first acquired");
+    return descriptor;
+}
+
+const std::array<std::byte, VlrHeaderBytes>& offsetTimeVlrHeader()
+{
+    static const std::array<std::byte, VlrHeaderBytes> header = []
+    {
+        std::array<std::byte, VlrHeaderBytes> value{};
+        constexpr std::string_view UserId = "LASF_Spec";
+        constexpr std::string_view Description = "Extra Bytes Record";
+        constexpr std::uint16_t RecordId = 4U;
+        constexpr std::uint16_t PayloadLength = ExtraBytesDescriptorBytes;
+        std::memcpy(value.data() + 2U, UserId.data(), UserId.size());
+        std::memcpy(value.data() + 18U, &RecordId, sizeof(RecordId));
+        std::memcpy(value.data() + 20U, &PayloadLength,
+                    sizeof(PayloadLength));
+        std::memcpy(value.data() + 22U, Description.data(),
+                    Description.size());
+        return value;
+    }();
+    return header;
+}
+
+bool exactExtraDoubleInputExtent(const FileView& input) noexcept
+{
+    const Header& header = input.header();
+    if (header.pointCount >
+        (std::numeric_limits<std::size_t>::max() -
+         ExtraDoubleInputPointOffset) /
+            ExtraDoubleInputPointBytes)
+        return false;
+    return input.bytes().size() ==
+           ExtraDoubleInputPointOffset +
+               static_cast<std::size_t>(header.pointCount) *
+                   ExtraDoubleInputPointBytes;
+}
+
+void writePdalIdentity(std::span<std::byte> output,
+                       const DefaultTranslationMetadata& metadata)
+{
+    std::fill_n(output.begin() + 26U, 64U, std::byte{});
+    writeString(output, 26U, 32U, "PDAL");
+    writeString(output, 58U, 32U, metadata.softwareId);
+    write(output, 90U, metadata.creationDayOfYear);
+    write(output, 92U, metadata.creationYear);
 }
 
 std::int32_t outputCoordinate(std::int32_t raw, double inputScale,
@@ -254,6 +330,32 @@ struct alignas(64) Summary
     }
 };
 
+void copyExtraDoubleRange(const FileView& input,
+                          std::span<const std::uint64_t> valueBits,
+                          std::span<std::byte> output, std::size_t begin,
+                          std::size_t end, Summary& summary)
+{
+    const std::byte* source = input.bytes().data() +
+                              ExtraDoubleInputPointOffset +
+                              begin * ExtraDoubleInputPointBytes;
+    std::byte* destination = output.data() + ExtraDoubleOutputPointOffset +
+                             begin * ExtraDoubleOutputPointBytes;
+    for (std::size_t point = begin; point < end; ++point)
+    {
+        std::memcpy(destination, source, ExtraDoubleInputPointBytes);
+        std::memcpy(destination + ExtraDoubleInputPointBytes,
+                    &valueBits[point], sizeof(valueBits[point]));
+        std::array<std::int32_t, 3> coordinate;
+        for (std::size_t axis = 0; axis < coordinate.size(); ++axis)
+            std::memcpy(&coordinate[axis], source + axis * sizeof(std::int32_t),
+                        sizeof(std::int32_t));
+        summary.addRaw(coordinate,
+                       std::to_integer<std::uint8_t>(source[14U]) & 0x0fU);
+        source += ExtraDoubleInputPointBytes;
+        destination += ExtraDoubleOutputPointBytes;
+    }
+}
+
 bool canCopyCanonicalModernRecords(const Header& header) noexcept
 {
     if (header.pointFormat != 7 && header.pointFormat != 8)
@@ -337,6 +439,37 @@ void writeHeader(std::span<std::byte> output, std::uint64_t pointCount,
         write(output, 255 + index * sizeof(std::uint64_t),
               summary.returns[index]);
 }
+
+void writeExtraDoubleSummary(std::span<std::byte> output,
+                             const Header& inputHeader,
+                             std::uint64_t pointCount,
+                             const Summary& summary)
+{
+    write<std::uint32_t>(output, 107U, 0U);
+    for (std::size_t index = 0; index < 5U; ++index)
+        write<std::uint32_t>(output, 111U + index * sizeof(std::uint32_t), 0U);
+    write(output, 247U, pointCount);
+    for (std::size_t index = 0; index < summary.returns.size(); ++index)
+        write(output, 255U + index * sizeof(std::uint64_t),
+              summary.returns[index]);
+    for (std::size_t axis = 0; axis < 3U; ++axis)
+    {
+        const double minimum =
+            summary.populated
+                ? static_cast<double>(summary.minimum[axis]) *
+                          inputHeader.scale[axis] +
+                      inputHeader.offset[axis]
+                : 0.0;
+        const double maximum =
+            summary.populated
+                ? static_cast<double>(summary.maximum[axis]) *
+                          inputHeader.scale[axis] +
+                      inputHeader.offset[axis]
+                : 0.0;
+        write(output, 179U + axis * 16U, maximum);
+        write(output, 187U + axis * 16U, minimum);
+    }
+}
 } // unnamed namespace
 
 std::string oracleSoftwareId()
@@ -370,6 +503,137 @@ translateDefault(const FileView& input,
 {
     std::vector<std::byte> output(defaultTranslationSize(input));
     translateDefaultInto(input, metadata, output, maximumWorkers);
+    return output;
+}
+
+bool supportsExtraDoubleTranslation(const FileView& input) noexcept
+{
+    const Header& header = input.header();
+    if (header.versionMajor != 1U || header.versionMinor != 4U ||
+        header.headerSize != OutputHeaderBytes ||
+        header.pointDataOffset != ExtraDoubleInputPointOffset ||
+        header.variableLengthRecordCount != 1U ||
+        header.pointFormat != 7U || header.compressed ||
+        header.pointRecordLength != ExtraDoubleInputPointBytes ||
+        header.globalEncoding != (1U << 4U) || header.waveformDataOffset ||
+        header.extendedVariableLengthRecordOffset ||
+        header.extendedVariableLengthRecordCount ||
+        input.vlrs().size() != 1U || !input.evlrs().empty() ||
+        !exactExtraDoubleInputExtent(input))
+        return false;
+    const VariableLengthRecord& vlr = input.vlrs().front();
+    if (vlr.headerOffset != OutputHeaderBytes ||
+        vlr.payloadOffset != OutputHeaderBytes + VlrHeaderBytes ||
+        vlr.payloadLength != ExtraBytesDescriptorBytes ||
+        vlr.userId != "LASF_Spec" || vlr.recordId != 4U ||
+        vlr.description != "Extra Bytes Record")
+        return false;
+    const std::span<const std::byte> rawHeader = input.bytes().subspan(
+        vlr.headerOffset, VlrHeaderBytes);
+    const auto& expectedHeader = offsetTimeVlrHeader();
+    if (!std::equal(rawHeader.begin(), rawHeader.end(),
+                    expectedHeader.begin()))
+        return false;
+    const std::span<const std::byte> payload = input.bytes().subspan(
+        vlr.payloadOffset, ExtraBytesDescriptorBytes);
+    const auto& descriptor = offsetTimeDescriptor();
+    return std::equal(payload.begin(), payload.end(), descriptor.begin());
+}
+
+std::size_t extraDoubleTranslationSize(const FileView& input)
+{
+    if (!supportsExtraDoubleTranslation(input))
+        throw Error("LAS input is outside the exact one-binary64 Extra Bytes "
+                    "translation envelope");
+    const std::uint64_t count = input.header().pointCount;
+    if (count >
+        (std::numeric_limits<std::size_t>::max() -
+         ExtraDoubleOutputPointOffset) /
+            ExtraDoubleOutputPointBytes)
+        throw Error("native Extra Bytes translation output size overflows "
+                    "size_t");
+    return ExtraDoubleOutputPointOffset +
+           static_cast<std::size_t>(count) * ExtraDoubleOutputPointBytes;
+}
+
+void translateExtraDoubleInto(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    ExtraDoubleDimension dimension, std::span<const std::uint64_t> valueBits,
+    std::span<std::byte> output, std::size_t maximumWorkers)
+{
+    const std::size_t outputBytes = extraDoubleTranslationSize(input);
+    if (valueBits.size() != input.header().pointCount)
+        throw Error("native Extra Bytes column cardinality does not match "
+                    "the LAS input");
+    if (output.size() != outputBytes)
+        throw Error("native Extra Bytes translation output span has the "
+                    "wrong size");
+    const auto descriptor = extraBytesDescriptor(
+        10U, dimension.name, dimension.description);
+
+    std::copy_n(input.bytes().begin(), ExtraDoubleInputPointOffset,
+                output.begin());
+    writePdalIdentity(output, metadata);
+    write<std::uint32_t>(output, 96U, ExtraDoubleOutputPointOffset);
+    write<std::uint16_t>(output, 105U, ExtraDoubleOutputPointBytes);
+    write<std::uint16_t>(output, OutputHeaderBytes + 20U,
+                         2U * ExtraBytesDescriptorBytes);
+    std::copy(descriptor.begin(), descriptor.end(),
+              output.begin() + ExtraDoubleInputPointOffset);
+
+    const std::size_t pointCount = valueBits.size();
+    constexpr std::size_t MinimumPointsPerWorker = 65536U;
+    const std::size_t usefulWorkers =
+        pointCount / MinimumPointsPerWorker +
+        static_cast<std::size_t>(pointCount % MinimumPointsPerWorker != 0U);
+    const std::size_t hardwareWorkers =
+        std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+    const std::size_t availableWorkers =
+        maximumWorkers
+            ? maximumWorkers
+            : std::min(hardwareWorkers, CanonicalCopyDefaultWorkers);
+    const std::size_t workerCount =
+        std::max<std::size_t>(1U,
+                              std::min(usefulWorkers, availableWorkers));
+    std::vector<Summary> summaries(workerCount);
+    if (workerCount == 1U)
+        copyExtraDoubleRange(input, valueBits, output, 0U, pointCount,
+                             summaries.front());
+    else
+    {
+        std::vector<std::thread> workers;
+        workers.reserve(workerCount);
+        const std::size_t pointsPerWorker = pointCount / workerCount;
+        const std::size_t remainder = pointCount % workerCount;
+        for (std::size_t worker = 0; worker < workerCount; ++worker)
+        {
+            const std::size_t begin =
+                pointsPerWorker * worker + std::min(worker, remainder);
+            const std::size_t end =
+                begin + pointsPerWorker +
+                static_cast<std::size_t>(worker < remainder);
+            workers.emplace_back(copyExtraDoubleRange, std::cref(input),
+                                 valueBits, output, begin, end,
+                                 std::ref(summaries[worker]));
+        }
+        for (std::thread& worker : workers)
+            worker.join();
+    }
+    Summary summary;
+    for (const Summary& workerSummary : summaries)
+        summary.merge(workerSummary);
+    writeExtraDoubleSummary(output, input.header(), input.header().pointCount,
+                            summary);
+}
+
+std::vector<std::byte> translateExtraDouble(
+    const FileView& input, const DefaultTranslationMetadata& metadata,
+    ExtraDoubleDimension dimension, std::span<const std::uint64_t> valueBits,
+    std::size_t maximumWorkers)
+{
+    std::vector<std::byte> output(extraDoubleTranslationSize(input));
+    translateExtraDoubleInto(input, metadata, dimension, valueBits, output,
+                             maximumWorkers);
     return output;
 }
 

@@ -231,6 +231,16 @@ if(PDG_ENABLE_CUDA)
             RUN_SERIAL TRUE
             SKIP_RETURN_CODE 77
             TIMEOUT 120)
+    add_test(NAME pdg_resident_extra_double_direct_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_extra_double_direct_gpu_test.py
+            $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>)
+    set_tests_properties(pdg_resident_extra_double_direct_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;extra-bytes"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 120)
     add_test(NAME pdg_resident_coplanar_direct_gpu
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/resident_coplanar_direct_gpu_test.py

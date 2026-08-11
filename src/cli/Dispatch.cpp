@@ -48,7 +48,7 @@ constexpr std::array<std::string_view, 31> CandidateStages{
     "filters.transformation",
 };
 
-constexpr std::array<std::string_view, 55> EngineEnvironmentVariables{
+constexpr std::array<std::string_view, 57> EngineEnvironmentVariables{
     "PDG_CUDA_CHUNK_POINTS",
     "PDG_CUDA_SCHEDULER_LANES",
     "PDG_DEBUG_HYBRID",
@@ -64,6 +64,8 @@ constexpr std::array<std::string_view, 55> EngineEnvironmentVariables{
     "PDG_REQUIRE_FUSED_CUDA_POINT_PROGRAM",
     "PDG_REQUIRE_CUDA_POINT_PROGRAM",
     "PDG_REQUIRE_CUDA_TRANSLATE",
+    "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT",
+    "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
     "PDG_REQUIRE_HYBRID",
     "PDG_REQUIRE_NATIVE",
     "PDG_REQUIRE_STREAMING_HYBRID",

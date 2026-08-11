@@ -2434,6 +2434,44 @@ TEST(PipelinePlan, RandomizeDeclaresCardinalityAcrossHostBoundary)
     EXPECT_EQ(plan.summary().fallbackBoundaries, 2U);
 }
 
+TEST(PipelinePlan, RetainsExactExtraDimensionsAllWriterMetadata)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.hag_nn","count":4},
+            {"type":"writers.las","filename":"output.las",
+             "extra_dims":"all"}
+        ]})",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    EXPECT_TRUE(plan.stages()[0U].native);
+    EXPECT_TRUE(plan.stages()[1U].native);
+    EXPECT_FALSE(plan.stages()[2U].native);
+    const auto* writer =
+        std::get_if<pdg::FileStagePlan>(&plan.stages()[2U].payload);
+    ASSERT_NE(writer, nullptr);
+    EXPECT_TRUE(writer->extraDimensionsAll);
+    EXPECT_EQ(plan.stages()[1U].residentRegion, 0U);
+    EXPECT_EQ(plan.summary().residentRegions, 1U);
+    EXPECT_FALSE(plan.summary().allStagesNative);
+
+    const pdg::Plan changedWriter = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.hag_nn","count":4},
+            {"type":"writers.las","filename":"output.las",
+             "extra_dims":"all","minor_version":4}
+        ]})",
+        dimensions);
+    const auto* changed =
+        std::get_if<pdg::FileStagePlan>(&changedWriter.stages()[2U].payload);
+    ASSERT_NE(changed, nullptr);
+    EXPECT_FALSE(changed->extraDimensionsAll);
+}
+
 TEST(PipelinePlan, ResolvesExplicitInputsAndRejectsInvalidPipelines)
 {
     pdg::DimensionRegistry dimensions;

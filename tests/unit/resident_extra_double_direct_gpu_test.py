@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Exact process gate for the explicit one-binary64 direct LAS publisher."""
+
+import json
+import os
+import pathlib
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+SKIP = 77
+
+
+def run(command, environment=None):
+    return subprocess.run(
+        command,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=environment,
+        check=False,
+    )
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
+
+
+def write_fixture_pipeline(path, destination):
+    return write_json(path, {"pipeline": [
+        {"type": "readers.faux",
+         "bounds": "([0,7],[0,3],[0,1])", "mode": "grid"},
+        {"type": "filters.assign", "value": [
+            "Classification = 1",
+            "Classification = 2 WHERE Y == 0",
+        ]},
+        {"type": "filters.assign", "value": "X = X + Y / 5"},
+        {"type": "filters.assign", "value": "Z = X / 1000 + Y"},
+        {"type": "writers.las", "filename": str(destination),
+         "minor_version": 4, "dataformat_id": 7, "extra_dims": "all"},
+    ]})
+
+
+def write_hag_pipeline(path, source, destination, count=4,
+                       extra_dims="all"):
+    writer = {"type": "writers.las", "filename": str(destination)}
+    if extra_dims is not None:
+        writer["extra_dims"] = extra_dims
+    return write_json(path, {"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        {"type": "filters.hag_nn", "count": count},
+        writer,
+    ]})
+
+
+def exact_environment():
+    environment = os.environ.copy()
+    environment["PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
+    environment["PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
+    return environment
+
+
+def experimental_environment():
+    environment = os.environ.copy()
+    environment["PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT"] = "1"
+    environment.pop("PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT", None)
+    return environment
+
+
+def las_layout(path):
+    data = path.read_bytes()
+    assert data[:4] == b"LASF" and len(data) >= 375, path
+    assert not (data[104] & 0x80), "compressed LAS is outside this gate"
+    offset = struct.unpack_from("<I", data, 96)[0]
+    stride = struct.unpack_from("<H", data, 105)[0]
+    count = struct.unpack_from("<Q", data, 247)[0]
+    assert offset + count * stride == len(data), path
+    return data, offset, stride, count
+
+
+def rejected_case(root, name, pdg, source, **options):
+    output = root / f"{name}.las"
+    pipeline = write_hag_pipeline(
+        root / f"{name}.json", source, output, **options)
+    result = run([str(pdg), "resident", str(pipeline)], exact_environment())
+    assert result.returncode != 0, (name, result)
+    assert not output.exists(), (name, output)
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit(
+            "usage: resident_extra_double_direct_gpu_test.py PDG PDAL")
+    pdg = pathlib.Path(sys.argv[1]).resolve()
+    oracle = pathlib.Path(sys.argv[2]).resolve()
+
+    if shutil.which("nvidia-smi") is None:
+        print("direct Extra Bytes gate skipped without nvidia-smi",
+              file=sys.stderr)
+        return SKIP
+    gpu = run(["nvidia-smi", "--query-gpu=memory.free",
+               "--format=csv,noheader,nounits"])
+    if gpu.returncode != 0:
+        print("direct Extra Bytes gate skipped without a GPU", file=sys.stderr)
+        return SKIP
+
+    with tempfile.TemporaryDirectory(
+            prefix="pdg-resident-extra-double-direct-") as temporary:
+        root = pathlib.Path(temporary)
+        source = root / "source.las"
+        fixture = run([
+            str(oracle), "pipeline",
+            str(write_fixture_pipeline(root / "fixture.json", source)),
+        ])
+        assert fixture.returncode == 0, fixture.stderr
+        source_bytes, source_offset, source_stride, source_count = las_layout(
+            source)
+        assert (source_offset, source_stride) == (621, 40)
+        assert source_count > 4
+
+        candidate_output = root / "candidate.las"
+        oracle_output = root / "oracle.las"
+        stats_path = root / "candidate-stats.json"
+        candidate_pipeline = write_hag_pipeline(
+            root / "candidate.json", source, candidate_output)
+        oracle_pipeline = write_hag_pipeline(
+            root / "oracle.json", source, oracle_output)
+        candidate = run([
+            str(pdg), "resident", str(candidate_pipeline), "--stats",
+            str(stats_path),
+        ], exact_environment())
+        reference = run([str(oracle), "pipeline", str(oracle_pipeline)])
+        assert candidate.returncode == reference.returncode == 0, (
+            candidate.returncode, candidate.stderr,
+            reference.returncode, reference.stderr)
+        assert candidate.stdout == reference.stdout
+        assert candidate.stderr == reference.stderr
+        assert candidate_output.read_bytes() == oracle_output.read_bytes()
+
+        output_bytes, output_offset, output_stride, output_count = las_layout(
+            candidate_output)
+        assert (output_offset, output_stride, output_count) == (
+            813, 48, source_count)
+        assert struct.unpack_from("<H", output_bytes, 395)[0] == 384
+        assert output_bytes[429:621] == source_bytes[429:621]
+        descriptor = output_bytes[621:813]
+        assert descriptor[2] == 10
+        assert descriptor[4:21] == b"HeightAboveGround"
+        assert descriptor[160:179] == b"Height Above Ground"
+        appended = [struct.unpack_from(
+            "<Q", output_bytes, output_offset + point * output_stride + 40)[0]
+                    for point in range(output_count)]
+        assert any(value not in (0, 1 << 63) for value in appended), (
+            "fixture must positively exercise binary64 publication")
+
+        report = json.loads(stats_path.read_text(encoding="utf-8"))
+        execution = report["execution"]
+        assert execution["executor"] == (
+            "planner_resident_shared_index_direct_las"), execution
+        assert execution["direct_las_output"] is True, execution
+        assert execution["direct_extra_double_output"] is True, execution
+        assert execution["terminal_spill_elided"] is True, execution
+        assert execution["selected_regions"] == [0], execution
+        assert execution["selected_stage_ids"] == [1], execution
+        assert execution["resident_preflight"]["accepted"] is True, execution
+        assert execution["index_builds"] == {
+            "predicted": 1, "observed": 1, "matches_prediction": True,
+        }, execution["index_builds"]
+        assert execution["boundary_accounting_matches_prediction"] is True, (
+            execution)
+        assert execution["totals"]["boundary_spill"] == {
+            "bytes": 0, "count": 0, "packing_bytes": 0,
+        }, execution["totals"]
+        assert execution["totals"]["fallback_boundary"] == {
+            "bytes": 0, "count": 0, "packing_bytes": 0,
+        }, execution["totals"]
+        assert report["placement"]["reason"] == "uncalibrated_stage", report
+
+        experimental_output = root / "experimental-only.las"
+        experimental_stats = root / "experimental-only-stats.json"
+        experimental_pipeline = write_hag_pipeline(
+            root / "experimental-only.json", source, experimental_output)
+        experimental = run([
+            str(pdg), "resident", str(experimental_pipeline), "--stats",
+            str(experimental_stats),
+        ], experimental_environment())
+        assert experimental.returncode == 0, experimental.stderr
+        assert experimental_output.read_bytes() == oracle_output.read_bytes()
+        experimental_report = json.loads(
+            experimental_stats.read_text(encoding="utf-8"))
+        assert experimental_report["execution"][
+            "direct_extra_double_output"] is True, experimental_report
+
+        unforced_output = root / "unforced.las"
+        unforced_pipeline = write_hag_pipeline(
+            root / "unforced.json", source, unforced_output)
+        unforced_environment = os.environ.copy()
+        unforced_environment.pop(
+            "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT", None)
+        unforced_environment.pop("PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
+                                 None)
+        unforced = run([
+            str(pdg), "resident", str(unforced_pipeline),
+        ], unforced_environment)
+        assert unforced.returncode == 0, unforced.stderr
+        assert unforced_output.read_bytes() == oracle_output.read_bytes()
+
+        rejected_case(root, "changed-count", pdg, source, count=3)
+        rejected_case(root, "missing-extra-dims", pdg, source,
+                      extra_dims=None)
+        rejected_case(root, "named-extra-dims", pdg, source,
+                      extra_dims="HeightAboveGround=double")
+
+        existing_output = root / "existing.las"
+        existing_output.write_bytes(b"sentinel")
+        existing_pipeline = write_hag_pipeline(
+            root / "existing.json", source, existing_output)
+        existing = run([
+            str(pdg), "resident", str(existing_pipeline),
+        ], exact_environment())
+        assert existing.returncode != 0, existing
+        assert existing_output.read_bytes() == b"sentinel"
+        assert not list(root.glob("*.pdg-resident-output-*")), root
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

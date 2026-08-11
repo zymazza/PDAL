@@ -222,6 +222,11 @@ inline constexpr std::size_t NoResidentRegion =
 struct FileStagePlan
 {
     std::string filename;
+    // `writers.las(extra_dims=all)` is still an upstream-owned sink, but the
+    // exact option is planner-visible so a separately proved direct publisher
+    // can replace only that terminal boundary without broadening writer
+    // selection.
+    bool extraDimensionsAll = false;
 };
 
 struct FallbackStagePlan

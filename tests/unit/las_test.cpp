@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -119,6 +121,64 @@ std::vector<std::byte> syntheticLasPoints(std::uint8_t pointFormat,
         writeValue(bytes, offset + 4, -coordinate);
         writeValue(bytes, offset + 8,
                    static_cast<std::int32_t>((index * 17U) % 65537U) - 32768);
+    }
+    return bytes;
+}
+
+void writeFixedString(std::vector<std::byte>& bytes, std::size_t offset,
+                      std::size_t length, std::string_view value)
+{
+    if (offset > bytes.size() || bytes.size() - offset < length)
+        throw std::out_of_range("synthetic LAS string exceeds buffer");
+    const std::size_t copied = std::min(length, value.size());
+    std::memcpy(bytes.data() + offset, value.data(), copied);
+}
+
+std::vector<std::byte> syntheticLasWithOffsetTime(std::size_t pointCount)
+{
+    constexpr std::size_t HeaderBytes = 375U;
+    constexpr std::size_t VlrHeaderBytes = 54U;
+    constexpr std::size_t DescriptorBytes = 192U;
+    constexpr std::size_t InputPointBytes = 40U;
+    constexpr std::size_t InputPointOffset =
+        HeaderBytes + VlrHeaderBytes + DescriptorBytes;
+    const auto canonical = syntheticLasPoints(7U, pointCount);
+    std::vector<std::byte> bytes(InputPointOffset +
+                                 pointCount * InputPointBytes);
+    std::copy_n(canonical.begin(), HeaderBytes, bytes.begin());
+    writeFixedString(bytes, 26U, 32U, "PDAL");
+    writeFixedString(bytes, 58U, 32U, pdg::las::oracleSoftwareId());
+    writeValue<std::uint16_t>(bytes, 90U, 1U);
+    writeValue<std::uint16_t>(bytes, 92U, 2024U);
+    writeValue<std::uint32_t>(bytes, 96U, InputPointOffset);
+    writeValue<std::uint32_t>(bytes, 100U, 1U);
+    writeValue<std::uint16_t>(bytes, 105U, InputPointBytes);
+
+    constexpr std::size_t VlrOffset = HeaderBytes;
+    writeFixedString(bytes, VlrOffset + 2U, 16U, "LASF_Spec");
+    writeValue<std::uint16_t>(bytes, VlrOffset + 18U, 4U);
+    writeValue<std::uint16_t>(bytes, VlrOffset + 20U, DescriptorBytes);
+    writeFixedString(bytes, VlrOffset + 22U, 32U, "Extra Bytes Record");
+
+    constexpr std::size_t DescriptorOffset = VlrOffset + VlrHeaderBytes;
+    writeValue<std::uint8_t>(bytes, DescriptorOffset + 2U, 5U);
+    writeFixedString(bytes, DescriptorOffset + 4U, 32U, "OffsetTime");
+    writeFixedString(bytes, DescriptorOffset + 160U, 32U,
+                     "Milliseconds from first acquired");
+
+    constexpr std::size_t CanonicalPointOffset = HeaderBytes;
+    constexpr std::size_t CanonicalPointBytes = 36U;
+    for (std::size_t point = 0; point < pointCount; ++point)
+    {
+        std::copy_n(canonical.begin() + CanonicalPointOffset +
+                        point * CanonicalPointBytes,
+                    CanonicalPointBytes,
+                    bytes.begin() + InputPointOffset +
+                        point * InputPointBytes);
+        writeValue<std::uint32_t>(bytes,
+                                  InputPointOffset + point * InputPointBytes +
+                                      CanonicalPointBytes,
+                                  static_cast<std::uint32_t>(17U * point));
     }
     return bytes;
 }
@@ -555,6 +615,184 @@ TEST(LasDefaultTranslation, WorkerCountCannotChangeOutputBytes)
     EXPECT_EQ(automatic, serial);
 }
 
+TEST(LasExtraDoubleTranslation,
+     AppendsOneDescriptorAndValueWithoutChangingSourceRecordBytes)
+{
+    constexpr std::size_t PointCount = 5U;
+    constexpr std::size_t InputPointOffset = 621U;
+    constexpr std::size_t OutputPointOffset = 813U;
+    constexpr std::size_t InputPointBytes = 40U;
+    constexpr std::size_t OutputPointBytes = 48U;
+    const auto bytes = syntheticLasWithOffsetTime(PointCount);
+    const pdg::las::FileView input(bytes);
+    const std::array<std::uint64_t, PointCount> values{
+        0x0000000000000000ULL, 0x8000000000000000ULL,
+        0x7ff0000000000000ULL, 0x7ff8000000001234ULL,
+        0x7ff8000000005678ULL};
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1U, 2024U, pdg::las::oracleSoftwareId()};
+
+    ASSERT_TRUE(pdg::las::supportsExtraDoubleTranslation(input));
+    auto output = pdg::las::translateExtraDouble(
+        input, metadata,
+        {.name = "HeightAboveGround",
+         .description = "Height Above Ground"},
+        values, 2U);
+    ASSERT_EQ(output.size(), OutputPointOffset + PointCount * OutputPointBytes);
+    const pdg::las::FileView translated(output);
+    EXPECT_EQ(translated.header().pointDataOffset, OutputPointOffset);
+    EXPECT_EQ(translated.header().pointRecordLength, OutputPointBytes);
+    ASSERT_EQ(translated.vlrs().size(), 1U);
+    EXPECT_EQ(translated.vlrs()[0].userId, "LASF_Spec");
+    EXPECT_EQ(translated.vlrs()[0].recordId, 4U);
+    EXPECT_EQ(translated.vlrs()[0].payloadLength, 384U);
+    EXPECT_TRUE(translated.evlrs().empty());
+
+    std::vector<std::byte> expectedHeader(bytes.begin(),
+                                          bytes.begin() + 375U);
+    writeValue<std::uint32_t>(expectedHeader, 96U, OutputPointOffset);
+    writeValue<std::uint16_t>(expectedHeader, 105U, OutputPointBytes);
+    writeValue<std::uint32_t>(expectedHeader, 107U, 0U);
+    for (std::size_t index = 0; index < 5U; ++index)
+        writeValue<std::uint32_t>(expectedHeader,
+                                  111U + index * sizeof(std::uint32_t), 0U);
+    for (std::size_t index = 0; index < 15U; ++index)
+        writeValue<std::uint64_t>(expectedHeader,
+                                  255U + index * sizeof(std::uint64_t),
+                                  index == 12U ? PointCount : 0U);
+    const auto decoded = [](std::int32_t raw)
+    { return static_cast<double>(raw) * 0.01 + 1000.0; };
+    writeValue<double>(expectedHeader, 179U, decoded(-49996));
+    writeValue<double>(expectedHeader, 187U, decoded(-50000));
+    writeValue<double>(expectedHeader, 195U, decoded(50000));
+    writeValue<double>(expectedHeader, 203U, decoded(49996));
+    writeValue<double>(expectedHeader, 211U, decoded(-32700));
+    writeValue<double>(expectedHeader, 219U, decoded(-32768));
+    const auto headerDifference = std::mismatch(
+        expectedHeader.begin(), expectedHeader.end(), output.begin());
+    ASSERT_EQ(headerDifference.first, expectedHeader.end())
+        << "first rewritten header difference at byte "
+        << std::distance(expectedHeader.begin(), headerDifference.first);
+    EXPECT_TRUE(std::equal(bytes.begin() + 375U, bytes.begin() + 395U,
+                           output.begin() + 375U));
+    EXPECT_TRUE(std::equal(bytes.begin() + 397U, bytes.begin() + 621U,
+                           output.begin() + 397U));
+    EXPECT_EQ(readValue<std::uint16_t>(output, 395U), 384U);
+    EXPECT_EQ(readValue<std::uint8_t>(output, 623U), 10U);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(output.data() + 625U),
+                          17U),
+              "HeightAboveGround");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(output.data() + 781U),
+                          19U),
+              "Height Above Ground");
+    for (std::size_t point = 0; point < PointCount; ++point)
+    {
+        EXPECT_TRUE(std::equal(
+            bytes.begin() + InputPointOffset + point * InputPointBytes,
+            bytes.begin() + InputPointOffset + (point + 1U) * InputPointBytes,
+            output.begin() + OutputPointOffset + point * OutputPointBytes));
+        EXPECT_EQ(readValue<std::uint64_t>(
+                      output, OutputPointOffset + point * OutputPointBytes +
+                                  InputPointBytes),
+                  values[point]);
+    }
+
+    std::vector<std::byte> into(output.size());
+    pdg::las::translateExtraDoubleInto(
+        input, metadata,
+        {.name = "HeightAboveGround",
+         .description = "Height Above Ground"},
+        values, into, 1U);
+    EXPECT_EQ(into, output);
+    into.pop_back();
+    EXPECT_THROW(pdg::las::translateExtraDoubleInto(
+                     input, metadata,
+                     {.name = "HeightAboveGround",
+                      .description = "Height Above Ground"},
+                     values, into, 1U),
+                 pdg::las::Error);
+}
+
+TEST(LasExtraDoubleTranslation, EmptyAndSinglePointHeadersAreSummarized)
+{
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1U, 2024U, pdg::las::oracleSoftwareId()};
+    for (const std::size_t pointCount : {0U, 1U})
+    {
+        const auto bytes = syntheticLasWithOffsetTime(pointCount);
+        const pdg::las::FileView input(bytes);
+        const std::vector<std::uint64_t> values(
+            pointCount, 0x7ff0000000000000ULL);
+        const auto output = pdg::las::translateExtraDouble(
+            input, metadata,
+            {.name = "HeightAboveGround",
+             .description = "Height Above Ground"},
+            values);
+        const pdg::las::FileView translated(output);
+        EXPECT_EQ(translated.header().pointCount, pointCount);
+        EXPECT_DOUBLE_EQ(readValue<double>(output, 179U),
+                         pointCount ? 500.0 : 0.0);
+        EXPECT_DOUBLE_EQ(readValue<double>(output, 187U),
+                         pointCount ? 500.0 : 0.0);
+        EXPECT_EQ(readValue<std::uint64_t>(output, 255U + 12U * 8U),
+                  pointCount);
+    }
+}
+
+TEST(LasExtraDoubleTranslation, RejectsEveryUnprovenEnvelopeChange)
+{
+    const auto supported = syntheticLasWithOffsetTime(1U);
+    const auto rejects = [&](std::vector<std::byte> bytes)
+    {
+        EXPECT_FALSE(pdg::las::supportsExtraDoubleTranslation(
+            pdg::las::FileView(bytes)));
+    };
+
+    auto changed = supported;
+    changed[104U] = std::byte{6U};
+    rejects(std::move(changed));
+    changed = supported;
+    writeValue<std::uint16_t>(changed, 105U, 41U);
+    changed.push_back(std::byte{});
+    rejects(std::move(changed));
+    changed = supported;
+    writeValue<std::uint16_t>(changed, 395U, 191U);
+    rejects(std::move(changed));
+    changed = supported;
+    changed[376U] = std::byte{1U};
+    rejects(std::move(changed));
+    changed = supported;
+    changed[388U] = std::byte{1U};
+    rejects(std::move(changed));
+    changed = supported;
+    changed[431U] = std::byte{1U};
+    rejects(std::move(changed));
+    changed = supported;
+    changed.push_back(std::byte{});
+    rejects(std::move(changed));
+    changed = supported;
+    writeValue<std::uint64_t>(changed, 247U,
+                              (std::numeric_limits<std::uint64_t>::max)());
+    EXPECT_THROW(static_cast<void>(pdg::las::FileView(changed)),
+                 pdg::las::Error);
+
+    const pdg::las::FileView input(supported);
+    const std::array<std::uint64_t, 1U> value{0x3ff0000000000000ULL};
+    const pdg::las::DefaultTranslationMetadata metadata{
+        1U, 2024U, pdg::las::oracleSoftwareId()};
+    EXPECT_THROW(static_cast<void>(pdg::las::translateExtraDouble(
+                     input, metadata,
+                     {.name = "", .description = "Height Above Ground"},
+                     value)),
+                 pdg::las::Error);
+    EXPECT_THROW(static_cast<void>(pdg::las::translateExtraDouble(
+                     input, metadata,
+                     {.name = "HeightAboveGround",
+                      .description = "Height Above Ground"},
+                     std::span<const std::uint64_t>{})),
+                 pdg::las::Error);
+}
+
 TEST(LocalLasCorpus, OptionalUncompressedFileRoundTripsExactly)
 {
     const char* configuredPath = std::getenv("PDG_LOCAL_LAS_FILE");
@@ -571,4 +809,16 @@ TEST(LocalLasCorpus, OptionalUncompressedFileRoundTripsExactly)
     if (file.header().compressed)
         GTEST_SKIP() << "native LAZ decoding is a P4 deliverable";
     expectCoordinateRoundTrip(bytes);
+}
+
+TEST(LocalLasCorpus, OptionalOneExtraDoubleInputMatchesStrictEnvelope)
+{
+    const char* configuredPath =
+        std::getenv("PDG_LOCAL_EXTRA_DOUBLE_LAS_FILE");
+    if (!configuredPath || !*configuredPath)
+        GTEST_SKIP() << "set PDG_LOCAL_EXTRA_DOUBLE_LAS_FILE for the strict "
+                        "Extra Bytes envelope check";
+    const auto bytes = readFile(configuredPath);
+    const pdg::las::FileView file(bytes);
+    EXPECT_TRUE(pdg::las::supportsExtraDoubleTranslation(file));
 }

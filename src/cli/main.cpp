@@ -20,6 +20,7 @@
 #include <pdal/PointView.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cerrno>
 #include <charconv>
@@ -1208,25 +1209,29 @@ bool canonicalLasDimension(pdg::DimensionId id) noexcept
                        { return id == pdg::DimensionId(candidate); });
 }
 
-bool directResidentLasOutputPlan(const pdg::Plan& plan,
-                                 bool allowSingleStageCanonicalFilter)
+struct DirectResidentLasOutputPlan
+{
+    bool extraDouble = false;
+    pdg::DimensionId dimension;
+    pdal::Dimension::Id pdalDimension = pdal::Dimension::Id::Unknown;
+    std::string name;
+    std::string description;
+};
+
+std::optional<DirectResidentLasOutputPlan>
+directResidentLasOutputPlan(const pdg::Plan& plan,
+                            bool allowSingleStageCanonicalFilter)
 {
     const std::vector<pdg::PlannedStage>& stages = plan.stages();
-    if (!plan.summary().allStagesNative ||
-        plan.summary().residentRegions != 1U || stages.size() < 3U ||
+    if (plan.summary().residentRegions != 1U || stages.size() < 3U ||
         stages.front().role != pdg::StageRole::Reader ||
         stages.front().descriptor.type != "readers.las" ||
-        !stages.front().inputs.empty() ||
+        !stages.front().native || !stages.front().inputs.empty() ||
         stages.back().role != pdg::StageRole::Writer ||
         stages.back().descriptor.type != "writers.las" ||
         stages.back().inputs !=
             std::vector<std::size_t>{stages.size() - 2U})
-        return false;
-    if (stages.size() == 3U &&
-        (!allowSingleStageCanonicalFilter ||
-         (stages[1U].descriptor.type != "filters.radiusassign" &&
-          stages[1U].descriptor.type != "filters.neighborclassifier")))
-        return false;
+        return std::nullopt;
 
     const auto* reader =
         std::get_if<pdg::FileStagePlan>(&stages.front().payload);
@@ -1234,22 +1239,23 @@ bool directResidentLasOutputPlan(const pdg::Plan& plan,
         std::get_if<pdg::FileStagePlan>(&stages.back().payload);
     if (!reader || !writer || !hasLasExtension(reader->filename) ||
         !hasLasExtension(writer->filename))
-        return false;
+        return std::nullopt;
     std::error_code pathError;
     const std::filesystem::path inputPath =
         std::filesystem::absolute(reader->filename, pathError)
             .lexically_normal();
     if (pathError)
-        return false;
+        return std::nullopt;
     const std::filesystem::path outputPath =
         std::filesystem::absolute(writer->filename, pathError)
             .lexically_normal();
     if (pathError || inputPath == outputPath)
-        return false;
+        return std::nullopt;
     if (std::filesystem::exists(outputPath, pathError) || pathError)
-        return false;
+        return std::nullopt;
 
     bool writesCanonicalOutput = false;
+    std::vector<pdg::DimensionId> extraWrites;
     std::optional<std::size_t> residentRegion;
     for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
     {
@@ -1259,37 +1265,70 @@ bool directResidentLasOutputPlan(const pdg::Plan& plan,
             !stage.descriptor.preservesOrder ||
             !stage.descriptor.fusion.cardinalityPreserving ||
             stage.residentRegion == pdg::NoResidentRegion)
-            return false;
+            return std::nullopt;
         if (!residentRegion)
             residentRegion = stage.residentRegion;
         else if (*residentRegion != stage.residentRegion)
-            return false;
+            return std::nullopt;
         for (pdg::DimensionId write : stage.descriptor.writes)
         {
             if (!canonicalLasDimension(write))
+            {
+                extraWrites.push_back(write);
                 continue;
+            }
+            if (writer->extraDimensionsAll)
+                return std::nullopt;
             if (write !=
                     pdg::DimensionId(pdg::StandardDimension::UserData) &&
                 write != pdg::DimensionId(
                              pdg::StandardDimension::Classification))
-                return false;
+                return std::nullopt;
             writesCanonicalOutput = true;
         }
     }
-    if (!writesCanonicalOutput)
-        return false;
 
     const MappedInput mappedInput(inputPath);
-    return pdg::las::supportsDefaultTranslation(
-        pdg::las::FileView(mappedInput.bytes()));
+    const pdg::las::FileView input(mappedInput.bytes());
+    if (!writer->extraDimensionsAll)
+    {
+        if (!plan.summary().allStagesNative || !writesCanonicalOutput ||
+            (stages.size() == 3U &&
+             (!allowSingleStageCanonicalFilter ||
+              (stages[1U].descriptor.type != "filters.radiusassign" &&
+               stages[1U].descriptor.type !=
+                   "filters.neighborclassifier"))) ||
+            !pdg::las::supportsDefaultTranslation(input))
+            return std::nullopt;
+        return DirectResidentLasOutputPlan{};
+    }
+
+    if (writesCanonicalOutput || extraWrites.size() != 1U ||
+        !pdg::las::supportsExtraDoubleTranslation(input) ||
+        extraWrites.front().value() == 0U ||
+        extraWrites.front().value() >=
+            static_cast<std::uint32_t>(pdg::StandardDimension::Count))
+        return std::nullopt;
+    const auto pdalDimension =
+        static_cast<pdal::Dimension::Id>(extraWrites.front().value());
+    if (pdal::Dimension::defaultType(pdalDimension) !=
+        pdal::Dimension::Type::Double)
+        return std::nullopt;
+    return DirectResidentLasOutputPlan{
+        .extraDouble = true,
+        .dimension = extraWrites.front(),
+        .pdalDimension = pdalDimension,
+        .name = pdal::Dimension::name(pdalDimension),
+        .description = pdal::Dimension::description(pdalDimension)};
 }
 
 void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
                                         const pdal::PointView& view,
                                         bool allowSingleStageCanonicalFilter)
 {
-    if (!directResidentLasOutputPlan(plan,
-                                     allowSingleStageCanonicalFilter))
+    const std::optional<DirectResidentLasOutputPlan> outputPlan =
+        directResidentLasOutputPlan(plan, allowSingleStageCanonicalFilter);
+    if (!outputPlan)
         throw pdg::las::Error(
             "resident LAS output is outside the exact direct envelope");
     const std::vector<pdg::PlannedStage>& stages = plan.stages();
@@ -1319,7 +1358,9 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
         (writesUserData &&
          !view.layout()->hasDim(pdal::Dimension::Id::UserData)) ||
         (writesClassification &&
-         !view.layout()->hasDim(pdal::Dimension::Id::Classification)))
+         !view.layout()->hasDim(pdal::Dimension::Id::Classification)) ||
+        (outputPlan->extraDouble &&
+         !view.layout()->hasDim(outputPlan->pdalDimension)))
         throw pdg::las::Error(
             "resident LAS output view does not match the direct input");
 
@@ -1343,31 +1384,51 @@ void publishDirectResidentLasOutputImpl(const pdg::Plan& plan,
     bool temporaryOwned = false;
     try
     {
-        MappedOutput output(temporaryPath,
-                            pdg::las::defaultTranslationSize(input),
-                            temporaryOwned);
-        pdg::las::translateDefaultInto(input, translationMetadata(),
-                                       output.bytes(), nativeWorkerLimit());
-        if (writesUserData)
+        const std::size_t outputBytes =
+            outputPlan->extraDouble
+                ? pdg::las::extraDoubleTranslationSize(input)
+                : pdg::las::defaultTranslationSize(input);
+        MappedOutput output(temporaryPath, outputBytes, temporaryOwned);
+        if (outputPlan->extraDouble)
         {
-            std::vector<std::uint8_t> userData(
+            std::vector<std::uint64_t> valueBits(
                 static_cast<std::size_t>(view.size()));
             for (pdal::PointId point = 0; point < view.size(); ++point)
-                userData[static_cast<std::size_t>(point)] =
-                    view.getFieldAs<std::uint8_t>(
-                        pdal::Dimension::Id::UserData, point);
-            pdg::las::overlayDefaultUserData(output.bytes(), userData);
+                valueBits[static_cast<std::size_t>(point)] = std::bit_cast<
+                    std::uint64_t>(view.getFieldAs<double>(
+                    outputPlan->pdalDimension, point));
+            pdg::las::translateExtraDoubleInto(
+                input, translationMetadata(),
+                {.name = outputPlan->name,
+                 .description = outputPlan->description},
+                valueBits, output.bytes(), nativeWorkerLimit());
         }
-        if (writesClassification)
+        else
         {
-            std::vector<std::uint8_t> classification(
-                static_cast<std::size_t>(view.size()));
-            for (pdal::PointId point = 0; point < view.size(); ++point)
-                classification[static_cast<std::size_t>(point)] =
-                    view.getFieldAs<std::uint8_t>(
-                        pdal::Dimension::Id::Classification, point);
-            pdg::las::overlayDefaultClassification(output.bytes(),
-                                                    classification);
+            pdg::las::translateDefaultInto(input, translationMetadata(),
+                                           output.bytes(),
+                                           nativeWorkerLimit());
+            if (writesUserData)
+            {
+                std::vector<std::uint8_t> userData(
+                    static_cast<std::size_t>(view.size()));
+                for (pdal::PointId point = 0; point < view.size(); ++point)
+                    userData[static_cast<std::size_t>(point)] =
+                        view.getFieldAs<std::uint8_t>(
+                            pdal::Dimension::Id::UserData, point);
+                pdg::las::overlayDefaultUserData(output.bytes(), userData);
+            }
+            if (writesClassification)
+            {
+                std::vector<std::uint8_t> classification(
+                    static_cast<std::size_t>(view.size()));
+                for (pdal::PointId point = 0; point < view.size(); ++point)
+                    classification[static_cast<std::size_t>(point)] =
+                        view.getFieldAs<std::uint8_t>(
+                            pdal::Dimension::Id::Classification, point);
+                pdg::las::overlayDefaultClassification(output.bytes(),
+                                                        classification);
+            }
         }
         output.close();
         if (::link(temporaryPath.c_str(), outputPath.c_str()) != 0)
@@ -1443,8 +1504,23 @@ bool supportsDirectResidentLasOutput(const Plan& plan,
 {
     try
     {
-        return directResidentLasOutputPlan(plan,
-                                           allowSingleStageCanonicalFilter);
+        return directResidentLasOutputPlan(
+                   plan, allowSingleStageCanonicalFilter)
+            .has_value();
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool supportsDirectResidentExtraDoubleOutput(const Plan& plan)
+{
+    try
+    {
+        const std::optional<DirectResidentLasOutputPlan> output =
+            directResidentLasOutputPlan(plan, false);
+        return output && output->extraDouble;
     }
     catch (const std::exception&)
     {

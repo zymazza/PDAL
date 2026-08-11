@@ -51,6 +51,8 @@ tryDirectResidentLas(const Plan& plan, DimensionRegistry& dimensions,
 // temporary.
 [[nodiscard]] bool supportsDirectResidentLasOutput(
     const Plan& plan, bool allowSingleStageCanonicalFilter = false);
+[[nodiscard]] bool
+supportsDirectResidentExtraDoubleOutput(const Plan& plan);
 void publishDirectResidentLasOutput(const Plan& plan,
                                     const pdal::PointView& view,
                                     bool allowSingleStageCanonicalFilter =
