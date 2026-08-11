@@ -49,6 +49,7 @@ required = (
     "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
     "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
     "PDG_REQUIRE_KNN_GATHER_REUSE",
+    "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
 )
 if any(os.environ.get(name) != "1" for name in required):
     raise SystemExit(9)
@@ -100,6 +101,7 @@ stats.write_text(json.dumps({
                 require_knn_gather_reuse=True,
                 require_resident_calibration_provenance=True,
                 require_resident_boundary_accounting=True,
+                experimental_direct_classification_output=True,
             )
             self.assertTrue(result["resident"][
                 "nndistance_device_only_handoff"])

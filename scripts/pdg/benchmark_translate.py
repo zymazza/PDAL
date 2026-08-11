@@ -129,6 +129,14 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--experimental-direct-classification-output",
+        action="store_true",
+        help=(
+            "enable the exact experimental direct resident Classification "
+            "output route; requires its direct-source proof"
+        ),
+    )
+    parser.add_argument(
         "--require-nnd-device-repair",
         action="store_true",
         help=(
@@ -484,6 +492,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT",
         "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
         "PDG_REQUIRE_KNN_GATHER_REUSE",
+        "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
         "PDG_REQUIRE_NND_DEVICE_REPAIR",
         "PDG_DISABLE_NND_DEVICE_REPAIR",
         "PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR",
@@ -731,6 +740,7 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_nnd_device_only_handoff: bool = False,
              require_resident_calibration_provenance: bool = False,
              require_resident_boundary_accounting: bool = False,
+             experimental_direct_classification_output: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -771,6 +781,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_NEIGHBORHOOD_REUSE"] = "1"
         if require_knn_gather_reuse:
             env["PDG_REQUIRE_KNN_GATHER_REUSE"] = "1"
+        if experimental_direct_classification_output:
+            env["PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT"] = "1"
         if require_nnd_device_repair:
             env["PDG_REQUIRE_NND_DEVICE_REPAIR"] = "1"
         if require_nnd_parallel_repair:
@@ -937,6 +949,14 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-knn-gather-reuse requires a pipeline and "
             "--candidate-mode resident"
         )
+    if (args.experimental_direct_classification_output
+            and (args.candidate_mode != "resident"
+                 or args.pipeline is None
+                 or not args.require_direct_las_resident_source)):
+        raise BenchmarkError(
+            "--experimental-direct-classification-output requires a "
+            "resident pipeline and --require-direct-las-resident-source"
+        )
     if args.require_nnd_device_repair and args.pipeline is None:
         raise BenchmarkError(
             "--require-nnd-device-repair requires a pipeline"
@@ -1070,6 +1090,7 @@ def main() -> int:
                             args.require_nnd_device_only_handoff,
                             args.require_resident_calibration_provenance,
                             args.require_resident_boundary_accounting,
+                            args.experimental_direct_classification_output,
                         )
                         result.update(
                             {
@@ -1116,6 +1137,7 @@ def main() -> int:
                     args.require_nnd_device_only_handoff,
                     args.require_resident_calibration_provenance,
                     args.require_resident_boundary_accounting,
+                    args.experimental_direct_classification_output,
                 )
                 if expected is None or exact_signature(proof) != expected:
                     raise BenchmarkError(
@@ -1235,6 +1257,8 @@ def main() -> int:
                     args.require_neighborhood_reuse,
                 "knn_gather_reuse_required":
                     args.require_knn_gather_reuse,
+                "experimental_direct_classification_output":
+                    args.experimental_direct_classification_output,
                 "nnd_device_repair_required":
                     args.require_nnd_device_repair,
                 "nnd_parallel_repair_required":
