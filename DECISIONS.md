@@ -7947,3 +7947,57 @@ their historical text.
   `b5a05fd6b16b60cc53c8c2e656542a04cd121a0bc8d9b7fdc964bb00e2e4b542`;
   profile manifest, 9,619 bytes at SHA-256
   `e816ac960b3d363a95dd0e9471b22adce181b0bd115b449240239e5b6204eb8d`.
+
+## D0182 — Qualify direct count-two HAG-NN and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact explicit count-two direct-source/direct-publication
+  composition and named performance qualification; rejected automatic
+  selection and further endpoint tuning.
+- Measure first: on clean commit `0c3d3f688`, five exact forced-hybrid pairs
+  measure 0.956547913 seconds pinned PDAL and 0.605963500 seconds candidate,
+  or 1.578557x. This replaces B0033's dirty-snapshot direction with current
+  evidence before product changes.
+- Decision: extend the existing strict one-extra-binary64 direct envelope from
+  HAG-NN count four to counts two or four. Count one and count three remain
+  rejected. Count two must preserve the canonical LAS 1.4/format-7/40-byte
+  mapped source, one exact `OffsetTime` descriptor, `extra_dims=all`, point
+  order/cardinality, planner-owned masked 2D index, and exact
+  `HeightAboveGround` descriptor/bits. Tied or incomplete candidate searches
+  still run pinned host repair before atomic publication.
+- Proof: required runs fail closed unless they observe the direct shared-index
+  executor, an allowed direct schedule class, accepted preflight, exactly one
+  planned/observed index, direct source and record summary, no host XYZ mirror,
+  direct LAS/Extra Bytes publication, terminal-spill elision, matching boundary
+  accounting, and no fallback spill. Count-two native, boundary-tie,
+  shell-budget incomplete-repair, source-disabled, unsupported-source, and
+  atomic-cleanup cases are byte/stream/status exact. Runner telemetry mutations
+  fail closed. All four focused Compute Sanitizer tools are clean.
+- Performance: on clean implementation commit `0deba2034`, five exact direct
+  pairs measure 0.951975379 seconds pinned PDAL and 0.365209389 seconds
+  candidate, or 2.606656x. Direct composition is 39.730794% below the clean
+  hybrid median. Every route produces 48,000,909 bytes at SHA-256
+  `9c8384faebecfd7f60bb097f2c2d4cf7c5da22f965fcf6197147f0b7ecdf4346`.
+- Stop: the fresh direct profile's 20 kernels total 2.552608 milliseconds/
+  0.698944% of median; gather is 2.160576 milliseconds/0.591599%.
+  Unprofiled canonical publication is 13.127501 milliseconds/3.594514%, and
+  every separate host-boundary surface is below the 5--10% gate. The larger
+  device/profile/initial-placement interval includes required first CUDA
+  context/device setup. No bounded reusable change has credible 5--10%
+  headroom; declare the endpoint sufficiently optimized for now.
+- Coverage: functionally supported yes; GPU-native only inside the existing
+  bounded count-two envelope, with rejected rows repaired on host;
+  performance-qualified only for the named forced-hybrid/direct routes;
+  automatically selected no because repair is data-dependent and no calibrated
+  model exists.
+- Next: B0122 remeasures the already-native count-three HAG-NN 1M lane before
+  any direct-envelope edit. Prototype the same boundary removal only after a
+  current-clean exact forced-hybrid result preserves a 5--10% opportunity.
+- Evidence: hybrid report 16,773 bytes at SHA-256
+  `8d6b9ab1789f65b3d4a09831b2b9df36f2e6870e27e9b942d61799995aaf461c`;
+  direct report 32,951 bytes at SHA-256
+  `06a7a9ec49a3ab752fd4d69723a136a8b991fb6e8a95e39a16f64f1f0d9231bc`;
+  NCU report 1,541,938 bytes at SHA-256
+  `8a9a54affa846af3b75867814e533b6cc94f15ac94f44b3cde9344162e9e0198`;
+  manifest 12,217 bytes at SHA-256
+  `cb73ebd591a19ebee716ad2efd94f2f9673048f2aee27dcdab234a0aee0b31f3`.

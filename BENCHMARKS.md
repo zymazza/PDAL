@@ -7350,3 +7350,87 @@ direction was positive, but no current-clean qualification follows from that
 history. Run the exact complete-process pair and fresh profile before any
 selector or kernel work; retain host selection if current evidence misses the
 gate or exposes data-dependent repair that cannot be admitted safely.
+
+## B0121 — Qualify direct count-two HAG-NN composition
+
+B0121 first replaces B0033's dirty-snapshot direction with five alternating
+exact pairs on clean commit `0c3d3f688928131b24c2648e6bc6f7951228a8da`.
+The graph is `readers.las -> filters.hag_nn(count=2) ->
+writers.las(extra_dims=all)` over the deterministic 1,000,002-point LAS 1.4
+format-7/40-byte fixture (40,000,701 bytes, SHA-256
+`14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`).
+The template is 257 bytes at SHA-256
+`3ac46060cb05ebf61941d3bc4f988ce6d58c2ddbbf6fdca04545f5f8d645e4f7`;
+the materialized pipeline SHA-256 is
+`bb2e9026663cfb21cb7c6b343bfeeff5bc2006fe8d74d51edde1008cb649041b`.
+
+The reference machine is the Ryzen 9 7900/RTX 4090 SM89 workstation, driver
+610.43.03, CUDA 13.3, Release `-O3 -DNDEBUG`, warm ext4 cache, powersave
+governor, and frozen UTC epoch 1704067200. One warmup per route precedes five
+alternating timed pairs:
+
+| Route | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL, hybrid gate | 0.956547913, 0.991180929, 0.954939310, 0.951068550, 0.958102238 | 0.956547913 | 0.951842702 | 0.984565191 |
+| Required exact hybrid CUDA | 0.605963500, 0.588849575, 0.659063057, 0.600959162, 0.619172616 | 0.605963500 | 0.591271492 | 0.651084969 |
+| Pinned PDAL, direct gate | 1.020216464, 0.951975379, 0.955495981, 0.944582770, 0.950775844 | 0.951975379 | 0.945821385 | 1.007272367 |
+| Required direct resident, clean `0deba2034` | 0.361456158, 0.348950285, 0.366543620, 0.365209389, 0.374841139 | 0.365209389 | 0.351451460 | 0.373181635 |
+
+The current-clean forced-hybrid route is 1.578557x pinned PDAL. Extending the
+already-qualified strict mapped source and one-binary64 publisher to count two
+then reaches 2.606656x pinned PDAL and is 1.659222x/39.730794% below the clean
+hybrid median. Every run produces the exact 48,000,909-byte LAS at SHA-256
+`9c8384faebecfd7f60bb097f2c2d4cf7c5da22f965fcf6197147f0b7ecdf4346`.
+The direct runner positively observes `planner_resident_shared_index_direct_las`,
+the `fused_point_program` schedule, accepted preflight, one planned/observed
+index, direct source and record summary, no host XYZ mirror, direct canonical
+output and Extra Bytes publication, terminal-spill elision, matching boundary
+accounting, and zero boundary/fallback spill.
+
+The clean hybrid report is 16,773 bytes at SHA-256
+`8d6b9ab1789f65b3d4a09831b2b9df36f2e6870e27e9b942d61799995aaf461c`.
+The clean direct report is 32,951 bytes at SHA-256
+`06a7a9ec49a3ab752fd4d69723a136a8b991fb6e8a95e39a16f64f1f0d9231bc`.
+The dispatcher, engine, and pinned oracle SHA-256s are respectively
+`f7bb702a04d5702765f274d34b86c9624b453d82997e6dda64b33915c2c952b8`,
+`2e39510382f3da4ad5b8b5f0de3623d26e1548f4d9f29baeaa05272f560cf6b6`,
+and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture runs the same clean direct
+endpoint under the frozen proof environment and reproduces that exact output.
+Its 20 launches total 2.552608 milliseconds/0.698944% of direct median:
+record decode plus coordinate expansion takes 0.064608 milliseconds, shared
+index construction 0.277728 milliseconds, `knnGatherKernel` 2.160576
+milliseconds/0.591599%, and HAG projection 0.049696 milliseconds. The report
+is 1,541,938 bytes at SHA-256
+`8a9a54affa846af3b75867814e533b6cc94f15ac94f44b3cde9344162e9e0198`.
+
+The separately retained unprofiled stats run attributes 13.127501
+milliseconds/3.594514% of direct median to canonical LAS publication. Upload
+packing, spill wait, and spill publication are 7.982780, 0.310678, and
+7.230376 milliseconds; together they are 4.250667%, and no individual
+boundary surface approaches the 5--10% retention gate. Runtime device/profile
+plus initial placement is 169.313236 milliseconds, but includes the required
+first CUDA context/device setup that this device command must pay before any
+kernel. There is no remaining bounded reusable optimization with credible
+5--10% headroom. The endpoint is sufficiently optimized for now.
+
+Focused physical exactness, count-two native/tie/incomplete repair,
+source-disabled/unsupported rejection, atomic cleanup, runner fail-closed,
+and Python compile contracts pass. Compute Sanitizer memcheck, initcheck,
+racecheck, and synccheck are clean. The command/input/output/stats/profile and
+stopping-decision manifest is 12,217 bytes at SHA-256
+`cb73ebd591a19ebee716ad2efd94f2f9673048f2aee27dcdab234a0aee0b31f3`.
+
+Four-category record: functionally supported yes; GPU-native inside the
+existing bounded count-two masked-2D shared-index envelope, with rejected rows
+repaired on host before publication; performance-qualified only for the named
+1,000,002-point forced-hybrid and explicit direct-resident routes;
+automatically selected no. Ordinary data can require tie/incomplete host
+repair, and no calibrated model exists.
+
+B0122 next runs the current-clean exact 1M forced-hybrid gate for the
+already-native `filters.hag_nn,count=3` lane. Only if that measurement retains
+a 5--10% boundary opportunity may it prototype the same strict mapped source
+and binary64 publisher. No new stage port or count-three admission precedes
+the evidence.

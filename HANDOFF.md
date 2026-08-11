@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0117/D0178 reverted resident prototype
-  checkpoint. D0098 is still the last new stage port; B0050 through B0117 are
+- Branch: `p3-skewness-resident`, B0121/D0182 direct count-two HAG checkpoint.
+  D0098 is still the last new stage port; B0050 through B0121 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -109,6 +109,14 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   process takes 0.70 seconds, 8.43% slower than B0116's forced-hybrid median.
   Observed 35/11 MB H2D/D2H also misses predicted 26/10 MB. No ladder, model,
   selector, or code is retained; the original engine hash is restored.
+- B0118 through B0120 close Morton/assignment, Morton/head, and exact stats
+  opportunities by measurement. B0121 then retains the strict direct count-two
+  HAG source/publisher composition on clean commit `0deba2034`: five exact
+  pairs reach 2.606656x pinned PDAL and improve 39.730794% over the clean
+  forced-hybrid median. The fresh profile totals 2.552608 milliseconds/
+  0.698944% of wall; all four Compute Sanitizer tools are clean. Count two is
+  performance-qualified only for the named explicit 1M routes and remains
+  unselected. B0122 count three is next.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1295,12 +1303,23 @@ ordered-recurrence kernels total 498.966048 milliseconds, 8.700974x the
 leaves only six blocks/0.01 waves per SM. No stats fusion, model, selector, or
 product change follows; option-free stats remains pinned-host selected.
 
-The single next task is B0121: run a current-clean exact complete-process gate
-and fresh profile for the already-implemented `filters.hag_nn,count=2`
-masked-2D shared-index lane. Its earlier positive result came from a dirty
-development snapshot and is directional history only. Measure before code;
-retain no selector or tuning unless the current exact route clears the process
-gate and its data-dependent repair envelope remains safely bounded.
+B0121 now current-clean qualifies the named 1,000,002-point
+`filters.hag_nn,count=2` forced-hybrid lane at 1.578557x pinned PDAL and its
+strict direct mapped-source/one-binary64-publication composition at 2.606656x.
+The direct path is 39.730794% below the clean hybrid median, proves one region
+and one planner-owned masked 2D index, and preserves exact tie/incomplete host
+repair before atomic publication. All four Compute Sanitizer tools are clean.
+The fresh direct profile totals only 2.552608 milliseconds/0.698944% of wall;
+publication is 3.594514%, and no remaining bounded surface has credible
+reusable 5--10% headroom. Treat this endpoint as sufficiently optimized and
+keep it explicit/unselected because ordinary data can require host repair and
+there is no calibrated model.
+
+The single next task is B0122: run the current-clean exact 1M forced-hybrid
+gate for the already-native `filters.hag_nn,count=3` lane. Its B0035 result is
+dirty directional history. If and only if the current gate retains a 5--10%
+boundary opportunity, prototype the same strict direct source and binary64
+publisher. Do not port a new stage or weaken count-three rejection first.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

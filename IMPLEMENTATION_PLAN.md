@@ -954,12 +954,32 @@ Serial within-dimension arithmetic leaves six blocks/0.01 waves per SM, so no
 credible stats kernel, fusion, or residency direction can clear the 5--10%
 process gate. Retain pinned-host selection and no product/model change.
 
-The single next smallest high-value task is B0121: run a current-clean exact
-complete-process gate and fresh profile for the existing
-`filters.hag_nn,count=2` masked-2D shared-index lane. B0033's positive result
-was measured from a dirty development snapshot and remains directional only.
-Write no selector or kernel code before the current evidence; preserve host
-selection if data-dependent repair or complete-process value misses the gate.
+B0121 replaces B0033's dirty direction with current-clean evidence for
+`filters.hag_nn,count=2`. The existing forced-hybrid lane is exact at
+1.578557x pinned PDAL. Extending the already-qualified strict mapped source
+and one-binary64 publisher to count two then reduces median wall from
+0.605963500 to 0.365209389 seconds (39.730794%) and reaches 2.606656x pinned
+PDAL. One region, one planner-owned masked 2D index, direct record summary,
+no host XYZ mirror, direct `HeightAboveGround` publication, terminal-spill
+elision, and zero fallback boundaries are positively observed. Tie and
+incomplete searches still repair through pinned host code before publication,
+so the route remains explicit and uncalibrated.
+
+The fresh direct profile totals 2.552608 milliseconds across all 20 kernels,
+only 0.698944% of complete-process median; `knnGatherKernel` alone is
+2.160576 milliseconds/0.591599%. Unprofiled publication is 13.127501
+milliseconds/3.594514%, and every separately measured host-boundary surface
+is below the 5--10% retention threshold. Device/profile and initial-placement
+time includes the required first CUDA context/device setup. No further bounded
+reusable optimization has a credible 5--10% ceiling, so this endpoint is
+sufficiently optimized for now and no automatic selector follows.
+
+The single next smallest high-value task is B0122: remeasure the already-native
+`filters.hag_nn,count=3` 1M lane on the current clean binary. Only if that
+exact forced-hybrid gate preserves a 5--10% boundary opportunity may B0122
+prototype the same strict mapped source and binary64 publisher. This is a
+composition extension, not a new stage port; count-three remains rejected by
+the direct envelope until its own evidence lands.
 
 ## Execution status — 2026-08-09
 

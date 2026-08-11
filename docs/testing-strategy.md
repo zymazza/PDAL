@@ -1802,12 +1802,29 @@ exact current route measures only 0.428539x PDAL. A bare pinned control leaves
 produce six blocks/0.01 waves per SM because within-dimension order cannot be
 relaxed. Stop the stats endpoint without a fusion prototype or selector.
 
-B0121 next uses the existing deterministic count-two HAG-NN fixture and
-pipeline for a current-clean exact complete-process gate. Require hybrid CUDA,
-compare the full `extra_dims=all` LAS plus streams/status with pinned PDAL, and
-capture a fresh profile only after exactness. B0033's dirty-snapshot result is
-the directional hypothesis, not acceptance evidence. No selector or kernel
-work precedes a current exact win and a bounded repair/admission argument.
+B0121 uses the existing deterministic count-two HAG-NN fixture for two clean
+five-pair gates. First require hybrid CUDA and compare the complete
+`extra_dims=all` LAS, streams, and status with pinned PDAL. Then admit only
+the same strict LAS 1.4/format-7/40-byte input, canonical one-`OffsetTime`
+descriptor, `count=2`, and `extra_dims=all` writer through the mapped source
+and one-binary64 publisher. The direct gate must fail closed unless stats
+prove its executor and `fused_point_program` schedule, accepted resident
+preflight, exactly one planned/observed index, direct source/record summary,
+no host XYZ mirror, direct output/Extra Bytes publication, terminal-spill
+elision, matching boundary accounting, and zero fallback spill. Count-two tie
+and forced-grid incomplete-search fixtures must still reproduce pinned host
+repair bytes, streams, status, atomic publication, and cleanup; disabled or
+unsupported mapped sources and count one/three must reject before output.
+
+Run focused process and runner contracts plus all four Compute Sanitizer tools.
+Bind the clean five-pair report and fresh Nsight capture to the exact profile
+output and an unprofiled phase record. B0121's accepted medians are
+0.951975379 seconds pinned PDAL and 0.365209389 seconds direct resident
+(2.606656x); all kernels total 2.552608 milliseconds/0.698944%. Publication
+and every separate host-boundary surface remain below 5%, so stop the endpoint
+and keep it explicit. B0122 next applies the same measure-first protocol to
+the already-native count-three HAG-NN fixture; no direct-envelope edit precedes
+its current-clean forced-hybrid gate.
 
 ## NVIDIA architecture qualification
 
