@@ -834,13 +834,26 @@ gather. The 0.27-second/40.91% gap above the output control is therefore a
 material non-kernel lifecycle/boundary hypothesis, not a kernel target. These
 single rows are directional and add no qualification or selection.
 
-The single next smallest high-value task is B0110. Explicitly force the
-already-implemented NNDistance region through the generic B0107 one-binary64
-publisher. Retain the extension only if full pinned-oracle bytes and
-diagnostics pass and a same-binary stats-free comparison improves complete
-wall by 5--10%. Preserve tie/incomplete repair, one planner-owned index,
-atomic publication, and strict unsupported-shape delegation. Do not add a
-placement model or automatic admission.
+B0110 retains the bounded NNDistance extension to B0107's generic one-binary64
+publisher. The exact envelope is only `mode=kth,k=10` on the same strict LAS
+layout and `extra_dims=all`; unsupported mode, k, writer, or descriptor shapes
+fail closed or delegate before output side effects. The physical process gate
+proves the full pinned artifact, 32-byte-truncated canonical description, one
+planner-owned index, zero terminal/fallback spill, exact experimental-only
+fallback, and atomic output. ASan/UBSan and all four Compute Sanitizer tools
+pass. On clean commit `1ba0a1ffa`, the stats-free same-binary control takes
+0.71 seconds and direct takes 0.57 seconds, a 19.718% reduction. This clears
+the retention gate but is one directional pair, not qualification or automatic
+selection. The fresh profile reproduces the exact output and records only
+25.856256 milliseconds/4.536% of direct wall across all 36 kernels.
+
+The single next smallest high-value task is B0111. The unprofiled direct stats
+still spend 0.238845412 seconds in rewritten manager execution and report
+`direct_las_resident_source=false`. Prototype reuse of the existing mapped LAS
+resident source for only this explicit NNDistance/direct-publisher envelope.
+Retain it only for another exact current-binary 5--10% complete-process win;
+preserve record-summary/index proof, no host XYZ mirror, repair semantics,
+atomic publication, and all calibrated/automatic behavior.
 
 ## Execution status — 2026-08-09
 

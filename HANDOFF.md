@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0109/D0170 measurement checkpoint. D0098 is
-  still the last new stage port; B0050 through B0109 are
+- Branch: `p3-skewness-resident`, B0110/D0171 direct NNDistance Extra Bytes
+  checkpoint. D0098 is still the last new stage port; B0050 through B0110 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -57,6 +57,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   output-shaped control. The fresh exact-output profile totals 25.767520
   milliseconds of kernels, so B0110 may test the measured resident/publication
   boundary without touching the shared kNN kernel.
+- B0110 retains that exact explicit composition. The clean same-binary pair is
+  0.71 seconds hybrid versus 0.57 seconds direct (19.718% lower), the physical
+  process and host sanitizer gates pass, and all four Compute Sanitizer tools
+  are clean. The profile has only 25.856256 milliseconds of kernels; B0111 may
+  test the still-unused mapped LAS resident source.
 - P1.5 closed at D0071; all four recorded post-P1.5 roadmap items closed
   at D0077. Catalog work reached D0098. D0099 completes the requested
   end-to-end performance audit and priority rewrite. Do not begin another
@@ -1180,12 +1185,20 @@ seconds, CUDA hybrid 0.66 seconds, and the same-binary output-shaped lower bound
 already shared Morton-BVH gather. The 0.27-second/40.91% gap is a material
 resident lifecycle/direct-output hypothesis, not a kernel target.
 
-The single next task is B0110: extend only the explicit B0107 force to the
-existing NNDistance `mode=kth,k=10` resident plan and generic one-binary64
-publisher. First add a full pinned-oracle process differential, then run one
-same-binary stats-free pair. Retain only for a 5--10% complete-process win.
-Preserve tie/incomplete repair, one planner-owned index, atomic publication,
-strict unsupported-shape fallback, and all calibrated/automatic behavior.
+B0110 retains only the explicit NNDistance `mode=kth,k=10` composition with
+the generic one-binary64 publisher. The clean stats-free pair improves from
+0.71 seconds hybrid to 0.57 seconds direct (19.718%), with the exact pinned
+artifact, one planner-owned index, zero terminal/fallback spill, and strict
+unsupported-shape fallback. The fresh profile totals 25.856256 milliseconds,
+including 25.446208 milliseconds in the existing shared gather, so do not tune
+the kernel.
+
+The single next task is B0111: cheaply compose the existing direct mapped LAS
+resident source with this same explicit endpoint. Unprofiled B0110 stats spend
+0.238845412 seconds in rewritten manager execution and explicitly report that
+the direct source was not used. Require source, record-summary/index backend,
+and no-host-XYZ proof; retain only for another exact current-binary 5--10%
+complete-process win. Do not change calibrated or automatic admission.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

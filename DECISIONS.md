@@ -7530,3 +7530,44 @@ their historical text.
   `df2d9ec36ca5b91d5a60788aa5fec86e790278552ba7fda486c8ab8e594a8526`;
   NCU report, 2,209,063 bytes at SHA-256
   `d74c559c252802fa181962e46c879aec45702fdb7a3914ef4f5f99d7fb0851a8`.
+
+## D0171 — Retain explicit NNDistance direct publication and test source reuse
+
+- Date: 2026-08-11
+- Status: accepted as an explicit exact reusable output composition; no new
+  performance qualification, placement model, or automatic admission.
+- Envelope: only `readers.las -> filters.nndistance(mode=kth,k=10) ->
+  writers.las(extra_dims=all)` joins B0107's strict format-7/`OffsetTime`
+  layout. The generic publisher truncates PDAL's canonical NNDistance
+  description to the 32-byte LAS field, appends raw binary64 values, preserves
+  source records, and publishes atomically. Every other mode/k/writer/layout
+  stays on the prior exact path.
+- Exactness and safety: the physical process gate matches pinned bytes,
+  streams, and status; proves one planner-owned index and zero terminal or
+  fallback spill; positively checks the descriptor and values; and covers
+  required rejection plus exact experimental-only fallback. Focused
+  ASan/UBSan and memcheck/initcheck/racecheck/synccheck lanes pass.
+- Directional gate: on clean commit `1ba0a1ffa`, the exact same-binary hybrid
+  control takes 0.71 seconds and direct takes 0.57 seconds after one warmup per
+  route. The 19.7183% reduction clears the retention gate, and both match the
+  pinned 48,000,909-byte output at SHA-256
+  `a95bad2a632244e76aaf205a3d8174a87cbaf631b9982c5185b43b2e3576da56`.
+  One pair is directional, not qualification.
+- Profile and next: 36 fresh exact-output kernels total 25.856256
+  milliseconds/4.53619% of direct wall; the existing shared gather owns
+  25.446208 milliseconds. Kernel tuning is rejected. Unprofiled manager
+  execution remains 0.238845412 seconds and direct-source proof is false, so
+  B0111 may compose the existing mapped LAS resident source with this exact
+  explicit endpoint. Retain only for another 5--10% same-binary win and do not
+  alter calibrated or automatic admission.
+- Coverage: functionally supported yes; GPU-native unchanged for the bounded
+  NNDistance shared-index envelope; performance-qualified unchanged;
+  automatically selected no.
+- Evidence: command/input/binary/output/profile manifest, 5,998 bytes at
+  SHA-256
+  `a4bed268960a6380a1bc2968b78e9b10e5c1f729fe470314a5c471603cd11557`;
+  NCU report, 2,207,116 bytes at SHA-256
+  `c14136250a42e96d75ddfc0b9f75564eac6b01724e9f8e5ecd444c564e9c7500`;
+  direction/profile stats, 10,071/10,068 bytes at SHA-256
+  `d663c52c91ab294e53e63f53468ba7708675526d1ff8ef5d9bf6e5e6167ae1e6` /
+  `7c1825d6289b8af0d96c4ea4b890f4ce8edbad1b7fe0ae717f597dbdbe0fbff8`.

@@ -1642,16 +1642,24 @@ is a lower-bound shape and intentionally has different values. The retained
 2.01/0.66/0.39-second directional rows and 25.767520-millisecond kernel total
 clear only the cheap prototype gate, not qualification or automatic admission.
 
-B0110 may extend only the explicit Extra Bytes force to NNDistance
-`mode=kth,k=10`. Before timing, add a full process differential that proves raw
-binary64 output bytes, streams/status, one planner-owned index, terminal-spill
-elision, atomic no-overwrite behavior, and exact fallback for mode/k/layout/
-descriptor/writer changes. Preserve tie/incomplete host or device repair. Run
-one current-binary stats-free control/prototype pair before broader gates;
-retain only for a 5--10% complete-process win. A retained implementation then
-requires the focused physical regression and applicable host/CUDA sanitizer
-lanes, but still adds no automatic admission or positive performance claim
-without the ordinary repeated baseline protocol.
+B0110 extends only the explicit Extra Bytes force to NNDistance
+`mode=kth,k=10`. Its full process differential proves raw binary64 output
+bytes, streams/status, one planner-owned index, terminal-spill elision,
+positive values, required rejection, and experimental-only exact fallback for
+unsupported mode/k/writer shapes. Existing atomic/no-overwrite and strict LAS
+layout/descriptor coverage remains shared with B0107. The clean one-pair
+0.71/0.57-second result clears only the retention gate. Focused ASan/UBSan and
+all four Compute Sanitizer lanes must remain clean; no automatic admission or
+performance qualification follows from the directional pair.
+
+B0111 may enable the existing mapped LAS resident source only for that same
+explicit B0110 envelope. Its positive process proof must require observed
+direct source use, record-summary-configured shared index, no host XYZ mirror,
+one index, direct Extra Bytes output, zero terminal/fallback spill, and the
+exact output hash. Add negative source/layout/proof-injection cases with no
+artifact. Run a same-binary source-disabled/source-enabled pair first and
+retain only for another 5--10% complete-process win; calibrated and automatic
+admission remain unchanged.
 
 ## NVIDIA architecture qualification
 

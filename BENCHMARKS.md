@@ -6725,3 +6725,56 @@ manifest: 4,950 bytes at SHA-256
 `df2d9ec36ca5b91d5a60788aa5fec86e790278552ba7fda486c8ab8e594a8526`;
 NCU report: 2,209,063 bytes at SHA-256
 `d74c559c252802fa181962e46c879aec45702fdb7a3914ef4f5f99d7fb0851a8`.
+
+## B0110 — Retain exact NNDistance direct binary64 publication
+
+Clean implementation commit `1ba0a1ffa` extends only the explicit B0107 force
+to `filters.nndistance(mode=kth,k=10)` on the same strict format-7,
+40-byte-record, canonical `OffsetTime` Extra Bytes input and terminal
+`writers.las(extra_dims=all)`. The dimension-generic publisher appends
+`NNDistance` as raw binary64, using PDAL's canonical description truncated to
+the LAS 32-byte field, while preserving every original record byte and
+atomically publishing the 48-byte output. Mode `avg`, other k values, missing
+writer options, descriptor/layout drift, and existing output remain outside
+the explicit envelope and fail closed or delegate before side effects.
+
+The focused physical process differential matches pinned PDAL bytes, stdout,
+stderr, and status. It proves `planner_resident_shared_index_direct_las`, one
+predicted/observed planner index, zero terminal/fallback spill, positive
+binary64 values, exact experimental-only unsupported-mode fallback, and
+required-mode no-output rejection. Four focused LAS/plan tests pass under
+ASan/UBSan with leak detection disabled for the documented ptrace limitation.
+The expanded bounded process gate reports zero errors under memcheck,
+initcheck, and synccheck and zero errors/warnings under racecheck.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one warmup
+per route plus one clean stats-free pair measures 0.71 seconds for the same
+binary's exact CUDA-hybrid control and 0.57 seconds direct. Direct is
+1.245614x/19.7183% below its retention control and 3.526316x the B0109 pinned
+PDAL directional row. Every route and the profile write the exact
+48,000,909-byte artifact at SHA-256
+`a95bad2a632244e76aaf205a3d8174a87cbaf631b9982c5185b43b2e3576da56`.
+This clears the cheap retention gate but does not satisfy the repeated
+performance-qualification protocol and changes no automatic route.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture records 36 kernels totaling
+25.856256 milliseconds/4.53619% of direct directional wall. The existing
+planner-owned Morton-BVH gather owns 25.446208 milliseconds; BVH construction,
+sort/scan, and other kernels total 0.129664, 0.217024, and 0.063360
+milliseconds. Another kernel pass cannot supply 5--10%. The unprofiled stats
+proof instead records 0.238845412 seconds in rewritten manager execution and
+`direct_las_resident_source=false`, leaving one reusable B0111 hypothesis:
+compose the already-built direct mapped source with this endpoint, without
+widening admission.
+
+Four-category record: functionally supported yes; GPU-native unchanged for the
+existing bounded NNDistance shared-index envelope; no new performance
+qualification; automatically selected no. Retained manifest: 5,998 bytes at
+SHA-256
+`a4bed268960a6380a1bc2968b78e9b10e5c1f729fe470314a5c471603cd11557`;
+NCU report: 2,207,116 bytes at SHA-256
+`c14136250a42e96d75ddfc0b9f75564eac6b01724e9f8e5ecd444c564e9c7500`;
+unprofiled/profile stats: 10,071/10,068 bytes at SHA-256
+`d663c52c91ab294e53e63f53468ba7708675526d1ff8ef5d9bf6e5e6167ae1e6` /
+`7c1825d6289b8af0d96c4ea4b890f4ce8edbad1b7fe0ae717f597dbdbe0fbff8`.
