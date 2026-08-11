@@ -54,6 +54,16 @@ struct ResidentPhaseSeconds
     std::size_t repairedRows = 0U;
     std::size_t deviceIncompleteRepairRows = 0U;
     std::size_t deviceRepairRows = 0U;
+    // NNDistance attribution is explicit so proof-bearing benchmarks can
+    // distinguish its bounded repair from another consumer in the same
+    // shared-index region.
+    double nnDistanceExactHostRepair = 0.0;
+    double nnDistanceExactDeviceRepair = 0.0;
+    std::size_t nnDistanceHostIncompleteRepairRows = 0U;
+    std::size_t nnDistanceDeviceIncompleteRepairRows = 0U;
+    std::size_t nnDistanceHostRepairRows = 0U;
+    std::size_t nnDistanceDeviceRepairRows = 0U;
+    std::size_t nnDistanceParallelDeviceRepairRows = 0U;
     // Statistical-outlier attribution is explicit because a single
     // incomplete mean row can otherwise hide a full compatibility-index
     // build inside the aggregate repair totals.

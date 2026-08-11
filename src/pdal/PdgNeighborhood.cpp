@@ -2386,8 +2386,6 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
             const bool requireParallelRepair =
                 std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
             const bool parallelRepair =
-                (deviceOnlyHandoff ||
-                 std::getenv("PDG_EXPERIMENTAL_NND_PARALLEL_REPAIR")) &&
                 !std::getenv("PDG_DISABLE_NND_PARALLEL_REPAIR");
             constexpr std::size_t MaximumSelectiveDeviceRepairRows = 16U;
             const bool deviceRepairEligible =
@@ -2456,9 +2454,20 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                     {
                         phases->deviceIncompleteRepairRows += incompleteRows;
                         phases->deviceRepairRows += incompleteRows;
+                        phases->nnDistanceDeviceIncompleteRepairRows +=
+                            incompleteRows;
+                        phases->nnDistanceDeviceRepairRows += incompleteRows;
+                        if (parallelRepair)
+                            phases->nnDistanceParallelDeviceRepairRows +=
+                                incompleteRows;
                         if (repairStarted)
+                        {
                             accumulatePhaseSeconds(&phases->exactDeviceRepair,
                                                    *repairStarted);
+                            accumulatePhaseSeconds(
+                                &phases->nnDistanceExactDeviceRepair,
+                                *repairStarted);
+                        }
                     }
                 }
                 else
@@ -2484,6 +2493,9 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                     {
                         phases->incompleteRepairRows += incompleteRows;
                         phases->repairedRows += incompleteRows;
+                        phases->nnDistanceHostIncompleteRepairRows +=
+                            incompleteRows;
+                        phases->nnDistanceHostRepairRows += incompleteRows;
                     }
                     double* hostValues =
                         resident->host->data<double>(nnDistance);
@@ -2526,8 +2538,13 @@ bool tryCudaNnDistanceColumns(PointView& view, std::uint32_t neighbors,
                     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
                 }
                 if (!useDeviceRepair && repairStarted)
+                {
                     accumulatePhaseSeconds(&phases->exactHostRepair,
                                            *repairStarted);
+                    accumulatePhaseSeconds(
+                        &phases->nnDistanceExactHostRepair,
+                        *repairStarted);
+                }
             }
         }
         if (publishHostResult)

@@ -104,6 +104,11 @@ stats.write_text(json.dumps({
             "observed": 1,
         },
         "exact_host_repair": {
+            "nndistance": {
+                "seconds": 0.0,
+                "incomplete_rows": 0,
+                "repaired_rows": 0,
+            },
             "statistical_outlier": {
                 "seconds": 0.0,
                 "incomplete_rows": 0,
@@ -111,6 +116,12 @@ stats.write_text(json.dumps({
             },
         },
         "exact_device_repair": {
+            "nndistance": {
+                "seconds": 0.001,
+                "incomplete_rows": 1,
+                "repaired_rows": 1,
+                "parallel_repaired_rows": 1,
+            },
             "statistical_outlier": {
                 "seconds": 0.001,
                 "incomplete_rows": 1,
@@ -166,6 +177,8 @@ stats.write_text(json.dumps({
                              1)
             self.assertEqual(result["resident"]["outlier_device_repair"][
                 "repaired_rows"], 1)
+            self.assertEqual(result["resident"]["nndistance_device_repair"][
+                "parallel_repaired_rows"], 1)
             self.assertEqual(result["resident"]["index_builds"]["observed"],
                              1)
 

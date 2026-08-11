@@ -642,13 +642,17 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
         assert not resident_proof_output.exists()
 
     # Explicit `pdg resident` returns before main's automatic-fallback proof
-    # guards. The resident core itself must reject an outlier repair proof
-    # when no selected statistical-outlier stage can evaluate it, before the
-    # ordinary host writer creates an artifact.
-    for proof_name, proof_environment in (
-        ("outlier-device-repair", "PDG_REQUIRE_OUTLIER_DEVICE_REPAIR"),
+    # guards. The resident core itself must reject a repair proof when no
+    # selected matching stage can evaluate it, before the ordinary host writer
+    # creates an artifact.
+    for proof_name, proof_environment, proof_message in (
+        ("nnd-device-repair", "PDG_REQUIRE_NND_DEVICE_REPAIR",
+         "required NNDistance device repair path was "),
+        ("outlier-device-repair", "PDG_REQUIRE_OUTLIER_DEVICE_REPAIR",
+         "required statistical-outlier device repair path was "),
         ("outlier-parallel-repair",
-         "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR"),
+         "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
+         "required statistical-outlier device repair path was "),
     ):
         proof_output = experimental_dir / f"required-{proof_name}.las"
         proof_env = os.environ.copy()
@@ -664,8 +668,7 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
             env=proof_env,
         )
         assert resident_proof.returncode != 0, resident_proof
-        assert "required statistical-outlier device repair path was " in (
-            resident_proof.stderr), resident_proof.stderr
+        assert proof_message in resident_proof.stderr, resident_proof.stderr
         assert not proof_output.exists()
 
     average_output = experimental_dir / "nndistance-average.las"

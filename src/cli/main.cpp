@@ -1532,6 +1532,12 @@ int main(int argc, char** argv)
                      "repair path was not used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_NND_DEVICE_REPAIR"))
+    {
+        std::cerr << "pdg: required selective NNDistance device repair "
+                     "path was not used\n";
+        return 124;
+    }
     if (std::getenv("PDG_REQUIRE_OUTLIER_DEVICE_REPAIR"))
     {
         std::cerr << "pdg: required selective statistical-outlier device "

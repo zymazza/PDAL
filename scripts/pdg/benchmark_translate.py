@@ -616,6 +616,8 @@ def validate_resident_stats(stats_path: Path,
                             require_resident_calibration_provenance: bool,
                             require_resident_boundary_accounting: bool,
                             require_knn_gather_reuse: bool = False,
+                            require_nnd_device_repair: bool = False,
+                            require_nnd_parallel_repair: bool = False,
                             require_outlier_device_repair: bool = False,
                             require_outlier_parallel_repair: bool = False,
                             ) -> dict[str, Any]:
@@ -734,6 +736,50 @@ def validate_resident_stats(stats_path: Path,
         exact_device_repair.get("statistical_outlier")
         if isinstance(exact_device_repair, dict) else None
     )
+    nnd_host_repair = (
+        exact_host_repair.get("nndistance")
+        if isinstance(exact_host_repair, dict) else None
+    )
+    nnd_device_repair = (
+        exact_device_repair.get("nndistance")
+        if isinstance(exact_device_repair, dict) else None
+    )
+    if require_nnd_device_repair:
+        device_incomplete = (
+            nnd_device_repair.get("incomplete_rows")
+            if isinstance(nnd_device_repair, dict) else None
+        )
+        device_repaired = (
+            nnd_device_repair.get("repaired_rows")
+            if isinstance(nnd_device_repair, dict) else None
+        )
+        host_repaired = (
+            nnd_host_repair.get("repaired_rows")
+            if isinstance(nnd_host_repair, dict) else None
+        )
+        if (type(device_incomplete) is not int or device_incomplete <= 0
+                or type(device_repaired) is not int
+                or device_repaired != device_incomplete
+                or type(host_repaired) is not int or host_repaired != 0):
+            raise BenchmarkError(
+                "required NNDistance device repair was not observed without "
+                "host repair"
+            )
+    if require_nnd_parallel_repair:
+        parallel_repaired = (
+            nnd_device_repair.get("parallel_repaired_rows")
+            if isinstance(nnd_device_repair, dict) else None
+        )
+        repaired = (
+            nnd_device_repair.get("repaired_rows")
+            if isinstance(nnd_device_repair, dict) else None
+        )
+        if (type(parallel_repaired) is not int or parallel_repaired <= 0
+                or type(repaired) is not int
+                or parallel_repaired != repaired):
+            raise BenchmarkError(
+                "required parallel NNDistance device repair was not observed"
+            )
     if require_outlier_device_repair:
         device_incomplete = (
             outlier_device_repair.get("incomplete_rows")
@@ -786,6 +832,8 @@ def validate_resident_stats(stats_path: Path,
             "boundary_accounting_matches_prediction"),
         "knn_gather_reuse": execution.get("knn_gather_reuse"),
         "index_builds": index_builds,
+        "nndistance_host_repair": nnd_host_repair,
+        "nndistance_device_repair": nnd_device_repair,
         "outlier_host_repair": outlier_host_repair,
         "outlier_device_repair": outlier_device_repair,
         "placement_choice": placement.get("choice"),
@@ -930,6 +978,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             require_resident_calibration_provenance,
             require_resident_boundary_accounting,
             require_knn_gather_reuse,
+            require_nnd_device_repair,
+            require_nnd_parallel_repair,
             require_outlier_device_repair,
             require_outlier_parallel_repair,
         )

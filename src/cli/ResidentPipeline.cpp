@@ -1469,6 +1469,14 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                         {"incomplete_rows",
                          residentPhases->incompleteRepairRows},
                         {"repaired_rows", residentPhases->repairedRows},
+                        {"nndistance",
+                         {{"seconds",
+                           residentPhases->nnDistanceExactHostRepair},
+                          {"incomplete_rows",
+                           residentPhases
+                               ->nnDistanceHostIncompleteRepairRows},
+                          {"repaired_rows",
+                           residentPhases->nnDistanceHostRepairRows}}},
                         {"statistical_outlier",
                          {{"seconds",
                            residentPhases->outlierExactHostRepair},
@@ -1483,6 +1491,17 @@ Json statsJson(const Plan& plan, const RuntimePlacementResult& runtime,
                         {"incomplete_rows",
                          residentPhases->deviceIncompleteRepairRows},
                         {"repaired_rows", residentPhases->deviceRepairRows},
+                        {"nndistance",
+                         {{"seconds",
+                           residentPhases->nnDistanceExactDeviceRepair},
+                          {"incomplete_rows",
+                           residentPhases
+                               ->nnDistanceDeviceIncompleteRepairRows},
+                          {"repaired_rows",
+                           residentPhases->nnDistanceDeviceRepairRows},
+                          {"parallel_repaired_rows",
+                           residentPhases
+                               ->nnDistanceParallelDeviceRepairRows}}},
                         {"statistical_outlier",
                          {{"seconds",
                            residentPhases->outlierExactDeviceRepair},
@@ -1855,6 +1874,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::getenv("PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ") != nullptr ||
         std::getenv("PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF") != nullptr ||
         std::getenv("PDG_REQUIRE_NND_HOST_RESTORE") != nullptr ||
+        std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
+    const bool requireNnDistanceDeviceRepair =
+        std::getenv("PDG_REQUIRE_NND_DEVICE_REPAIR") != nullptr;
+    const bool requireNnDistanceParallelRepair =
         std::getenv("PDG_REQUIRE_NND_PARALLEL_REPAIR") != nullptr;
     const bool requireOutlierDeviceRepair =
         std::getenv("PDG_REQUIRE_OUTLIER_DEVICE_REPAIR") != nullptr;
@@ -2324,6 +2347,22 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                         return outlier &&
                                outlier->method == OutlierMethod::Statistical;
                     });
+            const bool selectedNnDistance =
+                std::any_of(
+                    rewrite.selectedStageIds.begin(),
+                    rewrite.selectedStageIds.end(),
+                    [&](std::size_t stageId)
+                    {
+                        return stageId < plan.stages().size() &&
+                               std::holds_alternative<NnDistanceProgram>(
+                                   plan.stages()[stageId].payload);
+                    });
+            if ((requireNnDistanceDeviceRepair ||
+                 requireNnDistanceParallelRepair) &&
+                (!residentScope || !selectedNnDistance))
+                throw pdal::pdal_error(
+                    "required NNDistance device repair path was not "
+                    "selected");
             if ((requireOutlierDeviceRepair ||
                  requireOutlierParallelRepair) &&
                 (!residentScope || !selectedStatisticalOutlier))
