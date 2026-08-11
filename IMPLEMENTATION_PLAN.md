@@ -932,12 +932,23 @@ so the entire adjacent point-program stage adds only 0.033078598 seconds/
 model, selector, or product-code change follows; this endpoint is sufficiently
 optimized for now.
 
-The single next smallest high-value task is B0119: measure the current exact
-2M `filters.mortonorder -> filters.head(count=100)` complete pipeline before
-code. The explicit hypothesis is that ordinal selection may consume the device
-permutation before full reordered-PointView publication and thereby remove a
-material boundary. Profile and prototype only after the exact current-binary
-baseline; retain work only for a 5--10% complete-process opportunity.
+B0119 measures the exact 2M `filters.mortonorder ->
+filters.head(count=100)` complete pipeline on clean commit `c714f3e0b`.
+Five alternating pairs are byte-exact and measure 0.806647036 seconds pinned
+PDAL versus 0.578119502 seconds forced hybrid CUDA, or 1.395295x. The fresh
+profile totals only 0.688512 milliseconds/0.119095% of candidate median. A
+fully reverted four-line upper-bound prototype truncates the exact CUDA Morton
+permutation to 100 ids before PointView publication but reaches only
+0.553101868 seconds, a 4.327416% wall reduction with overlapping ranges. It
+misses the 5--10% gate, so no fused ordinal product, model, selector, or code is
+retained; the clean engine hash is restored.
+
+The single next smallest high-value task is B0120: run the first physical
+exact CUDA measurement and profile of the already-implemented finite basic
+`filters.stats` envelope. Begin with the six-dimension 2M LAS graph used by
+the historical host diagnostic. Proceed beyond the cheap gate only if forced
+CUDA is byte- and metadata-exact and exposes a 5--10% complete-process
+opportunity; otherwise retain upstream/host selection and record why.
 
 ## Execution status — 2026-08-09
 

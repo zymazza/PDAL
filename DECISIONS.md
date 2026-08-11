@@ -7874,3 +7874,39 @@ their historical text.
   `631a7913ff07b3db0a173d470ab9251fe73a5f105f684dc1c4534d7b4f60d14a`;
   NCU report, 3,433,172 bytes at SHA-256
   `5f1fd172b6bb20f57a7032c54396084d93b65b59ecfcbc53e8b42892f02701b5`.
+
+## D0180 — Qualify Morton-plus-head and reject selective publication fusion
+
+- Date: 2026-08-11
+- Status: accepted explicit exact 2M performance qualification; prototype
+  fully reverted, with no product, model, or automatic-selection change.
+- Measure first: on clean commit `c714f3e0b`, five alternating exact pairs of
+  `filters.mortonorder -> filters.head(count=100)` measure 0.806647036 seconds
+  pinned PDAL and 0.578119502 seconds required hybrid CUDA, or 1.395295x.
+  Every output, stream, and status matches the 3,975-byte artifact at SHA-256
+  `2676c5bf761b572cea4215bf990c1193f1f56dc2df8b0edde9f050c612c490f2`.
+- Profile: all 61 device kernels total only 0.688512 milliseconds/0.119095% of
+  candidate median. Morton owns 0.541856 milliseconds; all 16 head tiles own
+  0.146656 milliseconds. Kernel work cannot meet the 5--10% process gate.
+- Prototype and decision: a four-line one-shape hook truncates the exact CUDA
+  Morton permutation to 100 ids before full PointView publication. Its separate
+  five-pair median is 0.553101868 seconds, only 4.327416% below the clean
+  candidate with overlapping sample ranges. Reject and fully revert it;
+  restore the clean engine SHA-256. No fused ordinal product, model, selector,
+  or code remains, and the endpoint is sufficiently optimized for now.
+- Coverage: functionally supported yes; GPU-native exact Morton and ordinal
+  work in separate forced hybrid stages, with no fused-handoff claim;
+  performance-qualified only for the named 2M forced-hybrid composition;
+  B0119 adds no automatic selector and B0006 remains authoritative for Morton.
+- Next: B0120 physically measures and profiles the already-implemented finite
+  basic `filters.stats` CUDA envelope on the six-dimension 2M LAS graph. No
+  selector or kernel work precedes exact current-binary evidence and a 5--10%
+  complete-process opportunity.
+- Evidence: clean five-pair report, 16,718 bytes at SHA-256
+  `1e938e134162c050b7d4749c04ca5e2d6d41b37b5cad6adc4eca2cdbed6705e5`;
+  command/input/output/profile/prototype manifest, 8,205 bytes at SHA-256
+  `eb45362985b4738832bf948df3941f8716ec831535ee02b0d0737f3f056f6f36`;
+  NCU report, 5,334,497 bytes at SHA-256
+  `8a356f8e0feed759ae666f998b67de9d78ec788d3f820fe6ddaa605a398d1daf`;
+  prototype report, 16,766 bytes at SHA-256
+  `636fa8ff1520d012b4f6c28e13cbf8648f1de485364780d98d2952d4d38ebad7`.

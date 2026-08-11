@@ -1782,13 +1782,23 @@ median. A second exact five-pair Morton-only control bounds the whole adjacent
 assignment stage to 0.033078598 seconds/3.790666%, below the 5--10% threshold.
 No fusion or placement prototype follows.
 
-B0119 next measures the exact 2M `filters.mortonorder ->
-filters.head(count=100)` graph. First capture the pinned artifact and current
-forced-CUDA complete-process pair; profile only after exact execution is
-proved. The hypothesis is that consuming the device permutation before full
-reordered-PointView publication can avoid materially more work than B0118's
-pointwise boundary. Write a disposable prototype only if the exact baseline
-and profile expose a reusable 5--10% opportunity.
+B0119 measures the exact 2M `filters.mortonorder ->
+filters.head(count=100)` graph with one warmup and five alternating pairs per
+executable. The required CUDA wrappers must prove both stages; every artifact,
+stream, and status must match pinned PDAL. The retained clean gate is 1.395295x
+PDAL, while all 61 kernels total 0.688512 milliseconds/0.119095% of candidate
+median. A disposable four-line upper-bound hook truncates the CUDA Morton
+permutation to 100 ids before PointView publication. Its separate exact
+five-pair median is only 4.327416% below the clean candidate, with overlapping
+sample ranges. Revert it, rebuild the clean engine, verify the original hash,
+and do not advance to a fused ordinal path.
+
+B0120 next runs the first physical forced-CUDA measurement of finite basic
+`filters.stats`. Use the deterministic 2M LAS prefix and the six-dimension
+`X,Y,Z,Intensity,Classification,GpsTime` graph; compare full LAS bytes,
+metadata, streams, and status with pinned PDAL. Profile only after the exact
+device path is positively proved. No selector, model, or kernel work precedes
+an exact 5--10% complete-process opportunity.
 
 ## NVIDIA architecture qualification
 

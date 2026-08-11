@@ -1278,12 +1278,20 @@ so no fusion/resident prototype, model, selector, or product-code change
 follows. The endpoint is sufficiently optimized for now; B0006's automatic
 Morton envelope remains unchanged.
 
-The single next task is B0119: measure the exact 2M
-`filters.mortonorder -> filters.head(count=100)` complete pipeline before
-writing code. The hypothesis is that the selective ordinal consumer can use
-the device permutation before full reordered-PointView publication. Profile
-and prototype only after an exact current-binary complete-process baseline;
-retain work only for a reusable 5--10% gain.
+B0119 qualifies the exact forced-hybrid 2M `filters.mortonorder ->
+filters.head(count=100)` graph at 1.395295x pinned PDAL. The fresh profile
+totals only 0.688512 milliseconds/0.119095% of candidate median. A fully
+reverted four-line upper-bound hook truncates the exact CUDA permutation to
+100 ids before PointView publication, but its exact five-pair median improves
+only 4.327416% with overlapping ranges. That misses the 5--10% gate. No fused
+ordinal product, model, selector, or code is retained, and the clean engine
+SHA-256 is restored to `f48f17d8cda533322ed379ec7afe679d43bfceb960eb2baf718e8e3230685b35`.
+
+The single next task is B0120: physically measure and profile the existing
+finite-basic `filters.stats` CUDA envelope before writing selector or kernel
+code. Start with the six-dimension 2M LAS graph. Continue only if the forced
+device path is byte- and metadata-exact and exposes a 5--10% complete-process
+opportunity; otherwise preserve host selection and record the negative gate.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -7220,3 +7220,71 @@ the selective ordinal consumer can apply to the device permutation before the
 wrapper publishes a complete reordered PointView. Profile and prototype only
 after exact current-binary measurement, and retain work only for a reusable
 5--10% complete-process opportunity.
+
+## B0119 — Qualify Morton-plus-head and reject selective publication fusion
+
+B0119 changes no retained product code. On clean commit `c714f3e0b`, the graph
+is `readers.las -> filters.mortonorder -> filters.head(count=100) ->
+writers.las`. The LAS 1.4/7 input contains 2,000,000 36-byte records, is
+72,000,375 bytes, and has SHA-256
+`2c1a720c3e8eba958f515df86e91f33224a69d58febd4e9369917f9fa6544bac`.
+The materialized pipeline SHA-256 is
+`3b5f8f7a78f3d545e749fe1cbc21826eb31f0cb841b07a6d81a5766d9bd1dfe2`.
+Every warmup, measured invocation, fresh profile, and prototype invocation
+reproduces the same 3,975-byte LAS at SHA-256
+`2676c5bf761b572cea4215bf990c1193f1f56dc2df8b0edde9f050c612c490f2`;
+stdout, stderr, and exit status also match pinned PDAL.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one
+warmup per executable followed by five alternating exact pairs is:
+
+| Route | Median (p5--p95) | Complete-process speedup |
+| --- | ---: | ---: |
+| Pinned PDAL | 0.806647036 s (0.799874394--0.824927166) | 1.000x |
+| Required per-stage hybrid CUDA | 0.578119502 s (0.559270288--0.610828710) | **1.395295x** |
+
+The exact chain reduces median wall by 28.330549%. This performance-qualifies
+only the named explicit 2M forced-hybrid graph; it adds no fused handoff or
+automatic-composition claim.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces that output and
+records 61 launches totaling only 0.688512 milliseconds/0.119095% of candidate
+median. Morton work totals 0.541856 milliseconds. Sixteen head tiles total
+0.146656 milliseconds: ordinal evaluation 0.029504, compact initialization
+0.025760, and selection 0.091392 milliseconds. Device tuning is not a viable
+5--10% process target.
+
+A disposable one-shape upper-bound prototype adds only a four-line test hook:
+after exact CUDA Morton ordering it truncates the returned permutation to 100
+ids before PointView publication; the unchanged downstream head stage then
+processes those 100 points. On the dirty prototype engine, a separate one-
+warmup/five-pair exact gate measures 0.553101868 seconds versus the clean
+candidate's 0.578119502 seconds. That is only a 1.045232x incremental speedup
+or 4.327416% wall reduction, and the sample ranges overlap. The prototype
+misses the retention gate, is fully reverted, and the clean engine SHA-256 is
+restored from
+`0368130db3f1f3fcd13788d0be507f821738dd609a000bdeff14a2c0fbebb4d8` to
+`f48f17d8cda533322ed379ec7afe679d43bfceb960eb2baf718e8e3230685b35`.
+No fused ordinal product, model, selector, or code remains; this endpoint is
+sufficiently optimized for now.
+
+Four-category record: functionally supported yes; GPU-native unchanged for
+the exact Morton permutation and exact ordinal selection in separate forced
+CUDA wrappers, with no fused-handoff claim; performance-qualified only for
+this named 2M forced-hybrid composition; B0119 adds no automatic selector and
+B0006 remains authoritative for automatic Morton selection. Retained clean
+report: 16,718 bytes at SHA-256
+`1e938e134162c050b7d4749c04ca5e2d6d41b37b5cad6adc4eca2cdbed6705e5`;
+profile manifest: 8,205 bytes at SHA-256
+`eb45362985b4738832bf948df3941f8716ec831535ee02b0d0737f3f056f6f36`;
+NCU report: 5,334,497 bytes at SHA-256
+`8a356f8e0feed759ae666f998b67de9d78ec788d3f820fe6ddaa605a398d1daf`;
+diagnostic prototype report: 16,766 bytes at SHA-256
+`636fa8ff1520d012b4f6c28e13cbf8648f1de485364780d98d2952d4d38ebad7`.
+
+B0120 next runs the first physical exact CUDA measurement/profile of the
+already-implemented finite basic `filters.stats` envelope. Start with the
+six-dimension 2M LAS graph and proceed beyond the cheap gate only if forced
+CUDA is exact and exposes a 5--10% complete-process opportunity. No selector
+or kernel work precedes that evidence.
