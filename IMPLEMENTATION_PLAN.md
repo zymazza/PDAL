@@ -424,13 +424,20 @@ projections plus the point program total 0.372130 milliseconds. Kernel fusion
 is rejected. The missing value is a truthful composition model that lets the
 planner select the already-fast executor.
 
-The single next smallest task is B0072. Run a bounded 50K-through-16M forced-
-composition ladder for the exact same-k public shape, retain complete-process
-and exact-output evidence, and fit a separately named compatible eigen-family
-region calibration. Do not alias or sum the existing normal/eigenvalue/
-covariance models. Only after the ladder supports the model may runtime
-placement admit this exact composition; unrelated mixed-model regions remain
-fail-closed.
+B0072 completes the exact 50K-through-16M forced-composition ladder. Every row
+is positive, from 2.155256x to 14.569879x pinned PDAL, and requires both shared
+index and 13-neighbor eigensystem reuse. The separately named fit over
+250K-through-16M is `host=14,812.948623 ns/point` versus
+`device=185.808308 ms + 1,005.425583 ns/point`; no existing model changes.
+
+The single next smallest task is B0073. Recognize only the measured exact
+normal/eigenvalues/covariancefeatures/three-assignment region as
+`eigen-family-compose`, add the model and raw-case pins to both calibration
+representations, and preserve `mixed_calibration_models` for all other shapes.
+Prove explicit resident selection, one index/eigensystem, exact output and
+warning diagnostics, then run a repeated complete-process qualification. Do
+not widen automatic public `pdg pipeline` admission or direct LAS output in the
+same slice; those remain separately measured gates.
 
 ## Execution status — 2026-08-09
 

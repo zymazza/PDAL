@@ -628,9 +628,17 @@ falls back with `mixed_calibration_models` and takes 14.908 seconds. All 22
 kernels total 41.533930 milliseconds; the three projections and point program
 together are only 0.372130 milliseconds, so kernel fusion is rejected.
 
-B0072 is the single next task: measure the exact same-k forced composition from
-50K through 16M and fit a distinct compatible eigen-family region calibration.
-Do not alias existing per-stage models or widen unrelated mixed-model regions.
+B0072 is complete. All seven exact forced rows from 50K through 16M are
+positive (2.155256x to 14.569879x) and require one shared index plus the
+13-neighbor eigensystem cache. The proposed distinct fit is
+`host=14,812.948623 ns/point` and
+`device=185.808308 ms + 1,005.425583 ns/point`, with a 250K floor.
+
+B0073 is the single next task: integrate that separately named model for only
+the measured exact region, keep all other mixed models fail-closed, prove
+explicit resident execution and exact diagnostics/bytes, and run repeated
+complete-process qualification. Do not widen automatic `pdg pipeline` or
+direct-output admission in the same slice.
 
 ## Rules that bite
 
@@ -820,8 +828,9 @@ transfer but improves complete wall by less than the 5--10% gate, so the
 prototype is reverted. B0071 now measures the existing composed normal/
 eigenvalue/covariance pipeline. It is exact at 11.901305x pinned PDAL; the
 planner's truthful `mixed_calibration_models` rejection, not device work, is
-the integration gap. B0072 owns the bounded composition ladder and separate
-region model before any selection change.
+the integration gap. B0072's exact seven-row ladder is positive throughout and
+fits a separate composition model. B0073 owns its narrow explicit-resident
+integration and repeated qualification before any public automatic gate.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

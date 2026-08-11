@@ -1100,6 +1100,17 @@ every candidate must exercise the forced shared region and remain byte-exact.
 Fit and validate a separately named region model—never synthesize a match by
 relabeling one per-stage model—and keep unrelated mixed-model cases negative.
 
+B0072's seven raw reports are one-sample calibration rows, not a performance
+claim. B0073 must pin each raw report hash in the calibration JSON, reproduce
+the fit in `PlacementProfile.cpp`, and extend the model-count/audit tests.
+Positive placement covers only the exact same-k three-consumer plus measured
+three-assignment shape at 250K through 16M. Negative tests include changed k,
+normal orientation, eigenvalue normalization, covariance mode/feature set,
+assignment text/order/count, missing consumer, extra consumer, and unrelated
+mixed-model regions. A physical explicit-resident process must prove accepted
+preflight, one index, eigensystem reuse, warning stderr, and exact LAS bytes
+before repeated qualification.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

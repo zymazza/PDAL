@@ -4560,3 +4560,42 @@ retained B0071 manifest is
 `build/benchmarks/b0071-eigen-family-compose-profile.json`, 3,523 bytes at
 SHA-256
 `46ec51fac00bec11fe03e5efbde7d6f5970345e6fdf0e493c383e7167a7d3ec7`.
+
+## B0072 — Compatible eigen-family composition ladder
+
+- Recorded: 2026-08-10.
+- Source state: clean B0071 commit `39f6df880`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/protocol: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3 Release `-O3 -DNDEBUG`, NVMe/ext4 with warm cache, frozen epoch
+  1704067200, zero warmups and one measured oracle/candidate sample per row.
+  This is a calibration ladder, not repeated performance qualification.
+- Shape/proof: the checked-in
+  `bench/pipelines/resident-eigen-family-compose.json` template (SHA-256
+  `938c1d2b60577be9eff3f766412c885c7bc3b8e9446b5efaf95f3ca0f4ec946c`)
+  is forced through exact hybrid CUDA while requiring both neighborhood reuse
+  and the 13-neighbor eigensystem cache. Every row matches pinned status,
+  stdout, warning stderr, and complete LAS bytes.
+
+| Points | Pinned PDAL | Forced composition | Speedup |
+| ---: | ---: | ---: | ---: |
+| 50,000 | 0.753500091 s | 0.349610484 s | **2.155256x** |
+| 250,000 | 3.556176118 s | 0.524926146 s | **6.774622x** |
+| 1,000,000 | 14.436322889 s | 1.195924146 s | **12.071270x** |
+| 2,000,000 | 29.232047971 s | 2.123859869 s | **13.763643x** |
+| 4,000,000 | 58.834877250 s | 4.094097370 s | **14.370659x** |
+| 8,000,000 | 117.970534640 s | 8.345157607 s | **14.136406x** |
+| 16,000,000 | 236.766862078 s | 16.250434163 s | **14.569879x** |
+
+The six 250K-through-16M rows fit a proposed separately named
+`eigen-family-compose` model at `host = 14,812.948623 ns/point` and
+`device = 185,808,307.724 ns + 1,005.425583 ns/point`; the negative host
+intercept is conservatively clamped to zero. The measured 50K row remains a
+positive below-fit validation, but the proposed automatic floor is 250K.
+These coefficients are evidence only until B0073 integrates and verifies the
+model; existing per-stage models are not changed or aliased.
+
+The seven raw reports, exact output hashes, provenance, and fit are bound by
+`build/benchmarks/b0072-eigen-family-compose-ladder.json`, 5,475 bytes at
+SHA-256
+`7c5c64ccc4be0ea947592c9e0d60f63367543a2dd98db99db2ac267df17eb9a2`.

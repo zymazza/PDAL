@@ -6212,3 +6212,27 @@ their historical text.
   `812ffb28a4ce8610154f4f96baf530eea20ad32187b4622d26a7118b5955504f`;
   the retained manifest is 3,523 bytes at SHA-256
   `46ec51fac00bec11fe03e5efbde7d6f5970345e6fdf0e493c383e7167a7d3ec7`.
+
+## D0135 — Accept a separate compatible eigen-family calibration fit
+
+- Date: 2026-08-10
+- Status: accepted calibration evidence; not yet integrated, performance-
+  qualified, or automatically selected.
+- Evidence: B0072 records seven exact forced-composition rows from 50K through
+  16M. Speedup is positive at every size (2.155256x through 14.569879x), and
+  both the shared index and 13-neighbor eigensystem reuse proofs are mandatory.
+- Fit: the measured 250K-through-16M envelope yields
+  `host_fixed_ns=0`, `host_ns_per_point=14812.948623061053`,
+  `device_fixed_ns=185808307.7237236`, and
+  `device_ns_per_point=1005.4255825490451`. The proposed selection floor is
+  250K; 50K is validation only.
+- Decision: retain this as a new `eigen-family-compose` model rather than
+  modifying or summing the normal, eigenvalues, and covariancefeatures models.
+  B0073 owns implementation: exact shape recognition, calibration/profile
+  pinning, positive and negative placement tests, resident-executor proof,
+  repeated complete-process qualification, and documentation. Unrelated mixed
+  models and different-k/option shapes remain fail-closed. Automatic public
+  `pdg pipeline` admission is a separate gate and does not follow merely from
+  explicit resident placement.
+- Evidence: the aggregate ladder manifest is 5,475 bytes at SHA-256
+  `7c5c64ccc4be0ea947592c9e0d60f63367543a2dd98db99db2ac267df17eb9a2`.
