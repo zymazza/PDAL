@@ -7155,3 +7155,68 @@ B0118 next measures and profiles the existing exact
 `filters.mortonorder -> pointwise UserData` complete pipeline before code.
 Proceed only if that already-positive ordering stage exposes a reusable exact
 5--10% composition opportunity.
+
+## B0118 — Qualify Morton-plus-assignment and stop the boundary
+
+B0118 changes no product code. On clean source commit `d2aaa57a8`, the graph
+is `readers.las -> filters.mortonorder ->
+filters.assign(UserData=17) -> writers.las`. The LAS 1.4/7 input contains
+2,000,000 36-byte records, is 72,000,375 bytes, and has SHA-256
+`2c1a720c3e8eba958f515df86e91f33224a69d58febd4e9369917f9fa6544bac`.
+The materialized pipeline SHA-256 is
+`b48bf7fcdfe749349d1a4fbf25215b0fc19ef7ac644e41b93ec46d04524b60b1`.
+Every warmup, measured invocation, and fresh profile reproduces the same
+72,000,375-byte LAS at SHA-256
+`0bd3f19edcfd1f89272ed96ee11da3f1f0fb1bfd550bc674fdcd98a78f5c81ca`;
+stdout, stderr, and exit status also match pinned PDAL.
+
+On the reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3,
+Release `-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200, one
+warmup per executable followed by five alternating exact pairs is:
+
+| Route | Median (p5--p95) | Complete-process speedup |
+| --- | ---: | ---: |
+| Pinned PDAL | 1.134717691 s (1.130372501--1.146157751) | 1.000x |
+| Required per-stage hybrid CUDA | 0.905711376 s (0.879758717--0.921314222) | **1.252847x** |
+
+The exact chain reduces median complete wall by 20.181788%. This
+performance-qualifies only the named explicit 2M forced-hybrid graph; it adds
+no resident handoff or automatic-composition claim.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces that output and
+records 29 launches totaling only 0.618688 milliseconds/0.068310% of candidate
+median. Morton work totals 0.550208 milliseconds: keys 0.088448, permutation
+initialization 0.008064, key gather 0.035264, radix histogram 0.031008, radix
+scan 0.001984, and eight one-sweep passes 0.385440 milliseconds. Sixteen
+assignment launches total 0.068480 milliseconds/0.007561% of candidate median.
+Neither kernel tuning nor launch fusion can approach the 5--10% process gate.
+
+A separate same-binary exact Morton-only control uses the same one-warmup,
+five-pair protocol. Its forced CUDA median is 0.872632778 seconds versus
+1.140658902 seconds pinned PDAL, or 1.307147x. Adding the complete assignment
+stage costs only 0.033078598 seconds: 3.790666% relative to the control and
+3.652223% of composition wall. Even eliminating the entire adjacent-stage
+boundary is below the retention threshold. No fusion, resident executor,
+calibration, model, selector, or product-code change follows; this endpoint is
+sufficiently optimized for now.
+
+Four-category record: functionally supported yes; GPU-native unchanged for
+the exact Morton permutation and exact pointwise assignment in separate CUDA
+wrappers, with no fused/resident-handoff claim; performance-qualified only for
+this named 2M forced-hybrid composition, while B0006 remains authoritative for
+automatic Morton performance; B0118 adds no automatic selector. Retained
+composition report: 16,819 bytes at SHA-256
+`b0901c09988ed3cdff2bc7b24fe13c05cf66c701588efa22c68d255ee44401a7`;
+Morton-only control report: 16,820 bytes at SHA-256
+`2621d1300927eb5c696062cc6b389aa3764bdbece0204b15538750947b614b00`;
+profile manifest: 8,087 bytes at SHA-256
+`631a7913ff07b3db0a173d470ab9251fe73a5f105f684dc1c4534d7b4f60d14a`;
+NCU report: 3,433,172 bytes at SHA-256
+`5f1fd172b6bb20f57a7032c54396084d93b65b59ecfcbc53e8b42892f02701b5`.
+
+B0119 next measures the exact 2M `filters.mortonorder ->
+filters.head(count=100)` complete pipeline before code. The hypothesis is that
+the selective ordinal consumer can apply to the device permutation before the
+wrapper publishes a complete reordered PointView. Profile and prototype only
+after exact current-binary measurement, and retain work only for a reusable
+5--10% complete-process opportunity.

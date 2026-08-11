@@ -1269,12 +1269,21 @@ publication is below 4%; B0108 already rejects the remaining apparent
 placement shortcut. The endpoint is sufficiently optimized and remains
 explicit; B0105's named performance qualification is unchanged.
 
-The single next task is B0118: measure and profile the already-implemented
-exact `filters.mortonorder -> pointwise UserData` complete pipeline before
-writing code. The hypothesis is that an already-positive ordering stage can
-carry adjacent pointwise work without another material boundary. Continue only
-for a current-binary exact 5--10% opportunity; do not port a stage or tune a
-kernel first.
+B0118 qualifies the exact forced-hybrid 2M `filters.mortonorder ->
+filters.assign(UserData=17)` graph at 1.252847x pinned PDAL. Its fresh profile
+totals only 0.618688 milliseconds/0.068310% of candidate median, and the exact
+current-binary Morton-only control shows that the complete adjacent assignment
+stage costs only 0.033078598 seconds/3.790666%. That is below the 5--10% gate,
+so no fusion/resident prototype, model, selector, or product-code change
+follows. The endpoint is sufficiently optimized for now; B0006's automatic
+Morton envelope remains unchanged.
+
+The single next task is B0119: measure the exact 2M
+`filters.mortonorder -> filters.head(count=100)` complete pipeline before
+writing code. The hypothesis is that the selective ordinal consumer can use
+the device permutation before full reordered-PointView publication. Profile
+and prototype only after an exact current-binary complete-process baseline;
+retain work only for a reusable 5--10% gain.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

@@ -7836,3 +7836,41 @@ their historical text.
   `c8905fbc80d0a151b1c570afb9c3fdb47b5197fd523c3c40fe0cd058f3d9bc65`;
   resident stats, 11,393 bytes at SHA-256
   `6e12a1fd5015e9babfe733ad47e5d4eb5cb249c86fdc4a54c93dd8e28ba52518`.
+
+## D0179 — Qualify Morton-plus-assignment and reject more composition work
+
+- Date: 2026-08-11
+- Status: accepted explicit exact 2M performance qualification; no product,
+  placement, model, or automatic-selection change.
+- Measure first: on clean commit `d2aaa57a8`, five alternating exact pairs of
+  `filters.mortonorder -> filters.assign(UserData=17)` measure 1.134717691
+  seconds pinned PDAL and 0.905711376 seconds required hybrid CUDA, or
+  1.252847x. Every output, stream, and status matches the 72,000,375-byte
+  artifact at SHA-256
+  `0bd3f19edcfd1f89272ed96ee11da3f1f0fb1bfd550bc674fdcd98a78f5c81ca`.
+- Profile and stopping decision: all 29 device kernels total only 0.618688
+  milliseconds/0.068310% of candidate median; the 16 assignment launches are
+  0.068480 milliseconds/0.007561%. A second exact five-pair current-binary
+  Morton-only control takes 0.872632778 seconds, so the whole adjacent stage
+  adds only 0.033078598 seconds/3.790666%. Both perfect kernel elimination and
+  perfect boundary elimination remain below the required 5--10% gate. Do not
+  write a fusion or resident prototype; treat the endpoint as sufficiently
+  optimized for now.
+- Coverage: functionally supported yes; GPU-native exact Morton and assignment
+  work in separate forced hybrid stages, with no fused/resident claim;
+  performance-qualified only for the named 2M forced-hybrid composition;
+  B0006's automatic Morton envelope remains authoritative and B0118 adds no
+  automatic composition selector.
+- Next: B0119 measures the exact 2M `filters.mortonorder ->
+  filters.head(count=100)` complete graph. Its explicit hypothesis is that
+  ordinal selection can consume the device permutation before full
+  reordered-PointView publication. Profile and prototype only after exact
+  current-binary measurement, and retain work only for a reusable 5--10% gain.
+- Evidence: five-pair composition report, 16,819 bytes at SHA-256
+  `b0901c09988ed3cdff2bc7b24fe13c05cf66c701588efa22c68d255ee44401a7`;
+  five-pair control report, 16,820 bytes at SHA-256
+  `2621d1300927eb5c696062cc6b389aa3764bdbece0204b15538750947b614b00`;
+  command/input/output/profile manifest, 8,087 bytes at SHA-256
+  `631a7913ff07b3db0a173d470ab9251fe73a5f105f684dc1c4534d7b4f60d14a`;
+  NCU report, 3,433,172 bytes at SHA-256
+  `5f1fd172b6bb20f57a7032c54396084d93b65b59ecfcbc53e8b42892f02701b5`.

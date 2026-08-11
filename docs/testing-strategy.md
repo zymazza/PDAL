@@ -1772,11 +1772,23 @@ correctness warmup, the 0.70-second confirmation is 8.43% slower than B0116's
 observed H2D/D2H are 35/11 MB versus predicted 26/10 MB. Revert the prototype,
 restore the clean engine hash, and skip the ladder/model/selector.
 
-B0118 measures the current exact `filters.mortonorder -> pointwise UserData`
-complete pipeline before code. Capture the pinned artifact, run a cheap
-current-binary directional pair, and profile only after exact CUDA execution is
-proved. Continue only if the already-positive ordering stage plus adjacent
-pointwise work exposes a reusable 5--10% complete-process opportunity.
+B0118 measures the current exact 2M `filters.mortonorder ->
+filters.assign(UserData=17)` complete pipeline with one warmup and five
+alternating pairs per executable. The forced CUDA wrappers must prove both the
+Morton and point-program device paths; every artifact, stream, and status must
+match pinned PDAL. The retained pair/profile gate measures 1.252847x pinned
+PDAL, while all 29 kernels total 0.618688 milliseconds/0.068310% of candidate
+median. A second exact five-pair Morton-only control bounds the whole adjacent
+assignment stage to 0.033078598 seconds/3.790666%, below the 5--10% threshold.
+No fusion or placement prototype follows.
+
+B0119 next measures the exact 2M `filters.mortonorder ->
+filters.head(count=100)` graph. First capture the pinned artifact and current
+forced-CUDA complete-process pair; profile only after exact execution is
+proved. The hypothesis is that consuming the device permutation before full
+reordered-PointView publication can avoid materially more work than B0118's
+pointwise boundary. Write a disposable prototype only if the exact baseline
+and profile expose a reusable 5--10% opportunity.
 
 ## NVIDIA architecture qualification
 

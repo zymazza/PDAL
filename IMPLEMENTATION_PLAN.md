@@ -921,11 +921,23 @@ false: observed H2D/D2H are 35/11 MB versus predicted 26/10 MB. The prototype,
 calibration ladder, model, and selector are rejected; the clean engine is
 restored and all four coverage categories remain unchanged.
 
-The single next smallest high-value task is B0118: measure and profile the
-existing exact `filters.mortonorder -> pointwise UserData` complete pipeline
-before code. The explicit hypothesis is that an already-positive ordering
-stage may carry adjacent pointwise work without a new material boundary.
-Proceed only for an exact current-binary 5--10% opportunity.
+B0118 measures the exact 2M `filters.mortonorder ->
+filters.assign(UserData=17)` complete pipeline on the current clean binary.
+Five alternating pairs are byte-exact and measure 1.134717691 seconds pinned
+PDAL versus 0.905711376 seconds forced hybrid CUDA, or 1.252847x. The fresh
+profile totals only 0.618688 milliseconds/0.068310% of candidate median. A
+separate exact current-binary Morton-only control takes 0.872632778 seconds,
+so the entire adjacent point-program stage adds only 0.033078598 seconds/
+3.790666%, below the reusable 5--10% gate. No fusion, resident executor,
+model, selector, or product-code change follows; this endpoint is sufficiently
+optimized for now.
+
+The single next smallest high-value task is B0119: measure the current exact
+2M `filters.mortonorder -> filters.head(count=100)` complete pipeline before
+code. The explicit hypothesis is that ordinal selection may consume the device
+permutation before full reordered-PointView publication and thereby remove a
+material boundary. Profile and prototype only after the exact current-binary
+baseline; retain work only for a 5--10% complete-process opportunity.
 
 ## Execution status — 2026-08-09
 

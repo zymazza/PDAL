@@ -81,7 +81,7 @@ and the production-default-off P1.5 placement model do not add to that count.
 | `filters.iqr` | Yes | Yes in its exact bounded selection envelope | Yes, negative standalone gate through 21.97M (0.951x) | No |
 | `filters.mad` | Yes | Yes in its exact bounded selection envelope | Yes, negative standalone gate through 21.97M (0.949x) | No |
 | `filters.sort` | Yes | Yes in its stable/tie-free exact envelope | No; the dirty diagnostic is 1.808x PDAL but only about 1.007x the exact host path at 21.97M | No; retained for resident composition |
-| `filters.mortonorder` | Yes | Yes | Yes, B0006: 1.248x–1.528x ordinary and 1.487x reverse in the accepted envelope | Yes from 2M finite, nondegenerate points |
+| `filters.mortonorder` | Yes | Yes | Yes, B0006: 1.248x–1.528x ordinary and 1.487x reverse in the accepted envelope; B0118 separately qualifies the exact 2M forced-hybrid ordinary-Morton-plus-assignment graph at 1.253x | Yes from 2M finite, nondegenerate points for Morton itself; B0118 adds no automatic composition selector |
 | `filters.groupby` | Yes | Yes in its exact terminal partition envelope | No; diagnostic complete-process result is 0.913x and is not an accepted release benchmark/profile | No |
 | `filters.returns` | Yes | Yes in its exact return-partition envelope | No; diagnostic `returns` + `merge` result is 0.982x | No |
 | `filters.merge` | Yes | No; it is an optimized exact host view-composition bridge | No; only the diagnostic 0.982x `returns` + `merge` composition is recorded | No |
