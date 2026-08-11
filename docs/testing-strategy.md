@@ -1822,9 +1822,15 @@ output and an unprofiled phase record. B0121's accepted medians are
 0.951975379 seconds pinned PDAL and 0.365209389 seconds direct resident
 (2.606656x); all kernels total 2.552608 milliseconds/0.698944%. Publication
 and every separate host-boundary surface remain below 5%, so stop the endpoint
-and keep it explicit. B0122 next applies the same measure-first protocol to
-the already-native count-three HAG-NN fixture; no direct-envelope edit precedes
-its current-clean forced-hybrid gate.
+and keep it explicit. B0122 applies that same protocol to count three. Its
+clean forced-hybrid/direct medians are 0.620312799/0.365397468 seconds, every
+output is exact, all four Compute Sanitizer tools are clean, and the fresh
+profile totals 3.076512 milliseconds/0.841963% of wall. Count-three native,
+tie/incomplete repair, mapped-source rejection, direct publication, and
+unsupported count-one/count-five failure are required in the focused process.
+Stop the explicit endpoint because publication and every host-boundary surface
+remain below 5%. B0123 next runs the count-one current-clean forced-hybrid
+gate before any direct-envelope edit.
 
 ## NVIDIA architecture qualification
 

@@ -8001,3 +8001,49 @@ their historical text.
   `8a9a54affa846af3b75867814e533b6cc94f15ac94f44b3cde9344162e9e0198`;
   manifest 12,217 bytes at SHA-256
   `cb73ebd591a19ebee716ad2efd94f2f9673048f2aee27dcdab234a0aee0b31f3`.
+
+## D0183 — Qualify direct count-three HAG-NN and stop the endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact explicit count-three mapped-source/direct-publication
+  composition and named performance qualification; rejected automatic
+  selection and further tuning.
+- Measure first: clean commit `340019d37` measures five exact forced-hybrid
+  pairs at 0.961052803 seconds pinned PDAL and 0.620312799 seconds candidate,
+  or 1.549304x, before changing the direct envelope.
+- Decision and proof: admit HAG-NN counts two through four, and no others, in
+  the existing strict direct Extra Bytes envelope. Count three preserves the
+  canonical mapped LAS source, exact descriptor/output bits, one planner-owned
+  masked 2D index, and atomic point order/cardinality. Direct proof requires
+  accepted schedule/preflight, exactly one planned/observed index, record
+  summary, no host XYZ, terminal-spill elision, and matching boundaries. Tie
+  and incomplete searches still run pinned host repair. Native, repair,
+  disabled/unsupported source, count-one/count-five rejection, and no-temp
+  process cases pass; all four Compute Sanitizer tools are clean.
+- Performance: clean implementation commit `add09d90d` measures five direct
+  pairs at 0.970279753 seconds pinned PDAL and 0.365397468 seconds candidate,
+  or 2.655409x. Direct wall is 41.094643% below clean hybrid. Every output is
+  48,000,909 bytes at SHA-256
+  `ce66d73f4b723c0f9ef40744f8f762961123a5bafc896c361b4dd59550f0ee51`.
+- Stop: 20 fresh-profile kernels total 3.076512 milliseconds/0.841963% of
+  median; gather is 2.676992 milliseconds/0.732625%. Publication is
+  12.946378 milliseconds/3.543095%, and all host-boundary subphases together
+  are 3.768882%. The remaining device/profile/placement interval includes
+  required first CUDA context/device setup. No bounded reusable 5--10% surface
+  remains, so the endpoint is sufficiently optimized.
+- Coverage: functionally supported yes; GPU-native inside the bounded
+  count-three envelope with rejected rows repaired on host;
+  performance-qualified only for the named explicit hybrid/direct routes;
+  automatically selected no because repair is data-dependent and no calibrated
+  model exists.
+- Next: B0123 measures the already-native count-one 1M forced-hybrid lane
+  before any strict source/publisher extension. This is the remaining
+  count-one-through-four direct-publication gap, not a new stage port.
+- Evidence: hybrid report 16,832 bytes at SHA-256
+  `396282e4984d4b9169312597f8a523cdabc46952bf272b03c35422c92dfc65cb`;
+  direct report 32,951 bytes at SHA-256
+  `1fb506801a1d3f4b2168941c7b5345a335335c6fe7566bb12e320f0b025cf1c8`;
+  NCU report 1,544,036 bytes at SHA-256
+  `bb464ff1bcabd3269c08b8221ab889130b259170141987cadaf67e157c7d10ad`;
+  manifest 12,264 bytes at SHA-256
+  `7d960a318d430a7e370d5da4fb2e0d630c32ad14c23c07f6bd93ca4c0ba05c9a`.

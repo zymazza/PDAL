@@ -7434,3 +7434,70 @@ already-native `filters.hag_nn,count=3` lane. Only if that measurement retains
 a 5--10% boundary opportunity may it prototype the same strict mapped source
 and binary64 publisher. No new stage port or count-three admission precedes
 the evidence.
+
+## B0122 — Qualify direct count-three HAG-NN composition
+
+The deterministic 1,000,002-point LAS 1.4/format-7/40-byte fixture is
+40,000,701 bytes at SHA-256
+`14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+The count-three template is 257 bytes at SHA-256
+`f3f0e33d5dcbed67a26c8a3fe6bacf7db52bbf257992a9ddcf4dfd02c5c862d6`;
+materialized SHA-256 is
+`10532d492dbc6267be85ff5b503142700aade3534ee96342df8eb2db2a78028c`.
+The reference machine/build/cache/frozen-time protocol is identical to B0121.
+
+Five current-clean alternating pairs measure:
+
+| Route | Five measured seconds | Median | p5 | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Pinned PDAL, hybrid gate | 0.960587164, 0.964052681, 0.956241736, 0.961052803, 0.964689192 | 0.961052803 | 0.957110822 | 0.964561890 |
+| Required exact hybrid CUDA, clean `340019d37` | 0.620312799, 0.624780022, 0.620139178, 0.611361521, 0.634644675 | 0.620312799 | 0.613117052 | 0.632671744 |
+| Pinned PDAL, direct gate | 0.970279753, 0.956119054, 1.028370010, 0.963739697, 0.983621725 | 0.970279753 | 0.957643183 | 1.019420353 |
+| Required direct resident, clean `add09d90d` | 0.362653432, 0.381213332, 0.370083368, 0.347258785, 0.365397468 | 0.365397468 | 0.350337714 | 0.378987339 |
+
+The current-clean forced-hybrid route is 1.549304x pinned PDAL. The retained
+strict mapped-source/one-binary64-publisher extension reaches 2.655409x pinned
+PDAL and is 1.697638x/41.094643% below hybrid median. Every route produces the
+exact 48,000,909-byte LAS at SHA-256
+`ce66d73f4b723c0f9ef40744f8f762961123a5bafc896c361b4dd59550f0ee51`.
+The direct run proves accepted `fused_point_program` preflight, one planned and
+observed masked 2D index, mapped source/record summary, no host XYZ mirror,
+direct binary64 publication, terminal-spill elision, matching boundaries, and
+zero fallback spill. Count-three tie and forced-grid incomplete searches still
+repair through pinned host code before atomic publication.
+
+The clean hybrid report is 16,832 bytes at SHA-256
+`396282e4984d4b9169312597f8a523cdabc46952bf272b03c35422c92dfc65cb`.
+The direct report is 32,951 bytes at SHA-256
+`1fb506801a1d3f4b2168941c7b5345a335335c6fe7566bb12e320f0b025cf1c8`.
+The clean direct engine is SHA-256
+`3c68b09bc8ec69be1604e34855eacf3503115b8a95d55bcb70b82532292be231`.
+
+The fresh exact-output Nsight Compute 2026.2.1 capture records 20 launches
+totaling 3.076512 milliseconds/0.841963% of direct median: direct record decode
+and coordinate expansion take 0.064768 milliseconds, index construction
+0.273568 milliseconds, `knnGatherKernel` 2.676992 milliseconds/0.732625%, and
+HAG projection 0.061184 milliseconds. The report is 1,544,036 bytes at
+SHA-256
+`bb464ff1bcabd3269c08b8221ab889130b259170141987cadaf67e157c7d10ad`.
+
+Unprofiled attribution records canonical publication at 12.946378
+milliseconds/3.543095%. Upload packing, spill wait, and spill publication are
+6.298755, 0.312118, and 7.160528 milliseconds, together 3.768882%; no one
+surface approaches the 5--10% gate. Runtime device/profile plus initial
+placement includes the required first CUDA context/device setup. There is no
+remaining bounded reusable 5--10% optimization, so the endpoint is
+sufficiently optimized.
+
+The focused physical native/tie/incomplete/source-rejection/atomic-output
+process passes. Memcheck, initcheck, racecheck, and synccheck are clean; the
+independent review finds no remaining blocker. The complete retained manifest
+is 12,264 bytes at SHA-256
+`7d960a318d430a7e370d5da4fb2e0d630c32ad14c23c07f6bd93ca4c0ba05c9a`.
+
+Four-category record: functionally supported yes; GPU-native inside the
+existing bounded count-three shared-index envelope with rejected rows repaired
+on host; performance-qualified only for the named forced-hybrid and explicit
+direct routes; automatically selected no. B0123 next measures the already-
+native count-one lane before any matching direct-envelope extension; no new
+stage port is authorized.

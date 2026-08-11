@@ -974,12 +974,25 @@ time includes the required first CUDA context/device setup. No further bounded
 reusable optimization has a credible 5--10% ceiling, so this endpoint is
 sufficiently optimized for now and no automatic selector follows.
 
-The single next smallest high-value task is B0122: remeasure the already-native
-`filters.hag_nn,count=3` 1M lane on the current clean binary. Only if that
-exact forced-hybrid gate preserves a 5--10% boundary opportunity may B0122
-prototype the same strict mapped source and binary64 publisher. This is a
-composition extension, not a new stage port; count-three remains rejected by
-the direct envelope until its own evidence lands.
+B0122 current-clean qualifies the already-native `filters.hag_nn,count=3` 1M
+lane at 1.549304x pinned PDAL in forced hybrid and 2.655409x through the same
+strict mapped source and binary64 publisher. Direct median is 0.365397468
+seconds, 41.094643% below the clean 0.620312799-second hybrid median. The
+count-three direct path positively proves the same one-region/one-index,
+source, record-summary, no-host-XYZ, terminal-spill, boundary-accounting, and
+atomic-publication invariants, including tie and incomplete host repair. It
+remains explicit and uncalibrated.
+
+The fresh direct profile totals 3.076512 milliseconds/0.841963% of wall;
+gather is 2.676992 milliseconds/0.732625%. Publication is 12.946378
+milliseconds/3.543095%, and all host-boundary subphases together are
+3.768882%. No bounded reusable 5--10% surface remains, so stop this endpoint.
+
+The single next smallest high-value task is B0123: run the current-clean exact
+1M `filters.hag_nn,count=1` forced-hybrid gate. Only after a positive complete-
+process result may it prototype the same strict direct source/publisher. This
+is the last already-native count-one-through-four direct-publication gap and
+does not authorize a new HAG or catalog stage port.
 
 ## Execution status — 2026-08-09
 
