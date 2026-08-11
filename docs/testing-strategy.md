@@ -1897,13 +1897,36 @@ Current B0126 passes that process, host ASan/UBSan, and all four Compute
 Sanitizer tools. Five paired rows and an output-bound profile qualify only the
 named explicit 1M hybrid/direct routes; automatic selection remains off.
 
-B0127 may measure 50K/250K/1M/4M current-binary hybrid/direct rows for this
-same exact graph. Do not fit or select from the 1M B0126 point alone. A model
-requires exact alternating rows, current clean binaries, stable break-even,
-the strict format/options/cardinality facts, default-command unsupported-case
-delegation, no-side-effect refusal, atomic output, and a profile-backed
-complete-process benefit. If the ladder does not support those conditions,
-record the result and retain explicit-only execution.
+B0127 measures 50K/250K/1M/4M current-binary hybrid/direct rows for this same
+exact graph. The model uses only the 250K/1M/4M clean direct rows; 50K remains
+an exact direction row because its one small, noisy 5.644% direct advantage is
+not a stable break-even proof. Automatic acceptance is therefore limited to
+250K--4M, LAS 1.4 format 7 with 36-byte records, the exact five-stage graph and
+options, and the pinned calibrated SM89 profile. The option-free process matrix
+must prove exact selected outputs at 250K/1M/4M, exact below-threshold and
+shape-drift fallback, required-path failure before side effects, one observed
+index, mapped source/record summary, no host XYZ mirror, successful resident
+assignment, matching boundary accounting, and atomic publication. The frozen
+placement audit must remain exact; current B0127 passes 152/152 over 35 models.
+Default-mode benchmark reports do not embed resident stats: they must record
+the automatic require flag as true and every candidate status as zero, while
+the runtime makes that status contingent on the full observed proof. A focused
+injected-proof failure must return nonzero with no output artifact.
+
+The fresh automatic profile must run with the same frozen environment and
+required selector proof and reproduce the accepted 1M output. It records 20
+launches/5.654080 milliseconds, of which the two radius-count kernels consume
+5.299264 milliseconds/93.724602%. Because this is the already-stopped B0126
+device shape and no new reusable 5--10% surface appears, stop endpoint tuning.
+
+B0128 begins with a current-clean pinned-PDAL/forced-CUDA paired process for
+the existing comparator-unique 1M `filters.skewnessbalancing` pipeline. B0025's
+dirty 1.150x result is only the hypothesis. Profile only a positive, exact
+current result, binding the capture to the full LAS output, stdout, stderr,
+status, binaries, input, pipeline, and frozen time. Name the dominant device
+or host boundary before any adjacent point-program fusion prototype. Retain
+code or fit selection only if the profile and a cheap same-binary control show
+a reusable 5--10% complete-process opportunity.
 
 ## NVIDIA architecture qualification
 

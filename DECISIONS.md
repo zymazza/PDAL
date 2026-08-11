@@ -8273,3 +8273,64 @@ their historical text.
   `373c619cb2edbda601bcc7d9dedba639d2eba45e2c30cbd739de9285bcc97f3c`;
   manifest 16,624 bytes at SHA-256
   `7a5f2789e8dcb8bfc9141c57ce0b5edd64eef679cdaf8d2e7ad7d12a2a5dccdb`.
+
+## D0188 — Select the exact same-radius composition and stop endpoint tuning
+
+- Date: 2026-08-11
+- Status: accepted bounded automatic placement for the exact measured
+  radius-outlier/radial-density composition; rejected the 50K direction row,
+  broader admission, another radius kernel, and further endpoint tuning.
+- Measure first: clean hybrid/direct rows at 50K/250K/1M/4M preserve the pinned
+  output. Direct wall is below hybrid at every point, but the 50K improvement
+  is only 5.644% from one noisy direction row. The fit therefore uses only the
+  250K/1M/4M direct rows and admits no extrapolation.
+- Decision: implementation commit
+  `a7c63f571f00d761851f4f261b75edc695d662c1` adds the distinct
+  `radius-outlier-radialdensity-direct-compose` model with device fixed cost
+  266,587,419.5420545 ns, host slope 6,228.969755310317 ns/point, zero other
+  coefficients, and an exact 250,000--4,000,000-point bound. The strict matcher
+  requires the exact five-stage graph/options, LAS 1.4 format 7/36-byte source
+  and output, calibrated SM89 identity, one region/index, 24-byte upload,
+  four-byte radius result, ten-byte logical spill, and intrinsic single-lane
+  schedule. Frozen placement audit accuracy remains 152/152 over 35 models.
+- Proof: automatic publication requires the direct mapped source/output,
+  record-summary-backed index, no host XYZ mirror, one observed index,
+  successful resident assignment, matching boundary accounting, and zero
+  fallback before the atomic output rename. Below-threshold, shape-drift,
+  disabled-source, placement, and injected-proof cases delegate exactly or
+  fail closed before an artifact is created.
+- Performance: clean option-free one-warmup/five-pair gates measure
+  1.516960335/0.321529632 seconds at 250K, 5.937959360/0.374509952 seconds at
+  1M, and 25.288767870/0.559754441 seconds at 4M for pinned PDAL/PDG. These
+  are 4.717949x, 15.855278x, and 45.178325x. Outputs are exact at
+  9,000,375/36,000,375/144,000,375 bytes.
+- Stop: the fresh automatic 1M NCU capture reproduces the accepted artifact
+  and records 20 launches totaling 5.654080 milliseconds. Two required
+  radius-count launches consume 5.299264 milliseconds/93.724602% of device
+  time. This is the already-stopped B0126 kernel shape; selection introduces
+  no new reusable non-kernel surface with a credible 5--10% complete-process
+  ceiling. The endpoint is sufficiently optimized for now.
+- Validation: Release and Host Debug builds pass; focused placement is 29/29
+  in both trees, planner/rewrite is 92/92, runner contract is 12/12, the exact
+  physical automatic process passes, Host ASan/UBSan is 121/121, and
+  memcheck/initcheck/racecheck/synccheck are clean.
+- Coverage: functionally supported yes; GPU-native for bounded radius counts
+  and assignment in one planner-owned 3D-index region, while the exact outlier
+  comparison/finale and canonical LAS publication remain host work;
+  performance-qualified only for the exact measured format-7/36-byte
+  250K--4M composition on the calibrated SM89 profile; automatically selected
+  yes only inside that envelope.
+- Next: B0128 remeasures the already-implemented comparator-unique 1M
+  `filters.skewnessbalancing` pipeline from a clean current binary and profiles
+  it only if positive. B0025's dirty 1.150x result is the explicit hypothesis
+  that its exact host recurrence/permutation/publication boundary may make an
+  adjacent point-program resident composition valuable; no prototype or
+  selection change precedes current evidence.
+- Evidence: exact automatic reports are 16,997 bytes/SHA-256
+  `3f2f78b22e1d44775f4b03d09608f4f19d2a9311ead89d85f2029435c54e13e0`,
+  17,010 bytes/`e064131ce8d3d7ae4a78456df69af71bafffd4040e494a6b0b1f51c4c33e83fd`,
+  and 17,064 bytes/`32ef10cabb3a3f5382d49ce4b680cd96085650824a488f388f966c6b4e7f1d3b`
+  at 250K/1M/4M. The NCU report is 1,531,172 bytes/SHA-256
+  `2e8cc9298fbfff408e4cea22f575e388c67421faab2eccf16b38fe58618a7547`;
+  the bound manifest is 13,928 bytes/SHA-256
+  `60266e8fa1b31da147b2b2ad89f9738191886fe81e83ea168ed72a4ad77f90b1`.

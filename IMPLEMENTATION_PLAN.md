@@ -1058,13 +1058,34 @@ each reusable constituent remains below 5%. No clear bounded optimization can
 credibly deliver another 5--10%, so stop this explicit endpoint as sufficiently
 optimized.
 
-The single next smallest high-value task is B0127: measure exact current-binary
-50K/250K/1M/4M hybrid and direct rows for the already-positive B0126
-composition. This is the priority-order calibration step for an existing
-resident shared-index route, not a new stage port. Proceed to a conservative
-automatic-placement model only if the ladder proves a stable break-even and
-the option-free fallback/side-effect contract; otherwise retain explicit-only
-execution with the negative result recorded.
+B0127 current-clean promotes only the exact format-7/36-byte, 250K--4M
+B0126 composition. The fit uses the clean 250K/1M/4M direct rows and excludes
+the exact 50K direction row: direct improves 5.644% there, but one noisy small
+row does not establish a stable automatic break-even. The resulting
+`radius-outlier-radialdensity-direct-compose` model is independently matched
+by 152/152 frozen calibration cases over 35 models. Strict graph, option,
+layout, device/profile, cardinality, preflight, one-index, mapped-source,
+record-summary, no-host-XYZ, assignment-execution, boundary, and atomic-output
+proofs all precede publication; every unsupported or below-threshold default
+command delegates unchanged.
+
+Fresh clean option-free five-pair gates reach 4.717949x pinned PDAL at 250K,
+15.855278x at 1M, and 45.178325x at 4M. The current automatic profile
+reproduces the exact 1M artifact and records 20 launches totaling 5.654080
+milliseconds; the two required radius-count queries consume 93.724602% of
+that device time. This is the same already-stopped B0126 kernel shape, and the
+selector exposes no new reusable 5--10% non-kernel surface. The endpoint is
+sufficiently optimized for now.
+
+The single next smallest high-value task is B0128: rerun the already-
+implemented comparator-unique 1M `filters.skewnessbalancing` pipeline from a
+clean current binary against pinned PDAL, then capture a fresh exact-output
+profile only if the paired result remains positive. B0025's dirty 1.150x row
+is a hypothesis, not qualification: the expected limiter is the exact host
+recurrence/full-record permutation/publication boundary, which could make a
+resident adjacent point-program composition useful. Do not prototype that
+fusion, fit a model, or change selection until the clean complete-process
+measurement and profile establish a reusable 5--10% surface.
 
 ## Execution status — 2026-08-09
 

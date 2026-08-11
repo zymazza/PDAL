@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0125/D0186 direct standalone radius-outlier
-  checkpoint. D0098 is still the last new stage port; B0050 through B0125 are
+- Branch: `p3-skewness-resident`, B0127/D0188 automatic same-radius
+  composition checkpoint. D0098 is still the last new stage port; B0050 through B0127 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -44,6 +44,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   boundary, planner/rewrite and resident process gates, host ASan/UBSan, and
   all four Compute Sanitizer tools pass. Its named 1M direct route is exact at
   8.107334x pinned PDAL.
+- B0127's focused placement, planner/rewrite, runner-contract, and exact
+  physical automatic process gates pass. Host ASan/UBSan passes 121 focused
+  tests; memcheck, initcheck, racecheck, and synccheck are clean. The current
+  placement audit is 152/152 over 35 models. Exact option-free gates reach
+  4.717949x/15.855278x/45.178325x pinned PDAL at 250K/1M/4M.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1373,13 +1378,27 @@ of wall. Required publication has only a 5.540217% full-elimination ceiling,
 and every reusable constituent is below 5%, so the endpoint is sufficiently
 optimized and remains explicit/unselected.
 
-The single next task is B0127: measure the same exact composition at 50K,
-250K, 1M, and 4M under alternating current-binary hybrid/direct gates. This
-is a calibration ladder for an already-positive shared-index route. Fit a
-conservative automatic-placement model only if the ladder establishes a stable
-break-even and the option-free decline/error/atomic-output contract can be
-proved; otherwise record the negative result and keep the route explicit.
-Do not begin a new stage port or another radius kernel.
+B0127 promotes only the exact measured format-7/36-byte same-radius
+composition from 250K through 4M. Clean option-free five-pair gates reach
+4.717949x/15.855278x/45.178325x pinned PDAL at 250K/1M/4M; the exact 50K
+direction row is excluded from the model because its 5.644% direct advantage
+does not prove a stable small-input break-even. The strict selector proves the
+graph/options/layout/profile/cardinality, one region/index, mapped record
+summary, no host XYZ mirror, assignment execution, exact boundaries, zero
+fallback, and atomic publication. The placement audit is 152/152 over 35
+models. A fresh automatic 1M profile reproduces the accepted artifact and
+records 5.654080 milliseconds across 20 launches, 93.724602% in the same two
+already-stopped radius-count kernels. The selector exposes no new reusable
+5--10% surface, so this endpoint is sufficiently optimized.
+
+The single next task is B0128: remeasure the already-implemented exact
+comparator-unique 1M `filters.skewnessbalancing` pipeline from the current clean
+binary against pinned PDAL. Capture a fresh exact-output profile only if it
+remains positive. B0025's dirty 1.150x result supplies the explicit hypothesis
+that the host recurrence/full-record permutation/publication boundary, not
+device sorting, may make a later adjacent point-program resident composition
+valuable. Do not prototype fusion, fit a model, change selection, or begin a
+new stage port until the clean profile proves a reusable 5--10% surface.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

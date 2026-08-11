@@ -7839,3 +7839,110 @@ forced-hybrid and direct-resident routes; automatically selected no. B0127
 next measures current-binary 50K/250K/1M/4M hybrid/direct rows for this
 already-positive composition. Only a stable break-even ladder may authorize
 a conservative selector; no new stage port or kernel work precedes it.
+
+## B0127 — Automatically select the exact same-radius composition
+
+- Recorded: 2026-08-11.
+- Source state: clean implementation commit
+  `a7c63f571f00d761851f4f261b75edc695d662c1`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2` (PDAL 2.10.0).
+- Mode/build: exact compatibility mode, CUDA Release, GCC/nvcc,
+  `-O3 -DNDEBUG`. Dispatcher is 1,838,896 bytes/SHA-256
+  `b605e773a3e798f956944e32d5ce8c4cd12601ab097b981fa49ee851a0d5d566`;
+  engine is 11,391,544 bytes/SHA-256
+  `f66082e5638b954464a687ee9b66c8c678b255c035ac3f899cf465c5435c53c8`;
+  oracle is 286,832 bytes/SHA-256
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Machine: AMD Ryzen 9 7900, 24 allowed CPUs, NVIDIA GeForce RTX 4090/SM89,
+  driver 610.43.03, CUDA 13.3.73, Linux 7.1.3, 64 GB RAM, NVMe/ext4,
+  `powersave` governor. Cache is warm after one untimed run per executable;
+  no explicit page-cache eviction.
+- Pipeline: exact LAS 1.4 format-7/36-byte
+  `readers.las -> outlier(method=radius,radius=1.01,min_k=2,class=7) ->
+  radialdensity(radius=1.01) -> assign(UserData = 1 WHERE RadialDensity >=
+  0.2) -> writers.las`. Template SHA-256 is
+  `58e3635d3a12ca54d1216960dd14cb0d05b6c1c86b11ea286f4f35fb051255cb`;
+  materialized 250K/1M/4M pipeline hashes are
+  `cbfd3b943675ed9464aa575074552489c9bae1c9490b421ce4e4813820ac8b37`,
+  `559f23b2122f7646f174bc2cde991a428814a0e1e9bec2426473b5c8bd6f940a`,
+  and `944bfb67fef81466270555a88fa773e5ea4c37aa8f23e4415c43f89d593f513a`.
+- Inputs: 250K/9,000,375 bytes/SHA-256
+  `aacc2129fb855d9d23a70db4efa902b24e5e3cb3351bd4f4622689717f2b8f74`;
+  1M/36,000,375 bytes/`e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  4M/144,000,375 bytes/`02071f83962d7f5af590a5ac1d3f9f63cc7dbaeea8d50fc065a5718fd6631cff`.
+- Protocol: frozen UTC epoch 1704067200, empty stdout/stderr, one warmup and
+  five alternating measured samples per executable, candidate-mode `default`,
+  and `PDG_REQUIRE_AUTOMATIC_RADIUS_OUTLIER_RADIALDENSITY_RESIDENT=1` so any
+  missed selector or proof fails closed rather than benchmarking fallback.
+  Default-mode reports intentionally have `candidate.resident=null`; instead,
+  every report records the required flag as true and all six candidate return
+  codes as zero. The runtime checks the observed source/index/assignment proof
+  before publication, while missed admission returns 124. The focused negative
+  process injects proof failure and requires nonzero status with no artifact.
+
+| Points | Pinned PDAL median (p5--p95), s | Automatic PDG median (p5--p95), s | Speedup | Exact output bytes / SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 250,000 | 1.516960335 (1.514500161--1.530985168) | 0.321529632 (0.297424101--0.365954606) | **4.717949x** | 9,000,375 / `4851ea8f9df8c0e622bbbfcf6d2885fee68bc33a6320465a36c817291cb2d223` |
+| 1,000,000 | 5.937959360 (5.916380735--5.976618394) | 0.374509952 (0.361941258--0.396320854) | **15.855278x** | 36,000,375 / `9b267e086afb28a09f9f7fabf869d16349ad4e314c4a7a96180f0e7788417878` |
+| 4,000,000 | 25.288767870 (25.136869778--25.773377728) | 0.559754441 (0.546874563--0.661122002) | **45.178325x** | 144,000,375 / `6d31d6f76d8a564baae313610bffa152a91e26ef7c2734030bf826029fc1feef` |
+
+The pre-selector fit retains exact hybrid/direct rows from the preceding clean
+implementation checkpoints at 50K, 250K, 1M, and 4M; the current-binary
+option-free rows above are the separate acceptance gate and need not reproduce
+their medians. At 50K direct is 0.277973583 seconds versus 0.294602102 seconds hybrid,
+only 5.644% lower from one noisy direction row, so it is explicitly excluded.
+The 250K/1M/4M direct rows fit the separately named
+`radius-outlier-radialdensity-direct-compose` model: zero host fixed cost,
+266,587,419.5420545 ns device fixed cost, 6,228.969755310317 host ns/point,
+zero device ns/point, and a strict 250K--4M bound. Planner terms are one cold
+start, 24-byte/point H2D, ten-byte logical spill, 28-byte shared radius index,
+four-byte stage result, two synchronizations, and intrinsic single-lane
+execution. The frozen audit is 152/152 over 35 models.
+
+The selected route proves the exact graph/options/layout/profile/cardinality,
+one planned and observed index, direct mapped source/output, record-summary
+index configuration, no host XYZ mirror, resident assignment execution,
+matching boundary accounting, zero fallback, and atomic publication. Exact
+below-threshold and shape-drift defaults delegate unchanged; require-only
+rejections create no artifact.
+
+The fresh output-bound automatic NCU command and frozen environment are stored
+verbatim in the manifest. Its exact 1M output matches the acceptance row. The
+1,531,172-byte NCU report at SHA-256
+`2e8cc9298fbfff408e4cea22f575e388c67421faab2eccf16b38fe58618a7547`
+records 20 launches/5.654080 milliseconds total. Two radius-count launches
+consume 5.299264 milliseconds/93.724602% of device time; assignment consumes
+0.025600 milliseconds, and one index-build chain is observed. This is the
+same radius work already closed by B0126. The selector adds no credible new
+reusable 5--10% complete-process surface, so this endpoint is sufficiently
+optimized for now.
+
+Validation passes Release/Host Debug builds, 29/29 focused placement tests in
+both trees, 92/92 planner/rewrite tests, 12/12 runner-contract tests, the exact
+physical automatic process, 121/121 focused Host ASan/UBSan tests, and all four
+Compute Sanitizer tools. Memcheck/initcheck/synccheck report zero errors;
+racecheck reports zero hazards/errors/warnings.
+
+Retained automatic reports are:
+
+- `build/benchmarks/b0127-radius-composition-automatic-clean-250k.json`,
+  16,997 bytes/SHA-256
+  `3f2f78b22e1d44775f4b03d09608f4f19d2a9311ead89d85f2029435c54e13e0`;
+- `build/benchmarks/b0127-radius-composition-automatic-clean-1m.json`,
+  17,010 bytes/`e064131ce8d3d7ae4a78456df69af71bafffd4040e494a6b0b1f51c4c33e83fd`;
+- `build/benchmarks/b0127-radius-composition-automatic-clean-4m.json`,
+  17,064 bytes/`32ef10cabb3a3f5382d49ce4b680cd96085650824a488f388f966c6b4e7f1d3b`.
+
+The complete profile manifest is
+`build/benchmarks/b0127-radius-composition-automatic-profile-manifest.json`,
+13,928 bytes/SHA-256
+`60266e8fa1b31da147b2b2ad89f9738191886fe81e83ea168ed72a4ad77f90b1`.
+
+Four-category record: functionally supported yes; GPU-native for bounded
+radius counts and assignment inside one planner-owned shared 3D-index region,
+with exact outlier comparison/finale and canonical LAS publication on host;
+performance-qualified only for the exact measured 250K--4M format-7/36-byte
+composition on the calibrated SM89 profile; automatically selected only for
+that strict envelope. B0128 next obtains a clean current-binary pair and, only
+if positive, a fresh exact-output profile for the existing comparator-unique
+1M skewness-balancing pipeline before any fusion or selector work.
