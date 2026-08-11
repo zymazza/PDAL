@@ -7088,3 +7088,38 @@ their historical text.
   `5cca54155ea6939c9943294d2a405b05b35a4780c99dcf81c3d0a0ec46c9cd5a`;
   profile manifest, 4,933 bytes at SHA-256
   `d4f0776249c59f6970cc7c0c2db99ecefca79fdbf7945cafc1aa770005f3d9e7`.
+
+## D0160 — Retain neighborclassifier repair telemetry and close endpoint tuning
+
+- Date: 2026-08-11
+- Status: accepted production observability and measured no-go; the exact
+  repair path is unchanged and the endpoint is sufficiently optimized for
+  now.
+- Telemetry: clean commit `e1ba240c5` attributes conservative
+  neighborclassifier repair separately in resident stats. The exact B0098 1M
+  route reports 1,947 distance-tie rows, zero incomplete rows, one pinned KD3
+  use, and 0.594524233 seconds of exact host repair while reproducing the
+  accepted output hash. Focused duplicate and zero-repair fixtures prove both
+  positive and absent accounting without adding a synchronization.
+- Prototype decision: a fully reverted boundary-status prototype safely
+  discharged 1,587 interior ties. A second fully reverted exact full-boundary
+  class-count proof discharged 359 of the remaining 360 rows. One
+  non-invariant boundary row still required pinned KD3, leaving the dominant
+  repair span at 0.579699672 seconds and no meaningful complete-process gain.
+  Reproducing nanoflann's data-dependent equal-distance selection would require
+  a second private index or an unproved answer, so it is rejected under the
+  shared-index and exact-output contracts.
+- Coverage: functional support, partial GPU-native status, B0098's explicit 1M
+  performance qualification, and non-automatic placement remain independent
+  and unchanged. No prototype code, wider tie contract, calibration, or
+  selector is retained.
+- Next: B0100 measures and profiles the current exact
+  `filters.radialdensity(radius=1.01)` complete pipeline on a clean 1M binary.
+  The hypothesis is explicit: the old dirty one-shot was exact at 4.661x and
+  the radius stage can plausibly share the planner-owned index/resident data
+  with another radius consumer. Do not change execution until the current
+  complete-process profile names the limiter.
+- Evidence: B0099 production stats, 11,396 bytes at SHA-256
+  `eea91422a5864991504d9d33a5a28cf79b92c03224ca836479f0ff06a7742a5e`;
+  manifest, 4,313 bytes at SHA-256
+  `3baecf91211bd544030d0f31f9e6e1dc63c5da18b2f83204e789791b75143e67`.

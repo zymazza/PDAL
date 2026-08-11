@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0098/D0159 explicit direct-neighborclassifier
-  checkpoint. D0098 is still the last code/stage port; B0050 through B0098 are
+- Branch: `p3-skewness-resident`, B0099/D0160 neighborclassifier stopping
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0099 are
   measured optimizations, calibration, composition, admission, or stopping
   work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -858,8 +858,10 @@ profile reconfirms the endpoint has no reusable 5--10% optimization surface.
 B0098 then measures the already-native `neighborclassifier(k=7)` lane at
 3.400787x through ordinary residency and retains the reusable exact direct-LAS
 Classification boundary at 3.959949x. It remains explicit, uncalibrated, and
-not automatic. B0099 next targets only the measured pinned-KD3 tie-repair
-bridge; all device kernels together are just 1.782643% of direct process wall.
+not automatic. B0099 attributes 1,947 tie rows and 0.594524233 seconds to one
+pinned KD3 repair. A fully reverted exact proof discharges 1,946 rows but the
+one non-invariant row still needs the same full index, so endpoint tuning is
+closed below the 5--10% gate.
 
 ## Rules that bite
 
@@ -1080,14 +1082,13 @@ below the 5--10% gate. B0096's current-binary 50K--16M ladder then qualifies
 the explicit route and fits its separate bounded model. B0097 now promotes
 only that exact measured composition through an option-free 4.230620x public
 gate and reconfirms the stopping decision with a current output-bound profile.
-The single next task is B0099: add production attribution for the exact
-neighborclassifier boundary-tie repair, then test whether tied candidate votes
-can be proved invariant without constructing pinned KD3. B0098 found only
-1,947 conservative repair rows yet about 580 milliseconds in that host bridge;
-the exact direct endpoint is already 3.959949x pinned PDAL and its complete
-device timeline has only a 1.782643% ideal ceiling. Keep the existing `k=7`
-direct boundary opt-in and uncalibrated until a separate ladder and public gate
-exist.
+The single next task is B0100: repeat a clean current-binary 1M pair and fresh
+output-bound profile for the already-native
+`filters.radialdensity(radius=1.01)` complete pipeline. The old dirty one-shot
+was exact at 4.661x and the stage is a plausible planner-owned radius-index/
+resident-data composition candidate, but neither that historical result nor a
+kernel timing qualifies it. Keep execution unchanged until the new profile
+names the limiter.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

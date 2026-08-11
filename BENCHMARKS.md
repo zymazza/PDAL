@@ -6161,3 +6161,35 @@ Retained artifacts:
   `7bce059e704175a2bd1ae57b6feff449918ec6343d785d66db209b18e1088d5d`;
 - output/command/proof-bound profile manifest: 4,933 bytes at SHA-256
   `d4f0776249c59f6970cc7c0c2db99ecefca79fdbf7945cafc1aa770005f3d9e7`.
+
+## B0099 — Neighborclassifier tie-repair attribution and stopping gate
+
+Production telemetry on clean commit `e1ba240c5` preserves B0098's exact 1M
+format-7 output (36,000,375 bytes at SHA-256
+`0c37dfecf3e3e261b768b055b4dbb3cc756dcc77111a4eee977c8f69b6cc4d78`)
+and observes the required direct source/output, record-summary, no-host-XYZ,
+one-index executor. The CUDA query reports 1,947 distance-tie rows, zero
+incomplete rows, and one pinned KD3 use. Exact host repair takes 0.594524233
+seconds. This is attribution, not a new speedup claim; B0098 remains the paired
+performance qualification and fresh profile for this binary lineage.
+
+A disposable exact prototype first proved 1,587 interior-tie rows harmless.
+An exact full-boundary vote proof then certified another 359 rows, leaving one
+genuinely non-invariant boundary row. That single row still required the full
+pinned KD3 construction, so the repair span remained 0.579699672 seconds and
+complete wall did not improve by the required roughly 5--10%. The prototype
+was fully reverted. No wider tie semantics, model, selector, or automatic
+admission is retained; the endpoint is sufficiently optimized for now.
+
+Retained evidence:
+
+- production stats: 11,396 bytes at SHA-256
+  `eea91422a5864991504d9d33a5a28cf79b92c03224ca836479f0ff06a7742a5e`;
+- command/input/binary/output/proof manifest: 4,313 bytes at SHA-256
+  `3baecf91211bd544030d0f31f9e6e1dc63c5da18b2f83204e789791b75143e67`.
+
+B0100 resumes the measured catalog with the already-native
+`filters.radialdensity(radius=1.01)` complete pipeline. Its old dirty 1M
+one-shot was exact at 4.661x, so the next action is a clean current-binary pair
+and output-bound profile before testing shared radius-index composition or any
+selector.

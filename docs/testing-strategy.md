@@ -1475,15 +1475,32 @@ configuration, no host XYZ mirror, canonical Classification publication, and
 one index. Changed `k` and disabled source must fail closed without an output.
 B0098 does not fit or borrow a model and does not enable automatic selection.
 
-B0099 starts with telemetry, not a new stage or general query kernel. Count and
-time conservative neighbor-vote tie repair without adding a synchronization.
-A cheap prototype may avoid pinned KD3 construction only when it proves the
+B0099 started with telemetry, not a new stage or general query kernel. It
+counts and times conservative neighbor-vote tie repair without adding a
+synchronization. Its cheap prototype may avoid pinned KD3 construction only
+when it proves the
 vote invariant across every candidate at the tied boundary on the existing
 planner-owned query. Compare the full output and diagnostics with pinned PDAL,
 include a positive non-invariant tie that still takes exact repair, and retain
 the optimization only if a bounded complete-process gate improves roughly
 5--10%. Any wider CUDA tie semantics, calibration, or public selector requires
 separate evidence.
+
+B0099's retained production stats must expose neighborclassifier repair time,
+tie/incomplete/repaired rows, and KD3 use, with both positive-tie and zero-row
+fixtures. Its cheap prototype is accepted as a stopping experiment, not a new
+runtime envelope: interior and full-boundary proofs may bypass only rows whose
+integer vote is invariant for every tied selection, while any non-invariant
+row must still take pinned KD3. The measured 1M fixture leaves one such row and
+therefore no 5--10% complete-process gain; prototype code is reverted and no
+performance or automatic-selection category changes.
+
+B0100 begins with a clean current-binary pinned-PDAL/PDG pair for the existing
+`filters.radialdensity(radius=1.01)` 1M complete pipeline and an output-bound
+profile reproducing the exact LAS and diagnostics. Only if that profile shows
+a material rebuild, transfer, or residency surface may a prototype compose a
+compatible radius consumer on the planner-owned index. A dirty historical
+speedup may prioritize this measurement but may not qualify or select it.
 
 ## NVIDIA architecture qualification
 

@@ -716,15 +716,22 @@ direct route is performance-qualified only for this explicit 1M format-7
 shape; it remains deliberately uncalibrated, opt-in, and not automatically
 selected.
 
-The single next smallest high-value task is B0099. Add production telemetry
-for neighborclassifier's conservative boundary-tie repair, then cheaply test a
-proof that avoids the full pinned KD3 bridge when every tied boundary choice
-has the same vote. **Measured hypothesis:** a reverted timing probe found only
-1,947 repair rows but about 580 milliseconds in their full KD3 build/ordered
-repair, while the final direct profile leaves every device kernel together at
-only 1.782643% of complete wall. Do not add another general kNN kernel, widen
-the opt-in envelope, fit a model, or add automatic selection until an exact
-complete-process prototype removes roughly 5--10%.
+B0099 adds production attribution for neighborclassifier's exact repair. The
+clean 1M route has 1,947 distance-tie rows, zero incomplete rows, one pinned
+KD3 use, and 0.594524233 seconds in that host bridge. A fully reverted exact
+prototype proved 1,946 rows vote-invariant but left one non-invariant boundary
+row; that one row still required the whole KD3 construction and left repair at
+0.579699672 seconds. Because complete wall did not clear the roughly 5--10%
+gate, the prototype is rejected and the endpoint is sufficiently optimized for
+now. B0098's explicit qualification remains unchanged and non-automatic.
+
+The single next smallest high-value task is B0100. Repeat a clean current-binary
+1M complete-process pair for the already-native
+`filters.radialdensity(radius=1.01)` pipeline, then capture an output-bound
+profile. **Measured hypothesis:** the old dirty one-shot was exact at 4.661x,
+and a radius-density consumer can plausibly share the planner-owned radius
+index/resident data with another radius stage. Do not add a selector, new
+kernel, or composition rule until the current profile names the dominant cost.
 
 ## Execution status — 2026-08-09
 
