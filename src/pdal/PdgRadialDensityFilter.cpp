@@ -7,6 +7,7 @@
  ****************************************************************************/
 
 #include "PdgNeighborhood.hpp"
+#include "PdgResidentContext.hpp"
 
 #include <pdg/Hybrid.hpp>
 
@@ -16,6 +17,7 @@
 #include <pdal/util/ProgramArgs.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 
@@ -37,6 +39,31 @@ private:
     void addArgs(ProgramArgs& args) override
     {
         args.add("radius", "Radius", m_radius, 1.0);
+        args.add("pdg_region_id", "Internal resident-region identifier",
+                 m_region.id, std::uint64_t(0))
+            .setHidden();
+        args.add("pdg_region_radius",
+                 "Internal resident-region radius envelope",
+                 m_region.maximumRadius, 0.0)
+            .setHidden();
+        args.add("pdg_region_dimensions",
+                 "Internal resident-region spatial dimensions",
+                 m_region.dimensions, std::uint32_t(3))
+            .setHidden();
+        args.add("pdg_region_reuse", "Internal resident-region reuse marker",
+                 m_region.reuseExpected, false)
+            .setHidden();
+        args.add("pdg_region_last", "Internal resident-region final marker",
+                 m_region.last, true)
+            .setHidden();
+        args.add("pdg_resident_context",
+                 "Internal planner-owned resident execution marker",
+                 m_residentContext, false)
+            .setHidden();
+        args.add("pdg_execution_region",
+                 "Internal planner-owned execution region identifier",
+                 m_executionRegion, std::uint64_t(0))
+            .setHidden();
     }
 
     void addDimensions(PointLayoutPtr layout) override
@@ -60,12 +87,32 @@ private:
 
     void filter(PointView& view) override
     {
+        m_region.radiusIndex = true;
+        m_region.dimensions = 3U;
+        if (m_region.maximumRadius <= 0.0)
+            m_region.maximumRadius = m_radius;
+        const double factor =
+            1.0 / ((4.0 / 3.0) * 3.14159 * (m_radius * m_radius * m_radius));
+        if (m_residentContext)
+        {
+            pdg_detail::ResidentExecutionContext& context =
+                pdg_detail::requireResidentExecutionContext();
+            const auto region = static_cast<std::size_t>(m_executionRegion);
+            context.beginDelegatedRegion(view, region);
+            const bool usedCuda =
+                pdg_detail::tryCudaResidentRadiusScaledValues(
+                    view, m_radius, factor, m_region, /*requireCuda=*/true);
+            if (!usedCuda)
+                throwError("planner-selected resident shared-index "
+                           "radialdensity path was not used");
+            if (m_region.last)
+                context.endDelegatedRegion(view, region);
+            return;
+        }
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
             (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
-        const double factor =
-            1.0 / ((4.0 / 3.0) * 3.14159 * (m_radius * m_radius * m_radius));
         std::vector<double> values(static_cast<std::size_t>(view.size()));
         const bool usedCuda =
             requestCuda && pdg_detail::tryCudaRadiusScaledValues(
@@ -86,6 +133,9 @@ private:
     }
 
     double m_radius = 1.0;
+    bool m_residentContext = false;
+    std::uint64_t m_executionRegion = 0;
+    pdg_detail::CudaNeighborhoodRegion m_region;
 };
 
 static StaticPluginInfo const s_info{

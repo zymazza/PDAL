@@ -969,6 +969,39 @@ TEST(ResidentPipeline, MaterializesASharedKnnLofRegion)
     EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
 }
 
+TEST(ResidentPipeline, MaterializesASharedRadiusDensityRegion)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.radialdensity","radius":1.01},
+      {"type":"filters.assign",
+       "value":"UserData = 1 WHERE RadialDensity >= 0.2"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    EXPECT_EQ(rewritten.selectedStageIds,
+              (std::vector<std::size_t>{1U, 2U}));
+    const Json document = Json::parse(rewritten.json);
+    ASSERT_EQ(document.at("pipeline").size(), 6U);
+    const Json& neighborhood = document.at("pipeline").at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridRadialDensityStage);
+    EXPECT_DOUBLE_EQ(neighborhood.at("pdg_region_radius").get<double>(),
+                     1.01);
+    EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 3U);
+    EXPECT_TRUE(neighborhood.at("pdg_resident_context").get<bool>());
+    EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
+    const Json& consumer = document.at("pipeline").at(3U);
+    EXPECT_EQ(consumer.at("type"), pdg::HybridPointProgramStage);
+    EXPECT_EQ(consumer.at("pdg_neighborhood_region_id"),
+              neighborhood.at("pdg_region_id"));
+    EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
+}
+
 TEST(ResidentPipeline, MaterializesASharedStatisticalOutlierKnnRegion)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[

@@ -483,6 +483,25 @@ public:
                                             sizeof(double)) +
                                        2U);
                 }
+                else if (std::holds_alternative<pdg::RadialDensityProgram>(
+                             stage->payload))
+                {
+                    // The shared radius index writes the declared binary64
+                    // density column directly. No private query product is
+                    // retained beyond that planner-owned output column.
+                    if (stage->descriptor.index.kind !=
+                            pdg::IndexKind::Radius ||
+                        stage->descriptor.index.dimensions != 3U ||
+                        !std::isfinite(stage->descriptor.index.radius) ||
+                        stage->descriptor.index.radius <= 0.0)
+                        throw std::invalid_argument(
+                            "resident execution preflight rejected the "
+                            "radial-density radius index request");
+                    regionDelegated = true;
+                    delegatedScratchBytesPerPoint =
+                        (std::max)(delegatedScratchBytesPerPoint,
+                                   sizeof(double));
+                }
                 else if (const auto* radiusAssign =
                              std::get_if<pdg::RadiusAssignProgram>(
                                  &stage->payload))

@@ -94,6 +94,12 @@ selectCudaKnnConfig(const pdg::PointBatch& hostBatch, std::uint8_t dimensions,
                                              double factor,
                                              std::vector<double>& values,
                                              bool requireCuda);
+// Whole-view resident form used when a following exact point program consumes
+// RadialDensity. The generated column remains device-resident until the final
+// bridge and is published only when this producer is terminal.
+[[nodiscard]] bool tryCudaResidentRadiusScaledValues(
+    PointView& view, double radius, double factor,
+    CudaNeighborhoodRegion region, bool requireCuda);
 [[nodiscard]] bool
 tryCudaRadiusAssign(PointView& view, double radius, bool search3d,
                     double maximumAbove, double maximumBelow,

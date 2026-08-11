@@ -1410,6 +1410,10 @@ constexpr OutputColumn NnDistanceColumns[]{
     {pdg::DimensionId(pdg::StandardDimension::NNDistance),
      Dimension::Id::NNDistance}};
 
+constexpr OutputColumn RadialDensityColumns[]{
+    {pdg::DimensionId(pdg::StandardDimension::RadialDensity),
+     Dimension::Id::RadialDensity}};
+
 constexpr OutputColumn HagNnColumns[]{
     {pdg::DimensionId(pdg::StandardDimension::HeightAboveGround),
      Dimension::Id::HeightAboveGround}};
@@ -1916,6 +1920,158 @@ bool tryCudaRadiusScaledValues(PointView& view, double radius, double factor,
                                                 dimensions, staging, device,
                                                 output);
         });
+}
+
+bool tryCudaResidentRadiusScaledValues(PointView& view, double radius,
+                                       double factor,
+                                       CudaNeighborhoodRegion region,
+                                       bool requireCuda)
+{
+    region.radiusIndex = true;
+    region.dimensions = 3U;
+    if (region.maximumRadius <= 0.0)
+        region.maximumRadius = radius;
+    const auto invalidateRegion = [&]()
+    {
+        if (region.id != 0U)
+            ResidentPointViewAccess::clear(view);
+    };
+    const auto closeRegion = [&]()
+    {
+        if (region.id != 0U && region.last)
+            ResidentPointViewAccess::clear(view);
+    };
+    if (!std::isfinite(radius) || radius <= 0.0 ||
+        !std::isfinite(region.maximumRadius) ||
+        region.maximumRadius < radius)
+    {
+        invalidateRegion();
+        return false;
+    }
+    if (view.empty())
+    {
+        closeRegion();
+        return true;
+    }
+
+    std::shared_ptr<ResidentNeighborhood> resident;
+    if (region.id != 0U)
+    {
+        const std::shared_ptr<void> product = ResidentPointViewAccess::get(view);
+        if (product)
+        {
+            resident = std::static_pointer_cast<ResidentNeighborhood>(product);
+            if (!matchesRadius(*resident, view, region, radius, 3U))
+                resident.reset();
+        }
+    }
+    if (region.reuseExpected && std::getenv("PDG_REQUIRE_NEIGHBORHOOD_REUSE") &&
+        !resident)
+        throw std::runtime_error(
+            "required resident radial-density index reuse did not occur");
+    const bool bridgeRebuild = requireBridgeRebuild(region, resident);
+
+    try
+    {
+        if (!resident)
+        {
+            if (pdg::cudaDevices().empty())
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident radial-density rebuild had no "
+                        "CUDA device");
+                return false;
+            }
+            resident = makeResidentNeighborhood(view, region, 0U, radius);
+            if (!resident)
+            {
+                invalidateRegion();
+                if (bridgeRebuild)
+                    throw NeighborhoodProofFailure(
+                        "required resident radial-density rebuild was not "
+                        "created");
+                return false;
+            }
+            if (bridgeRebuild)
+                RequiredBridgeRebuildRegion.reset();
+        }
+
+        const OutputColumn& column = RadialDensityColumns[0];
+        if (resident->device->has(column.device))
+        {
+            if (resident->device->columnInfo(column.device).physicalType !=
+                column.physical)
+                throw std::invalid_argument(
+                    "resident radial-density output column type mismatch");
+        }
+        else
+        {
+            resident->host->materialize(column.device, column.physical);
+            resident->device->materialize(column.device, column.physical);
+        }
+
+        {
+            ResidentManagerDetailTimer queryTimer(
+                &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
+            pdg::radiusScaledValues(
+                *resident->index, radius, factor,
+                resident->device->data<double>(column.device));
+        }
+
+        if (!region.last)
+        {
+            ResidentPointViewAccess::set(view, resident);
+            return true;
+        }
+
+        const std::size_t bytes = checkedProduct(
+            resident->pointCount, sizeof(double),
+            "resident radial-density output bytes overflow");
+        const cudaStream_t stream = static_cast<cudaStream_t>(
+            resident->device->nativeStreamHandle());
+        PDG_CUDA_CHECK(cudaMemcpyAsync(resident->host->rawData(column.device),
+                                       resident->device->rawData(column.device),
+                                       bytes, cudaMemcpyDeviceToHost, stream));
+        observeTransfer(pdg::ExecutionEventKind::DeviceToHost,
+                        resident->region, bytes);
+        ResidentPhaseSeconds* phases = activeResidentPhaseSeconds();
+        const auto waitStarted = std::chrono::steady_clock::now();
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        accumulatePhaseSeconds(phases ? &phases->spillWait : nullptr,
+                               waitStarted);
+        const auto publishStarted = std::chrono::steady_clock::now();
+        publishColumnToView(
+            view, column.pointView, column.pointViewType,
+            rowBoundaryUsable(view),
+            static_cast<const std::byte*>(
+                resident->host->rawData(column.device)),
+            sizeof(double));
+        accumulatePhaseSeconds(phases ? &phases->spillPublish : nullptr,
+                               publishStarted);
+        closeRegion();
+        return true;
+    }
+    catch (const NeighborhoodProofFailure&)
+    {
+        ResidentPointViewAccess::clear(view);
+        throw;
+    }
+    catch (const pdg::CudaError&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
+    catch (const std::exception&)
+    {
+        ResidentPointViewAccess::clear(view);
+        if (requireCuda || bridgeRebuild)
+            throw;
+        return false;
+    }
 }
 
 bool tryCudaRadiusAssign(PointView& view, double radius, bool search3d,
@@ -4907,6 +5063,12 @@ bool tryCudaRadiusCounts(PointView&, double, std::vector<std::uint32_t>&, bool)
 
 bool tryCudaRadiusScaledValues(PointView&, double, double, std::vector<double>&,
                                bool)
+{
+    return false;
+}
+
+bool tryCudaResidentRadiusScaledValues(PointView&, double, double,
+                                       CudaNeighborhoodRegion, bool)
 {
     return false;
 }

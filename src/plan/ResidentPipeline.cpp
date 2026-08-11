@@ -61,6 +61,7 @@ bool isNeighborhoodProducer(const StagePayload& payload)
            std::holds_alternative<EstimateRankProgram>(payload) ||
            std::holds_alternative<OptimalNeighborhoodProgram>(payload) ||
            std::holds_alternative<NeighborClassifierProgram>(payload) ||
+           std::holds_alternative<RadialDensityProgram>(payload) ||
            std::holds_alternative<RadiusAssignProgram>(payload);
 }
 
@@ -142,6 +143,8 @@ std::string_view neighborhoodWrapperType(const StagePayload& payload)
         return HybridOptimalNeighborhoodStage;
     if (std::holds_alternative<NeighborClassifierProgram>(payload))
         return HybridNeighborClassifierStage;
+    if (std::holds_alternative<RadialDensityProgram>(payload))
+        return HybridRadialDensityStage;
     if (std::holds_alternative<RadiusAssignProgram>(payload))
         return HybridRadiusAssignStage;
     return HybridApproximateCoplanarStage;
@@ -198,10 +201,11 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
                 ++regionEnd;
                 continue;
             }
-            const bool radiusAssign =
-                std::holds_alternative<RadiusAssignProgram>(stage.payload);
+            const bool radiusProducer =
+                std::holds_alternative<RadiusAssignProgram>(stage.payload) ||
+                std::holds_alternative<RadialDensityProgram>(stage.payload);
             const IndexKind expected =
-                radiusAssign ? IndexKind::Radius : IndexKind::Knn;
+                radiusProducer ? IndexKind::Radius : IndexKind::Knn;
             if (stage.descriptor.index.kind != expected ||
                 (expected == IndexKind::Knn &&
                  (stage.descriptor.index.neighbors == 0U ||
@@ -226,9 +230,12 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
             {
                 maximumRadius =
                     (std::max)(maximumRadius, stage.descriptor.index.radius);
-                const auto& program =
-                    std::get<RadiusAssignProgram>(stage.payload);
-                const std::uint32_t dimensions = program.search3d ? 3U : 2U;
+                const std::uint32_t dimensions =
+                    stage.descriptor.index.dimensions;
+                if (dimensions != 2U && dimensions != 3U)
+                    return unavailableRegion(
+                        "selected resident radius stage declares invalid "
+                        "spatial dimensions");
                 if (spatialDimensions != 0U && spatialDimensions != dimensions)
                     return unavailableRegion(
                         "selected resident radius region mixes 2D and 3D "

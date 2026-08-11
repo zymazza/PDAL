@@ -690,6 +690,57 @@ bool experimentalResidentNeighborClassifierEnvelope(
     }
 }
 
+bool experimentalResidentRadialDensityAssignEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json document = Json::parse(pipelineJson, nullptr, false);
+        if (document.is_discarded() || !document.is_object() ||
+            document.size() != 1U)
+            return false;
+        const auto position = document.find("pipeline");
+        if (position == document.end() || !position->is_array() ||
+            position->size() != 4U)
+            return false;
+        const Json& reader = position->at(0U);
+        const Json& density = position->at(1U);
+        const Json& assign = position->at(2U);
+        const Json& writer = position->at(3U);
+        if (!reader.is_object() || reader.size() != 2U ||
+            reader.value("type", "") != "readers.las" ||
+            !reader.contains("filename") ||
+            !reader.at("filename").is_string() || !density.is_object() ||
+            density.size() != 2U ||
+            density.value("type", "") != "filters.radialdensity" ||
+            !density.contains("radius") ||
+            !density.at("radius").is_number() ||
+            density.at("radius").get<double>() != 1.01 ||
+            !assign.is_object() || assign.size() != 2U ||
+            assign.value("type", "") != "filters.assign" ||
+            !assign.contains("value") || !assign.at("value").is_string() ||
+            assign.at("value").get_ref<const std::string&>() !=
+                "UserData = 1 WHERE RadialDensity >= 0.2" ||
+            !writer.is_object() || writer.size() != 2U ||
+            writer.value("type", "") != "writers.las" ||
+            !writer.contains("filename") ||
+            !writer.at("filename").is_string())
+            return false;
+        std::string extension = std::filesystem::path(
+            writer.at("filename").get_ref<const std::string&>())
+                                    .extension()
+                                    .string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char value)
+                       { return static_cast<char>(std::tolower(value)); });
+        return extension == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool automaticResidentApproximateCoplanarEnvelope(
     std::string_view pipelineJson) noexcept
 {
@@ -1083,6 +1134,8 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                     std::holds_alternative<OptimalNeighborhoodProgram>(
                         stage.payload) ||
                     std::holds_alternative<NeighborClassifierProgram>(
+                        stage.payload) ||
+                    std::holds_alternative<RadialDensityProgram>(
                         stage.payload) ||
                     std::holds_alternative<RadiusAssignProgram>(stage.payload));
         });
@@ -2100,6 +2153,16 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         experimentalResidentOutlierNnDistanceEnvelope(*pipelineText);
     const bool neighborClassifierEnvelope =
         experimentalResidentNeighborClassifierEnvelope(*pipelineText);
+    const bool radialDensityAssignEnvelope =
+        experimentalResidentRadialDensityAssignEnvelope(*pipelineText);
+    const bool experimentalDirectRadialDensityAssign =
+        !automaticAdmission && radialDensityAssignEnvelope &&
+        ((std::getenv("PDG_EXPERIMENTAL_DIRECT_RESIDENT_LAS_OUTPUT") !=
+              nullptr &&
+          std::getenv("PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE") !=
+              nullptr) ||
+         (std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr &&
+          std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr));
     const bool requireAutomaticOutlierNnDistance =
         std::getenv(
             "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT") != nullptr;
@@ -2387,10 +2450,20 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
              (!automaticAdmission &&
               (!runtime.available() ||
                runtime.estimate.choice != PlacementChoice::Device)));
-        if (forceDirectClassificationOutput && runtimeFacts &&
+        const bool forceDirectResidentComposition =
+            forceDirectClassificationOutput ||
+            experimentalDirectRadialDensityAssign;
+        if (forceDirectResidentComposition && runtimeFacts &&
             plan.summary().residentRegions == 1U)
         {
-            if (!exactDirectOutlierNnDistanceExecutor)
+            if (experimentalDirectRadialDensityAssign)
+            {
+                runtimeFacts->boundaryExecutionFacts =
+                    directResidentLasBoundaryFacts(
+                        plan, runtimeFacts->inputRecordBytes);
+                runtimeFacts->executorLaneCount = 1U;
+            }
+            else if (!exactDirectOutlierNnDistanceExecutor)
             {
                 runtimeFacts->boundaryExecutionFacts =
                     residentPointViewBoundaryFacts(plan, pointRecordBytes);
@@ -2559,7 +2632,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             if (tryDirectResidentLasSource && directResidentLasOutput && las &&
                 (automaticResidentNnDistanceEnvelope(*pipelineText) ||
                  directClassificationOutput ||
-                 directRadiusAssign))
+                 directRadiusAssign ||
+                 experimentalDirectRadialDensityAssign))
             {
                 try
                 {
