@@ -5692,3 +5692,55 @@ Retained qualification report: 16,657 bytes at SHA-256
 The 8M/16M raw reports are 11,638/11,635 bytes at SHA-256
 `ba8bc13b609443230a9dc0e2205d65778d61933260bf7cccdd3cd9772c890dc2`
 and `c667f7b1b57ab3e0580b1284b0bf647f70010c1590435ed46d20cd8569cab939`.
+
+## B0093 — Automatically selected direct radiusassign
+
+- Recorded: 2026-08-11.
+- Source/oracle: clean commit `a473f49f9`; pinned upstream
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, powersave governor, warm tmpfs,
+  frozen UTC epoch 1704067200. Dispatcher, resolved engine, and pinned-oracle
+  SHA-256s are
+  `09680eefeda251377012f8a84ad96cf721a1a9d9cc938305b3a205fc39dcce47`,
+  `7732c6339377d9641d198d9ad6d7136de40d5a0309c2185fcb32c64ec8dabddb`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  exact direct-radiusassign template at SHA-256
+  `9b9b0caaa5852d99acd8c0d028e251c35c7676955156f2361be05dbed09bea70`
+  and normalized materialization at SHA-256
+  `5c339b949e3e50a099887029ae6d6e4447fd4dbd3fffa9e5b3b5302756ba3a77`.
+
+The qualification uses one warmup and five alternating complete-process pairs.
+Candidate execution is the ordinary option-free `pdg pipeline` command. Every
+candidate requires the exact automatic radiusassign envelope, automatic
+resident LAS output, mapped direct source, record-summary index configuration,
+and no complete host XYZ mirror. Runtime independently requires those observed
+proofs plus exactly one index build before publication.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 1.902470455, 1.892418782, 1.884365217, 1.944984752, 1.881804048 | 1.892418782 s | 1.882316282 / 1.936481893 s |
+| Automatic PDG | 0.380316677, 0.317942832, 0.383256953, 0.313346656, 0.352668079 | 0.352668079 s | 0.314265891 / 0.382668898 s |
+
+Median exact end-to-end speedup is **5.366005x**. All warmup/measured
+processes exit zero with empty stdout/stderr, one artifact, and identical
+36,000,375 output bytes at SHA-256
+`28302b0ba60ff587976edec6546d2ff7156c720d0d37450299e6ea8ac47c4c00`.
+The focused physical process gate separately proves a 50K below-floor
+control, 250K and 1M automatic device controls, genuinely option-free exact
+output, non-36-byte layout and option rejection, disabled-source and rejected-
+preflight paths, and injected post-execution proof failure without publication.
+
+B0085's fresh hash-bound profile remains the applicable device-work record
+because B0093 changes only public admission and fail-closed proof around the
+same `radiusassign-direct` executor. Its 18 kernels total 1.953650 milliseconds,
+only 0.575563% of the B0085 complete-process median; the 1.630000-millisecond
+radius query has a 0.480213% perfect-removal ceiling. No endpoint tuning
+reopens. The exact measured 250K--16M direct-radiusassign envelope is now
+automatically selected; broader options and layouts inherit no claim.
+
+Retained qualification report: 16,671 bytes at SHA-256
+`2f29a6e96a82e3737fc93d31b7e2ab041a73ddc90f3d4713d8ef6b1709399b9d`.

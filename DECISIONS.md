@@ -6840,3 +6840,43 @@ their historical text.
   `d62192ec634692880c3d598403e3ceda5aec85982d5efd63bb4012fbe9caa731`;
   B0091 profile manifest, 6,687 bytes at SHA-256
   `a2a9d6605c9e2b439cf54a6842b4f56e7c4b127aa789a8715b3943987276ed8d`.
+
+## D0154 — Automatically select the measured direct-radiusassign endpoint
+
+- Date: 2026-08-11
+- Status: accepted exact public automatic selection for one calibrated
+  envelope; the kernel, placement coefficients, broader options, and partial
+  GPU-native classification are unchanged.
+- Admission: commit `a473f49f9` recognizes only the exact linear uncompressed-
+  LAS shape `radiusassign(radius=2,is3d=true,src=ReturnNumber[1:1],
+  reference=ReturnNumber[2:15],UserData=9) -> LAS`. Runtime additionally
+  requires a 36-byte source record, the `radiusassign-direct` device choice,
+  one selected region, and its 250K--16M calibrated cardinality envelope.
+  Format, option, topology, layout, cardinality, source, and preflight drift
+  decline before commitment.
+- Proof: before automatic publication, execution must observe the mapped
+  direct source, record-summary index configuration, no complete host XYZ
+  mirror, and exactly one index build. The process matrix proves a 50K
+  below-floor rejection, 250K and 1M exact automatic success, non-36-byte and
+  changed-radius rejection, disabled-source and injected-preflight rejection,
+  and injected post-execution proof failure without an artifact.
+- Exactness/performance: one warmup and five alternating option-free 1M pairs
+  produce the same 36,000,375-byte LAS at SHA-256
+  `28302b0ba60ff587976edec6546d2ff7156c720d0d37450299e6ea8ac47c4c00`.
+  Pinned PDAL median is 1.892418782 seconds; automatic PDG median is
+  0.352668079 seconds, or **5.366005x**. Status and diagnostics also match.
+- Profile/stopping decision: B0085's hash-bound profile applies because B0093
+  changes only admission and proof around the same direct executor. All 18
+  kernels total 1.953650 milliseconds, only 0.575563% of the B0085 process
+  median, and the radius query itself has a 0.480213% ceiling. No endpoint
+  tuning reopens.
+- Coverage/next: `filters.radiusassign` becomes the sixteenth automatically
+  selected filter only in this exact measured envelope. Its radius selection
+  is GPU-native; ordered assignment-expression evaluation remains an exact
+  host finale. B0094 should first repeat and audit the already-profiled exact
+  `approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` composition before
+  any option-free admission or new stage work.
+- Evidence: B0093 qualification report, 16,671 bytes at SHA-256
+  `2f29a6e96a82e3737fc93d31b7e2ab041a73ddc90f3d4713d8ef6b1709399b9d`;
+  B0085 profile manifest, 3,799 bytes at SHA-256
+  `c58936d5571c4c81468c95a3342965a24584adedfdd0157c31a26cb0b0f3b59a`.

@@ -1376,6 +1376,28 @@ may support the stopping decision because B0092 changes only placement and
 public admission around that same execution endpoint; no new kernel claim is
 introduced.
 
+B0093 applies the same admission-only discipline to `radiusassign-direct`.
+The automatic require flag is candidate-only in `pdg pipeline`; both it and
+the injected post-execution proof hook are scrubbed from ambient benchmark
+state. The physical process lane must use an exactly 1,000,000-point pinned
+source so its derived 50K below-floor control, 250K device-floor control, and
+1M control cannot collapse to duplicate sizes. It also proves non-36-byte
+layout and radius drift, disabled direct source, rejected preflight, and
+injected proof failure without an artifact. Before publication the runtime
+must observe direct mapped-source use, record-summary index configuration, no
+full host XYZ mirror, and exactly one index build even without a separate
+proof request.
+
+Qualification uses one warmup and five alternating option-free candidate/
+pinned-PDAL pairs under frozen UTC. Status, empty stdout/stderr, artifact
+count, and every LAS byte must match, and the retained report must bind the
+clean implementation commit, materialized pipeline, input, dispatcher,
+resolved engine, oracle, and frozen-time library hashes. B0085's profile may
+support the stopping decision only because B0093 changes no kernel, placement
+coefficient, or execution boundary. The automatic claim stays within the
+250K--16M `radiusassign-direct` model envelope and does not make the exact
+host assignment-expression finale GPU-native.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

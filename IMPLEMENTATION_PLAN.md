@@ -633,22 +633,39 @@ no-host-XYZ, max-k reuse, and one index before publication. The composition is
 therefore automatically selected only inside this exact measured envelope;
 standalone outlier and broader NNDistance shapes inherit no claim.
 
+B0093 promotes the already-calibrated `radiusassign-direct` endpoint without
+changing its kernel, coefficients, or execution boundary. The public selector
+requires the exact B0085 stage/options/topology, a 36-byte LAS source, the
+250K--16M calibrated cardinality envelope, one device-selected region, and the
+named direct model. Automatic publication additionally observes direct source
+use, record-summary index configuration, no full host XYZ mirror, and exactly
+one index build. The focused physical gate proves a 50K below-floor control,
+250K and 1M device controls, layout/option/source/preflight failures, and a
+post-execution proof failure with no artifact. Five clean option-free 1M pairs
+remain byte- and diagnostic-exact at 1.892418782 seconds pinned PDAL versus
+0.352668079 seconds automatic PDG, or **5.366005x**. B0085's unchanged-
+executor profile still closes endpoint tuning: all kernels have only a
+0.575563% complete-wall ceiling and the radius query itself only 0.480213%.
+
 The revised measured priority remains: (1) promote already-calibrated and
 explicitly qualified exact compositions through cheap option-free gates;
 (2) profile positive forced/resident lanes before any additional optimizer;
 (3) prefer shared products and fused endpoints when the profile names a
 material boundary; (4) retain measured-negative terrain/global stages on host;
 then (5) resume catalog ports when coverage, rather than assumed speed, is the
-explicit value. This order is based on B0043/B0045/B0075/B0080/B0092 automatic
+explicit value. This order is based on B0043/B0045/B0075/B0080/B0092/B0093 automatic
 wins and the B0037/B0053/B0061/B0070 rejected hypotheses.
 
-The single next smallest high-value task is B0093: add and repeatedly qualify
-option-free automatic admission for only B0085's exact direct-radiusassign
-shape using the existing `radiusassign-direct` model. Reuse B0085's stopping
-profile because the executor is unchanged; add 50K below-floor and 250K/1M
-device controls, option/source/preflight/proof-failure negatives, and a clean
-five-pair public command gate. Do not change the radiusassign kernel, model,
-broader options, or another stage port unless that gate rejects the route.
+The single next smallest high-value task is B0094. Hypothesis: the already-
+native, shared-eigensystem
+`approximatecoplanar(knn=8) -> ferry(Coplanar=>UserData)` endpoint is the next
+cheap public-composition candidate because B0069 measured a clean directional
+4.217092x at 1M and B0070 already closed endpoint tuning after its selective-
+repair prototype missed the 5--10% gate. First run a clean repeated exact
+complete-process gate against pinned PDAL and audit the current placement,
+direct-output, and repair provenance. Proceed to a bounded option-free selector
+only if that gate remains positive; otherwise record the result and move to the
+next measured shared-index consumer. Do not add a new stage kernel for B0094.
 
 ## Execution status — 2026-08-09
 
@@ -680,11 +697,12 @@ broader options, or another stage port unless that gate rejects the route.
   Functional availability therefore no longer depends on native CUDA stage
   count. `docs/stage-coverage.md` reports functionally supported, GPU-native,
   performance-qualified, and automatically selected envelopes separately, as
-  required by D0011/D0099. Fifteen filters have accepted automatic CUDA
+  required by D0011/D0099. Sixteen filters have accepted automatic CUDA
   selection: the five fused point-program filters, Morton ordering, expression
   statistics, LOF and NNDistance in their exact resident default-LAS shapes,
-  the three-stage eigen family, the two-stage rank/optimal family, and outlier
-  only in B0092's exact composition with NNDistance. Every other implemented
+  the three-stage eigen family, the two-stage rank/optimal family, outlier only
+  in B0092's exact composition with NNDistance, and radiusassign only in
+  B0093's exact direct-LAS envelope. Every other implemented
   envelope is reported individually rather
   than collapsed into a misleading qualification count. Neither is catalog
   completion. The public `pdg` launcher is now a dependency-light dispatcher:
