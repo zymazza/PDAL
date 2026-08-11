@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0133/D0194 HAG-NN count-five measurement
-  checkpoint. D0098 is still the last new stage port; B0050 through B0133 are
+- Branch: `p3-skewness-resident`, B0134/D0195 HAG-NN count-five implementation
+  checkpoint. D0098 is still the last new stage port; B0050 through B0134 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -89,6 +89,13 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   projection path. B0134 may cheaply reuse the existing strict shared-index
   direct envelope; count five remains host-delegated, unqualified, and
   unselected until that exact current-binary gate wins by at least 5--10%.
+- B0134 extends the existing exact shared-index HAG-NN machinery and strict
+  explicit mapped-source/direct-binary64 boundary to count five. The 92-case
+  host/CUDA matrices, 27 focused tests, direct process gate, host sanitizers,
+  and all four Compute Sanitizer tools pass. A dirty-snapshot one-pair exact
+  direction is 0.359718221 seconds direct versus 1.042808916 seconds pinned
+  PDAL, or 2.898961x, with one index and zero spills. This is not a performance
+  qualification; count six stays host-owned and no selector/model is added.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1166,7 +1173,7 @@ automatic model.
 
 `IMPLEMENTATION_PLAN.md` holds the ordered list. At this checkpoint the four
 post-P1.5 roadmap items, radiusassign, label_duplicates, and the bounded first
-SMRF, PMF, serial-oracle CSF, ELM, skewness-balancing, count-one-through-four
+SMRF, PMF, serial-oracle CSF, ELM, skewness-balancing, count-one-through-five
 HAG NN, and count-three HAG Delaunay lanes are closed. The
 first PMF core/halo/seam/mosaic product and a controlled exact occupancy fill
 are now proved. Fitting PMF frames now also build and prove their complete
@@ -1462,15 +1469,15 @@ projection path, 8.419990% and 89.906906% of the filter respectively. This
 clears a cheap reuse prototype and identifies the dominant cost; it changes no
 coverage or selection.
 
-The single next task is B0134: tests first, then extend only the strict explicit
-HAG-NN direct envelope to count five by reusing the mapped source, planner-owned
-masked 2D index, exact repair semantics, and one-binary64 publisher. Retain it
-only if the exact current-binary complete process improves by at least 5--10%.
-Do not add a private index, new kernel family, calibration ladder, model, or
-automatic selector.
+The single next task is B0135: from the clean B0134 commit, run five alternating
+exact current-binary pairs and one fresh exact-output profile of the explicit
+count-five route. Retain a performance qualification only if the complete
+pipeline remains at least 5--10% faster, then stop the endpoint unless the
+profile names another clear reusable 5--10% opportunity. Do not add a private
+index, new kernel family, calibration ladder, model, or automatic selector.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
-`filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but
+`filters.hag_nn,count>=6`) and the raster/overlay catalog remain goals, but
 stage count no longer determines their order.
 D0092's exact proof remains proportional to target cells times populated cells;
 do not generalize the controlled B0030/B0031 results to pathological frames,

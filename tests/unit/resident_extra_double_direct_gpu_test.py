@@ -253,7 +253,7 @@ def main():
         }, execution["totals"]
         assert report["placement"]["reason"] == "uncalibrated_stage", report
 
-        for count in (1, 2, 3):
+        for count in (1, 2, 3, 5):
             candidate_output = root / f"count{count}-candidate.las"
             oracle_count_output = root / f"count{count}-oracle.las"
             count_stats = root / f"count{count}-candidate-stats.json"
@@ -386,6 +386,29 @@ def main():
                 "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
                 "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
             }, 3),
+            ("hag-count5-boundary-tie-repair", (
+                (1.0, 0.0, 10.0, 2, 0.0),
+                (2.0, 0.0, 14.0, 2, 1.0),
+                (3.0, 0.0, 18.0, 2, 2.0),
+                (4.0, 0.0, 22.0, 2, 3.0),
+                (5.0, 0.0, 26.0, 2, 4.0),
+                (-5.0, 0.0, 28.0, 2, 5.0),
+                (0.0, 0.0, 30.0, 1, 6.0),
+            ), {
+                "PDG_REQUIRE_HAG_NN_TIE_FALLBACK": "1",
+            }, 5),
+            ("hag-count5-incomplete-repair", (
+                (0.0, 0.0, 20.0, 1, 0.0),
+                (5001.0, 0.0, 10.0, 2, 1.0),
+                (5002.0, 0.0, 11.0, 2, 2.0),
+                (5003.0, 0.0, 12.0, 2, 3.0),
+                (5004.0, 0.0, 13.0, 2, 4.0),
+                (5005.0, 0.0, 14.0, 2, 5.0),
+            ), {
+                "PDG_FORCE_UNIFORM_GRID": "1",
+                "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
+                "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
+            }, 5),
         )
         for name, rows, proof, count in hag_repair_cases:
             repair_source = root / f"{name}-source.las"
@@ -431,7 +454,7 @@ def main():
                 repair_oracle_output.read_bytes()), name
             assert not list(root.glob("*.pdg-resident-output-*")), name
 
-        for count in (1, 2, 3, 4):
+        for count in (1, 2, 3, 4, 5):
             source_disabled_output = root / f"source-disabled-{count}.las"
             source_disabled_pipeline = write_hag_pipeline(
                 root / f"source-disabled-{count}.json", source,
@@ -475,6 +498,34 @@ def main():
         assert unforced.returncode == 0, unforced.stderr
         assert unforced_output.read_bytes() == oracle_output.read_bytes()
 
+        automatic_count5_output = root / "automatic-count5.las"
+        automatic_count5_oracle_output = root / "automatic-count5-oracle.las"
+        automatic_count5_pipeline = write_hag_pipeline(
+            root / "automatic-count5.json", source,
+            automatic_count5_output, count=5)
+        automatic_count5_oracle_pipeline = write_hag_pipeline(
+            root / "automatic-count5-oracle.json", source,
+            automatic_count5_oracle_output, count=5)
+        automatic_count5_environment = os.environ.copy()
+        automatic_count5_environment["PDG_ORACLE_PDAL"] = str(oracle)
+        automatic_count5_environment.pop(
+            "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT", None)
+        automatic_count5_environment.pop(
+            "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT", None)
+        automatic_count5 = run([
+            str(pdg), "pipeline", str(automatic_count5_pipeline),
+        ], automatic_count5_environment)
+        automatic_count5_oracle = run([
+            str(oracle), "pipeline", str(automatic_count5_oracle_pipeline),
+        ])
+        assert automatic_count5.returncode == (
+            automatic_count5_oracle.returncode) == 0
+        assert automatic_count5.stdout == automatic_count5_oracle.stdout
+        assert automatic_count5.stderr == automatic_count5_oracle.stderr
+        assert automatic_count5_output.read_bytes() == (
+            automatic_count5_oracle_output.read_bytes())
+        assert not list(root.glob("*.pdg-resident-output-*"))
+
         unsupported_source = root / "unsupported-descriptor.las"
         unsupported_bytes = bytearray(source_bytes)
         unsupported_bytes[433] = ord("P")
@@ -501,7 +552,7 @@ def main():
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
 
-        for count in (1, 2, 3, 4):
+        for count in (1, 2, 3, 4, 5):
             unsupported_required_output = (
                 root / f"unsupported-required-{count}.las")
             unsupported_required_pipeline = write_hag_pipeline(
@@ -809,7 +860,7 @@ def main():
             assert rejected.returncode != 0, (name, rejected)
             assert not output.exists(), (name, output)
 
-        rejected_case(root, "unsupported-count", pdg, source, count=5)
+        rejected_case(root, "unsupported-count", pdg, source, count=6)
         rejected_case(root, "zero-count", pdg, source, count=0)
         rejected_case(
             root, "count-one-option", pdg, source, count=1,

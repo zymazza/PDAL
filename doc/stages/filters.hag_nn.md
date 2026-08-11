@@ -110,31 +110,34 @@ or {ref}`filters.smrf` to label ground returns, as shown
 ## PDG compatibility and acceleration
 
 PDG preserves the pinned PDAL behavior and diagnostics for every option form.
-Exact CUDA paths are available for whole-view counts one through four with
+Exact CUDA paths are available for whole-view counts one through five with
 finite binary64 coordinates, an unsigned-byte
 `Classification` column, enough ground references, and a provably ordered
 nearest-ground result. They query the planner-owned two-dimensional spatial
 index; they do not build a private index. Ground points retain exact positive
 zero. Count one uses precise binary64 subtraction in the same order as PDAL;
-counts two through four preserve the pinned ordered inverse-squared-distance
+counts two through five preserve the pinned ordered inverse-squared-distance
 interpolation, strict `max_distance` cutoff, and inclusive ground bounds used
 when extrapolation is disabled.
 
 Equal-distance candidate-boundary ties, an incomplete bounded grid query,
-nonfinite XY, no ground points, count-two-through-four nonfinite Z or too few
-ground references, `count >= 5`, unsupported options, and an unavailable CUDA
+nonfinite XY, no ground points, count-two-through-five nonfinite Z or too few
+ground references, `count >= 6`, unsupported options, and an unavailable CUDA
 device retain the original host behavior. For a planner-selected resident
 pipeline, a repaired host HAG column can be republished for an adjacent
 point-program bridge. A following three-dimensional neighborhood stage rebuilds
 the shared index instead of reusing the HAG two-dimensional index.
 
-These GPU-native lanes remain host-selected by default. On the controlled
-1,000,002-point fixtures recorded in B0032, B0033, B0035, and B0036, the exact
-complete pipelines
-measured 1.513x pinned PDAL for count one, 1.493x for count two, and 1.483x for
-count three, and 1.587x for count four. Those forced measurements
-performance-qualify only the named fixtures; the data-dependent proof gate does
-not establish automatic selection or complete the broader HAG family.
+These GPU-native lanes remain host-selected by default. Count five also has a
+strict opt-in mapped-source/direct-one-binary64-output composition; it has no
+placement model or automatic selector. Current-clean complete-process evidence
+qualifies only named 1,000,002-point fixtures: B0123 records 2.518270x pinned
+PDAL for the count-one direct composition, B0121 records 2.606656x for count
+two, B0122 records 2.655409x for count three, and B0105 records 1.562755x for
+the count-four forced fixture. Count five remains unmeasured as retained
+acceleration until B0135; B0134's one-pair dirty-snapshot result is directional
+only. These explicit proofs do not establish automatic selection or complete
+the broader HAG family.
 
 ## Options
 

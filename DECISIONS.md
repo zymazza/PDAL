@@ -8590,3 +8590,38 @@ their historical text.
   `55f850bd113a7074810685ffb72b1814cfac5fd3c4ab3bccd38780141ca714eb`;
   complete manifest 8,246 bytes/
   `151351f2ac0abd1618ab6d166ed5013cb54942e9deaf2c82549d75334baf1a66`.
+
+## D0195 — Extend only the explicit exact HAG-NN envelope to count five
+
+- Date: 2026-08-11.
+- Status: accepted the tests-first implementation; retained no model or
+  automatic selector and made no performance qualification.
+- Scope: the existing generic ordered HAG-NN projection, planner-owned masked
+  2D index, exact host-repair branches, mapped LAS source, and one-binary64
+  publisher now admit count five. No private index or new kernel family is
+  introduced. Count six and option/layout/source drift remain host-owned.
+- Exactness: the expanded 92-case host and physical-CUDA matrices cover unique
+  fifth-neighbor interpolation on Grid and Morton BVH, strict/equal/negative
+  distance cutoffs, bounds/extrapolation, large/underflow/signed-zero arithmetic,
+  insufficient/nonfinite repair, fifth/sixth-boundary ties, overflow, and
+  incomplete search. The direct process proves mapped source/summary, no host
+  XYZ mirror, one predicted/observed index, zero spills, terminal-spill elision,
+  atomic output, tie/incomplete-query repair, and source/layout rejection. The
+  count-five output remains SHA-256
+  `7050b7b8fb73d7303a7986506fcd94286786a5caf4ad9a7977db3b6f39e18f73`.
+- Validation: 27 focused Release planner/rewrite/lifecycle tests pass; the
+  complete Release unit binary passes 551 tests with only two optional local-
+  corpus skips. Focused host ASan/UBSan passes with leak detection disabled
+  because LeakSanitizer is unavailable under ptrace; memcheck/initcheck/
+  synccheck report zero errors and racecheck reports zero hazards on the
+  bounded Grid/BVH count-five path.
+- Cheap retention direction: one exact dirty-snapshot pair measures
+  1.042808916 seconds pinned PDAL and 0.359718221 seconds direct, or 2.898961x,
+  while proving the strict direct executor and one-index/zero-spill facts. This
+  clears the 5--10% prototype gate but is not retained performance evidence.
+- Coverage: functionally supported yes; GPU-native yes only inside the bounded
+  explicit count-five query/projection envelope with exact host repair;
+  performance-qualified no pending B0135; automatically selected no.
+- Next: B0135 commits this implementation cleanly, runs five current-binary
+  exact pairs and one fresh exact-output profile, and then applies the endpoint
+  stopping rule. No calibration ladder, model, or selector follows.

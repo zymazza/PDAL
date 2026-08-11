@@ -212,7 +212,7 @@ private:
 #if PDG_HAS_CUDA
         NvtxRange range("pdg::filters.hag_nn");
 #endif
-        const bool eligible = m_count >= 1U && m_count <= 4U;
+        const bool eligible = m_count >= 1U && m_count <= 5U;
         const pdg::HagNnProgram program{static_cast<std::uint32_t>(m_count),
                                         m_maximumDistance, m_allowExtrapolation,
                                         m_groundClass};

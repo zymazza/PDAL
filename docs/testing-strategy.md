@@ -2024,6 +2024,18 @@ the explicit envelope. Its current-binary complete-process result must beat
 the existing exact delegate by at least 5--10% before retention; automatic
 selection remains out of scope.
 
+B0134 retains the prototype only after the 92-case host and CUDA matrices,
+focused count-five planner/rewrite/lifecycle and direct-publication gates,
+host ASan/UBSan, and memcheck/initcheck/racecheck/synccheck pass. The matrix
+must positively execute unique fifth-neighbor interpolation on both Grid and
+Morton BVH and positively prove fifth/sixth-boundary tie plus incomplete-grid
+repair. Count six, unsupported producer options, source/layout drift, and
+automatic option-free execution remain exact fallback. The dirty-snapshot
+one-pair result may choose the B0135 direction but may not qualify performance.
+B0135 requires a clean implementation commit, five alternating exact pairs,
+all direct-source/index/publication proof fields, and a fresh output-bound
+profile before any performance claim or stopping decision.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

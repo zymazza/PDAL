@@ -875,6 +875,30 @@ TEST(ResidentPipeline, MaterializesCountFourHagNnWithATwoDimensionalIndex)
     EXPECT_EQ(stages.at(3U).at("type"), pdg::HybridPointProgramStage);
 }
 
+TEST(ResidentPipeline, MaterializesCountFiveHagNnWithATwoDimensionalIndex)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.hag_nn","count":5,"class":9},
+      {"type":"filters.ferry","dimensions":"HeightAboveGround=>UserData"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    ASSERT_EQ(plan.summary().indexBuilds, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    ASSERT_TRUE(rewritten.executable) << rewritten.reason;
+    const Json stages = Json::parse(rewritten.json).at("pipeline");
+    ASSERT_EQ(stages.size(), 6U);
+    const Json& neighborhood = stages.at(2U);
+    EXPECT_EQ(neighborhood.at("type"), pdg::HybridHagNnStage);
+    EXPECT_EQ(neighborhood.at("pdg_region_neighbors"), 5U);
+    EXPECT_EQ(neighborhood.at("pdg_region_dimensions"), 2U);
+    EXPECT_FALSE(neighborhood.at("pdg_region_last").get<bool>());
+    EXPECT_EQ(stages.at(3U).at("type"), pdg::HybridPointProgramStage);
+}
+
 TEST(ResidentPipeline,
      MaterializesCountThreeHagDelaunayWithATwoDimensionalIndex)
 {
@@ -986,11 +1010,11 @@ TEST(ResidentPipeline, RejectsBranchedGridAndNeighborhoodSelection)
         << rewritten.reason;
 }
 
-TEST(ResidentPipeline, LeavesUnsupportedCountFiveHagNnOnHost)
+TEST(ResidentPipeline, LeavesUnsupportedCountSixHagNnOnHost)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
-      {"type":"filters.hag_nn","count":5,"class":9},
+      {"type":"filters.hag_nn","count":6,"class":9},
       {"type":"filters.ferry","dimensions":"HeightAboveGround=>UserData"},
       {"type":"writers.las","filename":"out.las"}
     ]})";

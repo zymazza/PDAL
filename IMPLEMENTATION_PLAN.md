@@ -1174,12 +1174,28 @@ family, model, or selector. Count five remains pinned-host delegated and
 unmeasured as acceleration until that prototype passes its current-binary
 gate.
 
-The single next smallest high-value task is B0134: write the count-five
-differential/proof cases first, then extend only the strict explicit HAG-NN
-direct envelope by reusing the mapped source, planner-owned masked 2D index,
-existing exact repair semantics, and generic one-binary64 publisher. Retain
-the prototype only if it is byte exact and improves the current complete
-pipeline by at least 5--10%. Do not fit a model or add automatic selection.
+B0134 writes the count-five proof matrix first and extends the existing bounded
+HAG-NN path without adding a kernel family or private index. Counts one through
+five now share the planner-owned masked 2D query and generic ordered projection;
+tie, incomplete, insufficient-ground, nonfinite, option, and backend drift
+retain exact host repair. The strict mapped-source/one-binary64 publisher is
+explicit only, count six remains host-owned, and ordinary option-free execution
+remains unchanged.
+
+The 92-case host/CUDA process matrices, 27 focused planner/rewrite/lifecycle
+tests, strict direct process gate, complete Release unit binary (551 pass/two
+optional local-corpus skips), focused ASan/UBSan, and all four Compute
+Sanitizer tools pass. A dirty-snapshot one-pair exact prototype measures
+0.359718221 seconds direct versus 1.042808916 seconds pinned PDAL, or 2.898961x,
+and proves one planner-owned index, mapped source/summary, no host XYZ mirror,
+direct binary64 output, zero spills, and exact publication. This clears the
+retention direction but is not a performance qualification.
+
+The single next smallest high-value task is B0135: from the clean B0134 commit,
+run five alternating exact current-binary pairs and one fresh exact-output
+profile of that explicit count-five endpoint. Retain a performance claim only
+if the complete pipeline remains at least 5--10% faster; then apply the endpoint
+stopping rule. No calibration ladder, model, or automatic selector follows.
 
 ## Execution status — 2026-08-09
 
@@ -2071,7 +2087,7 @@ insufficient grounds before publication. Its controlled complete pipeline is
    exact at 1.587001x pinned PDAL. The lane is GPU-native and the dirty-snapshot
    complete-process result remains useful diagnostic evidence, but D0099 does
    not treat it as performance-qualified or automatically selected. HAG-NN
-   `count >= 5`, HAG
+   `count >= 6`, HAG
 Delaunay `count >= 4` and its default ten, `hag_dem`, the remaining
    raster/overlay catalog, and the rest of this phase remain open. D0099 and
    `docs/stage-coverage.md` complete the implemented-stage audit under separate
