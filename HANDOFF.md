@@ -1,6 +1,6 @@
 # PDAL-GPU resident-execution handoff
 
-Date: 2026-08-10
+Date: 2026-08-11
 
 This is an operational handoff, not a specification. If anything here conflicts
 with `spec.md` or `DECISIONS.md`, those two files are the sole source of truth.
@@ -9,10 +9,11 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0050/D0113 performance checkpoint. D0098 is
-  still the last code/stage port; B0050 is a measured optimization of the
-  already-qualified NND resident endpoint. Nothing from this branch has been
-  merged, and the repository is clean at this stopping point.
+- Branch: `p3-skewness-resident`, B0080/D0143 automatic rank/optimal
+  checkpoint. D0098 is still the last code/stage port; B0050 through B0080 are
+  measured optimizations, calibration, composition, or admission work on
+  already-implemented paths. Nothing from this branch has been merged, and the
+  repository is clean at this stopping point.
 - No build, test, sanitizer, profiler, or benchmark process is left running.
   The D0088-D0098 RasterGrid/PMF/HAG slices and their records are committed.
 - Suites at the D0099 checkpoint (not rerun as an aggregate for B0050):
@@ -31,12 +32,12 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   end-to-end performance audit and priority rewrite. Do not begin another
   stage port until the active performance-first queue selects it from a
   complete-pipeline profile.
-- B0050 adds two commits after the D0099 checkpoint: opt-in prototype
-  `c97a618d4` and qualified default selection `abb460846`. Host Debug and CUDA
-  Release focused process tests pass; the exact NND unit/fallback matrix and
-  Compute Sanitizer memcheck/initcheck/racecheck/synccheck are clean; and the
-  21.97M physical v2 gate passes in 230.17 seconds. No new aggregate suite
-  count is claimed.
+- B0080 adds exact automatic public admission at `b881fe11b`; the clean
+  one-warmup/five-pair 1M option-free qualification is byte-exact at 8.156734x.
+  Its focused host, runner-contract, and physical process gates pass. B0076's
+  unchanged-executor profile limits perfect removal of one repeated gather to
+  3.557802% of complete wall, so the endpoint is sufficiently optimized for
+  now. No new aggregate suite count is claimed.
 - ncu profiling runs unprivileged through the R610 capability grant
   (`/dev/nvidia-caps/nvidia-cap4324`; `RmProfilingAdminOnly=1` stays set,
   and sudo is never used for it).
@@ -687,11 +688,22 @@ B0079 is complete. The exact 50K control selects host; every
 `device=240.029160 ms + 1,186.527542 ns/point`. All seven raw pins now name
 resident reports, and the executor-calibration flag is truthfully true.
 
-B0080 is the single next task. Admit only this exact public pipeline after the
-independent compiled-placement check, add required and genuinely option-free
-physical gates plus no-side-effect negatives, and run the repeated 1M public
-qualification. Direct output, broader shapes, HAG count five, and new stage
-ports stay deferred.
+B0080 is complete. Required and genuinely option-free public paths are exact;
+changed options/assignment order/topology, below-floor placement, and rejected
+preflight decline without output. Five alternating 1M samples measure
+11.324354873 seconds pinned PDAL versus 1.388344338 seconds automatic PDG, or
+8.156734x. The unchanged B0076 profile leaves only a 3.557802% perfect
+single-gather-removal ceiling, so this endpoint is sufficiently optimized for
+now. Direct output, broader shapes, HAG count five, and new stage ports stay
+deferred while the next task is selected from measured existing-stage
+composition value.
+
+B0081 is that next task: run one clean zero-warmup 1M pinned/resident pair for
+the checked-in exact radiusassign pipeline, requiring the shared-index executor
+and reuse. B0019's dirty-provenance ladder is directional only despite its
+2.947x 1M and 5.503x 21.97M results. If the current pair remains exact and
+clearly positive, profile it once and name the limiter before considering any
+selector or model work. Otherwise record the negative gate and move on.
 
 ## Rules that bite
 

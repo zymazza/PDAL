@@ -492,14 +492,29 @@ shared-index executor/reuse, remains exact, and wins by 4.873850x through
 seven raw pins now use resident provenance, and the physical executor-match
 diagnostic is truthfully true.
 
-The single next smallest task is B0080. Admit only the exact B0078 public JSON
-shape after independently compiled runtime placement resolves to the selected
-`rank-optimal-compose` region. Require uncompressed `.las` input, default LAS
-output, exact options/assignment program, calibrated SM-89 profile,
-250K--16M cardinality, accepted preflight, and no source/output side effects
-before commitment. Add fail-closed required and genuinely option-free process
-gates plus one-warmup/five-pair 1M qualification. Direct LAS output, broader
-shapes, HAG count five, and new stage ports remain deferred.
+B0080 completes option-free public admission for only the exact B0078/B0079
+shape. Required and genuinely option-free physical paths are byte- and
+diagnostic-exact; changed options/assignment order/topology, below-floor
+placement, and injected preflight failure decline before output. Five clean
+alternating 1M samples measure 11.324354873 seconds pinned PDAL versus
+1.388344338 seconds automatic PDG, or **8.156734x**. EstimateRank and
+OptimalNeighborhood are automatically selected only inside this measured
+composition. B0076's unchanged-executor profile limits perfect removal of one
+repeated gather to 3.557802% of complete wall, so this endpoint is sufficiently
+optimized for now. Direct LAS output, broader shapes, HAG count five, and new
+stage ports remain deferred while the catalog resumes through measured
+fusion/residency/shared-product candidates.
+
+The single next smallest task is B0081: revalidate the already-implemented
+exact `radiusassign(radius=2,is3d=true,ReturnNumber domains,UserData=9)`
+resident endpoint on the clean current tree. Its B0019 dirty-provenance ladder
+is strongly positive (2.947x at 1M and 5.503x at 21.97M), but it does not
+qualify a current release claim. Run one zero-warmup pinned/resident 1M pair
+with shared-index execution and reuse required, then one fresh profile only if
+the pair remains exact and clearly positive. Name the complete-process limiter
+before any code or automatic-admission work. If the clean probe is not
+positive, record the negative gate and move to the next existing resident
+consumer; do not port a new stage.
 
 ## Execution status — 2026-08-09
 

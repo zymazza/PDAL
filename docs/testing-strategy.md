@@ -1195,6 +1195,22 @@ before output. The performance gate alternates one warmup and five public-
 command pairs. Its proof environment variable is fail-closed evidence, not an
 opt-in. Direct LAS output remains disabled for this composition.
 
+B0080 completes those gates. The clean option-free 1M process remains exact at
+11.324354873 seconds pinned PDAL versus 1.388344338 seconds automatic PDG, or
+8.156734x. The report requires both automatic rank/optimal admission and
+neighborhood reuse. The B0076 profile still describes the identical executor;
+its 3.557802% perfect single-gather-removal ceiling rejects further kernel work.
+Future work must return to a measured existing-stage composition or residency
+boundary before considering another stage port.
+
+B0081 starts that return with the checked-in exact radiusassign pipeline. Its
+first gate is deliberately cheap: one clean zero-warmup 1M pinned/resident
+pair, requiring the shared-index executor and neighborhood reuse, followed by
+a fresh profile only after exactness and a clear process win. B0019's dirty
+ladder is directional prior evidence, not a current performance claim. No
+runtime selector, calibration rewrite, certified lane, or new kernel is
+authorized by the probe alone.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

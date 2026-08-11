@@ -4966,3 +4966,52 @@ claim. No automatic public selection follows.
 
 The retained aggregate is 6,069 bytes at SHA-256
 `43f4fcd0e95ad8e90eaf40082bf522b77a0d1046a760d1828dcc72c60ed55098`.
+
+## B0080 — Automatic public rank/optimal qualification
+
+- Recorded: 2026-08-11.
+- Source state: clean automatic-admission commit
+  `b881fe11bfcfd596948440d68c3df5f0a96c9242`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build/storage: Ryzen 9 7900, RTX 4090/SM 89, driver 610.43.03,
+  CUDA 13.3.73, Release `-O3 -DNDEBUG`, warm tmpfs, `powersave` governor,
+  and frozen epoch 1704067200. Candidate dispatcher and oracle binary
+  SHA-256s are
+  `f9770d77cfa751ef51c0dd61a7148e10177cb21273468260b0a508c13822352a`
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Input/pipeline: the 1,000,000-point, 36,000,375-byte format-7 prefix at
+  SHA-256
+  `e86d960c3d059fce03a4718fc357183fb77c20d346842be6d8d465972529d02e`;
+  checked-in template SHA-256
+  `5600e3057485963db7271a6254a76392c0ce6b121697c6e441771fe26072d0e5`
+  and materialized pipeline SHA-256
+  `cb6b95b18ad1aeb08339344a4504ec736d78db08a87e6e03c86f2c7f26a1aa22`.
+- Protocol: one warmup per executable followed by five measured samples in
+  alternating order. Candidate execution is the ordinary option-free
+  `pdg pipeline` command. Fail-closed proof requires the exact automatic
+  rank/optimal envelope and neighborhood reuse; the proof variable does not
+  opt an otherwise ineligible pipeline into admission. Status, empty stdout,
+  empty stderr, artifact count, and LAS bytes match pinned PDAL.
+
+| Executable | Samples (s) | Median | p5 / p95 |
+| --- | --- | ---: | ---: |
+| Pinned PDAL | 11.300018041, 11.328851481, 11.324354873, 11.301487613, 11.688708492 | 11.324354873 s | 11.300311955 / 11.616737090 s |
+| Automatic PDG | 1.441719114, 1.359528997, 1.402636680, 1.388344338, 1.385309486 | 1.388344338 s | 1.364685095 / 1.433902627 s |
+
+The exact complete-pipeline speedup is **8.156733573x**. Every measured
+artifact is 36,000,375 bytes at SHA-256
+`07b88e638b5ef3192c356bc4f7e1c91a825668d70e7ba37d7f181550a4e8e6d2`;
+stdout and stderr are empty. The focused physical gate independently proves
+the explicit-resident, required-public, and genuinely option-free public
+paths produce that same artifact, while changed options, assignment order,
+extra topology, below-floor input, and rejected preflight fail before output.
+
+B0076's profile remains the applicable device-work record because B0080 adds
+only public admission and invokes the same shared-index executor. Its two kNN
+gathers account for 88.434880 milliseconds, but perfect removal of one has
+only a 3.557802% complete-process ceiling. No kernel optimization follows;
+the exact public endpoint is sufficiently optimized for now. Direct LAS
+output and broader shapes remain separate measured hypotheses.
+
+The retained report is 16,137 bytes at SHA-256
+`4d3016724a5f5793b05107ed02b0d12a7153352d5f9c56ef9bf2c463f1a5cea2`.

@@ -6436,3 +6436,31 @@ their historical text.
   separate hypotheses.
 - Evidence: the B0079 aggregate is 6,069 bytes at SHA-256
   `43f4fcd0e95ad8e90eaf40082bf522b77a0d1046a760d1828dcc72c60ed55098`.
+
+## D0143 — Automatically select only the measured rank/optimal composition
+
+- Date: 2026-08-11
+- Status: accepted exact public automatic selection for the measured shape.
+- Implementation: commit `b881fe11b` admits only the exact five-stage
+  uncompressed-LAS pipeline whose compiled runtime placement independently
+  selects one `rank-optimal-compose` region. The proof requirement is
+  fail-closed and does not opt a pipeline into admission. Changed k, threshold,
+  range, assignment order, topology, cardinality envelope, or rejected
+  preflight declines before source/output side effects.
+- Exactness: explicit resident, required public, and genuinely option-free
+  public physical paths match pinned status, diagnostics, artifact count, and
+  complete LAS bytes. The retained five-pair public benchmark has the same
+  36,000,375-byte output at SHA-256
+  `07b88e638b5ef3192c356bc4f7e1c91a825668d70e7ba37d7f181550a4e8e6d2`.
+- Performance: the clean 1M public command measures 11.324354873 seconds
+  pinned PDAL versus 1.388344338 seconds automatic PDG, or **8.156733573x**.
+  B0076's unchanged-executor profile bounds perfect removal of one repeated
+  gather to 3.557802% of complete wall time, below the requested 5--10%
+  reusable-optimization bar.
+- Decision: mark EstimateRank and OptimalNeighborhood automatically selected
+  only inside this exact measured composition and treat the endpoint as
+  sufficiently optimized for now. Do not infer standalone qualification,
+  broader option coverage, direct LAS output, or a general mixed-model rule.
+  Resume the catalog through measured existing-stage composition candidates.
+- Evidence: B0080 report, 16,137 bytes, SHA-256
+  `4d3016724a5f5793b05107ed02b0d12a7153352d5f9c56ef9bf2c463f1a5cea2`.
