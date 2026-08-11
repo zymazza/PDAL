@@ -1287,11 +1287,20 @@ only 4.327416% with overlapping ranges. That misses the 5--10% gate. No fused
 ordinal product, model, selector, or code is retained, and the clean engine
 SHA-256 is restored to `f48f17d8cda533322ed379ec7afe679d43bfceb960eb2baf718e8e3230685b35`.
 
-The single next task is B0120: physically measure and profile the existing
-finite-basic `filters.stats` CUDA envelope before writing selector or kernel
-code. Start with the six-dimension 2M LAS graph. Continue only if the forced
-device path is byte- and metadata-exact and exposes a 5--10% complete-process
-opportunity; otherwise preserve host selection and record the negative gate.
+B0120 physically proves the existing finite-basic `filters.stats` CUDA path
+on the six-dimension 2M graph, including exact LAS, metadata, streams, and
+status, but rejects it decisively at 0.428539x pinned PDAL. Sixteen exact
+ordered-recurrence kernels total 498.966048 milliseconds, 8.700974x the
+57.345997-millisecond incremental CPU stats cost. Exact within-dimension order
+leaves only six blocks/0.01 waves per SM. No stats fusion, model, selector, or
+product change follows; option-free stats remains pinned-host selected.
+
+The single next task is B0121: run a current-clean exact complete-process gate
+and fresh profile for the already-implemented `filters.hag_nn,count=2`
+masked-2D shared-index lane. Its earlier positive result came from a dirty
+development snapshot and is directional history only. Measure before code;
+retain no selector or tuning unless the current exact route clears the process
+gate and its data-dependent repair envelope remains safely bounded.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=5`) and the raster/overlay catalog remain goals, but

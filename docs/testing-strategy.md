@@ -1793,12 +1793,21 @@ five-pair median is only 4.327416% below the clean candidate, with overlapping
 sample ranges. Revert it, rebuild the clean engine, verify the original hash,
 and do not advance to a fused ordinal path.
 
-B0120 next runs the first physical forced-CUDA measurement of finite basic
-`filters.stats`. Use the deterministic 2M LAS prefix and the six-dimension
-`X,Y,Z,Intensity,Classification,GpsTime` graph; compare full LAS bytes,
-metadata, streams, and status with pinned PDAL. Profile only after the exact
-device path is positively proved. No selector, model, or kernel work precedes
-an exact 5--10% complete-process opportunity.
+B0120 runs the first physical forced-CUDA measurement of finite basic
+`filters.stats`. The deterministic 2M six-dimension graph must compare full
+LAS bytes, metadata, streams, and status with pinned PDAL before timing. The
+exact current route measures only 0.428539x PDAL. A bare pinned control leaves
+0.057345997 seconds of CPU stats work, while the fresh profile records
+498.966048 milliseconds in the ordered CUDA recurrence alone. Six dimensions
+produce six blocks/0.01 waves per SM because within-dimension order cannot be
+relaxed. Stop the stats endpoint without a fusion prototype or selector.
+
+B0121 next uses the existing deterministic count-two HAG-NN fixture and
+pipeline for a current-clean exact complete-process gate. Require hybrid CUDA,
+compare the full `extra_dims=all` LAS plus streams/status with pinned PDAL, and
+capture a fresh profile only after exactness. B0033's dirty-snapshot result is
+the directional hypothesis, not acceptance evidence. No selector or kernel
+work precedes a current exact win and a bounded repair/admission argument.
 
 ## NVIDIA architecture qualification
 

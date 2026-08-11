@@ -7288,3 +7288,65 @@ already-implemented finite basic `filters.stats` envelope. Start with the
 six-dimension 2M LAS graph and proceed beyond the cheap gate only if forced
 CUDA is exact and exposes a 5--10% complete-process opportunity. No selector
 or kernel work precedes that evidence.
+
+## B0120 — Reject standalone and adjacent CUDA stats work
+
+B0120 changes no product code. On clean commit `15ae5728a`, the measured graph
+is `readers.las -> filters.stats(dimensions=X,Y,Z,Intensity,Classification,
+GpsTime) -> writers.las` over the deterministic 2,000,000-point LAS 1.4/7
+prefix (72,000,375 bytes, SHA-256
+`2c1a720c3e8eba958f515df86e91f33224a69d58febd4e9369917f9fa6544bac`).
+An isolated forced-CUDA differential compares the full LAS, stats metadata,
+stdout, stderr, and status with pinned PDAL. Both routes produce the exact
+72,000,375-byte LAS at SHA-256
+`65705fe7c9ad81a99e4afca82ba4af7c40a40dd07eb8dea0ed44c58ba990bd05`
+and the exact 3,543-byte metadata JSON at SHA-256
+`38d7b2b1bbebf8e252126634977a316e2ebab839a161bca80b229194f7254aa0`.
+
+The cheap same-machine gate uses one warmup and one exact timed pair on the
+reference Ryzen 9 7900/RTX 4090, SM 89, driver 610.43.03, CUDA 13.3, Release
+`-O3 -DNDEBUG`, warm ext4 cache, and frozen epoch 1704067200:
+
+| Route | Complete process | Relative to PDAL |
+| --- | ---: | ---: |
+| Pinned PDAL | 0.604473773 s | 1.000x |
+| Required exact hybrid CUDA | 1.410544301 s | **0.428539x** |
+
+This is a directional negative diagnostic, not a performance qualification.
+A same-binary bare pinned read/write control takes 0.547127776 seconds, so the
+incremental CPU stats work is about 0.057345997 seconds/9.486929% of the PDAL
+pipeline.
+
+The fresh Nsight Compute 2026.2.1 `basic` capture reproduces the exact output
+and metadata. Sixteen `summaryKernel` launches total 498.966048 milliseconds:
+15 full streaming chunks total 490.501312 milliseconds and the tail takes
+8.464736 milliseconds. Each launch has only six blocks, one per requested
+dimension; the exact within-dimension recurrence is serial. Nsight records
+0.01 waves/SM, about 1.94% compute throughput, and 0.02% DRAM throughput. The
+unavoidable exact CUDA recurrence alone is 8.700974x the entire incremental
+CPU stats cost before pinned gather, H2D, wrapper, or writer work. Stats
+adjacency or residency cannot turn that arithmetic into a credible reusable
+5--10% process win, so no fusion prototype, selector, model, or product-code
+change follows. Option-free stats remains on pinned PDAL.
+
+Four-category record: functionally supported yes; the named finite-basic
+six-dimension recurrence physically executes on CUDA under the explicit
+require gate, but broader runtime/sanitizer qualification is not claimed;
+performance-qualified no; automatically selected no. Retained directional
+report: 9,837 bytes at SHA-256
+`a4926cc5ba68b3a6ce0ec7b51bf32c2063af1ed3b7c293398bc3fa5fca64aa9b`;
+bare control: 9,627 bytes at SHA-256
+`ea57e31a0b71bd52709634e9a81b2c3d17d930f5c02fa4590e038f49ef9da90a`;
+metadata differential report: 2,964 bytes at SHA-256
+`55d11580e7f90d6c5e70996df655813a13b6dee62fe72a2b903d3001a0d332a1`;
+NCU report: 785,635 bytes at SHA-256
+`b5a05fd6b16b60cc53c8c2e656542a04cd121a0bc8d9b7fdc964bb00e2e4b542`;
+profile manifest: 9,619 bytes at SHA-256
+`e816ac960b3d363a95dd0e9471b22adce181b0bd115b449240239e5b6204eb8d`.
+
+B0121 next remeasures the existing exact `filters.hag_nn,count=2` masked-2D
+shared-index lane on the current clean binary. Its earlier dirty-snapshot
+direction was positive, but no current-clean qualification follows from that
+history. Run the exact complete-process pair and fresh profile before any
+selector or kernel work; retain host selection if current evidence misses the
+gate or exposes data-dependent repair that cannot be admitted safely.

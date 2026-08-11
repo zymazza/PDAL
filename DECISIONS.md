@@ -7910,3 +7910,40 @@ their historical text.
   `8a356f8e0feed759ae666f998b67de9d78ec788d3f820fe6ddaa605a398d1daf`;
   prototype report, 16,766 bytes at SHA-256
   `636fa8ff1520d012b4f6c28e13cbf8648f1de485364780d98d2952d4d38ebad7`.
+
+## D0181 — Keep exact ordered stats on the host after the physical gate
+
+- Date: 2026-08-11
+- Status: accepted negative directional gate; no product, selector, model, or
+  automatic-selection change.
+- Exactness: on clean commit `15ae5728a`, a forced-CUDA 2M six-dimension stats
+  process matches pinned PDAL's complete LAS, 3,543-byte metadata JSON,
+  stdout, stderr, and status. The profile run reproduces the same artifacts.
+- Measurement: one warmup and one exact current-binary pair measures
+  0.604473773 seconds pinned PDAL and 1.410544301 seconds required CUDA, or
+  0.428539x. This is a bounded negative diagnostic, not a performance claim.
+  A bare pinned read/write control takes 0.547127776 seconds, leaving only
+  0.057345997 seconds of incremental CPU stats cost.
+- Profile and decision: 16 exact `summaryKernel` launches total 498.966048
+  milliseconds. The recurrence is serial within each dimension, so the
+  six-dimension grid has six blocks/0.01 waves per SM and reaches only 1.94%
+  compute and 0.02% DRAM throughput. That unavoidable device recurrence is
+  8.700974x the measured CPU stats increment before any gathering or transfer.
+  Reject standalone optimization and adjacent stats fusion/residency work;
+  preserve the exact force-only implementation and pinned option-free path.
+- Coverage: functionally supported yes; the named finite-basic route is now
+  physically observed on CUDA, without broader sanitizer/runtime promotion;
+  performance-qualified no; automatically selected no.
+- Next: B0121 runs a current-clean exact complete-process gate and profile for
+  the existing `filters.hag_nn,count=2` shared masked-2D-index lane. Its earlier
+  dirty-snapshot result is directional history, not current qualification.
+- Evidence: directional report, 9,837 bytes at SHA-256
+  `a4926cc5ba68b3a6ce0ec7b51bf32c2063af1ed3b7c293398bc3fa5fca64aa9b`;
+  bare control, 9,627 bytes at SHA-256
+  `ea57e31a0b71bd52709634e9a81b2c3d17d930f5c02fa4590e038f49ef9da90a`;
+  exact metadata differential, 2,964 bytes at SHA-256
+  `55d11580e7f90d6c5e70996df655813a13b6dee62fe72a2b903d3001a0d332a1`;
+  NCU report, 785,635 bytes at SHA-256
+  `b5a05fd6b16b60cc53c8c2e656542a04cd121a0bc8d9b7fdc964bb00e2e4b542`;
+  profile manifest, 9,619 bytes at SHA-256
+  `e816ac960b3d363a95dd0e9471b22adce181b0bd115b449240239e5b6204eb8d`.

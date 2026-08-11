@@ -943,12 +943,23 @@ permutation to 100 ids before PointView publication but reaches only
 misses the 5--10% gate, so no fused ordinal product, model, selector, or code is
 retained; the clean engine hash is restored.
 
-The single next smallest high-value task is B0120: run the first physical
-exact CUDA measurement and profile of the already-implemented finite basic
-`filters.stats` envelope. Begin with the six-dimension 2M LAS graph used by
-the historical host diagnostic. Proceed beyond the cheap gate only if forced
-CUDA is byte- and metadata-exact and exposes a 5--10% complete-process
-opportunity; otherwise retain upstream/host selection and record why.
+B0120 physically measures the already-implemented finite-basic
+`filters.stats` path on the exact six-dimension 2M LAS graph. LAS bytes,
+metadata, streams, and status match pinned PDAL, but the current forced-CUDA
+process takes 1.410544301 seconds versus 0.604473773 seconds pinned PDAL, or
+0.428539x. A bare pinned read/write control attributes only 0.057345997 seconds
+to CPU stats. The fresh profile records 498.966048 milliseconds in the 16
+exact ordered-recurrence kernels alone: 8.700974x the CPU stage increment.
+Serial within-dimension arithmetic leaves six blocks/0.01 waves per SM, so no
+credible stats kernel, fusion, or residency direction can clear the 5--10%
+process gate. Retain pinned-host selection and no product/model change.
+
+The single next smallest high-value task is B0121: run a current-clean exact
+complete-process gate and fresh profile for the existing
+`filters.hag_nn,count=2` masked-2D shared-index lane. B0033's positive result
+was measured from a dirty development snapshot and remains directional only.
+Write no selector or kernel code before the current evidence; preserve host
+selection if data-dependent repair or complete-process value misses the gate.
 
 ## Execution status — 2026-08-09
 
