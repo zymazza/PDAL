@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0174 one-row-repair checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0175 reachability checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1933,12 +1933,30 @@ it would encode a 1.6-second host rebuild as device cost for a data-dependent
 condition. And under D0208 the hybrid lane may not deserve a fix at all — it is
 reached by `PDG_EXPERIMENTAL_CUDA_HYBRID`, not by the default path a user runs.
 
-The single next task is B0175: re-collect the outlier ladder against the
-**resident** implementation, which is the one a calibration model governs and
-which is expected to show no cliff. That is blocked on the circularity noted in
-B0169 — placement will not select the resident lane without a model — so the
-slice must first find or add a way to force resident execution for measurement,
-which the `PDG_REQUIRE_*` switches do for other families.
+**B0175 tried to reach the resident outlier lane without new machinery and
+could not.** B0092's composition is documented as automatically selected, so
+reconstructing it from the record should have reached it. The reconstruction —
+`outlier(statistical, mean_k=8, multiplier=2, class=7)` then
+`nndistance(kth, k=10)` then an assign to `UserData`, default LAS — measures
+1.002x at 2M and 1.000x at 4M. **A faithful-looking reconstruction of a route
+qualified at 20.300698x runs at parity**, so it did not match the envelope.
+
+Either the reconstruction differs in some detail the prose record does not
+capture, or the envelope is narrower than described. The evidence does not
+separate them, and both point at what B0166 measured: admission is keyed at a
+level of detail prose cannot reliably reproduce.
+
+The single next task is B0176, and it is worth more than finishing the outlier
+thread: **re-run each envelope the coverage table marks "automatically
+selected", reconstructed from its own recorded description, and mark which ones
+actually engage.** If a documented qualified route cannot be re-entered from
+its record, the table overstates what is reachable, and every downstream plan
+built on it inherits that error. This is measurement, not design.
+
+The outlier thread itself is blocked on a design decision left deliberately
+open: reaching the resident lane for measurement needs either B0092's exact
+retained artifacts or a measurement-only force switch (the circularity first
+noted in B0169).
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

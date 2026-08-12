@@ -10509,3 +10509,47 @@ Four-category record: unchanged. Diagnostic telemetry only, off by default.
   optional corpus skips.
 
 Four-category record: unchanged. Diagnostic telemetry only, off by default.
+
+## B0175 — The resident lane stays unreachable, and that is the finding
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `04662fd15`; no product code changes.
+- Goal: establish whether the *resident* outlier lane suffers B0174's one-row
+  KD3 cliff, without adding a force switch. B0092's composition is documented
+  as automatically selected, so reconstructing it from the record should reach
+  the resident lane with no new machinery.
+- Reconstruction, following D0204's description of B0092's envelope —
+  `filters.outlier(method=statistical, mean_k=8, multiplier=2, class=7)` then
+  `filters.nndistance(mode=kth, k=10)` then an assign to `UserData`, writing
+  default LAS:
+
+| Size | Pinned PDAL | `pdg` | Speedup |
+| --- | ---: | ---: | ---: |
+| 2M | 16.3666 s | 16.3409 s | 1.002x |
+| 4M | 33.0374 s | 33.0257 s | 1.000x |
+
+  **It is not accelerated.** A faithful-looking reconstruction of a composition
+  this repository qualified at 20.300698x runs at parity, which means it did
+  not match the admission envelope.
+- Two readings, and the evidence does not separate them: either the
+  reconstruction differs from B0092's exact shape in some option or stage
+  detail not captured in the prose record, or the envelope is narrower than the
+  record describes. Both point at the same underlying problem B0166 measured —
+  **automatic admission is keyed at a level of detail that prose cannot
+  reliably reproduce.** A qualified route that cannot be reconstructed from its
+  own documentation is, in practice, unreachable.
+- Consequence for the calibration work: the resident outlier lane remains
+  unmeasurable without either the exact byte-for-byte shape from B0092's
+  retained artifacts or a measurement-only force switch. That circularity was
+  first noted in B0169 and is now confirmed from the other direction. It is a
+  design decision, not a measurement, and it is left open deliberately.
+- Consequence for the product, which is larger than this thread: if a
+  documented, qualified, automatically-selected route cannot be re-entered by
+  reading its own record, then the four-category coverage table overstates what
+  is reachable in practice. That is worth a slice of its own — re-running each
+  claimed automatic envelope from its recorded description and marking which
+  ones actually engage.
+
+Four-category record: unchanged by this slice, but it raises a question about
+the "automatically selected" column that should be answered rather than
+assumed.
