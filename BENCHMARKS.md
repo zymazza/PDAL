@@ -10459,3 +10459,53 @@ stage behavior, coverage, model, or selection changes.
   optional corpus skips.
 
 Four-category record: unchanged. Diagnostic telemetry only, off by default.
+
+## B0174 — 1.646 seconds to repair one point
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `32db3479e`. Adds an
+  incomplete-row count to the existing hybrid-lane telemetry.
+- **The 4M outlier cliff is one incomplete row.**
+
+| Size | Incomplete rows | `kd3_build` |
+| --- | ---: | ---: |
+| 2M | **0** | branch not taken |
+| 4M | **1** | **1.646093 s** |
+
+  At 4M exactly one point of four million has an incomplete bounded device
+  search, and repairing that single point costs a full host `KD3Index` build
+  over the entire view — 1.646 seconds, 72% of the 2M-to-4M step.
+- **The repository has solved this exact problem before, on a different lane.**
+  B0049 measured "a 2.061175139-second compatibility KD3 repair for one
+  incomplete row" on NNDistance; B0050 repaired it from resident coordinates,
+  and B0064's bounded multi-block kernel cut it to 2.232480 milliseconds. The
+  same shape has been sitting in the statistical outlier hybrid lane since.
+- **The resident lane would already handle it.** Its device repair is gated on
+  `neighbors <= 16 && incompleteRows <= 16`
+  (`src/pdal/PdgNeighborhood.cpp:3171-3174`). Here `neighbors` is `mean_k + 1`
+  = 9 and `incompleteRows` is 1, so both bounds are satisfied with room to
+  spare — the resident lane takes the device path and never builds a KD3.
+  Only the hybrid implementation, which B0171 showed is a separate code path,
+  falls back to the rebuild.
+- Consequences, which change the recommended slice:
+  1. **The B0167 ladder is not measuring a scaling curve above 2M; it is
+     measuring one unrepaired point.** Fitting a calibration model across it
+     would encode a 1.6-second host KD3 rebuild as device cost, for a condition
+     that depends on data rather than size.
+  2. **The fix is not new work.** Give the hybrid lane the bounded device
+     repair the resident lane already has, following B0090/B0091/B0064. Or, if
+     only real pipelines matter under D0208, do nothing to the hybrid lane at
+     all: it is reached by `PDG_EXPERIMENTAL_CUDA_HYBRID`, not by the default
+     path a user runs.
+  3. **The ladder must be re-collected against the resident implementation**
+     before any model is fitted (B0171), and that lane is expected to show no
+     cliff at all for this reason.
+- The honest reading of the whole B0167--B0174 chain: a ladder was collected to
+  build a calibration model, and eight slices of measurement established that
+  the ladder measures the wrong implementation, encodes a data-dependent repair
+  event as a size effect, and would have produced a model that mispredicts the
+  code it governs. No model was fitted, which was the correct outcome.
+- Gates: CUDA Release 583 tests and host ASan/UBSan 392, both plus the two
+  optional corpus skips.
+
+Four-category record: unchanged. Diagnostic telemetry only, off by default.

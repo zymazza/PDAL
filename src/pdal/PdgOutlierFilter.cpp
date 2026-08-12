@@ -325,6 +325,10 @@ private:
             for (std::uint8_t pointStatus : status)
                 incompleteRows += static_cast<std::size_t>(
                     (pointStatus & pdg::KnnSearchIncomplete) != 0U);
+            if (debugPhases)
+                std::fprintf(stderr,
+                             "PDG_HYBRID_OUTLIER %-16s %zu\n",
+                             "incomplete_rows", incompleteRows);
             if (incompleteRows != 0U)
             {
                 mark("status_scan");
