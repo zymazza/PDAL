@@ -1981,7 +1981,7 @@ TEST(PipelinePlan, CompilesCountOneHagNnOnTheSharedTwoDimensionalIndex)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -2029,7 +2029,7 @@ TEST(PipelinePlan, CompilesCountTwoHagNnOnTheSharedTwoDimensionalIndex)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -2077,7 +2077,7 @@ TEST(PipelinePlan, CompilesCountThreeHagNnOnTheSharedTwoDimensionalIndex)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -2125,7 +2125,7 @@ TEST(PipelinePlan, CompilesCountFourHagNnOnTheSharedTwoDimensionalIndex)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -2163,7 +2163,7 @@ TEST(PipelinePlan, CompilesCountFiveHagNnOnTheSharedTwoDimensionalIndex)
 
     pdg::DimensionRegistry fallbackDimensions;
     const pdg::Plan fallback = pdg::compilePipeline(
-        R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+        R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
         fallbackDimensions);
     EXPECT_FALSE(fallback.stages()[1].native);
     EXPECT_EQ(fallback.stages()[1].preferredResidency,
@@ -2193,7 +2193,7 @@ TEST(PipelinePlan, CompilesCountSixHagNnOnTheSharedTwoDimensionalIndex)
 
     pdg::DimensionRegistry fallbackDimensions;
     const pdg::Plan fallback = pdg::compilePipeline(
-        R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+        R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
         fallbackDimensions);
     EXPECT_FALSE(fallback.stages()[1].native);
     EXPECT_EQ(fallback.stages()[1].preferredResidency,
@@ -2223,7 +2223,7 @@ TEST(PipelinePlan, CompilesCountSevenHagNnOnTheSharedTwoDimensionalIndex)
 
     pdg::DimensionRegistry fallbackDimensions;
     const pdg::Plan fallback = pdg::compilePipeline(
-        R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+        R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
         fallbackDimensions);
     EXPECT_FALSE(fallback.stages()[1].native);
     EXPECT_EQ(fallback.stages()[1].preferredResidency,

@@ -110,19 +110,19 @@ or {ref}`filters.smrf` to label ground returns, as shown
 ## PDG compatibility and acceleration
 
 PDG preserves the pinned PDAL behavior and diagnostics for every option form.
-Exact CUDA paths are available for whole-view counts one through seven with
+Exact CUDA paths are available for whole-view counts one through 64 with
 finite binary64 coordinates, an unsigned-byte
 `Classification` column, enough ground references, and a provably ordered
 nearest-ground result. They query the planner-owned two-dimensional spatial
 index; they do not build a private index. Ground points retain exact positive
 zero. Count one uses precise binary64 subtraction in the same order as PDAL;
-counts two through seven preserve the pinned ordered inverse-squared-distance
+wider counts preserve the pinned ordered inverse-squared-distance
 interpolation, strict `max_distance` cutoff, and inclusive ground bounds used
 when extrapolation is disabled.
 
 Equal-distance candidate-boundary ties, an incomplete bounded grid query,
-nonfinite XY, no ground points, count-two-through-seven nonfinite Z or too few
-ground references, `count >= 8`, unsupported options, and an unavailable CUDA
+nonfinite XY, no ground points, wider-count nonfinite Z or too few
+ground references, `count >= 65`, unsupported options, and an unavailable CUDA
 device retain the original host behavior. For a planner-selected resident
 pipeline, a repaired host HAG column can be republished for an adjacent
 point-program bridge. A following three-dimensional neighborhood stage rebuilds
@@ -150,7 +150,9 @@ with exact host repair. B0138's dirty-snapshot history aside, B0141
 current-clean qualifies only the named explicit count-seven direct fixture at
 2.959118x; its fresh profile identifies no reusable 5--10% endpoint surface, so
 count seven is sufficiently optimized for now. It is not automatically
-selected, and `count >= 8` remains pinned-host owned.
+selected. B0143 then closes the envelope at 64, the shared index's own
+neighbour cap, with a proof matrix generated over count; a dirty-snapshot
+count-16 direct pair is 3.340694x. `count >= 65` remains pinned-host owned.
 
 ## Options
 

@@ -1338,13 +1338,28 @@ count ladder is a proof ladder, not an implementation or cost ladder, and
 per-count slices would spend roughly 57 further three-commit triads re-proving
 a structurally identical envelope.
 
-The single next smallest high-value task is B0143: raise the bounded exact
-envelope from seven to the shared index's existing cap of 64 in one slice with
-a proof matrix generated over count, keeping `count > 64`, option/layout/source
-drift, and ordinary unforced execution host-owned, then qualify representative
-counts. Add no private index, kernel family, calibration ladder, placement
-model, or automatic selector. Do not reopen the process-level CUDA startup
-partition without new evidence — B0054 and B0108 already closed it.
+B0143 closes that envelope at 64 in one slice. Counts one through seven keep
+their explicit cases and 8/16/32/64 are generated over count, growing the
+matrices to 200 host and 192 CUDA cases; the Release unit binary passes 577
+tests plus two optional corpus skips, host ASan/UBSan passes 386, and all four
+Compute Sanitizer tools are clean. Every native-required generated fixture was
+proved tie-free in exact binary64 before acceptance. A wider 79-ground fixture
+was added after the direct process gate failed honestly at count 16 — the
+shared 7x3 fixture has only seven ground rows, so wide counts correctly fell
+back for insufficient ground — so the strict direct source and publisher are
+still proved at width. One exact dirty-snapshot count-16 pair measures
+1.224073288 seconds pinned PDAL versus 0.366412903 seconds direct, or
+3.340694x, the highest HAG-NN result recorded and a direct confirmation of
+B0142's prediction that the opportunity grows with count.
+
+The single next smallest high-value task is B0144: qualify that envelope from
+the clean implementation commit at representative counts — 16 and 64 — rather
+than every count, each with five alternating exact pairs and a fresh
+exact-output profile, then apply the endpoint stopping rule. Add no calibration
+ladder, placement model, or automatic selector. After that, the D0204 order
+begins with a LAZ/COPC decode *measurement*, since that ranking is still an
+extrapolation. Do not reopen the process-level CUDA startup partition without
+new evidence — B0054 and B0108 already closed it.
 
 ## Execution status — 2026-08-09
 

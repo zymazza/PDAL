@@ -961,7 +961,7 @@ TEST(HybridPipeline, GatesCountOneHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -995,7 +995,7 @@ TEST(HybridPipeline, GatesCountTwoHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -1029,7 +1029,7 @@ TEST(HybridPipeline, GatesCountThreeHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -1063,7 +1063,7 @@ TEST(HybridPipeline, GatesCountFourHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -1095,7 +1095,7 @@ TEST(HybridPipeline, GatesCountFiveHagNnReplacement)
               std::string::npos);
 
     const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
-        R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+        R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
         false, true);
     EXPECT_EQ(occurrences(unsupported.json, pdg::HybridHagNnStage), 0U);
 }
@@ -1123,7 +1123,7 @@ TEST(HybridPipeline, GatesCountSixHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })
@@ -1157,7 +1157,7 @@ TEST(HybridPipeline, GatesCountSevenHagNnReplacement)
     for (
         std::string_view unsupported : {
             R"(["in.las", {"type":"filters.hag_nn","count":0}, "out.las"])",
-            R"(["in.las", {"type":"filters.hag_nn","count":8}, "out.las"])",
+            R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","class":256}, "out.las"])",
             R"(["in.las", {"type":"filters.hag_nn","where":"Z > 0"}, "out.las"])",
         })

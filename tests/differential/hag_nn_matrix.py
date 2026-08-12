@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Exact process matrix for bounded filters.hag_nn count-one through seven lanes."""
+"""Exact process matrix for the bounded filters.hag_nn count-one through 64 lanes.
+
+Counts one through seven are covered by explicit hand-written cases. The wider
+range is covered by cases generated over count (D0203): the lane is a proof
+ladder rather than a cost or implementation ladder, so the same obligations are
+generated per count instead of transcribed per count.
+"""
 
 from __future__ import annotations
 
@@ -430,8 +436,8 @@ CASES = (
     Case("count-four-incomplete-grid", "count-four-incomplete", {
         "type": "filters.hag_nn", "count": 4,
     }, backend="grid", cuda_required=False, proof="incomplete"),
-    Case("count-eight-host-fallback", "count-eight-interpolation", {
-        "type": "filters.hag_nn", "count": 8,
+    Case("count-sixty-five-host-fallback", "count-sixty-five-interpolation", {
+        "type": "filters.hag_nn", "count": 65,
     }, hybrid=False, cuda=False),
     Case("where-fallback", "unique", {
         "type": "filters.hag_nn", "where": "Classification != 2",
@@ -462,7 +468,162 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+# --- Count-generated coverage (D0203) -------------------------------------
+#
+# `GENERATED_COUNTS` spans the admissible range up to the shared index's own
+# `maximumNeighbors` cap of 64. Each shape below states the property it proves
+# and constructs rows so that property holds for any count in the range; the
+# fixture kind carries the count so `rows()` can regenerate it.
+
+GENERATED_COUNTS = (8, 16, 32, 64)
+
+
+def generated_rows(shape: str, k: int) -> list[tuple[float, float, float, int]]:
+    """Rows proving `shape` for exactly this count.
+
+    Ground rows are class 2 and query rows class 1. Every shape keeps all
+    retained candidate distances distinct unless it is deliberately proving a
+    tie, so a native-required case never silently exercises host repair.
+    """
+    if shape == "unique":
+        # k + 1 grounds at even X, query at 0.5: distances 0.5, 1.5, 3.5, ...
+        # are strictly increasing, so the (k + 1)-th candidate is distinct.
+        rows = [(2.0 * i, 0.0, 10.0 + i, 2) for i in range(k + 1)]
+        return rows + [(0.5, 0.0, 500.0, 1)]
+    if shape == "interpolation":
+        # Exactly k grounds, so every retained candidate is used.
+        rows = [(2.0 * i, 0.0, 10.0 + i, 2) for i in range(k)]
+        return rows + [(0.5, 0.0, 500.0, 1)]
+    if shape == "boundary":
+        # Distances are exactly 1..k from the query, so max_distance == k is an
+        # equality boundary and k / 2 is a partial cutoff.
+        rows = [(float(i), 0.0, 10.0 + i, 2) for i in range(1, k + 1)]
+        return rows + [(0.0, 0.0, 500.0, 1)]
+    if shape == "bounds-edge":
+        # Query lies on the inclusive X edge of the ground bounding box.
+        rows = [(2.0 * i, 0.0, 10.0 + i, 2) for i in range(k - 1)]
+        rows.append((0.0, 4.0, 300.0, 2))
+        return rows + [(0.0, 1.0, 500.0, 1)]
+    if shape == "outside":
+        # Query lies outside the ground bounding box for no-extrapolation.
+        rows = [(2.0 * i, 0.0, 10.0 + i, 2) for i in range(k)]
+        return rows + [(100000.0, 0.0, 500.0, 1)]
+    if shape == "nonfinite-z":
+        rows = [(2.0 * i, 0.0, 10.0 + i, 2) for i in range(k)]
+        rows[-1] = (rows[-1][0], 0.0, float("nan"), 2)
+        return rows + [(0.5, 0.0, 500.0, 1)]
+    if shape == "nonfinite-xy":
+        rows = [(2.0 * i, 0.0, 10.0 + i, 2) for i in range(k)]
+        rows[-1] = (float("nan"), 0.0, rows[-1][2], 2)
+        return rows + [(0.5, 0.0, 500.0, 1)]
+    if shape == "incomplete":
+        # Grounds sit far outside the query's shell budget.
+        rows = [(5001.0 + i, 0.0, 10.0 + i, 2) for i in range(k)]
+        return [(0.0, 0.0, 500.0, 1)] + rows
+    if shape == "tie":
+        # A mirrored ground makes the k-th and (k + 1)-th distances equal.
+        rows = [(float(i), 0.0, 10.0 + i, 2) for i in range(1, k + 1)]
+        rows.append((float(-k), 0.0, 300.0, 2))
+        return rows + [(0.0, 0.0, 500.0, 1)]
+    if shape == "underflow":
+        # Squared distances are subnormal but strictly increasing.
+        rows = [(1.0e-160 * (2.0 ** i), 0.0, 10.0 + i, 2) for i in range(k)]
+        return rows + [(0.0, 0.0, 500.0, 1)]
+    if shape == "large-finite":
+        # Squared distances stay finite binary64 and strictly increasing.
+        rows = [(1.0e150 * (1.0 + 0.001 * i), 0.0, 10.0 + i, 2)
+                for i in range(k)]
+        return rows + [(0.0, 0.0, 500.0, 1)]
+    if shape == "distance-overflow":
+        # Every squared distance overflows to infinity, so all candidates tie.
+        rows = [(1.4e154 + 1.0e152 * i, 0.0, 10.0 + i, 2) for i in range(k)]
+        return rows + [(0.0, 0.0, 500.0, 1)]
+    if shape == "signed-zero":
+        rows = [(2.0 * i, -0.0 if i % 2 else 0.0, 10.0 + i, 2)
+                for i in range(k)]
+        return rows + [(0.5, 0.0, 500.0, 1)]
+    raise ValueError(f"unknown generated shape {shape}")
+
+
+def generated_cases() -> tuple["Case", ...]:
+    cases: list[Case] = []
+    for k in GENERATED_COUNTS:
+        def kind(shape: str) -> str:
+            return f"gen-{shape}-{k}"
+
+        cases.extend((
+            Case(f"gen-count{k}-uniform-grid-unique", kind("unique"), {
+                "type": "filters.hag_nn", "count": k,
+            }, backend="grid", cuda_required=True),
+            Case(f"gen-count{k}-bvh-unique", kind("unique"), {
+                "type": "filters.hag_nn", "count": k,
+            }, backend="bvh", cuda_required=True),
+            Case(f"gen-count{k}-interpolation", kind("interpolation"), {
+                "type": "filters.hag_nn", "count": k,
+                "max_distance": 1000.0, "allow_extrapolation": True,
+            }),
+            Case(f"gen-count{k}-max-distance-equality", kind("boundary"), {
+                "type": "filters.hag_nn", "count": k,
+                "max_distance": float(k),
+            }),
+            Case(f"gen-count{k}-max-distance-partial-cutoff", kind("boundary"),
+                 {"type": "filters.hag_nn", "count": k,
+                  "max_distance": float(k) / 2.0}),
+            Case(f"gen-count{k}-negative-max-distance", kind("boundary"), {
+                "type": "filters.hag_nn", "count": k,
+                "max_distance": -float(k),
+            }),
+            Case(f"gen-count{k}-no-extrapolation", kind("outside"), {
+                "type": "filters.hag_nn", "count": k,
+                "allow_extrapolation": False,
+            }),
+            Case(f"gen-count{k}-inclusive-ground-bounds", kind("bounds-edge"), {
+                "type": "filters.hag_nn", "count": k,
+                "allow_extrapolation": False,
+            }),
+            Case(f"gen-count{k}-large-finite-coordinates",
+                 kind("large-finite"), {
+                     "type": "filters.hag_nn", "count": k,
+                 }),
+            Case(f"gen-count{k}-underflow", kind("underflow"), {
+                "type": "filters.hag_nn", "count": k,
+            }),
+            Case(f"gen-count{k}-signed-zero", kind("signed-zero"), {
+                "type": "filters.hag_nn", "count": k,
+            }),
+            Case(f"gen-count{k}-insufficient-one-ground", "one-ground", {
+                "type": "filters.hag_nn", "count": k,
+            }, cuda_required=False, proof="insufficient"),
+            Case(f"gen-count{k}-nonfinite-z-host-repair", kind("nonfinite-z"), {
+                "type": "filters.hag_nn", "count": k,
+            }, cuda_required=False, proof="nonfinite-z"),
+            Case(f"gen-count{k}-nonfinite-xy-fallback", kind("nonfinite-xy"), {
+                "type": "filters.hag_nn", "count": k,
+            }, cuda_required=False),
+            Case(f"gen-count{k}-boundary-tie-uniform-grid", kind("tie"), {
+                "type": "filters.hag_nn", "count": k,
+            }, backend="grid", cuda_required=False, proof="tie"),
+            Case(f"gen-count{k}-boundary-tie-morton-bvh", kind("tie"), {
+                "type": "filters.hag_nn", "count": k,
+            }, backend="bvh", cuda_required=False, proof="tie"),
+            Case(f"gen-count{k}-distance-overflow-uniform-grid",
+                 kind("distance-overflow"), {
+                     "type": "filters.hag_nn", "count": k,
+                 }, backend="grid", cuda_required=False, proof="tie"),
+            Case(f"gen-count{k}-incomplete-grid", kind("incomplete"), {
+                "type": "filters.hag_nn", "count": k,
+            }, backend="grid", cuda_required=False, proof="incomplete"),
+        ))
+    return tuple(cases)
+
+
+CASES = CASES + generated_cases()
+
+
 def rows(kind: str) -> list[tuple[float, float, float, int]]:
+    if kind.startswith("gen-"):
+        shape, _, count = kind[len("gen-"):].rpartition("-")
+        return generated_rows(shape, int(count))
     if kind in ("empty", "missing-classification"):
         return []
     if kind == "custom-class":

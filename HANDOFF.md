@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, D0204 roadmap-reprioritization checkpoint.
-  D0098 is still the last new stage
-  port; B0050 through B0142 are
+- Branch: `p3-skewness-resident`, B0143/D0205 HAG-NN count-envelope
+  checkpoint. D0098 is still the last new stage
+  port; B0050 through B0143 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -212,6 +212,21 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   And the ~50% startup share is a sub-second-endpoint artifact of a roughly
   fixed 0.176-second cost, already closed by B0054/B0108. The conclusions hold;
   the reasons changed.
+- B0143 closes the exact HAG-NN envelope at 64, the shared index's own
+  `maximumNeighbors` cap, in one parameterized slice instead of 57 per-count
+  triads. Counts one through seven keep explicit cases; 8/16/32/64 are
+  generated over count. The matrices grow to 200 host/192 CUDA cases, the
+  Release unit binary passes 577 tests plus two optional corpus skips, host
+  ASan/UBSan passes 386, and all four Compute Sanitizer tools are clean. Every
+  native-required generated fixture was proved tie-free in binary64 first (44
+  verified tie-free, 12 tie-proof cases verified to genuinely tie). A wider
+  79-ground fixture was added after the direct gate failed honestly at count
+  16: the shared 7x3 fixture has only seven grounds, so wide counts correctly
+  fell back for insufficient ground. One exact dirty-snapshot count-16 pair is
+  1.224073288 seconds pinned PDAL versus 0.366412903 seconds direct, or
+  3.340694x — the highest HAG-NN result so far, confirming B0142's prediction
+  that the opportunity grows with count. Not a performance qualification; no
+  selector/model is added.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1595,17 +1610,12 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0143, which is already written and gate-green but
-**not committed**: it is parked on the git stash as "B0143 in flight:
-parameterized HAG-NN count envelope to the shared index cap of 64". It raises
-the bounded exact envelope from seven to 64 with a proof matrix generated over
-count, keeps `count > 64` and every option/layout/source drift host-owned, and
-adds a wider 79-ground fixture so the direct route is proved at wide counts.
-At the point it was parked, the full Release unit binary passed 577 tests with
-two optional corpus skips, the 200-case host and 192-case CUDA process matrices
-passed, and the direct-output process gate passed. Restore it with
-`git stash pop`, re-run those three gates plus host ASan/UBSan and all four
-Compute Sanitizer tools, then commit and qualify representative counts.
+The single next task is B0144: qualify the count envelope cleanly from the
+B0143 implementation commit. Per D0203 this qualifies *representative* counts
+rather than every count — 16 and 64 are the natural pair, since 16 is the
+measured best result and 64 is the cap — each with five alternating exact pairs
+and a fresh exact-output profile, then apply the endpoint stopping rule. Add no
+calibration ladder, placement model, or automatic selector.
 
 After B0143, the first slice of the D0204 order is a *measurement*: LAZ and
 COPC decode against pinned PDAL on the reference machine. No LAZ or COPC

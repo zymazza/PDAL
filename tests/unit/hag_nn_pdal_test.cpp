@@ -1479,6 +1479,218 @@ TEST(PdgHagNnFilter, CountSevenIncompleteGridSearchFallsBackBeforePublication)
               runHag("filters.hag_nn", points, 7U));
 }
 
+// D0203: counts eight through 64 are proved by generating each obligation over
+// count rather than transcribing it per count. The shapes mirror
+// tests/differential/hag_nn_matrix.py's generator, and each keeps every
+// retained candidate distance distinct unless it is deliberately proving a tie.
+namespace
+{
+
+std::vector<HagPoint> generatedUniqueGrounds(std::uint32_t count)
+{
+    // count + 1 grounds at even X with the query at 0.5 gives strictly
+    // increasing distances 0.5, 1.5, 3.5, ..., so the extra candidate proving
+    // the boundary is distinct.
+    std::vector<HagPoint> points;
+    for (std::uint32_t item = 0U; item <= count; ++item)
+        points.push_back({2.0 * item, 0.0, 10.0 + item, 2U});
+    points.push_back({0.5, 0.0, 500.0, 1U});
+    return points;
+}
+
+std::vector<HagPoint> generatedExactGrounds(std::uint32_t count)
+{
+    std::vector<HagPoint> points;
+    for (std::uint32_t item = 0U; item < count; ++item)
+        points.push_back({2.0 * item, 0.0, 10.0 + item, 2U});
+    points.push_back({0.5, 0.0, 500.0, 1U});
+    return points;
+}
+
+std::vector<HagPoint> generatedBoundaryGrounds(std::uint32_t count)
+{
+    // Distances are exactly 1..count, so max_distance == count is an equality
+    // boundary and count / 2 is a partial cutoff.
+    std::vector<HagPoint> points;
+    for (std::uint32_t item = 1U; item <= count; ++item)
+        points.push_back({static_cast<double>(item), 0.0, 10.0 + item, 2U});
+    points.push_back({0.0, 0.0, 500.0, 1U});
+    return points;
+}
+
+std::vector<HagPoint> generatedTiedGrounds(std::uint32_t count)
+{
+    // A mirrored ground makes the count-th and (count + 1)-th distances equal.
+    std::vector<HagPoint> points = generatedBoundaryGrounds(count);
+    points.insert(points.end() - 1,
+                  {-static_cast<double>(count), 0.0, 300.0, 2U});
+    return points;
+}
+
+std::vector<HagPoint> generatedIncompleteGrounds(std::uint32_t count)
+{
+    std::vector<HagPoint> points{{0.0, 0.0, 500.0, 1U}};
+    for (std::uint32_t item = 0U; item < count; ++item)
+        points.push_back({5001.0 + item, 0.0, 10.0 + item, 2U});
+    return points;
+}
+
+std::vector<HagPoint> generatedNonfiniteZGrounds(std::uint32_t count)
+{
+    std::vector<HagPoint> points = generatedExactGrounds(count);
+    points[static_cast<std::size_t>(count) - 1U].z =
+        (std::numeric_limits<double>::quiet_NaN)();
+    return points;
+}
+
+void expectMatchesPinned(const std::vector<double>& actual,
+                         const std::vector<double>& expected)
+{
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t point = 0U; point < actual.size(); ++point)
+        if (std::isnan(expected[point]))
+            EXPECT_TRUE(std::isnan(actual[point]));
+        else
+            EXPECT_EQ(actual[point], expected[point]);
+}
+
+constexpr std::uint32_t GeneratedCounts[] = {8U, 16U, 32U, 64U};
+
+} // unnamed namespace
+
+TEST(PdgHagNnFilter, GeneratedWideCountsMatchPinnedUpstreamOnBothBackends)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    for (const std::uint32_t count : GeneratedCounts)
+    {
+        SCOPED_TRACE(count);
+        const std::vector<HagPoint> points = generatedUniqueGrounds(count);
+        for (const bool bvh : {false, true})
+        {
+            SCOPED_TRACE(bvh ? "MortonBvh" : "UniformGrid");
+            ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID",
+                                        bvh ? nullptr : "1");
+            ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH",
+                                        bvh ? "1" : nullptr);
+            EXPECT_EQ(runHag(std::string(pdg::HybridHagNnStage), points, count),
+                      runHag("filters.hag_nn", points, count));
+        }
+    }
+}
+
+TEST(PdgHagNnFilter, GeneratedWideCountsPreserveCutoffAndBounds)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    for (const std::uint32_t count : GeneratedCounts)
+    {
+        SCOPED_TRACE(count);
+        const std::vector<HagPoint> points = generatedBoundaryGrounds(count);
+        const double exact = static_cast<double>(count);
+        for (const double limit : {exact, exact / 2.0, -exact})
+        {
+            SCOPED_TRACE(limit);
+            expectMatchesPinned(
+                runHag(std::string(pdg::HybridHagNnStage), points, count, 2U,
+                       limit, true),
+                runHag("filters.hag_nn", points, count, 2U, limit, true));
+        }
+        expectMatchesPinned(
+            runHag(std::string(pdg::HybridHagNnStage), points, count, 2U,
+                   std::nullopt, false),
+            runHag("filters.hag_nn", points, count, 2U, std::nullopt, false));
+    }
+}
+
+TEST(PdgHagNnFilter, GeneratedWideCountsRepairExceptionalRowsExactly)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    for (const std::uint32_t count : GeneratedCounts)
+    {
+        SCOPED_TRACE(count);
+
+        {
+            SCOPED_TRACE("insufficient ground");
+            const std::vector<HagPoint> points{{0.0, 0.0, 10.0, 2U},
+                                               {1.0, 0.0, 17.0, 1U}};
+            ScopedEnvironment require(
+                "PDG_REQUIRE_HAG_NN_INSUFFICIENT_GROUND_FALLBACK", "1");
+            expectMatchesPinned(
+                runHag(std::string(pdg::HybridHagNnStage), points, count),
+                runHag("filters.hag_nn", points, count));
+        }
+        {
+            SCOPED_TRACE("nonfinite Z");
+            const std::vector<HagPoint> points =
+                generatedNonfiniteZGrounds(count);
+            ScopedEnvironment require(
+                "PDG_REQUIRE_HAG_NN_NONFINITE_Z_FALLBACK", "1");
+            expectMatchesPinned(
+                runHag(std::string(pdg::HybridHagNnStage), points, count),
+                runHag("filters.hag_nn", points, count));
+        }
+        {
+            SCOPED_TRACE("candidate boundary tie");
+            const std::vector<HagPoint> points = generatedTiedGrounds(count);
+            for (const bool bvh : {false, true})
+            {
+                SCOPED_TRACE(bvh ? "MortonBvh" : "UniformGrid");
+                ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID",
+                                            bvh ? nullptr : "1");
+                ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH",
+                                            bvh ? "1" : nullptr);
+                ScopedEnvironment require("PDG_REQUIRE_HAG_NN_TIE_FALLBACK",
+                                          "1");
+                expectMatchesPinned(
+                    runHag(std::string(pdg::HybridHagNnStage), points, count),
+                    runHag("filters.hag_nn", points, count));
+            }
+        }
+        {
+            SCOPED_TRACE("incomplete bounded grid search");
+            const std::vector<HagPoint> points =
+                generatedIncompleteGrounds(count);
+            ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
+            ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+            ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+            ScopedEnvironment require("PDG_REQUIRE_HAG_NN_HOST_FALLBACK", "1");
+            expectMatchesPinned(
+                runHag(std::string(pdg::HybridHagNnStage), points, count),
+                runHag("filters.hag_nn", points, count));
+        }
+    }
+}
+
+TEST(PdgHagNnFilter, RejectsCountAboveTheSharedIndexCap)
+{
+    // 64 is the shared spatial index's own maximumNeighbors cap, so 65 must
+    // retain pinned behaviour rather than widening the envelope.
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
+        dimensions);
+    EXPECT_FALSE(plan.stages()[1].native);
+    EXPECT_EQ(plan.stages()[1].preferredResidency, pdg::MemoryKind::Host);
+
+    pdg::DimensionRegistry capDimensions;
+    const pdg::Plan cap = pdg::compilePipeline(
+        R"(["in.las", {"type":"filters.hag_nn","count":64}, "out.las"])",
+        capDimensions);
+    EXPECT_TRUE(cap.stages()[1].native);
+    EXPECT_EQ(cap.stages()[1].descriptor.index.neighbors, 64U);
+}
+
 TEST(PdgHagNnFilter, CountOneCudaMatchesPinnedUpstreamExactly)
 {
     if (!cudaDeviceAvailable())
@@ -1533,7 +1745,7 @@ TEST(PdgHagNnFilter, IncompleteUniformGridSearchFallsBackBeforePublication)
               runHag("filters.hag_nn", points));
 }
 
-TEST(PdgHagNnFilter, CountsOneThroughSevenExecuteThroughResidentLifecycle)
+TEST(PdgHagNnFilter, CountsAcrossTheEnvelopeExecuteThroughResidentLifecycle)
 {
     if (!cudaDeviceAvailable())
         GTEST_SKIP() << "no CUDA device is available";
@@ -1542,7 +1754,7 @@ TEST(PdgHagNnFilter, CountsOneThroughSevenExecuteThroughResidentLifecycle)
                                        {4.0, 0.0, 14.0, 2U},
                                        {8.0, 0.0, 200.0, 1U},
                                        {10.0, 0.0, 20.0, 2U}};
-    for (const std::uint32_t count : {1U, 2U, 3U, 4U, 5U, 6U, 7U})
+    for (const std::uint32_t count : {1U, 2U, 3U, 4U, 5U, 6U, 7U, 16U, 64U})
     {
         SCOPED_TRACE(count);
         const std::string pipeline =

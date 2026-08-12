@@ -9057,3 +9057,53 @@ their historical text.
   parameterized HAG-NN envelope, which is complete and gate-green but not yet
   committed. After it, the first P4 slice is a measurement of LAZ/COPC decode
   against pinned PDAL on the reference machine.
+
+## D0205 — Close the exact HAG-NN envelope at the shared index cap of 64
+
+- Date: 2026-08-12.
+- Status: accepted the parameterized count envelope authorized by D0203/D0204
+  after its tests-first exactness and cheap complete-process gates; added no
+  model or automatic selector.
+- Path: the bounded exact `filters.hag_nn` lane now admits counts one through
+  64, which is the shared spatial index's own pre-existing `maximumNeighbors`
+  cap rather than a new constant. The device projection already accumulated
+  over `min(groundCount, neighbors)` with no fixed-width state and the resident
+  preflight already budgeted `3 + count * (4 + 8)` bytes per point, so this
+  slice raises seven bounds and adds proofs rather than a kernel family. Count
+  65 and wider, option/layout/source drift, and ordinary unforced execution
+  remain host-owned.
+- Exactness: the process matrices grow to 200 host and 192 CUDA cases. Counts
+  one through seven keep their explicit hand-written cases; counts 8, 16, 32,
+  and 64 are generated over count, each shape stating the property it proves —
+  distinct (k+1) candidate on both index backends, interpolation,
+  equality/partial/negative cutoffs, inclusive bounds, large-finite, underflow,
+  signed-zero, insufficient-ground, nonfinite-Z, nonfinite-XY, candidate-tie,
+  all-infinite overflow, and bounded-grid incompleteness. Every generated
+  fixture that requires the native path was proved tie-free in exact binary64
+  before acceptance: 44 native-required cases verified tie-free and 12
+  tie-proof cases verified to genuinely tie. The complete Release unit binary
+  passes 577 tests with two optional local-corpus skips.
+- Direct-route proof at width: the shared 7x3 process fixture has only seven
+  ground rows, so counts above seven legitimately fall back for insufficient
+  ground. A wider 79-ground/237-point fixture was added so the strict direct
+  source and publisher are still proved at counts 16 and 64, including exact
+  output, the direct executor, one observed index, and zero spill boundaries.
+  This was found by the gate failing honestly rather than by inspection.
+- Safety: focused host ASan/UBSan passes 386 tests with two optional corpus
+  skips. Compute Sanitizer memcheck, initcheck, and synccheck report zero
+  errors and racecheck zero hazards across the generated wide-count lane.
+- Cheap retention direction: one exact dirty-snapshot pair at count 16 measures
+  1.224073288 seconds pinned PDAL and 0.366412903 seconds direct, or
+  3.340694x, reproducing B0142's pinned count-16 artifact at SHA-256
+  `09d466acd02a63c9720b5ee6af9342e0857d91b4816183e10260d5c6c754574e` and
+  proving the direct executor, mapped source, no host XYZ mirror, one index,
+  and terminal-spill elision. This is the highest HAG-NN result recorded so
+  far and confirms B0142's prediction that the opportunity grows with count:
+  stock cost rises with count while the device path's cost barely moves. It
+  clears the retention gate but is not performance qualification evidence.
+- Coverage: functionally supported yes; GPU-native inside the bounded explicit
+  count-one-through-64 query/projection envelope with exact host repair;
+  performance-qualified pending B0144; automatically selected no.
+- Next: B0144 commits this cleanly and qualifies representative counts —
+  not every count, per D0203 — with five alternating exact pairs and a fresh
+  exact-output profile each, then applies the endpoint stopping rule.

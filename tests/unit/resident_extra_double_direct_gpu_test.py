@@ -45,6 +45,28 @@ def write_fixture_pipeline(path, destination):
     ]})
 
 
+def write_wide_fixture_pipeline(path, destination):
+    """A fixture with enough ground rows to admit the widest supported count.
+
+    The shared 7x3 fixture only has seven ground rows, so counts above that
+    legitimately fall back for insufficient ground. This grid keeps the same
+    layout and the same Y / 5 query offset while providing 79 ground rows, so
+    count 64 still has a distinct 65th candidate.
+    """
+    return write_json(path, {"pipeline": [
+        {"type": "readers.faux",
+         "bounds": "([0,79],[0,3],[0,1])", "mode": "grid"},
+        {"type": "filters.assign", "value": [
+            "Classification = 1",
+            "Classification = 2 WHERE Y == 0",
+        ]},
+        {"type": "filters.assign", "value": "X = X + Y / 5"},
+        {"type": "filters.assign", "value": "Z = X / 1000 + Y"},
+        {"type": "writers.las", "filename": str(destination),
+         "minor_version": 4, "dataformat_id": 7, "extra_dims": "all"},
+    ]})
+
+
 def write_hag_pipeline(path, source, destination, count=4,
                        extra_dims="all", producer_options=None):
     producer = {"type": "filters.hag_nn", "count": count}
@@ -252,6 +274,50 @@ def main():
             "bytes": 0, "count": 0, "packing_bytes": 0,
         }, execution["totals"]
         assert report["placement"]["reason"] == "uncalibrated_stage", report
+
+        wide_source = root / "wide-source.las"
+        wide_fixture = run([
+            str(oracle), "pipeline",
+            str(write_wide_fixture_pipeline(root / "wide-fixture.json",
+                                            wide_source)),
+        ])
+        assert wide_fixture.returncode == 0, wide_fixture.stderr
+        _, wide_offset, wide_stride, wide_count = las_layout(wide_source)
+        assert (wide_offset, wide_stride) == (621, 40)
+        assert wide_count == 237
+        for count in (16, 64):
+            wide_candidate_output = root / f"wide-count{count}-candidate.las"
+            wide_oracle_output = root / f"wide-count{count}-oracle.las"
+            wide_stats = root / f"wide-count{count}-candidate-stats.json"
+            wide_candidate = run([
+                str(pdg), "resident",
+                str(write_hag_pipeline(
+                    root / f"wide-count{count}-candidate.json", wide_source,
+                    wide_candidate_output, count=count)),
+                "--stats", str(wide_stats),
+            ], nndistance_source_environment())
+            wide_oracle = run([
+                str(oracle), "pipeline",
+                str(write_hag_pipeline(
+                    root / f"wide-count{count}-oracle.json", wide_source,
+                    wide_oracle_output, count=count)),
+            ])
+            assert (
+                wide_candidate.returncode == wide_oracle.returncode == 0
+            ), (count, wide_candidate.stderr, wide_oracle.stderr)
+            assert wide_candidate.stdout == wide_oracle.stdout, count
+            assert wide_candidate.stderr == wide_oracle.stderr, count
+            assert wide_candidate_output.read_bytes() == (
+                wide_oracle_output.read_bytes()), count
+            wide_execution = json.loads(
+                wide_stats.read_text(encoding="utf-8"))["execution"]
+            assert wide_execution["executor"] == (
+                "planner_resident_shared_index_direct_las"), count
+            assert wide_execution["direct_las_resident_source"] is True, count
+            assert wide_execution["index_builds"]["observed"] == 1, count
+            assert wide_execution["totals"]["boundary_spill"]["count"] == 0, (
+                count)
+            assert not list(root.glob("*.pdg-resident-output-*")), count
 
         for count in (1, 2, 3, 5, 6, 7):
             candidate_output = root / f"count{count}-candidate.las"
@@ -611,7 +677,7 @@ def main():
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
 
-        for count in (8,):
+        for count in (65,):
             unsupported_required_output = (
                 root / f"unsupported-required-{count}.las")
             unsupported_required_pipeline = write_hag_pipeline(
@@ -919,7 +985,7 @@ def main():
             assert rejected.returncode != 0, (name, rejected)
             assert not output.exists(), (name, output)
 
-        rejected_case(root, "unsupported-count", pdg, source, count=8)
+        rejected_case(root, "unsupported-count", pdg, source, count=65)
         rejected_case(root, "zero-count", pdg, source, count=0)
         rejected_case(
             root, "count-one-option", pdg, source, count=1,

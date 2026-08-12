@@ -1058,11 +1058,11 @@ TEST(ResidentPipeline, RejectsBranchedGridAndNeighborhoodSelection)
         << rewritten.reason;
 }
 
-TEST(ResidentPipeline, LeavesUnsupportedCountEightHagNnOnHost)
+TEST(ResidentPipeline, LeavesUnsupportedCountSixtyFiveHagNnOnHost)
 {
     constexpr std::string_view Pipeline = R"({"pipeline":[
       {"type":"readers.las","filename":"in.las"},
-      {"type":"filters.hag_nn","count":8,"class":9},
+      {"type":"filters.hag_nn","count":65,"class":9},
       {"type":"filters.ferry","dimensions":"HeightAboveGround=>UserData"},
       {"type":"writers.las","filename":"out.las"}
     ]})";
