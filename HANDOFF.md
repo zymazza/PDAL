@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0195 discarded-attempt checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0198 wasted-image-load checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2185,6 +2185,39 @@ direct output machinery publishes, not a set of SoA columns. The plan cannot
 describe "the same columns, in a new order," so the sink has nothing to name;
 and forcing a fallback fails because the direct sort route wants its own
 publication path, not a full-record pack.
+
+**B0196 refuted B0195 with an instrument**, and B0197/B0198 acted on the truth.
+`AdmissionTrace` (opt-in via `PDG_DEBUG_ADMISSION_PHASES`) shows the automatic
+admission attempt declines in **0.17 ms**, not the ~19 ms B0195 inferred from
+source. The tax is two dynamic-link cycles: the dispatcher routes to the
+engine, the engine's paths all decline, and `runOracle` `execv`s pinned PDAL —
+so an 11 MB image with 76 shared libraries including `libcudart`/`libcuda`
+loads only to hand the work back.
+
+**B0197 fixed it for bare translates** (D0219): a pipeline of exactly two LAS
+file stages with no filter now routes straight to the oracle. Tax 19.34 → 0.96
+ms at 10k, byte-exact; 775/775 CUDA and 486/486 sanitizer tests pass. It helps
+no reference pipeline, and the record says so.
+
+**B0198 measured why r1 and r5 are slow, and it is the same waste.** Their
+deficits are *entirely* the engine path: r1 +34.5 ms deficit against +37.9 ms
+for `pdg-engine` alone, r5 +17.3 ms against +17.5 ms, with admission declining
+in 0.23/0.17 ms. Neither is slower for any algorithmic reason.
+
+**B0197's rule cannot be widened to cover them**, and that is the key
+constraint: `filters.crop` (r1) and `filters.stats` (r5) are candidate stages,
+which is exactly the signal that the hybrid path might substitute a pdg filter.
+The classifier is not wrong; it cannot know the substitution will not pay until
+the engine is already loaded.
+
+The architectural next task: the decision "will the engine help?" costs 0.2 ms
+but is taken *after* the 17–38 ms load. The dispatcher (`pdg`, 4 shared
+libraries, 1.8 MB) could take it instead if it linked `pdg_core`'s plan
+compilation, which has no CUDA dependency — moving a 0.2 ms decision ahead of
+the load, and generalizing instead of needing a hand-maintained shape list. It
+is a build and layering change and deserves its own slice. Expect r1 0.931x and
+r5 0.952x to reach roughly parity: this removes a self-inflicted loss, it does
+not create a win.
 
 **B0195 identified the tax structurally.** `pdg pipeline` has no path of its
 own: `main` calls `tryAutomaticResidentLasPipeline`

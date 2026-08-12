@@ -11720,3 +11720,54 @@ sanitizer tests pass.
 Four-category record: a bare LAS reader-to-writer pipeline routes to the oracle
 and its tax falls from 19.34 ms to 0.96 ms at 10k, byte-exact; filtered
 pipelines are untouched; no reference pipeline changes.
+
+## B0198 — Two reference pipelines are slow for exactly one reason: a wasted image load
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `1bde04b07`; **no product code changed**.
+- B0197 removed the engine-load tax from bare translates but explicitly did not
+  help the reference set. This measures how much of the reference deficit is
+  that same tax, now that the instrument exists to ask.
+- Complete-process medians, r1 and r5 as `benchmark_reference.py` materializes
+  them:
+
+| Pipeline | Pinned PDAL | `pdg` | `pdg-engine` alone | Deficit | Attributable to the engine path |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| r1 translate | 482.1 ms | 516.6 ms | 520.0 ms | +34.5 ms | **+37.9 ms** |
+| r5 COPC query | 248.3 ms | 265.6 ms | 265.8 ms | +17.3 ms | **+17.5 ms** |
+
+- **The entire deficit of both is the engine path.** `pdg-engine` run directly
+  accounts for the whole gap, and the admission attempt inside it declines in
+  0.23 ms and 0.17 ms respectively. Neither pipeline is slower for any
+  algorithmic reason: they are slower because the process loads an 11 MB
+  CUDA-linked image that then refuses them and `execv`s pinned PDAL.
+- Both route to the engine *legitimately* under the current classifier, so
+  B0197's rule cannot be widened to cover them: `filters.crop` (r1) and
+  `filters.stats` (r5) are both candidate stages, and a candidate stage is
+  exactly the signal that the hybrid path might substitute a pdg filter. The
+  classifier is not wrong; it simply cannot know that the substitution will not
+  pay until the engine has already been loaded.
+- r1 costs +37.9 ms against a bare translate's ~17 ms. The admission attempt is
+  0.23 ms of that, so roughly 20 ms is spent in `tryNativePipeline` and
+  `tryHybridPipeline` before `runOracle` is reached — the engine trying and
+  failing to place a pipeline containing `filters.reprojection`, which is not a
+  stage it supports.
+- **The architectural fix this points to.** The decision "will the engine
+  help?" is cheap — the admission attempt costs 0.2 ms — but it is currently
+  taken *after* the expensive part, loading a CUDA-linked binary. The
+  dispatcher (`pdg`, 4 shared libraries, 1.8 MB) could take it instead if it
+  linked `pdg_core`'s plan compilation, which has no CUDA dependency. That
+  moves a 0.2 ms decision ahead of a 17–38 ms load, and it generalizes rather
+  than requiring a hand-maintained shape list.
+- Not attempted here: it is a build and layering change, it needs its own
+  slice, and D0219 requires measuring that no engine route accelerates a shape
+  before bypassing it — which for r1 and r5 is now measured, but the general
+  rule needs the compiled plan to decide, which is the whole point.
+- Worth stating against D0208: closing this would take r1 from 0.931x to
+  roughly parity and r5 from 0.952x to roughly parity. It does not make either
+  faster than pinned PDAL. It removes a self-inflicted loss rather than
+  producing a win.
+
+Four-category record: r1 and r5's deficits are 110% and 101% accounted for by
+the engine path they never use; both route there legitimately; the fix is to
+decide before loading, not to widen B0197's shape rule; no code changed.
