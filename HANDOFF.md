@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0147/D0210 root-cause checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0148/D0211 selection-gap checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -34,7 +34,17 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   options are policy, but LAZ is a genuine capability gap —
   `src/io/las/Las.cpp:322` throws "compressed LAZ records require the chunk
   decoder" and no codec exists. D0204's I/O-first ranking is therefore now
-  measured rather than extrapolated. D0098 is still the last new stage
+  measured rather than extrapolated.
+- **B0148 supersedes that as the primary cause and it is much better news.** On
+  clean unmodified code, `readers.las -> filters.normal(knn=8) -> writers.las`
+  over 1M points is 4.372143 s in pinned PDAL, 4.407116 s through the public
+  `pdg pipeline`, and **1.181099 s through `pdg resident` — 3.70x — with all
+  three outputs byte-identical.** The acceleration is already built, exact and
+  sanitizer-clean; the public command simply does not route to it, because
+  automatic selection matches a whitelist of exact graph shapes while
+  `pdg resident` runs anything placement can prove. An `a_srs` admission
+  prototype confirmed B0147's mechanism but produced no user-visible speedup
+  (0.9936x/0.9917x/1.0014x at 250K/1M/4M) and was fully reverted. D0098 is still the last new stage
   port; B0050 through B0146 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
@@ -1657,20 +1667,24 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0148: widen the writer option envelope. Admit header
-and metadata options that provably do not change point mathematics — `a_srs`,
-`forward`, `minor_version`, `dataformat_id`, and `scale`/`offset` where the
-publisher can honour them exactly. This is the cheapest speed in the product,
-because the compute path already exists and is proven exact; only admission and
-publication need widening. Each admitted option needs its own exact
-differential proving the published bytes are unchanged, and the result must be
-measured on the reference baseline rather than an isolated endpoint.
+The single next task is B0149: generalize automatic selection so the public
+`pdg pipeline` admits any pipeline runtime placement already proves, instead of
+a whitelist of exact graph shapes. Reuse D0106's fail-closed machinery —
+separate refusal from committed execution, decline before any side effect,
+never retry after commitment — and keep it fail-closed, so a shape placement
+cannot prove still runs stock. This is the highest-value change available:
+roughly 3.7x is already built, exact and sanitizer-clean, and is unreachable
+from the command users actually run. Gate it on the reference baseline and the
+existing exactness matrices.
 
-Then B0149 generalizes B0107's one-binary64 publisher to arbitrary `extra_dims`
-so feature pipelines can write their features; B0150 builds the LAZ chunk codec
-(P4), which is real implementation work and unblocks every reference workflow;
-and B0151 addresses `mixed_calibration_models`. The D0207 shared-gather
-occupancy work stays queued behind all of them.
+Then B0150 widens writer-option admission, B0151 generalizes the publisher to
+`extra_dims`, B0152 builds the LAZ chunk codec, and B0153 addresses
+`mixed_calibration_models`. The D0207 gather work stays behind all of them.
+
+Standing caution: three attributions in one session were corrected by
+single-variable measurement (B0146 by B0147, B0147 by B0148). Admission and
+selection are separate mechanisms; a change to one proves nothing about the
+other. Measure the specific thing.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

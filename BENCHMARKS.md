@@ -9164,3 +9164,49 @@ separate issue and remains as described.
 
 Four-category record: unchanged. No product code, coverage, model, or
 selection changes.
+
+## B0148 — The public command leaves 3.70x on the table
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `aecdd8749`; no product code changes retained. An
+  `a_srs` admission prototype was built, measured, and fully reverted.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, Release `-O3 -DNDEBUG`, frozen
+  epoch 1704067200, warm cache, three runs per executable.
+- Workload: `readers.las -> filters.normal(knn=8) -> writers.las` over the
+  retained 1,000,000-point bench fixture, with an option-free writer so nothing
+  in the admission envelope is being stretched.
+
+| Command | Median, s | Output SHA-256 prefix |
+| --- | ---: | --- |
+| pinned `pdal pipeline` | 4.372143 | `69f25352c7cd2652` |
+| `pdg pipeline` (public) | 4.407116 | `69f25352c7cd2652` |
+| `pdg resident` | **1.181099** | `69f25352c7cd2652` |
+
+All three artifacts are byte-identical. The resident executor is **3.70x faster
+than the public command on the same pipeline, on unmodified code, today** — and
+`pdg pipeline` does not use it. The public command is 0.992x pinned PDAL, which
+is exactly the profile B0146 measured across the reference workflows.
+
+This supersedes B0147's diagnosis as the *primary* cause. B0147 correctly found
+that any writer option blocks `lasHeaderFacts` and therefore resident
+placement, and that finding stands for the `pdg resident` path. But it is not
+what makes the reference baseline slow: even a fully option-free pipeline that
+resident placement accepts is still executed unaccelerated by the public
+command, because automatic selection matches a small whitelist of exact graph
+shapes rather than everything resident placement can prove.
+
+An `a_srs` admission prototype was built to test B0147's hypothesis directly. It
+worked as predicted — `planner_resident_shared_index` became available and
+output stayed byte-exact — but it produced no speedup through the public
+command (0.993601x at 250K, 0.991722x at 1M, 1.001350x at 4M), because widening
+admission does not change which command routes to the executor. The prototype is
+fully reverted per the B0056/B0061/B0108 precedent for non-winning prototypes;
+its measurement is the deliverable.
+
+The measured opportunity is therefore automatic selection, not admission
+options and not kernels: roughly 3.7x is already built, already exact, already
+proven by four Compute Sanitizer tools, and simply not reachable from the
+command users run.
+
+Four-category record: unchanged. No product code, coverage, model, or selection
+changes; the prototype was reverted.

@@ -9350,3 +9350,52 @@ their historical text.
   admission is exactly the kind of change that can trade correctness for
   speed, so each admitted option requires its own differential proving the
   published bytes are unchanged.
+
+## D0211 — Automatic selection, not admission or kernels, is the measured opportunity
+
+- Date: 2026-08-12.
+- Status: accepted a measured redirection of the queue; reverted a prototype.
+  Changed no product code.
+- Measure: on clean unmodified code, `readers.las -> filters.normal(knn=8) ->
+  writers.las` over 1M points takes 4.372143 seconds in pinned PDAL, 4.407116
+  through the public `pdg pipeline`, and 1.181099 through `pdg resident`. All
+  three outputs are byte-identical. The resident executor is 3.70x faster than
+  the public command on the same pipeline, today, and the public command does
+  not use it.
+- Root cause, corrected again: automatic selection matches a small whitelist of
+  exact graph shapes — B0043's LOF shape, B0045/B0050's nndistance shape,
+  B0075's three-consumer composition, B0080, B0092, B0093, B0097, B0127 — while
+  `pdg resident` will execute anything runtime placement can prove. Everything
+  outside the whitelist runs stock, which is every reference workflow.
+- This supersedes D0210's ordering. D0210 put writer-option admission first on
+  the reasoning that admission blocked acceleration. Admission does block the
+  *resident* path, and that finding stands, but it is not why the reference
+  baseline is slow: an option-free pipeline that placement accepts is still run
+  unaccelerated by the public command. Widening admission without widening
+  selection changes nothing a user can observe, which the reverted `a_srs`
+  prototype demonstrated directly at three sizes.
+- Prototype disposition: the `a_srs` admission change was exact and did enable
+  `planner_resident_shared_index`, but produced 0.993601x, 0.991722x, and
+  1.001350x at 250K, 1M, and 4M through the public command. Fully reverted per
+  B0056/B0061/B0108; the measurement is retained as the deliverable.
+- Revised queue:
+  1. **B0149 — generalize automatic selection.** Admit any pipeline that
+     runtime placement already proves, using D0106's existing fail-closed
+     machinery — separate refusal from committed execution, decline before side
+     effects, never retry after commitment — instead of a shape whitelist. This
+     is the single highest-value change available: roughly 3.7x is already
+     built, exact, and sanitizer-clean, and is simply unreachable from the
+     command users run. It must be gated by the reference baseline and by the
+     existing exactness matrices, and it must stay fail-closed: a shape that
+     placement cannot prove must continue to run stock.
+  2. **B0150 — writer option admission** (formerly B0148), which widens what
+     placement can prove and therefore what selection can reach.
+  3. **B0151 — `extra_dims` in the resident publisher.**
+  4. **B0152 — the LAZ chunk codec (P4)**, still a real capability gap.
+  5. **B0153 — `mixed_calibration_models`.**
+  The D0207 shared-gather occupancy work remains behind all of these.
+- Standing caution recorded three times now in one session: B0147 corrected
+  B0146's attribution, and this entry corrects B0147's. Each correction came
+  from a single-variable measurement rather than from reasoning about the code.
+  Admission and selection are separate mechanisms and must be measured
+  separately; a change to one proves nothing about the other.
