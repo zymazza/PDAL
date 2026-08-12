@@ -2057,9 +2057,21 @@ build, and post-index query/projection tail. The measured
 0.723439348-second/70.931468% stock stage surface and 90.010190%-of-filter tail
 clear only B0137's cheap prototype gate. B0137 must add count-six native,
 seventh-candidate, cutoff, arithmetic, backend, tie/incomplete/insufficient/
-nonfinite repair, count-seven fallback, lifecycle, direct-source/publication,
+nonfinite-Z repair, nonfinite-XY fallback, count-seven fallback, lifecycle,
+direct-source/publication,
 atomic rejection, sanitizer, and option-free fallback proofs before widening
 the explicit envelope. Automatic selection remains out of scope.
+
+B0137 satisfies that proof contract with a 110-case host/CUDA matrix, focused
+planner/rewrite/lifecycle/bridge tests, the strict direct process gate, the
+complete Release unit binary, focused host ASan/UBSan, and all four Compute
+Sanitizer tools. The dirty-snapshot one-pair result is exact at 2.882422x pinned
+PDAL and proves the mapped source, record summary, no host XYZ mirror, one
+planner-owned index, direct one-binary64 publication, matching boundary
+accounting, zero spills, and terminal-spill elision. It may retain the bounded
+implementation but may not qualify performance. B0138 requires a clean
+implementation commit, five alternating exact pairs, and a fresh output-bound
+profile before any count-six performance claim or stopping decision.
 
 ## NVIDIA architecture qualification
 

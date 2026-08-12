@@ -1047,6 +1047,220 @@ TEST(PdgHagNnFilter, CountFiveIncompleteGridSearchFallsBackBeforePublication)
               runHag("filters.hag_nn", points, 5U));
 }
 
+TEST(PdgHagNnFilter, CountSixCudaMatchesPinnedUpstreamExactly)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::vector<HagPoint> points{
+        {0.0, 0.0, 10.0, 2U}, {1.4, 0.0, 100.0, 1U}, {4.0, 0.0, 14.0, 2U},
+        {6.5, 0.0, 200.0, 1U}, {10.0, 0.0, 20.0, 2U},
+        {12.0, 0.0, 24.0, 2U}, {14.0, 0.0, 28.0, 2U},
+        {16.0, 0.0, 30.0, 2U}};
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    for (const bool bvh : {false, true})
+    {
+        SCOPED_TRACE(bvh ? "MortonBvh" : "UniformGrid");
+        ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID",
+                                   bvh ? nullptr : "1");
+        ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH",
+                                   bvh ? "1" : nullptr);
+        EXPECT_EQ(runHag(std::string(pdg::HybridHagNnStage), points, 6U),
+                  runHag("filters.hag_nn", points, 6U));
+    }
+}
+
+TEST(PdgHagNnFilter, CountSixPreservesOptionsCutoffAndBounds)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+
+    const std::vector<HagPoint> maxDistance{
+        {1.0, 0.0, 10.0, 2U}, {2.0, 0.0, 18.0, 2U}, {3.0, 0.0, 14.0, 2U},
+        {4.0, 0.0, 22.0, 2U}, {5.0, 0.0, 26.0, 2U}, {6.0, 0.0, 30.0, 2U},
+        {0.0, 0.0, 34.0, 1U}};
+    for (const double limit : {6.0, 3.0, -6.0})
+        EXPECT_EQ(runHag(std::string(pdg::HybridHagNnStage), maxDistance, 6U,
+                         2U, limit, true),
+                  runHag("filters.hag_nn", maxDistance, 6U, 2U, limit, true));
+
+    const std::vector<HagPoint> boundsEdge{
+        {0.0, 0.0, 10.0, 2U}, {5.0, 4.0, 30.0, 2U}, {0.0, 4.0, 18.0, 2U},
+        {2.0, 0.0, 20.0, 2U}, {6.0, 1.0, 24.0, 2U},
+        {8.0, 0.0, 28.0, 2U}, {0.0, 1.0, 100.0, 1U}};
+    EXPECT_EQ(runHag(std::string(pdg::HybridHagNnStage), boundsEdge, 6U, 2U,
+                     std::nullopt, false),
+              runHag("filters.hag_nn", boundsEdge, 6U, 2U, std::nullopt,
+                     false));
+}
+
+TEST(PdgHagNnFilter, CountSixInsufficientGroundUsesPinnedHostRepair)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::array fixtures{
+        std::vector<HagPoint>{{0.0, 0.0, 10.0, 2U}, {1.0, 0.0, 17.0, 1U}},
+        std::vector<HagPoint>{
+            {0.0, 0.0, 10.0, 2U}, {4.0, 0.0, 14.0, 2U},
+            {1.0, 0.0, 17.0, 1U}},
+        std::vector<HagPoint>{
+            {0.0, 0.0, 10.0, 2U}, {4.0, 0.0, 14.0, 2U},
+            {8.0, 0.0, 18.0, 2U}, {12.0, 0.0, 22.0, 2U},
+            {16.0, 0.0, 26.0, 2U}, {1.0, 0.0, 17.0, 1U}},
+    };
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+
+    for (const std::vector<HagPoint>& points : fixtures)
+    {
+        ScopedEnvironment requireFallback(
+            "PDG_REQUIRE_HAG_NN_INSUFFICIENT_GROUND_FALLBACK", "1");
+        const std::vector<double> actual =
+            runHag(std::string(pdg::HybridHagNnStage), points, 6U);
+        const std::vector<double> expected =
+            runHag("filters.hag_nn", points, 6U);
+        ASSERT_EQ(actual.size(), expected.size());
+        for (std::size_t point = 0U; point < actual.size(); ++point)
+            if (std::isnan(expected[point]))
+                EXPECT_TRUE(std::isnan(actual[point]));
+            else
+                EXPECT_EQ(actual[point], expected[point]);
+    }
+}
+
+TEST(PdgHagNnFilter, CountSixNonfiniteZUsesPinnedHostRepair)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::vector<HagPoint> points{
+        {0.0, 0.0, 10.0, 2U},
+        {4.0, 0.0, 14.0, 2U},
+        {8.0, 0.0, 18.0, 2U},
+        {12.0, 0.0, 20.0, 2U},
+        {16.0, 0.0, (std::numeric_limits<double>::quiet_NaN)(), 2U},
+        {20.0, 0.0, 24.0, 2U},
+        {1.0, 0.0, 30.0, 1U},
+    };
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireFallback("PDG_REQUIRE_HAG_NN_NONFINITE_Z_FALLBACK",
+                                     "1");
+    const std::vector<double> actual =
+        runHag(std::string(pdg::HybridHagNnStage), points, 6U);
+    const std::vector<double> expected = runHag("filters.hag_nn", points, 6U);
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t point = 0U; point < actual.size(); ++point)
+        if (std::isnan(expected[point]))
+            EXPECT_TRUE(std::isnan(actual[point]));
+        else
+            EXPECT_EQ(actual[point], expected[point]);
+}
+
+TEST(PdgHagNnFilter, CountSixBoundaryTieAndOverflowUsePinnedRepair)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::vector<HagPoint> boundary{
+        {1.0, 0.0, 10.0, 2U}, {2.0, 0.0, 14.0, 2U},
+        {3.0, 0.0, 18.0, 2U}, {4.0, 0.0, 22.0, 2U},
+        {5.0, 0.0, 26.0, 2U}, {6.0, 0.0, 30.0, 2U},
+        {-6.0, 0.0, 30.0, 2U}, {0.0, 0.0, 34.0, 1U}};
+    const std::vector<HagPoint> overflow{
+        {1.4e154, 0.0, 10.0, 2U}, {1.5e154, 0.0, 14.0, 2U},
+        {1.6e154, 0.0, 18.0, 2U}, {1.7e154, 0.0, 22.0, 2U},
+        {1.8e154, 0.0, 26.0, 2U}, {1.9e154, 0.0, 30.0, 2U},
+        {0.0, 0.0, 34.0, 1U}};
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    for (const bool bvh : {false, true})
+    {
+        SCOPED_TRACE(bvh ? "MortonBvh" : "UniformGrid");
+        ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID",
+                                   bvh ? nullptr : "1");
+        ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH",
+                                   bvh ? "1" : nullptr);
+        ScopedEnvironment requireTie("PDG_REQUIRE_HAG_NN_TIE_FALLBACK", "1");
+        EXPECT_EQ(runHag(std::string(pdg::HybridHagNnStage), boundary, 6U),
+                  runHag("filters.hag_nn", boundary, 6U));
+    }
+
+    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
+    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+    ScopedEnvironment requireTie("PDG_REQUIRE_HAG_NN_TIE_FALLBACK", "1");
+    const std::vector<double> actual =
+        runHag(std::string(pdg::HybridHagNnStage), overflow, 6U);
+    const std::vector<double> expected = runHag("filters.hag_nn", overflow, 6U);
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t point = 0U; point < actual.size(); ++point)
+        if (std::isnan(expected[point]))
+            EXPECT_TRUE(std::isnan(actual[point]));
+        else
+            EXPECT_EQ(actual[point], expected[point]);
+}
+
+TEST(PdgHagNnFilter, CountSixArithmeticCasesMatchPinnedUpstream)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::array fixtures{
+        std::vector<HagPoint>{
+            {-0.0, 0.0, 10.0, 2U}, {5.0, 0.0, 1.0, 2U},
+            {0.0, 5.0, 30.0, 2U}, {8.0e153, 8.0e153, 18.0, 2U},
+            {1.0e154, 8.0e153, 22.0, 2U}, {1.0e154, 1.0e154, 26.0, 2U},
+            {1.0, 1.5, 20.0, 1U}},
+        std::vector<HagPoint>{
+            {1.0e-160, 0.0, 10.0, 2U}, {2.0e-160, 0.0, 14.0, 2U},
+            {4.0e-160, 0.0, 18.0, 2U}, {8.0e-160, 0.0, 22.0, 2U},
+            {1.6e-159, 0.0, 26.0, 2U}, {3.2e-159, 0.0, 28.0, 2U},
+            {0.0, 0.0, 30.0, 1U}},
+    };
+
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+
+    for (const std::vector<HagPoint>& points : fixtures)
+    {
+        const std::vector<double> actual =
+            runHag(std::string(pdg::HybridHagNnStage), points, 6U);
+        const std::vector<double> expected =
+            runHag("filters.hag_nn", points, 6U);
+        ASSERT_EQ(actual.size(), expected.size());
+        for (std::size_t point = 0U; point < actual.size(); ++point)
+            if (std::isnan(expected[point]))
+                EXPECT_TRUE(std::isnan(actual[point]));
+            else
+                EXPECT_EQ(actual[point], expected[point]);
+    }
+}
+
+TEST(PdgHagNnFilter, CountSixIncompleteGridSearchFallsBackBeforePublication)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::vector<HagPoint> points{
+        {0.0, 0.0, 20.0, 1U}, {5001.0, 0.0, 10.0, 2U},
+        {5002.0, 0.0, 11.0, 2U}, {5003.0, 0.0, 12.0, 2U},
+        {5004.0, 0.0, 13.0, 2U}, {5005.0, 0.0, 14.0, 2U},
+        {5006.0, 0.0, 15.0, 2U}};
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID", "1");
+    ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+    ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    ScopedEnvironment requireFallback("PDG_REQUIRE_HAG_NN_HOST_FALLBACK", "1");
+    EXPECT_EQ(runHag(std::string(pdg::HybridHagNnStage), points, 6U),
+              runHag("filters.hag_nn", points, 6U));
+}
+
 TEST(PdgHagNnFilter, CountOneCudaMatchesPinnedUpstreamExactly)
 {
     if (!cudaDeviceAvailable())
@@ -1101,7 +1315,7 @@ TEST(PdgHagNnFilter, IncompleteUniformGridSearchFallsBackBeforePublication)
               runHag("filters.hag_nn", points));
 }
 
-TEST(PdgHagNnFilter, CountsOneThroughFiveExecuteThroughResidentLifecycle)
+TEST(PdgHagNnFilter, CountsOneThroughSixExecuteThroughResidentLifecycle)
 {
     if (!cudaDeviceAvailable())
         GTEST_SKIP() << "no CUDA device is available";
@@ -1110,7 +1324,7 @@ TEST(PdgHagNnFilter, CountsOneThroughFiveExecuteThroughResidentLifecycle)
                                        {4.0, 0.0, 14.0, 2U},
                                        {8.0, 0.0, 200.0, 1U},
                                        {10.0, 0.0, 20.0, 2U}};
-    for (const std::uint32_t count : {1U, 2U, 3U, 4U, 5U})
+    for (const std::uint32_t count : {1U, 2U, 3U, 4U, 5U, 6U})
     {
         SCOPED_TRACE(count);
         const std::string pipeline =
@@ -1890,6 +2104,181 @@ TEST(PdgHagNnFilter, CountFiveNativeAndHostRepairFeedAssignmentBridge)
         options.add("count", 5U);
         options.add("pdg_region_id", static_cast<std::uint64_t>(region + 1U));
         options.add("pdg_region_neighbors", 5U);
+        options.add("pdg_region_dimensions", 2U);
+        options.add("pdg_region_last", false);
+        options.add("pdg_resident_context", true);
+        options.add("pdg_execution_region", static_cast<std::uint64_t>(region));
+        filter->setOptions(options);
+        filter->setInput(reader);
+        filter->prepare(table);
+        ScopedEnvironment requireInsufficient(
+            "PDG_REQUIRE_HAG_NN_INSUFFICIENT_GROUND_FALLBACK",
+            fixture.insufficientGround ? "1" : nullptr);
+        ScopedEnvironment requireTie("PDG_REQUIRE_HAG_NN_TIE_FALLBACK",
+                                     fixture.tiedBoundary ? "1" : nullptr);
+        ScopedEnvironment requireHost("PDG_REQUIRE_HAG_NN_HOST_FALLBACK",
+                                      fixture.incompleteSearch ? "1" : nullptr);
+        ScopedEnvironment shellBudget("PDG_KNN_DEVICE_SHELL_BUDGET",
+                                      fixture.incompleteSearch ? "1" : nullptr);
+        ScopedEnvironment forceGrid("PDG_FORCE_UNIFORM_GRID",
+                                    fixture.incompleteSearch ? "1" : nullptr);
+        ScopedEnvironment forceBvh("PDG_FORCE_MORTON_BVH", nullptr);
+        static_cast<void>(filter->execute(table));
+
+        pdal::pdg_detail::CudaNeighborhoodRegion bridge;
+        bridge.id = static_cast<std::uint64_t>(region + 1U);
+        bridge.dimensions = 2U;
+        bridge.last = true;
+        ScopedEnvironment requireReuse("PDG_REQUIRE_NEIGHBORHOOD_COLUMN_REUSE",
+                                       "1");
+        ASSERT_TRUE(pdal::pdg_detail::tryCudaResidentAssignments(
+            *view, bridge, assignment, /*requireCuda=*/true));
+        context.endDelegatedRegion(*view, region);
+        context.enterBoundary(
+            *view, spill, pdal::pdg_detail::ResidentBoundaryDirection::Spill,
+            region,
+            plan.summary()
+                .residencyBoundaries.at(spill)
+                .requiresFullPointRecord);
+
+        for (pdal::PointId point = 0U; point < fixture.points.size(); ++point)
+        {
+            const double hag = expected.at(static_cast<std::size_t>(point));
+            const double actualHag =
+                view->getFieldAs<double>(Id::HeightAboveGround, point);
+            const double actualBridge =
+                view->getFieldAs<double>(Id::NNDistance, point);
+            if (std::isnan(hag))
+            {
+                EXPECT_TRUE(std::isnan(actualHag));
+                EXPECT_TRUE(std::isnan(actualBridge));
+            }
+            else
+            {
+                EXPECT_EQ(actualHag, hag);
+                EXPECT_EQ(actualBridge, hag);
+            }
+        }
+    }
+}
+
+TEST(PdgHagNnFilter, CountSixNativeAndHostRepairFeedAssignmentBridge)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    constexpr std::string_view Pipeline = R"([
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.hag_nn","count":6},
+      {"type":"filters.assign","value":"NNDistance = HeightAboveGround"},
+      {"type":"writers.las","filename":"out.las"}])";
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(Pipeline, dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const std::size_t region = plan.stages().at(1U).residentRegion;
+    const std::size_t upload =
+        boundaryId(plan, pdg::ResidencyBoundaryKind::Upload);
+    const std::size_t spill =
+        boundaryId(plan, pdg::ResidencyBoundaryKind::Spill);
+    const auto& assignment =
+        std::get<pdg::AssignProgram>(plan.stages().at(2U).payload);
+
+    struct Fixture
+    {
+        const char* name;
+        std::vector<HagPoint> points;
+        bool insufficientGround;
+        bool tiedBoundary;
+        bool incompleteSearch;
+    };
+    const std::array fixtures{
+        Fixture{"native",
+                {{0.0, 0.0, 10.0, 2U},
+                 {4.0, 0.0, 14.0, 2U},
+                 {10.0, 0.0, 18.0, 2U},
+                 {14.0, 0.0, 22.0, 2U},
+                 {18.0, 0.0, 26.0, 2U},
+                 {20.0, 0.0, 30.0, 2U},
+                 {1.0, 0.0, 100.0, 1U}},
+                false,
+                false,
+                false},
+        Fixture{"insufficient-ground host repair",
+                {{0.0, 0.0, 10.0, 2U},
+                 {4.0, 0.0, 14.0, 2U},
+                 {8.0, 0.0, 18.0, 2U},
+                 {12.0, 0.0, 20.0, 2U},
+                 {16.0, 0.0, 22.0, 2U},
+                 {1.0, 0.0, 100.0, 1U}},
+                true,
+                false,
+                false},
+        Fixture{"tied seventh-candidate host repair",
+                {{1.0, 0.0, 10.0, 2U},
+                 {2.0, 0.0, 14.0, 2U},
+                 {3.0, 0.0, 18.0, 2U},
+                 {4.0, 0.0, 22.0, 2U},
+                 {5.0, 0.0, 26.0, 2U},
+                 {6.0, 0.0, 30.0, 2U},
+                 {-6.0, 0.0, 34.0, 2U},
+                 {0.0, 0.0, 38.0, 1U}},
+                false,
+                true,
+                false},
+        Fixture{"incomplete-grid host repair",
+                {{0.0, 0.0, 30.0, 1U},
+                 {5001.0, 0.0, 10.0, 2U},
+                 {5002.0, 0.0, 11.0, 2U},
+                 {5003.0, 0.0, 12.0, 2U},
+                 {5004.0, 0.0, 13.0, 2U},
+                 {5005.0, 0.0, 14.0, 2U},
+                 {5006.0, 0.0, 15.0, 2U}},
+                false,
+                false,
+                true},
+    };
+
+    using pdal::Dimension::Id;
+    for (const Fixture& fixture : fixtures)
+    {
+        SCOPED_TRACE(fixture.name);
+        const std::vector<double> expected =
+            runHag("filters.hag_nn", fixture.points, 6U);
+        pdal::PointTable table;
+        table.layout()->registerDims({Id::X, Id::Y, Id::Z, Id::Classification,
+                                      Id::HeightAboveGround, Id::NNDistance});
+        pdal::PointViewPtr view(new pdal::PointView(table));
+        for (pdal::PointId point = 0U; point < fixture.points.size(); ++point)
+        {
+            const HagPoint& value =
+                fixture.points.at(static_cast<std::size_t>(point));
+            view->setField(Id::X, point, value.x);
+            view->setField(Id::Y, point, value.y);
+            view->setField(Id::Z, point, value.z);
+            view->setField(Id::Classification, point, value.classification);
+        }
+
+        pdal::pdg_detail::ResidentExecutionScope scope(
+            plan, dimensions, 64U * 1024U * 1024U, 64U);
+        const std::array selectedRegions{region};
+        scope.preflight(*table.layout(), view->size(), selectedRegions);
+        pdal::pdg_detail::ResidentExecutionContext& context = scope.context();
+        context.enterBoundary(
+            *view, upload, pdal::pdg_detail::ResidentBoundaryDirection::Upload,
+            region,
+            plan.summary()
+                .residencyBoundaries.at(upload)
+                .requiresFullPointRecord);
+
+        pdal::BufferReader reader;
+        reader.addView(view);
+        pdal::StageFactory factory;
+        pdal::Stage* filter =
+            factory.createStage(std::string(pdg::HybridHagNnStage));
+        ASSERT_NE(filter, nullptr);
+        pdal::Options options;
+        options.add("count", 6U);
+        options.add("pdg_region_id", static_cast<std::uint64_t>(region + 1U));
+        options.add("pdg_region_neighbors", 6U);
         options.add("pdg_region_dimensions", 2U);
         options.add("pdg_region_last", false);
         options.add("pdg_resident_context", true);

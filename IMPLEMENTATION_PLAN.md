@@ -1216,12 +1216,23 @@ post-index query/projection tail owns 0.691737660 seconds/90.010190%. This
 clears only a cheap bounded reuse prototype; count six remains host-delegated,
 unqualified, and unselected.
 
-The single next smallest high-value task is B0137: write the count-six proof
-matrix first, then cheaply extend only the strict explicit HAG-NN envelope by
-reusing the existing mapped source, planner-owned masked 2D query, exact repair
-semantics, ordered projection, and one-binary64 publisher. Retain it only if a
-current-binary exact complete-process prototype clears 5--10%. No private
-index, new kernel family, model, automatic selector, or calibration ladder.
+B0137 writes the count-six proof matrix first and extends only the strict
+explicit HAG-NN envelope. Counts one through six now reuse the same mapped LAS
+source, planner-owned masked 2D query, ordered projection, exact repair
+semantics, and one-binary64 publisher; count seven and wider remain host-owned.
+The 110-case host/CUDA matrices, focused planner/rewrite/lifecycle/bridge
+tests, strict direct process gate, complete Release unit binary (562 pass/two
+optional corpus skips), focused host ASan/UBSan, and all four Compute Sanitizer
+tools pass. A dirty-snapshot exact viability pair measures 1.025019333 seconds
+pinned PDAL versus 0.355610480 seconds direct, or 2.882422x, with one index,
+zero spills, and exact 48,000,909-byte publication. This clears the retention
+gate but is not performance qualification evidence.
+
+The single next smallest high-value task is B0138: commit B0137 cleanly, then
+run five alternating exact current-binary pairs and one output-bound profile
+for the named count-six direct route. Apply the endpoint stopping rule from
+that clean evidence. No private index, new kernel family, model, automatic
+selector, or calibration ladder follows.
 
 ## Execution status — 2026-08-09
 
@@ -2113,7 +2124,7 @@ insufficient grounds before publication. Its controlled complete pipeline is
    exact at 1.587001x pinned PDAL. The lane is GPU-native and the dirty-snapshot
    complete-process result remains useful diagnostic evidence, but D0099 does
    not treat it as performance-qualified or automatically selected. HAG-NN
-   `count >= 6`, HAG
+   `count >= 7`, HAG
 Delaunay `count >= 4` and its default ten, `hag_dem`, the remaining
    raster/overlay catalog, and the rest of this phase remain open. D0099 and
    `docs/stage-coverage.md` complete the implemented-stage audit under separate

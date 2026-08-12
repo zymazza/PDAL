@@ -110,37 +110,37 @@ or {ref}`filters.smrf` to label ground returns, as shown
 ## PDG compatibility and acceleration
 
 PDG preserves the pinned PDAL behavior and diagnostics for every option form.
-Exact CUDA paths are available for whole-view counts one through five with
+Exact CUDA paths are available for whole-view counts one through six with
 finite binary64 coordinates, an unsigned-byte
 `Classification` column, enough ground references, and a provably ordered
 nearest-ground result. They query the planner-owned two-dimensional spatial
 index; they do not build a private index. Ground points retain exact positive
 zero. Count one uses precise binary64 subtraction in the same order as PDAL;
-counts two through five preserve the pinned ordered inverse-squared-distance
+counts two through six preserve the pinned ordered inverse-squared-distance
 interpolation, strict `max_distance` cutoff, and inclusive ground bounds used
 when extrapolation is disabled.
 
 Equal-distance candidate-boundary ties, an incomplete bounded grid query,
-nonfinite XY, no ground points, count-two-through-five nonfinite Z or too few
-ground references, `count >= 6`, unsupported options, and an unavailable CUDA
+nonfinite XY, no ground points, count-two-through-six nonfinite Z or too few
+ground references, `count >= 7`, unsupported options, and an unavailable CUDA
 device retain the original host behavior. For a planner-selected resident
 pipeline, a repaired host HAG column can be republished for an adjacent
 point-program bridge. A following three-dimensional neighborhood stage rebuilds
 the shared index instead of reusing the HAG two-dimensional index.
 
-These GPU-native lanes remain host-selected by default. Count five also has a
-strict opt-in mapped-source/direct-one-binary64-output composition; it has no
-placement model or automatic selector. Current-clean complete-process evidence
+These GPU-native lanes remain host-selected by default. Counts five and six
+also have strict opt-in mapped-source/direct-one-binary64-output compositions;
+they have no placement model or automatic selector. Current-clean
+complete-process evidence
 qualifies only named 1,000,002-point fixtures: B0123 records 2.518270x pinned
 PDAL for the count-one direct composition, B0121 records 2.606656x for count
 two, B0122 records 2.655409x for count three, and B0105 records 1.562755x for
 the count-four forced fixture. B0135 records 2.930506x for the explicit
-count-five direct composition. These explicit proofs do not establish
-automatic selection or complete the broader HAG family.
-
-B0136 measures count six before implementation: it remains exact through the
-pinned host fallback and is not GPU-native, performance-qualified, or
-automatically selected.
+count-five direct composition. B0137 establishes exact GPU-native count-six
+coverage and a directional 2.882422x dirty-snapshot viability result, but count
+six remains unmeasured for performance qualification pending B0138. These
+explicit proofs do not establish automatic selection or complete the broader
+HAG family.
 
 ## Options
 

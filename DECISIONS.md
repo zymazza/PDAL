@@ -8701,3 +8701,43 @@ their historical text.
   `cdc41e38409cfa7997adb1d52c190abcda36f7d8273d3699960544c7313862f5`;
   complete manifest 8,670 bytes/
   `78261f5852bb2cfb358ab205214638eca61f88cac578ed57818926d55a45b69a`.
+
+## D0198 — Extend only the explicit exact HAG-NN envelope to count six
+
+- Date: 2026-08-11.
+- Status: accepted the bounded count-six implementation after its tests-first
+  exactness and cheap complete-process gates; added no model or automatic
+  selector.
+- Path: the existing generic masked 2D query, ordered projection, exact host
+  repair, resident bridge, mapped LAS source, and one-binary64 publisher now
+  admit count six. No private index or new kernel family is introduced. Count
+  seven and wider, option/layout/source drift, and ordinary unforced execution
+  remain host-owned.
+- Exactness: the expanded 110-case host and physical-CUDA matrices cover a
+  unique sixth retained candidate on Grid and Morton BVH, interpolation,
+  strict/equal/negative cutoffs, inclusive bounds, large/underflow/signed-zero
+  arithmetic, insufficient/nonfinite-Z repair, nonfinite-XY exact fallback,
+  the sixth/seventh tie boundary, Grid overflow/incompleteness, and count-seven
+  fallback. Focused planner,
+  rewrite, lifecycle, downstream bridge, direct-source/publication, and atomic
+  rejection proofs pass. The complete Release unit binary passes 562 tests
+  with only two optional local-corpus skips.
+- Safety: focused host ASan/UBSan passes with leak detection disabled because
+  LeakSanitizer is unavailable under ptrace. Compute Sanitizer memcheck,
+  initcheck, and synccheck report zero errors; racecheck reports zero hazards
+  across the bounded eight-test count-six lane.
+- Cheap retention direction: one exact dirty-snapshot pair measures
+  1.025019333 seconds pinned PDAL and 0.355610480 seconds direct, or 2.882422x.
+  Both emit the same 48,000,909-byte LAS at SHA-256
+  `675b88f1902a37a659fe6ba837a4e0f6985f3cf54fd676a80df66c757205272c`;
+  the candidate proves the strict direct executor, mapped source and record
+  summary, no host XYZ mirror, one predicted/observed planner-owned index,
+  zero spill/fallback boundaries, direct binary64 output, matching boundary
+  accounting, and terminal-spill elision. This clears the 5--10% prototype
+  gate but is not performance qualification evidence.
+- Coverage: functionally supported yes; GPU-native only inside the bounded
+  explicit count-six query/projection envelope with exact host repair;
+  performance-qualified no pending B0138; automatically selected no.
+- Next: B0138 commits this implementation cleanly, runs five alternating exact
+  current-binary pairs plus one fresh exact-output profile, and applies the
+  endpoint stopping rule. No calibration ladder, model, or selector follows.

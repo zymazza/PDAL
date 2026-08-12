@@ -253,7 +253,7 @@ def main():
         }, execution["totals"]
         assert report["placement"]["reason"] == "uncalibrated_stage", report
 
-        for count in (1, 2, 3, 5):
+        for count in (1, 2, 3, 5, 6):
             candidate_output = root / f"count{count}-candidate.las"
             oracle_count_output = root / f"count{count}-oracle.las"
             count_stats = root / f"count{count}-candidate-stats.json"
@@ -409,6 +409,31 @@ def main():
                 "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
                 "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
             }, 5),
+            ("hag-count6-boundary-tie-repair", (
+                (1.0, 0.0, 10.0, 2, 0.0),
+                (2.0, 0.0, 14.0, 2, 1.0),
+                (3.0, 0.0, 18.0, 2, 2.0),
+                (4.0, 0.0, 22.0, 2, 3.0),
+                (5.0, 0.0, 26.0, 2, 4.0),
+                (6.0, 0.0, 30.0, 2, 5.0),
+                (-6.0, 0.0, 34.0, 2, 6.0),
+                (0.0, 0.0, 38.0, 1, 7.0),
+            ), {
+                "PDG_REQUIRE_HAG_NN_TIE_FALLBACK": "1",
+            }, 6),
+            ("hag-count6-incomplete-repair", (
+                (0.0, 0.0, 30.0, 1, 0.0),
+                (5001.0, 0.0, 10.0, 2, 1.0),
+                (5002.0, 0.0, 11.0, 2, 2.0),
+                (5003.0, 0.0, 12.0, 2, 3.0),
+                (5004.0, 0.0, 13.0, 2, 4.0),
+                (5005.0, 0.0, 14.0, 2, 5.0),
+                (5006.0, 0.0, 15.0, 2, 6.0),
+            ), {
+                "PDG_FORCE_UNIFORM_GRID": "1",
+                "PDG_KNN_DEVICE_SHELL_BUDGET": "1",
+                "PDG_REQUIRE_HAG_NN_HOST_FALLBACK": "1",
+            }, 6),
         )
         for name, rows, proof, count in hag_repair_cases:
             repair_source = root / f"{name}-source.las"
@@ -454,7 +479,7 @@ def main():
                 repair_oracle_output.read_bytes()), name
             assert not list(root.glob("*.pdg-resident-output-*")), name
 
-        for count in (1, 2, 3, 4, 5):
+        for count in (1, 2, 3, 4, 5, 6):
             source_disabled_output = root / f"source-disabled-{count}.las"
             source_disabled_pipeline = write_hag_pipeline(
                 root / f"source-disabled-{count}.json", source,
@@ -478,7 +503,14 @@ def main():
             str(experimental_stats),
         ], experimental_environment())
         assert experimental.returncode == 0, experimental.stderr
-        assert experimental_output.read_bytes() == oracle_output.read_bytes()
+        experimental_bytes = experimental_output.read_bytes()
+        oracle_bytes = oracle_output.read_bytes()
+        first_difference = next((offset for offset, values in enumerate(
+            zip(experimental_bytes, oracle_bytes))
+            if values[0] != values[1]),
+            min(len(experimental_bytes), len(oracle_bytes)))
+        assert experimental_bytes == oracle_bytes, (
+            first_difference, len(experimental_bytes), len(oracle_bytes))
         experimental_report = json.loads(
             experimental_stats.read_text(encoding="utf-8"))
         assert experimental_report["execution"][
@@ -552,7 +584,7 @@ def main():
         assert unsupported_candidate_output.read_bytes() == (
             unsupported_oracle_output.read_bytes())
 
-        for count in (1, 2, 3, 4, 5):
+        for count in (7,):
             unsupported_required_output = (
                 root / f"unsupported-required-{count}.las")
             unsupported_required_pipeline = write_hag_pipeline(
@@ -860,7 +892,7 @@ def main():
             assert rejected.returncode != 0, (name, rejected)
             assert not output.exists(), (name, output)
 
-        rejected_case(root, "unsupported-count", pdg, source, count=6)
+        rejected_case(root, "unsupported-count", pdg, source, count=7)
         rejected_case(root, "zero-count", pdg, source, count=0)
         rejected_case(
             root, "count-one-option", pdg, source, count=1,
