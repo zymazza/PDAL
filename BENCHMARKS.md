@@ -11429,3 +11429,49 @@ Four-category record: `outputRecordBytes` is derived from the writer's real
 layout and verified at 36 for a plain sink and 100 for an `extra_dims=all`
 sink; the sink itself stays unadmitted because two process gates object;
 774/774 CUDA and 485/485 sanitizer tests pass.
+
+## B0192 — The zero-byte spill is a column-lifetime consequence, not an accounting bug
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `78c6d40d6`; the probe was **reverted** and no
+  product code is modified.
+- B0191 reverted the `extra_dims=all` sink admission because two process gates
+  failed, and attributed it to "a native writer declaring a fusion anchor whose
+  pack/summarize machinery changes the plan's residency boundaries." That was
+  the right call but only half the diagnosis. This locates the mechanism.
+- Restoring the admission and dumping the failing plan
+  (`filters.sort` then `writers.las(extra_dims=all)` over
+  `test/data/las/simple.las`) gives:
+
+| boundary | kind | producer → consumer | bytes/point |
+| ---: | --- | --- | ---: |
+| 0 | upload | 0 → 1 | 8 |
+| 1 | spill | 1 → 2 | **0** |
+
+  `directResidentLasBoundaryFacts` throws `direct resident LAS boundary has no
+  logical transfer` on exactly that second row.
+- **Why it is zero is the real finding.** Spill bytes are derived from the
+  region's *column lifetimes* (`src/plan/Pipeline.cpp:2135-2175`), accumulated
+  from each device stage's `deviceLiveBefore`, `descriptor.writes` and
+  `deviceLiveAfter`. `filters.sort` writes no columns — it only reorders — so
+  the region contributes no lifetime to hand back, and the spill is empty.
+  While the writer was non-native the question never arose, because the sink
+  took the fallback path that moves the whole record.
+- So this is **not** an accounting patch. A native `extra_dims=all` writer
+  consumes every live dimension, and nothing in the plan currently says so:
+  writers never populate `descriptor.reads`. Making the sink native therefore
+  requires the planner to state what such a sink reads, which is a semantics
+  change with real stakes — get it wrong and the boundary silently
+  under-transfers rather than failing, which is worse than today's hard throw.
+- The throw is doing its job. `directResidentLasBoundaryFacts` refuses a
+  zero-byte logical transfer rather than accepting it and staging nothing, so
+  the failure mode is closed. That is why the revert is the right outcome and
+  not a workaround.
+- Unchanged and still measured: admitting the sink reaches **6.227x byte-exact**
+  with `output_record_bytes` correctly derived as 100 (B0191). The payoff is
+  real; the missing piece is a planner statement of what an `extra_dims` sink
+  consumes.
+
+Four-category record: the failing boundary is the sort-to-writer spill at
+0 B/point, caused by a pure-reordering stage contributing no column lifetime;
+no code changed; 774/774 tests pass on the unchanged tree.

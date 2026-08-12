@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0191 derived-record-size checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0192 spill-mechanism checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2138,15 +2138,35 @@ direct routes' boundary facts do not survive it. Isolating the halves confirmed
 the derivation is not at fault. Per B0157 the change goes back rather than the
 gate being edited.
 
-The single next task is that boundary accounting: make the direct routes'
-`boundaryExecutionFacts` survive a native `extra_dims` writer, then re-admit
-the sink. The failure is a named error string — `direct resident LAS boundary
-has no logical transfer` — so start from wherever that is raised and from
-`directResidentLasBoundaryFacts` in `src/cli/ResidentPipeline.cpp`. Reproduce
-by restoring the two reverted lines: `(supportedOptions || extraDimensionsAll)`
-in `src/plan/Pipeline.cpp` and `lasHeaderFacts(plan, true)`. The payoff is
-measured: **6.227x byte-exact** on the features-plus-extra-dims shape, and it
-is the second of r6's three I/O blockers.
+**B0192 located the mechanism behind B0191's revert.** Restoring the admission
+and dumping the failing plan (`filters.sort` then `writers.las(extra_dims=all)`)
+shows two boundaries: upload 0->1 at 8 B/point, and spill 1->2 at **0
+B/point**. `directResidentLasBoundaryFacts` throws on exactly that row.
+
+Spill bytes are derived from the region's *column lifetimes*
+(`src/plan/Pipeline.cpp:2135-2175`), accumulated from each device stage's
+`deviceLiveBefore`, `descriptor.writes` and `deviceLiveAfter`. `filters.sort`
+writes no columns — it only reorders — so the region contributes no lifetime
+and the spill is empty. While the writer was non-native the question never
+arose, because the sink took the fallback path that moves the whole record.
+
+**So this is a planner-semantics slice, not an accounting patch.** A native
+`extra_dims=all` writer consumes every live dimension and nothing in the plan
+says so: writers never populate `descriptor.reads`. The stakes are real — a
+wrong statement makes the boundary silently under-transfer instead of failing,
+which is worse than today's hard throw. The throw is doing its job and the
+revert stands.
+
+The single next task is to give a native LAS sink a truthful `descriptor.reads`:
+the canonical fields its point format carries (`pdg::las::formatCarriesField`,
+exported in B0191, answers this) plus, when `extraDimensionsAll`, every
+dimension live at that point. Then the sort-to-writer spill is non-empty by
+construction and the admission can be restored — reproduce by putting
+`(supportedOptions || extraDimensionsAll)` back in `src/plan/Pipeline.cpp` and
+`lasHeaderFacts(plan, true)` in `src/cli/ResidentPipeline.cpp`. Verify against
+`pdg_resident_sort_direct_gpu` and `pdg_resident_pipeline_process` first, then
+re-measure: the payoff is **6.227x byte-exact** with `output_record_bytes`
+already derived correctly as 100.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
