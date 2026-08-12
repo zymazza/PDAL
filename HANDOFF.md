@@ -75,9 +75,18 @@ metric admits exact ties so the *set* can differ, and Welford is
 Supporting sweep: disagreement falls 99 → 41 → 74 → **1** as `cell` grows
 1 → 2 → 4 → 8 and voids disappear.
 
-**Located, not proved.** Write a small host harness that dumps the filled
-gradient raster from both implementations and compares it, *before* fixing
-anything — this session has four entries where a confident source-derived
+**Located, not proved.** Two confirmation routes were tried and neither
+landed, so budget for this. Upstream's `dir` option already dumps
+`gsurfs_fill.tif`, but **pdg's port has no `dir` option**
+(`src/pdal/PdgSmrfFilter.cpp:47-66`), so there is nothing to compare it
+against without adding one. The no-void route — run SMRF on a regular-grid
+fixture where no cell needs filling, and expect exact agreement — is sound but
+**expensive**: `hag-nn-unique-grid-1m.las` did not finish under pdg in ten
+minutes, though the oracle completed, so a dense grid is pathological for one
+or both implementations and that is worth knowing separately. Prefer adding a
+`dir`-equivalent dump to pdg's port, or use a *small* dense fixture.
+
+Write that comparison *before* fixing anything — this session has four entries where a confident source-derived
 mechanism was overturned by one more measurement. If it holds, make pdg's fill
 reproduce upstream's KD-tree neighbour order exactly, including its tie
 behaviour; a more defensible ordering that disagrees is still a defect.
