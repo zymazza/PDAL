@@ -463,10 +463,31 @@ TEST(PipelinePlan, SupportsStringShorthandAndConservativeFallback)
         EXPECT_TRUE(plan.summary().allStagesNative);
     }
 
+    // B0188/D0217: a `.laz` *reader* is native. Decode is not a new cost
+    // (pinned `laz -> las` translate measured faster than `las -> las`), and
+    // the direct source that really memory-maps records stays independently
+    // gated on `!compressedReader`. A `.laz` *writer* must still encode, which
+    // is a real unmodelled cost, so it stays non-native.
+    for (const std::string& pipeline : {
+             std::string(R"(["input.laz", "output.las"])"),
+             std::string(R"([{"type":"readers.las", "filename":"input.laz"},
+             "output.las"])")})
+    {
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan = pdg::compilePipeline(pipeline, dimensions);
+        EXPECT_TRUE(plan.summary().allStagesNative) << pipeline;
+        EXPECT_TRUE(plan.summary().fallbackReasons.empty()) << pipeline;
+        EXPECT_TRUE(plan.stages().front().native) << pipeline;
+    }
+    {
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan =
+            pdg::compilePipeline(R"(["input.las", "output.laz"])", dimensions);
+        EXPECT_FALSE(plan.stages().back().native);
+        EXPECT_FALSE(plan.summary().allStagesNative);
+    }
+
     const std::vector<std::string> pipelines = {
-        R"(["input.laz", "output.las"])",
-        R"([{"type":"readers.las", "filename":"input.laz"},
-             "output.las"])",
         R"([{"type":"readers.las", "filename":"input.las",
               "count":10}, "output.las"])",
         R"(["input.las",
@@ -1969,7 +1990,7 @@ TEST(PipelinePlan, LasFamilyPlacementFactsRequireAnOptionFreeReader)
              true, true},
         Case{"plain laz",
              R"(["in.laz", {"type":"filters.normal","knn":8}, "out.las"])",
-             true, false},
+             true, true},
         Case{"configured las",
              R"([{"type":"readers.las","filename":"in.las","count":1},
                  {"type":"filters.normal","knn":8}, "out.las"])",
@@ -1988,8 +2009,17 @@ TEST(PipelinePlan, LasFamilyPlacementFactsRequireAnOptionFreeReader)
             std::get_if<pdg::FileStagePlan>(&plan.stages().front().payload);
         ASSERT_NE(reader, nullptr);
         EXPECT_EQ(reader->optionFreeLasFamily, item.optionFree);
-        // `native` stays uncompressed-only because it additionally authorizes
-        // memory-mapped record access, which compressed records cannot serve.
+        // B0188/D0217: an option-free `.laz` reader is native. An earlier
+        // revision of this test asserted otherwise on the grounds that
+        // `native` also authorizes memory-mapped record access; it does not,
+        // and three independent guards keep compressed records off that path.
+        // The only mapping consumer is `DirectResidentPointTable`, which is
+        // constructed only under `directResidentLasSource`; that in turn
+        // requires `!compressedReader` (B0151/D0213); and `FileView::
+        // pointRecord` throws outright on compressed data, so the backstop
+        // fails closed rather than reading garbage. A *configured* `.laz`
+        // reader stays non-native for the original reason, which is unchanged:
+        // an option like `count` makes the header's point count wrong.
         EXPECT_EQ(plan.stages().front().native, item.native);
     }
 }

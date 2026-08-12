@@ -2568,9 +2568,29 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             stage.preferredResidency = MemoryKind::Host;
             const bool supportedOptions =
                 hasOnlyOptions(node, {"type", "filename", "tag", "inputs"});
+            // B0188/D0217: a `.laz` *reader* is native too. Nativeness here
+            // means the engine can obtain the stage's records exactly, not
+            // that it maps them: the direct source, which really does
+            // memory-map raw records, is separately and independently gated on
+            // `!compressedReader` in ResidentPipeline, so it stays off for
+            // compressed input however this route is reached. The ordinary
+            // resident path takes its points from the reader itself.
+            //
+            // The cost model is unaffected because decode is not a new cost.
+            // B0188 measured pinned `laz -> las` translate at 0.309 s against
+            // `las -> las` at 0.326 s: the smaller file offsets the
+            // decompression, so admitting `.laz` input does not spend
+            // unmeasured time in a model fitted on uncompressed input (D0216).
+            //
+            // Writers are deliberately not included. A `.laz` sink must encode,
+            // which B0188 measured at +0.112 s, and that is a real cost no
+            // current model accounts for.
+            const bool nativeLasFilename =
+                stage.role == StageRole::Reader
+                    ? isLasFamilyFilename(filename)
+                    : isUncompressedLasFilename(filename);
             stage.native = (type == "readers.las" || type == "writers.las") &&
-                           !filename.empty() &&
-                           isUncompressedLasFilename(filename) &&
+                           !filename.empty() && nativeLasFilename &&
                            supportedOptions;
             const bool extraDimensionsAll =
                 stage.role == StageRole::Writer &&

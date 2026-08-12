@@ -9600,3 +9600,40 @@ over shapes that were measured, and the audit re-verifies every case.
   LAZ writer and `extra_dims` output are non-native: predicting compression
   cost with a curve fitted on uncompressed I/O would be the unsoundness D0077
   prevents. Making that I/O native is the separate, now-quantified obligation.
+
+## D0217 — Nativeness means the records are obtainable exactly, not mappable
+
+`stage.native` gated reader admission on an uncompressed filename, with the
+stated reason that nativeness "additionally authorizes memory-mapped record
+access, which compressed records cannot serve." B0188 checked that claim
+instead of inheriting it. It is false: the only consumer of mapped records is
+`DirectResidentPointTable`, which is constructed solely under
+`directResidentLasSource`, and that route carries its own `!compressedReader`
+guard (B0151/D0213). `FileView::pointRecord` additionally throws on compressed
+data, so the failure mode is closed, not silent.
+
+**Decision.** Reader nativeness means the engine can obtain the stage's records
+exactly, by mapping or by decoding. Option-free `.las` and `.laz` readers are
+both native. Writers stay uncompressed-only.
+
+**Rationale.** The asymmetry is measured, not assumed. Pinned `laz -> las`
+translate is *faster* than `las -> las` (0.309 s versus 0.326 s at 1M) because
+the smaller file more than pays for decompression, so admitting compressed
+input spends no unmeasured time in a model fitted on uncompressed input.
+Encoding is different: `las -> laz` costs +0.112 s, a real cost no current
+model accounts for, so writers are excluded until a model measures it.
+
+**Consequences.**
+
+- A `.laz` reader now reaches every composition whose other conditions it
+  meets; the `normal` + `covariancefeatures` pair measures 4.079x–7.221x
+  byte-exact on compressed input, within its own fit error of the uncompressed
+  rows.
+- The direct LAS source is unchanged and still refuses compressed input. That
+  guard is what makes this decision safe, and it must not be folded into
+  `native` — the two questions are genuinely separate, which is the whole
+  content of this entry.
+- A *configured* reader stays non-native regardless of extension, because an
+  option such as `count` makes the header-derived placement facts wrong. That
+  rule predates this decision and is untouched.
+- Admitting `.laz` writers requires first fitting the encode cost, per D0216.

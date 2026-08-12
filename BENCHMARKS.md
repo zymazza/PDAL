@@ -11236,3 +11236,58 @@ both stages already planner-assigned to device; no code changed.
 Four-category record: the `normal` + `covariancefeatures` pair is byte-exact
 and automatically selected at 1.458x–7.260x across a measured 50K–4M envelope;
 r6-features remains refused on non-native LAZ/extra_dims I/O; no gate relaxed.
+
+## B0188 — LAZ input is native: 6.341x on the features shape, r6 still short a writer
+
+- Recorded: 2026-08-12.
+- Source state: `bb5ab0c22` plus this slice's engine change.
+- B0187 left r6-features refused because its reader and writer are
+  `native=false`. This closes the reader half, which B0187 quantified as worth
+  a measured 6.351x at 1M.
+- **Measured the headroom before writing any code.** Pinned PDAL translate:
+  `las -> las` 0.326 s, `laz -> las` **0.309 s**, `las -> laz` 0.438 s. LAZ
+  *decode* is not a cost at all here — the smaller file more than pays for the
+  decompression — while LAZ *encode* costs +0.112 s. That asymmetry decided the
+  slice's scope: readers only.
+- The change is one predicate. Reader nativeness now accepts the LAS family
+  rather than uncompressed-only; writers are untouched.
+- **Nativeness does not authorize mapping, and three independent guards prove
+  it.** The only consumer of mapped records is `DirectResidentPointTable`,
+  constructed solely under `directResidentLasSource`; that route is gated on
+  `!compressedReader` (B0151/D0213); and `FileView::pointRecord` throws
+  outright on compressed data, so the backstop fails closed rather than reading
+  garbage. An earlier revision of this rule asserted the opposite, and that
+  assertion was the thing to check rather than to trust.
+- Exact ladder on the `.laz` features shape, byte-exact at every row:
+
+| Points | Pinned PDAL | `pdg` (LAZ in) | Speedup | vs B0187 `.las` |
+| ---: | ---: | ---: | ---: | ---: |
+| 250,000 | 2.077 s | 0.509 s | **4.079x** | −3.0% |
+| 1,000,000 | 8.267 s | 1.304 s | **6.341x** | +0.5% |
+| 4,000,000 | 33.732 s | 4.672 s | **7.221x** | +0.4% |
+
+- D0216 requires a model admit only shapes whose cost it measured. LAZ input
+  moves the device wall by −3.0% to +0.5% against the uncompressed rows the
+  model was fitted on, which is inside its own 3.63% fit error, so the
+  composition predicts this shape correctly and admitting it is sound.
+- **r6-features is 0.9925x, still refused, and the diagnostic now names exactly
+  one cause:** `writers.las` is `native=false`. Reader, `normal` and
+  `covariancefeatures` are all native; only the sink is left. r6 writes `.laz`
+  with `extra_dims=all`, so two writer properties remain, and unlike decode
+  both are real unmodelled costs — encode was measured at +0.112 s.
+- Reference suite, unchanged shapes: r1 0.915x→0.948x, r2 0.996x→0.981x,
+  r3 0.973x→0.975x, r4 0.993x→1.001x, r5 0.917x→0.934x, r6 1.003x→0.993x. All
+  byte-exact; movement at this scale is run-to-run noise on pipelines the
+  composition still does not cover, and none of them is the win this slice
+  produced.
+- Coverage: 774/774 CUDA and 485/485 sanitizer tests pass. Two plan tests
+  asserted the old uncompressed-only rule; both were updated **and widened** —
+  one now pins that a `.laz` reader is native while a `.laz` writer is not, and
+  the other keeps a *configured* `.laz` reader non-native for its original and
+  unchanged reason, that an option like `count` makes the header's point count
+  wrong.
+
+Four-category record: option-free `.laz` readers are native and the
+`normal` + `covariancefeatures` composition reaches 4.079x–7.221x byte-exact on
+compressed input; r6-features remains refused on its writer alone; the direct
+mapping path is untouched and still compressed-free.
