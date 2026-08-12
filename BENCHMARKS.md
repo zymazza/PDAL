@@ -11475,3 +11475,50 @@ sink; the sink itself stays unadmitted because two process gates object;
 Four-category record: the failing boundary is the sort-to-writer spill at
 0 B/point, caused by a pure-reordering stage contributing no column lifetime;
 no code changed; 774/774 tests pass on the unchanged tree.
+
+## B0193 — Two refuted fixes, and the blocker narrows to one stage shape
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `c8ed30e3f`; both attempts **reverted**, no
+  product code modified.
+- B0192 left the `extra_dims=all` sink blocked by a zero-byte spill. This slice
+  tested two fixes. Both are refuted, and the negative results narrow the
+  problem usefully.
+- **The failures decompose, which B0191 got wrong.** B0191 attributed both
+  failing gates to the sink admission. Splitting the two halves shows
+  otherwise: with only the writer-nativeness change in
+  `src/plan/Pipeline.cpp`, `pdg_resident_pipeline_process` **passes**. It was
+  broken by the *other* half, `lasHeaderFacts(plan, true)`. The sink admission
+  on its own leaves exactly one real gate failing,
+  `pdg_resident_sort_direct_gpu`, plus one label assertion.
+- **Refuted hypothesis 1 — the writer's declared reads.** Native writers read
+  `filterWrites` intersected with *standard* dimensions
+  (`src/plan/Pipeline.cpp:1819-1826`), and I expected `extra_dims=all` to need
+  custom dimensions added. It does not: the features shape already worked at
+  6.227x because `Linearity`, `Curvature` and the rest are standard. The rule
+  is not the blocker.
+- **Refuted hypothesis 2 — falling back on an empty boundary.** A boundary
+  naming no columns cannot be a precise one, so marking
+  `boundary.dimensions.empty()` as `fallback` should have restored the exact
+  full-record semantics such a boundary had while the sink was non-native.
+  Measured: `pdg_resident_sort_direct_gpu` still fails **and**
+  `PlacementModel.UsesInputAndOutputCardinalityAtEachBoundary` breaks as well.
+  Reverted rather than patched further.
+- What the two negatives establish: the blocker is **not** a local boundary
+  rule and **not** the writer's read set. It is specific to a device region
+  whose stages write no columns at all — `filters.sort` reorders and writes
+  nothing — where the product handed to the sink is a record permutation that
+  the direct output machinery publishes, not a set of SoA columns. The plan has
+  no way to describe "the same columns, in a new order," so a native sink after
+  such a region has nothing to name.
+- That also explains why forcing a fallback fails: the direct sort route does
+  not want a full-record pack, it wants its own publication path, and
+  overriding the boundary kind fights the machinery instead of describing it.
+- Not attempted: changing the direct sort route's publication contract. That is
+  a real design question about how a permutation-only region reports its
+  product, and it deserves its own slice rather than a third guess appended to
+  this one.
+
+Four-category record: two candidate fixes measured and refuted; the sink
+admission is isolated to a single failing gate whose cause is a
+permutation-only device region; no code changed; 774/774 tests pass.

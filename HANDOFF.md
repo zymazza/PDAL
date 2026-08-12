@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0192 spill-mechanism checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0193 two-refuted-fixes checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2157,16 +2157,43 @@ wrong statement makes the boundary silently under-transfer instead of failing,
 which is worse than today's hard throw. The throw is doing its job and the
 revert stands.
 
-The single next task is to give a native LAS sink a truthful `descriptor.reads`:
-the canonical fields its point format carries (`pdg::las::formatCarriesField`,
-exported in B0191, answers this) plus, when `extraDimensionsAll`, every
-dimension live at that point. Then the sort-to-writer spill is non-empty by
-construction and the admission can be restored — reproduce by putting
-`(supportedOptions || extraDimensionsAll)` back in `src/plan/Pipeline.cpp` and
-`lasHeaderFacts(plan, true)` in `src/cli/ResidentPipeline.cpp`. Verify against
-`pdg_resident_sort_direct_gpu` and `pdg_resident_pipeline_process` first, then
-re-measure: the payoff is **6.227x byte-exact** with `output_record_bytes`
-already derived correctly as 100.
+**B0193 tested two fixes and refuted both**, which narrows the blocker
+usefully and corrects B0191's attribution.
+
+*The failures decompose.* B0191 blamed both gates on the sink admission. With
+only the writer-nativeness change in `src/plan/Pipeline.cpp`,
+`pdg_resident_pipeline_process` **passes** — it was broken by the other half,
+`lasHeaderFacts(plan, true)`. The admission alone leaves exactly one real gate
+failing, `pdg_resident_sort_direct_gpu`, plus one label assertion.
+
+*Refuted 1 — the writer's declared reads.* Native writers read `filterWrites`
+intersected with *standard* dimensions (`src/plan/Pipeline.cpp:1819-1826`), and
+adding custom dimensions looked necessary. It is not: the features shape
+already reached 6.227x because `Linearity`, `Curvature` and the rest are
+standard.
+
+*Refuted 2 — falling back on an empty boundary.* Marking
+`boundary.dimensions.empty()` as `fallback` should have restored the exact
+full-record semantics the boundary had while the sink was non-native. Measured:
+sort still fails **and** `PlacementModel.UsesInputAndOutputCardinalityAtEach
+Boundary` breaks too. Reverted.
+
+**What is left is one stage shape.** The blocker is a device region whose
+stages write no columns at all — `filters.sort` reorders and writes nothing —
+so the product handed to a native sink is a record *permutation* that the
+direct output machinery publishes, not a set of SoA columns. The plan cannot
+describe "the same columns, in a new order," so the sink has nothing to name;
+and forcing a fallback fails because the direct sort route wants its own
+publication path, not a full-record pack.
+
+The single next task is that publication contract: decide how a
+permutation-only device region reports its product, then admit the sink. Do
+**not** append a third local guess to the boundary rules — two have now been
+measured and refuted. Reproduce with `(supportedOptions || extraDimensionsAll)`
+in `src/plan/Pipeline.cpp`, and note `lasHeaderFacts(plan, true)` is a separate
+change with its own failure. Payoff is unchanged and measured: **6.227x
+byte-exact** on features-plus-extra-dims, with `output_record_bytes` already
+derived correctly as 100.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
