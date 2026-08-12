@@ -11522,3 +11522,51 @@ no code changed; 774/774 tests pass on the unchanged tree.
 Four-category record: two candidate fixes measured and refuted; the sink
 admission is isolated to a single failing gate whose cause is a
 permutation-only device region; no code changed; 774/774 tests pass.
+
+## B0194 — The admission tax is fixed, is not startup, and is not yet explained
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `c8bd49cf8`; **no product code changed**.
+- B0186 measured a ~17 ms per-pipeline tax and left it undecomposed. This
+  slice decomposes it as far as external measurement can, and reports what is
+  still unattributed rather than assigning it to a plausible suspect.
+- **Pure translate, public `pdg pipeline` path, median of 7:**
+
+| Points | Pinned PDAL | `pdg` | Tax |
+| ---: | ---: | ---: | ---: |
+| 10,000 | 22.45 ms | 41.78 ms | 19.34 ms |
+| 250,000 | 86.07 ms | 106.13 ms | 20.05 ms |
+| 1,000,000 | 274.42 ms | 305.44 ms | 31.02 ms |
+| 4,000,000 | 1027.17 ms | 1028.91 ms | 1.74 ms |
+
+  So it is **fixed, not per-point**, and at 4M the fork's own translate path
+  wins it back entirely.
+- What it is *not*, each measured rather than assumed:
+  - **Not process startup.** On a minimal command the engine binary costs
+    +1.44 ms over pinned PDAL and the dispatcher's `execv` hop +1.39 ms —
+    2.8 ms combined, against a ~19 ms tax.
+  - **Not CUDA discovery alone.** Disabling CUDA recovers 4.85 ms.
+  - **Not placement.** A structurally unplaceable shape still pays 16.14 ms,
+    so only ~1.9 ms is placement work.
+- **Two of my own attributions are withdrawn here.** An earlier measurement in
+  this slice split the tax as "8.92 ms dispatch hop + 9.16 ms engine binary
+  startup" by differencing whole-pipeline runs. The minimal-command control
+  refutes both figures: each is ~1.4 ms. Differencing two pipeline runs
+  attributed per-pipeline work to binary loading. The duplicated
+  `PipelineManager::prepare()` at `src/cli/ResidentPipeline.cpp:2885-2892` was
+  then suspected, but pinned PDAL's *entire* prepare-plus-execute at 10k is
+  only ~4.8 ms, so a second prepare cannot account for ~16 ms either.
+- **~13 ms is therefore unattributed**, and external differencing has run out.
+  The reason is a tooling gap with a familiar shape: `--stats` phase telemetry
+  exists only on `pdg resident`, and B0185 established that resident numbers
+  cannot explain a `pdg pipeline` timing because the two use different
+  admission modes. Measuring `pdg resident` on the same 10k translate reports
+  146 ms — a figure that describes a different route entirely and would be
+  actively misleading if quoted here.
+- Recommended next step: give the public `pipeline` path the same phase
+  telemetry the resident path already has. That is D0215's rule applied to
+  latency instead of refusals — a path that is slow must be able to say where.
+
+Four-category record: the tax is fixed at ~19–20 ms below 1M and zero at 4M;
+startup is 2.8 ms, CUDA discovery 4.85 ms, placement ~1.9 ms; ~13 ms remains
+unattributed and two candidate attributions are refuted; no code changed.

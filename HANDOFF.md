@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0193 two-refuted-fixes checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0194 admission-tax checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2185,6 +2185,26 @@ direct output machinery publishes, not a set of SoA columns. The plan cannot
 describe "the same columns, in a new order," so the sink has nothing to name;
 and forcing a fallback fails because the direct sort route wants its own
 publication path, not a full-record pack.
+
+**B0194 decomposed the admission tax that B0186 left open** (a separate thread
+from the r6 chain, and one that touches every pipeline). Pure translate: the
+tax is **fixed**, 19.34 ms at 10k, 20.05 ms at 250k, 31.02 ms at 1M, and
+**1.74 ms at 4M** where the fork's translate path wins it back.
+
+Measured, not assumed: it is *not* startup (engine binary +1.44 ms, dispatcher
+`execv` hop +1.39 ms on a minimal command), *not* CUDA discovery alone
+(4.85 ms), and *not* placement (a structurally unplaceable shape still pays
+16.14 ms). **~13 ms is unattributed**, and two of my attributions are refuted
+in the record: differencing whole-pipeline runs wrongly assigned ~18 ms to
+binary loading, and a duplicated `PipelineManager::prepare()` cannot explain it
+because pinned PDAL's entire prepare-plus-execute at 10k is only ~4.8 ms.
+
+External differencing has run out. `--stats` phase telemetry exists only on
+`pdg resident`, whose 146 ms on the same translate describes a different
+admission route and would mislead if quoted. **Give the public `pipeline` path
+the same phase telemetry** — D0215's rule applied to latency rather than
+refusals. That is the recommended next task on this thread, and it is
+independent of the r6 chain below.
 
 The single next task is that publication contract: decide how a
 permutation-only device region reports its product, then admit the sink. Do
