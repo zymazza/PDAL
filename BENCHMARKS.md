@@ -10057,3 +10057,60 @@ model, or selection changes.
 
 Four-category record: unchanged. Measurement only; no product code, coverage,
 model, or selection changes.
+
+## B0166 — Calibration covers 35 models; the reference workflows need 13 stages, 10 uncovered
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `f201cf563`; no product code changes. This is the
+  measurement B0165 said must precede any calibration work: what does a model
+  have to cover before one is built.
+- `test/data/pdg/placement-calibration-sm89.json` carries 35 stage models, 35
+  pipelines, and 152 cases. Mapping them against the stages the six reference
+  workflows actually contain:
+
+| Workflow | Stage coverage |
+| --- | --- |
+| `r1-translate` | `crop` **none**, `reprojection` **none** |
+| `r2-ground-normalize` | `smrf` **none**, `hag_nn` **none** |
+| `r3-dtm` | `smrf` **none**, `range` **none**, `writers.gdal` **none** |
+| `r4-denoise-thin` | `outlier` composition-only, `range` **none**, `sample` **none** |
+| `r5-copc-query` | `readers.copc` **none**, `stats` covered |
+| `r6-features` | `normal` covered, `covariancefeatures` covered |
+
+  Thirteen distinct stages appear across the six workflows. Three are covered.
+- **The `outlier` entry is the sharpest finding.** There is no standalone
+  `outlier` model at all — only `outlier-nndistance-direct-compose`. That is
+  why B0165 measured `missing_calibration_model` for `filters.outlier` alone on
+  both LAZ and uncompressed LAS: placement is not rejecting the shape, it is
+  finding no model to reject it with. The same pattern holds for three other
+  composition models with no standalone equivalent:
+  `eigen-family-compose`, `radius-outlier-radialdensity-direct-compose`, and
+  `rank-optimal-compose`. Only `approximatecoplanar` has both.
+- This explains `r6` as well. `normal` and `covariancefeatures` each have their
+  own model, and D0077 refuses two measured models in one region by design —
+  `mixed_calibration_models`. There *is* an `eigen-family-compose` model for
+  exactly that pairing, but it is keyed to B0075's three-consumer,
+  three-assignment shape, so a two-consumer pipeline matches neither the
+  per-stage models nor the composition model.
+- What a calibration program must therefore cover, in the order the evidence
+  supports:
+  1. **Standalone models for stages that only have composition models** —
+     `outlier` first, since it is 80.5% of `r4` and already has a qualified
+     21.389523x implementation waiting behind the missing model.
+  2. **Composition models that generalize over consumer count**, so
+     `normal + covariancefeatures` is not refused for being two of the three
+     stages `eigen-family-compose` was measured on.
+  3. **Models for the stages with none**, weighted by reference-workflow
+     presence: `range` and `crop` appear twice each, `smrf` twice.
+- What it should *not* do, on this evidence: build models for `smrf`, `pmf`,
+  or `csf`. They are measured negative (0.599x, 0.583x, 0.289x) and a model
+  would correctly select host anyway. Their absence from the calibration file
+  is not a gap.
+- Honest limit: this counts *presence* of a model, not whether an existing
+  model's envelope covers a given pipeline's size or options. B0157 showed the
+  second failure mode is real and separate — `extra_dims` is refused by a model
+  that exists but was measured on a different output layout. A complete
+  calibration plan must address both.
+
+Four-category record: unchanged. Measurement only; no product code, coverage,
+model, or selection changes.

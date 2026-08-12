@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0164 ablation checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0166 calibration-coverage checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1795,17 +1795,39 @@ PROJ/GDAL bridge candidate rather than a kernel. Note `crop` *reduces* r1's
 wall by 0.66 s, so removing a filter can make a pipeline slower — read these
 ablations carefully.
 
-The single next task is B0165, which may make `sample` unnecessary: measure
-whether the planner can place the *prefix* of a pipeline up to an unsupported
-stage instead of refusing the whole graph. That would unlock outlier's existing
-21x on `r4` without implementing anything new, and would generalize to every
-pipeline containing one unsupported stage — which per B0163 is most of them.
-If prefix placement is not feasible, implement `filters.sample` before
-`filters.reprojection`, for the reasons above.
+**B0165 disproved prefix placement and B0166 measured the wall behind it.**
+The `outlier + range` prefix is only 1.014x — not accelerated on its own — so
+placing a prefix could not have unlocked anything. Narrowing showed
+`missing_calibration_model` for `outlier` alone on LAZ *and* on uncompressed
+LAS, and even composed with `nndistance(kth,k=10)`.
 
-Then: `filters.expression` coordinate residency, `extra_dims` with calibration,
-COPC/EPT readers, `mixed_calibration_models`, and the selection proof burden.
-The D0207 gather work stays last.
+B0166 found why: the calibration file has 35 stage models, and **there is no
+standalone `outlier` model at all** — only `outlier-nndistance-direct-compose`.
+Placement is not rejecting the shape; it has no model to judge it with. Three
+other composition models have no standalone equivalent
+(`eigen-family-compose`, `radius-outlier-radialdensity-direct-compose`,
+`rank-optimal-compose`); only `approximatecoplanar` has both. Across the six
+reference workflows, thirteen distinct stages appear and **three are covered**.
+`r6` is explained too: `normal` and `covariancefeatures` each have a model,
+which D0077 refuses as `mixed_calibration_models`, while
+`eigen-family-compose` is keyed to B0075's three-consumer shape and so matches
+neither.
+
+The single next task is B0167: build a standalone `outlier` calibration model.
+It is 80.5% of `r4`'s wall, it already has a qualified 21.389523x
+implementation waiting behind the missing model, and it is the smallest change
+that could move a reference workflow. Follow the existing ladder protocol —
+`build/diagnostics/profile-work/` holds the reusable `calibrate-*.sh` and
+`refit-resident-models.py` helpers — and gate on the reference baseline.
+
+Note the second, separate failure mode B0157 found: a model that exists but was
+measured on a different shape, which is why writer `extra_dims` is refused. A
+complete calibration plan must cover both absence and envelope.
+
+Then: composition models that generalize over consumer count, models for
+`range` and `crop`, `filters.sample`, COPC/EPT, and the selection proof burden.
+Do **not** build models for `smrf`, `pmf`, or `csf` — they are measured
+negative and a model would correctly select host anyway.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
