@@ -123,53 +123,76 @@ nndistance endpoint, and negligible at 22M. It is a small-endpoint artifact,
 not a general limiter, and B0054 and B0108 already closed it by measurement.
 Do not reopen it without new evidence.
 
-Work in this order:
+**What actually blocks each reference workflow (B0146--B0156, measured).**
+Every workflow was run through `pdg resident --stats` and its refusal read
+directly rather than inferred:
 
-1. **Native I/O (P4): chunk-parallel LAZ/COPC decode and encode.** D0212 makes
-   this the immediate next implementation, not a later phase: B0149 measured
-   that generalized selection is worth 3.62x on uncompressed LAS but moves the
-   reference workflows only one to three percent, because they are all LAZ and
-   the engine has no codec. Every other queued item is gated behind this one.
-   B0146/B0147 converted this from extrapolation to measurement: the reference workflows
-   read and write LAZ, `src/io/las/Las.cpp:322` shows the engine has no codec
-   at all, and every reference workflow therefore runs unaccelerated. Before
-   the codec, B0148 widens the writer option envelope, which is cheaper and
-   unblocks the uncompressed subset immediately. Once a
-   stage's kernels are a few percent of wall, I/O is the pipeline. The strongest
-   evidence in the record is already I/O-shaped: B0050's profile named
-   0.492926525-second reader/table materialization as the largest reusable
-   single phase, and the direct mapped-LAS source that followed removed
-   35.541759% of endpoint wall in B0052 and another 34.483% in B0111. Every
-   current benchmark reads uncompressed LAS, while real corpora are
-   predominantly LAZ/COPC, so today's records plausibly *understate* the I/O
-   share for real users. That was an extrapolation when D0204 recorded it, but
-   it no longer has to be: the pinned oracle reads and writes both LAZ and COPC,
-   so the differential is available immediately and B0146's reference baseline
-   converts the ranking into measurement.
-2. **Cross-stage residency and planner-owned product reuse.** Every win of this
-   shape has paid — see the B0052/B0060/B0062/B0111 series above — and it is
-   the one category that compounds across stages instead of helping one.
-3. **Fallback-frequency reduction.** A fallback costs 100% of the benefit, so
-   improving complete index searches, tiling, ambiguity detection, and exact
-   repair scheduling converts already-built native coverage into realized speed.
+| Workflow | Executor | Refusal | Cause |
+| --- | --- | --- | --- |
+| `r1-translate` | `pdal_standard_host` | `non_cardinality_preserving_stage` | `filters.crop` changes point count |
+| `r2-ground-normalize` | `pdal_standard_host` | `invalid_runtime_facts` | writer `extra_dims` |
+| `r3-dtm` | `pdal_standard_host` | `invalid_runtime_facts` | sink is `writers.gdal`, not `writers.las` |
+| `r4-denoise-thin` | `pdal_standard_host` | `non_cardinality_preserving_stage` | `filters.range` and `filters.sample` change point count |
+| `r5-copc-query` | `pdal_standard_host` | `invalid_runtime_facts` | source is `readers.copc` |
+| `r6-features` | `pdal_standard_host` | `invalid_runtime_facts` | writer `extra_dims`, plus `mixed_calibration_models` behind it |
+
+Six workflows, two root causes. Four fail on runtime facts and two on
+cardinality. Nothing here is a kernel problem, a placement-model problem, or a
+correctness problem — every one of these pipelines produces byte-exact output
+today, just slowly.
+
+The cardinality result was not on any earlier queue and is the single widest
+gap: `crop`, `range`, `sample`, and `decimation` are among the most-used filters
+in PDAL, and any pipeline containing one is currently unplaceable in full. The
+planner already admits *declared predicates* that change cardinality; these
+stages simply are not expressed that way.
+
+Work in this order. The ordering is by measured blocker coverage, not by
+category:
+
+1. **Admit the sinks and sources real pipelines use.** Writer `extra_dims`
+   first, since it alone blocks `r2` and `r6` and a feature filter that cannot
+   write its features is useless; then `readers.copc` for `r5`; then
+   `writers.gdal` for `r3`. Each is an admission and publication question, not
+   an algorithmic one. LAZ is already done (B0150--B0152), and the pattern it
+   established applies directly: header-derived placement facts may accept a
+   format the engine cannot memory-map, provided every route that turns those
+   facts into raw-record access refuses it explicitly.
+2. **Express cardinality-changing stages as declared predicates.** `crop`,
+   `range`, `sample`, and `decimation` unblock `r1` and `r4` and appear in a
+   large fraction of real pipelines. The planner's declared-predicate path
+   already exists and is fail-closed; the work is describing these stages in
+   its terms and proving the descriptions.
+3. **Discharge the selection proof burden, then generalize selection.** B0156
+   removed the cost objection — declining is now free, and generalized
+   selection no longer regresses anything. What remains is that it extends
+   automatic selection past what the exactness matrices prove. That burden
+   should be discharged deliberately: broaden the matrices, then flip the gate,
+   then measure. B0149 measured 3.62x waiting behind it on uncompressed LAS and
+   B0152 measured 3.21x on compressed.
+4. **Cross-stage residency and planner-owned product reuse.** Every win of this
+   shape has paid (B0052 -35.5%, B0111 -34.5%, B0060 -8.0%, B0062 -5.7%) and it
+   is the one category that compounds across stages instead of helping one.
+   `mixed_calibration_models` sits here: it blocks `r6` behind `extra_dims` and
+   needs a calibration answer rather than a policy relaxation.
+5. **Fallback-frequency reduction.** A fallback costs 100% of the benefit.
    Never replace a tie, incomplete result, or unsupported case with an unproved
    answer (D0074, D0099).
-4. **Automatic selection of already-qualified routes.** Coverage nobody selects
-   by default delivers zero real-world speed. D0204 identifies the specific
-   candidates and, importantly, the single shared blocker; see the list below.
-5. **Remaining per-stage kernels — no longer required at all.** D0208 withdraws
-   catalog-wide CUDA coverage as a release criterion, so these are scheduled
-   only when a reference pipeline shows the stage dominating its wall clock and
-   a CUDA path is the measured best answer for it. Nothing is retired: existing
-   exact-but-slower lanes stay in-tree, host-selected, and labeled catalog
-   coverage. D0204's admission rule still governs any that are proposed.
+6. **Host-side optimization where CUDA loses.** `r2` and `r3` both run SMRF,
+   measured at 0.599x on CUDA and correctly host-selected. Under D0208 the
+   right answer there is host threading and algorithmic work, which is
+   first-class effort rather than scaffolding.
+7. **Remaining per-stage kernels — no longer required at all.** D0208 withdrew
+   catalog-wide CUDA coverage as a release criterion. These are scheduled only
+   when a reference pipeline shows the stage dominating its wall clock and CUDA
+   is the measured best answer. Nothing is retired: exact-but-slower lanes stay
+   in-tree, host-selected, and labeled catalog coverage.
 
-**Host optimization is not a separate priority — it runs through all five.**
-Under D0208 the question at every step is "what is the fastest correct way to
-do this", not "how do we move this to the device". For `r2` and `r3`, whose
-SMRF stage measures 0.599x on CUDA, the answer is very likely host threading
-and algorithmic work, and that is now legitimate first-class effort rather
-than scaffolding.
+**Process cost is now largely paid down.** B0154 attributed the constant
+overhead, B0155 removed 43% of engine startup by loading NVRTC lazily, and
+B0156 returned 167 ms to every unplaceable pipeline by ordering admission
+checks by cost. About 13 ms of engine startup remains, attributed to the binary
+and its PDAL linkage rather than to CUDA.
 
 **Automatic-selection candidates (priority 4).** Ten routes are GPU-native and
 carry a positive-sounding qualification while remaining unselected, but four of
