@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0179 selection-proof-discharged checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0180 selection-preempts-fused checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2007,13 +2007,35 @@ self-contained.
 **No selection gate was flipped.** That is a user-facing default-behaviour
 change and is deliberately left as a separate decision.
 
-The single next task is B0180, and it is now purely mechanical: flip the three
-admission gates B0149 identified (`src/cli/ResidentPipeline.cpp:2691`, `:2747`,
-`:3232`), then re-run this matrix, the reachability audit (B0176/B0177), and
-the reference baseline. B0149 measured the win at 3.62x, B0156 removed the cost
-objection, and B0179 removed the proof objection. **It should not be flipped
-without a deliberate decision that the default should change**, because it
-alters what every user gets.
+**B0180 flipped the three gates, measured, and reverted.** With the cost
+objection removed (B0156) and the proof objection discharged (B0179), the
+generalization was tried and the full reachability audit re-run through the
+public command. It **recovers** `nndistance` (0.997x -> **7.338x**) and
+`normal`+assign (0.996x -> **4.001x**), leaves `lof` and `approximatecoplanar`
+unchanged, and **regresses `assign`+`ferry` from 7.492x to 1.041x** and
+`mortonorder` from 1.029x to 0.742x. Everything stayed byte-exact.
+
+Cause: those pipelines were already served by the **fused point-program lane**,
+a different and faster mechanism. Once selection stops requiring a named shape,
+the resident executor is chosen for graphs the fused lane handled better and
+preempts it. Nothing became incorrect; the planner started choosing a worse
+path.
+
+**This objection is different in kind from the previous two** — generalized
+selection is not merely unproven on new shapes, it is actively wrong on shapes
+that already had a better answer, and no amount of exactness coverage would
+have revealed it. It also validates auditing beyond the reference baseline:
+**none of the six reference workflows contains a bare `assign`+`ferry`
+pipeline**, so the baseline alone would have shown the change as harmless and
+it would have shipped.
+
+The single next task is B0181: make the generalization prefer the fused
+point-program lane where it applies and fall to the resident executor only for
+graphs the fused lane cannot serve. That is a ranking between two accelerated
+paths, not an admission question, and it is a different slice from the three
+gates B0149 identified. The prize is real and now quantified: **`nndistance`
+7.338x and `normal`+assign 4.001x recovered, without losing `assign`+`ferry`'s
+7.492x.**
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

@@ -10753,3 +10753,58 @@ Four-category record: unchanged. Measurement only.
 
 Four-category record: unchanged. Test coverage only; no stage behavior,
 coverage, model, or selection changes.
+
+## B0180 — Generalized selection preempts the fused lane and costs 7.5x
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `b7e63da03`; the generalization measured here is
+  fully reverted.
+- With B0156 having removed the cost objection and B0179 the proof objection,
+  the three admission gates B0149 identified were flipped and the reachability
+  audit re-run through the **public** `pdg pipeline` on the 1M fixture. Every
+  route stayed byte-exact.
+
+| Route | Before | After | |
+| --- | ---: | ---: | --- |
+| `nndistance` + assign | 0.997x | **7.338x** | recovered |
+| `normal` + assign | 0.996x | **4.001x** | recovered |
+| `lof` + assign | 7.901x | 8.227x | unchanged |
+| `approximatecoplanar` + ferry | 4.075x | 4.141x | unchanged |
+| `estimaterank` + `optimalneighborhood` | 0.982x | 0.978x | still refused |
+| eigen family, three consumers | 1.025x | 0.981x | still refused |
+| `mortonorder` | 1.029x | **0.742x** | **regressed 28%** |
+| **`assign` + `ferry` (point program)** | **7.492x** | **1.041x** | **regressed 86%** |
+
+- **The generalization recovers two routes and destroys the most valuable one.**
+  `assign` + `ferry` are the most-used filters in PDAL and B0177 measured them
+  at 7.492x through the default command. Generalized selection takes them from
+  7.492x to 1.041x — an 86% loss on the shape a typical user is most likely to
+  run. `mortonorder` loses 28% the same way.
+- Cause: those pipelines were already being served by the **fused
+  point-program lane**, which is a different and faster mechanism than the
+  resident executor. Once selection stops requiring a named shape, the resident
+  executor is chosen for graphs the fused lane was handling better, and
+  preempts it. Nothing became incorrect — every route stayed byte-exact — the
+  planner simply started choosing a worse path.
+- **This is a better objection than either of the two that came before it.**
+  B0149's cost objection was real and B0156 fixed it. B0179's proof objection
+  was real and the fifteen-case matrix discharged it. This one is different in
+  kind: generalized selection is not merely unproven on new shapes, it is
+  *actively wrong* on shapes that already had a better answer. No amount of
+  additional exactness coverage would have revealed it, because the failure is
+  a performance choice, not a correctness one.
+- It also validates running the full reachability audit rather than only the
+  reference baseline. **None of the six reference workflows contains a bare
+  `assign` + `ferry` pipeline**, so the reference baseline alone would have
+  shown this change as harmless and it would have shipped.
+- What a correct generalization must do, now that the shape of the problem is
+  known: prefer the fused point-program lane where it applies, and fall to the
+  resident executor only for graphs the fused lane cannot serve. That is a
+  ranking between two accelerated paths, not an admission question, and it is a
+  different slice from the three gates B0149 identified.
+- Reverted per the B0056/B0061/B0108/B0148/B0149 precedent. The measurement is
+  the deliverable: `pointprog` returns to 7.439x and `mortonorder` to 1.026x
+  after the revert, and the unit binary is unchanged at 583 tests.
+
+Four-category record: unchanged. Prototype reverted; no product code, coverage,
+model, or selection changes.
