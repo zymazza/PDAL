@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0186 reference-baseline checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0187 normal+covariancefeatures-compose checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2068,50 +2068,42 @@ about adding models, since `eigen-family-compose` and `rank-optimal-compose`
 already exist and are measured. It is that the **matchers** are keyed so tightly
 the models are unreachable.
 
-**B0185 closed reachability: all six compose envelopes reach**, byte-exact, at
-10.021x, 7.821x, 4.153x, 2.728x, 23.785x and 17.846x. None was ever
-unreachable; the whole defect was that envelopes match on exact JSON document
-text and the calibration file recorded every calibrated pipeline verbatim all
-along. D0215 records the chain and the rule that a refusing gate must say why.
-`--stats` now carries an unconditional `plan` section. **Two standing rules:**
-copy calibrated pipelines out of `test/data/pdg/placement-calibration-sm89.json`
-verbatim rather than retyping them, and never read `--stats` from `pdg
-resident` to explain a `pdg pipeline` timing — `runResidentPipelineImpl`'s
-`automaticAdmission` parameter differs between them and gates real envelopes.
+**B0185 closed reachability** — all six compose envelopes reach (10.021x,
+7.821x, 4.153x, 2.728x, 23.785x, 17.846x); none was ever unreachable, and
+D0215 records the chain. Two standing rules: copy calibrated pipelines out of
+`test/data/pdg/placement-calibration-sm89.json` **verbatim**, and never read
+`--stats` from `pdg resident` to explain a `pdg pipeline` timing.
 
-**B0186 then baselined D0208's actual criterion, and the result is stark.** All
-six reference pipelines are byte-exact and all six are at or below parity: r6
-features 1.003x, r4 0.993x, r2 0.996x, r3 0.973x, r1 0.915x, r5 0.917x. The
-fork is fast on calibrated shapes and worth nothing on the workflows it was
-reprioritized to serve.
+**B0186 baselined D0208's real criterion:** all six reference pipelines are
+byte-exact and at or below parity (1.003x, 0.993x, 0.996x, 0.973x, 0.915x,
+0.917x). Two mechanisms — a fixed ~17 ms per-pipeline admission tax (~7 ms CUDA
+discovery, ~10 ms not), and, for r6, an admission *policy* rather than a
+missing kernel.
 
-Two mechanisms, both measured:
+**B0187 fixed the policy the sound way (D0216).** `normal` +
+`covariancefeatures` now has a fitted composition model over a measured 50K–4M
+ladder, byte-exact at every row: **1.458x / 3.871x / 6.351x / 7.147x /
+7.260x**, predicting within 3.63% and matching the measured winner everywhere.
+The mixed-models rule was **not** relaxed. 774/774 CUDA and 485/485 sanitizer
+tests pass; the audit passes at 157 cases over 36 models.
 
-1. **A fixed admission tax.** A 10,000-point translate costs pinned PDAL
-   23.9 ms and `pdg` 40.7 ms, while `--version` is 15.8 ms vs **14.0 ms** — so
-   it is not startup. It splits into ~7 ms CUDA discovery and ~10 ms non-CUDA,
-   paid per pipeline whether or not anything is placed. `PDG_ENABLE_CUDA=0`
-   recovers r1 to 0.940x and r5 to 0.930x but leaves r3 unchanged, so closing
-   it entirely still would not reach parity.
-2. **A policy, not a missing kernel.** r6 carries 9.1 s of neighborhood work
-   (`normal(knn=8)` then `covariancefeatures(knn=8)`) and gets 1.003x while the
-   eigen family gets 10.021x on the same hardware. Controls rule out LAZ
-   (0.981x uncompressed) and knn (0.973x at knn=12); both refuse with
-   `mixed_calibration_models`. The new `plan` section shows **both stages are
-   already marked `preferred_residency: device`** — the planner wants them on
-   the GPU and an admission rule declines, because `normal` and
-   `covariancefeatures` carry separate per-stage models and no composition
-   covers the pair.
+**r6-features is nonetheless still 0.985x, and that is the whole next task.**
+The B0185 diagnostic shows its reader and writer are `native=false`. Three
+independent I/O properties each defeat the composition alone, and r6 has all
+three: `.laz` input, `.laz` output (`compression`), and `extra_dims=all`. The
+model was fitted on native LAS I/O, so admitting the LAZ path would predict
+compression cost with a curve that never measured it — the unsoundness D0077
+exists to prevent.
 
-The single next task is to fit a composition model for the adjacent
-`normal` + `covariancefeatures` pair the way D0077 requires — a calibration
-ladder against the planner-selected resident executor, not a policy edit. r6 is
-the largest reference pipeline at 9.1 s and its refusal is now traced to one
-missing model, so this is the highest-value slice available and it is
-measurable against the 0.981x uncompressed control. **Do not relax the
-mixed-models rule to make this pass:** D0077 exists because separately-fitted
-models compose unsoundly, and B0157 records what editing a calibration gate to
-admit a prototype costs.
+The single next task is to make LAZ input native for the resident path, which
+is work-order item 1 and is now quantified: it unlocks a measured **6.351x at
+1M** on r6's exact shape. `src/io/las/LasChunkDecoder.{hpp,cpp}` already decodes
+compressed records byte-exactly (B0150/D0212/D0213) but is not wired into the
+reader's nativeness decision; start at `lasHeaderFacts` in
+`src/cli/ResidentPipeline.cpp` and the `native` assignment for `readers.las`.
+Do each of the three I/O properties as its own slice, measuring r6 after each —
+`.laz` input first, since it is the one with a decoder already built. **Do not
+widen the composition envelope to cover non-native I/O instead** (D0216).
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

@@ -9558,3 +9558,45 @@ Stats must be read from the invocation actually being measured. New compose
 envelopes should record their calibrated pipeline in the calibration file as
 the single authority, and any new refusal reason must name a condition an
 operator can act on rather than a fallback artifact.
+
+## D0216 — Composition models are fitted for the shapes users write
+
+B0186 measured all six reference pipelines at or below parity while the six
+calibrated compose envelopes reach 2.728x–23.785x. The largest reference
+pipeline, r6-features, carries 9.1 s of neighborhood work and gets 1.003x. Its
+two stages are already planner-assigned to device; D0077's mixed-models rule
+declines them because `normal` and `covariancefeatures` carry separate
+per-stage models and no composition covers the pair. The eigen family would,
+but demands an `eigenvalues` stage, an `assign` with three exact expressions,
+`knn=12`, `always_up=false` and `normalize=true`.
+
+**Decision.** When a measured refusal is a missing composition model rather
+than a missing capability, the response is to fit the model for the shape real
+pipelines have — not to relax the admission rule, and not to require users to
+contort a pipeline into a calibration fixture's shape. B0187 fits
+`normal-covariancefeatures-compose` over a 50K–4M ladder, byte-exact at every
+row, reaching 1.458x–7.260x.
+
+**Rationale.** D0077 exists because separately-fitted models compose unsoundly,
+and B0157 recorded what editing a calibration gate to admit a prototype costs.
+Fitting a model is the sound way to widen admission: the envelope grows only
+over shapes that were measured, and the audit re-verifies every case.
+
+**Consequences.**
+
+- An envelope's conditions must be justified by the model's own terms. `knn` is
+  pinned because the model has no neighbor-count term and kNN cost scales with
+  it. `always_up` is not pinned, because it normalizes a normal's sign per
+  point after the neighborhood work and cannot move the predicted cost.
+  Pinning options that do not change cost is the D0215/B0183 defect.
+- Envelope floors are measured, not inherited. The sibling neighborhood models
+  stop at 250K; this pair wins by 1.458x at 50K and the model predicts it, so
+  copying 250K would have discarded a real win.
+- Fitted intercepts are constrained non-negative. Free fits here produced
+  negative fixed terms, which understate device cost precisely where the
+  decision is closest.
+- A model may only admit shapes whose cost it measured. This composition
+  requires native LAS I/O, so r6-features stays refused while its LAZ reader,
+  LAZ writer and `extra_dims` output are non-native: predicting compression
+  cost with a curve fitted on uncompressed I/O would be the unsoundness D0077
+  prevents. Making that I/O native is the separate, now-quantified obligation.
