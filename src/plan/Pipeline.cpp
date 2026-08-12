@@ -108,7 +108,10 @@ std::string inferredLasType(std::string_view filename, StageRole role)
 {
     const std::string extension =
         lowercase(std::filesystem::path(filename).extension().string());
-    if (extension == ".las")
+    // Upstream PDAL infers readers.las/writers.las for `.laz` as well, so the
+    // shorthand form must agree. Whether the engine may *map* the records is a
+    // separate question answered by `native`/`isUncompressedLasFilename`.
+    if (extension == ".las" || extension == ".laz")
         return role == StageRole::Reader ? "readers.las" : "writers.las";
     return role == StageRole::Reader ? "readers.unknown" : "writers.unknown";
 }
@@ -117,6 +120,15 @@ bool isUncompressedLasFilename(std::string_view filename)
 {
     return lowercase(std::filesystem::path(filename).extension().string()) ==
            ".las";
+}
+
+// `.las` or `.laz`: both carry the same public header, which is all
+// header-derived placement facts need. Record access stays uncompressed-only.
+bool isLasFamilyFilename(std::string_view filename)
+{
+    const std::string extension =
+        lowercase(std::filesystem::path(filename).extension().string());
+    return extension == ".las" || extension == ".laz";
 }
 
 bool hasOnlyOptions(const Json& node,
@@ -2569,7 +2581,12 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 node.contains("extra_dims") &&
                 node.at("extra_dims").is_string() &&
                 node.at("extra_dims").get<std::string>() == "all";
-            stage.payload = FileStagePlan{filename, extraDimensionsAll};
+            const bool optionFreeLasFamily =
+                (type == "readers.las" || type == "writers.las") &&
+                !filename.empty() && isLasFamilyFilename(filename) &&
+                supportedOptions;
+            stage.payload =
+                FileStagePlan{filename, extraDimensionsAll, optionFreeLasFamily};
             if (stage.native)
             {
                 if (stage.role == StageRole::Reader)

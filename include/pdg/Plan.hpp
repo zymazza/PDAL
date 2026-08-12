@@ -228,6 +228,12 @@ struct FileStagePlan
     // can replace only that terminal boundary without broadening writer
     // selection.
     bool extraDimensionsAll = false;
+    // B0151/D0213: true when the stage is an option-free LAS-family file stage
+    // (`.las` or `.laz`). `native` remains uncompressed-only because it also
+    // authorizes memory-mapped record access; this flag authorizes only
+    // header-derived placement facts, which a LAZ public header supplies
+    // identically. Both require the same option-free shape.
+    bool optionFreeLasFamily = false;
 };
 
 struct FallbackStagePlan

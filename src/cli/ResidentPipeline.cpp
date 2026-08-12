@@ -1155,6 +1155,11 @@ struct LasHeaderFacts
     std::size_t pointCount = 0;
     std::uint8_t pointFormat = 0U;
     std::size_t recordBytes = 0;
+    // B0151/D0213: a LAZ reader has a structurally identical public header, so
+    // placement can use its facts, but its point records are chunk-compressed
+    // and must never be memory-mapped. Every direct/mapped-source route checks
+    // this flag before claiming the raw records.
+    bool compressedReader = false;
 };
 
 bool planDeclaresNeighborhoodRegion(const Plan& plan);
@@ -1195,10 +1200,23 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
         plan.stages().empty()
             ? nullptr
             : std::get_if<FileStagePlan>(&plan.stages().back().payload);
+    // The reader need only have a readable LAS-family public header: a LAZ
+    // file's header carries the same point count, format, and record length,
+    // and those are all placement consumes. Record access stays gated on
+    // `compressedReader` below.
+    const auto* readerPlan =
+        plan.stages().empty()
+            ? nullptr
+            : std::get_if<FileStagePlan>(&plan.stages().front().payload);
+    const bool readerIsLasFamily =
+        !plan.stages().empty() &&
+        plan.stages().front().role == StageRole::Reader &&
+        plan.stages().front().descriptor.type == "readers.las" &&
+        readerPlan && readerPlan->optionFreeLasFamily;
     if (plan.stages().empty() ||
         plan.stages().front().role != StageRole::Reader ||
         plan.stages().front().descriptor.type != "readers.las" ||
-        !plan.stages().front().native ||
+        !readerIsLasFamily ||
         plan.stages().back().role != StageRole::Writer ||
         plan.stages().back().descriptor.type != "writers.las" ||
         (!plan.stages().back().native &&
@@ -1215,7 +1233,8 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char value)
                    { return static_cast<char>(std::tolower(value)); });
-    if (extension != ".las")
+    const bool compressedReader = extension == ".laz";
+    if (extension != ".las" && !compressedReader)
         return std::nullopt;
 
     std::ifstream input(path, std::ios::binary);
@@ -1241,7 +1260,10 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
         return std::nullopt;
     const std::uint8_t rawPointFormat =
         readLittleEndian<std::uint8_t>(bytes, 104U);
-    if ((rawPointFormat & 0x80U) != 0U)
+    // Bit 7 is the LAZ compression flag. It must agree with the extension:
+    // a mismatch means the file is not what it claims and placement must not
+    // guess.
+    if (((rawPointFormat & 0x80U) != 0U) != compressedReader)
         return std::nullopt;
     const std::uint8_t pointFormat = rawPointFormat & 0x3fU;
     const std::uint16_t recordBytes =
@@ -1249,7 +1271,7 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
     if (!recordBytes)
         return std::nullopt;
     return LasHeaderFacts{static_cast<std::size_t>(points), pointFormat,
-                          recordBytes};
+                          recordBytes, compressedReader};
 }
 
 const char* placementChoiceName(PlacementChoice choice) noexcept
@@ -2844,7 +2866,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     (requiredDirectApproximateCoplanarExecutor ||
                      automaticApproximateCoplanar) &&
                     directApproximateCoplanarComposition(plan);
-                if (exactDirectRadiusAssignExecutor)
+                const bool mappableRecords = !las->compressedReader;
+                if (exactDirectRadiusAssignExecutor && mappableRecords)
                 {
                     runtimeFacts->tilePointCapacity = las->pointCount;
                     runtimeFacts->boundaryExecutionFacts =
@@ -2854,7 +2877,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     runtimeFacts->exactDirectRadiusAssignExecutor =
                         las->recordBytes == DefaultLasOutputRecordBytes;
                 }
-                else if (exactDirectOutlierNnDistanceExecutor)
+                else if (exactDirectOutlierNnDistanceExecutor &&
+                         mappableRecords)
                 {
                     runtimeFacts->tilePointCapacity = las->pointCount;
                     runtimeFacts->boundaryExecutionFacts =
@@ -2863,7 +2887,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     runtimeFacts->directOutlierNnDistanceBoundaryExecutor =
                         true;
                 }
-                else if (exactDirectRadiusOutlierRadialDensityExecutor)
+                else if (exactDirectRadiusOutlierRadialDensityExecutor &&
+                         mappableRecords)
                 {
                     runtimeFacts->tilePointCapacity = las->pointCount;
                     runtimeFacts->boundaryExecutionFacts =
@@ -3232,8 +3257,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     "required direct Extra Bytes binary64 output path was "
                     "not used");
 
+            // B0151/D0213: the direct source memory-maps raw point records, so
+            // it can never run against a compressed reader however the route
+            // was requested.
             const bool tryDirectResidentLasSource =
                 !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
+                las && !las->compressedReader &&
                 (automaticAdmission || requireDirectResidentLasSource ||
                  experimentalDirectSkewness || experimentalDirectSort ||
                  std::getenv("PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE") !=

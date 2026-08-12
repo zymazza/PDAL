@@ -9306,3 +9306,50 @@ model, or selection changes.
 
 Four-category record: `readers.las` LAZ input gains an exact engine-side decode
 capability; GPU-native no; performance-qualified no; automatically selected no.
+
+## B0151 — LAZ input reaches placement, byte-exact, at 3.69x
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `0551c1f22`.
+- Change: header-derived placement facts now accept a LAZ reader.
+  `lasHeaderFacts` parses `.laz` public headers, requires the compression bit
+  and the extension to agree, and records a new `compressedReader` fact. Every
+  route that turns those facts into raw-record access — the three
+  `exactDirect*` boundary branches and the direct mapped LAS source — now
+  refuses a compressed reader explicitly. `.laz` shorthand also infers
+  `readers.las`/`writers.las`, matching upstream PDAL.
+- Result on `readers.las(ref-1m.laz) -> filters.normal(knn=8) -> writers.las`:
+
+| Command | Median, s | Output SHA-256 prefix |
+| --- | ---: | --- |
+| pinned `pdal pipeline` | 4.430506 | `69f25352c7cd2652` |
+| `pdg pipeline` | 4.446593 | `69f25352c7cd2652` |
+| `pdg resident` | **1.199375** | `69f25352c7cd2652` |
+
+  LAZ input now reports `planner_resident_shared_index` with placement
+  available, `direct_las_resident_source` correctly unused, and output
+  byte-identical to pinned PDAL — the same hash the uncompressed fixture
+  produces, as it must. That is **3.69x** through `pdg resident`. `pdg pipeline`
+  is unchanged because selection generalization (B0149, reverted) is still
+  pending, which is exactly the split D0212 predicted.
+- A bug this slice introduced and the suite caught: the first revision replaced
+  the reader's `native` check with an extension-only check, which silently
+  dropped `native`'s *option-free* requirement. A configured reader such as
+  `count=1` would then have produced placement facts whose point count the
+  header contradicts. `pdg_resident_pipeline_process` failed on exactly that
+  assertion. The fix adds `FileStagePlan::optionFreeLasFamily`, which carries
+  the same option-free requirement as `native` while allowing `.laz`, and
+  `native` stays uncompressed-only because it additionally authorizes
+  memory-mapped record access. A new `PipelinePlan.
+  LasFamilyPlacementFactsRequireAnOptionFreeReader` case pins all four
+  combinations of extension and configuredness so the mistake cannot return.
+- Gates: CUDA Release 580 tests, host ASan/UBSan 389, both plus the two
+  optional corpus skips; the dispatcher-boundary, resident-pipeline,
+  radialdensity-direct, extra-double-direct, and HAG-NN CUDA process matrices
+  all pass. A configured LAZ reader still fails closed with
+  `invalid_runtime_facts`.
+
+Four-category record: `readers.las` LAZ input is functionally supported through
+the engine's placement path; GPU-native unchanged; performance-qualified no —
+3.69x here is a single named directional pair, not a five-pair qualification;
+automatically selected no.

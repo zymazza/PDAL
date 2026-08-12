@@ -1948,6 +1948,52 @@ TEST(PipelinePlan, CompilesNnDistanceOnTheSharedKnnIndex)
     }
 }
 
+// B0151/D0213: header-derived placement facts accept a LAZ reader because a
+// LAZ public header carries the same point count, format, and record length.
+// They must not accept a *configured* reader of either extension: a reader
+// option like `count` makes the header's point count wrong, and an earlier
+// revision of this rule dropped the option check along with the extension
+// check, which the resident process gate caught.
+TEST(PipelinePlan, LasFamilyPlacementFactsRequireAnOptionFreeReader)
+{
+    struct Case
+    {
+        const char* name;
+        const char* json;
+        bool optionFree;
+        bool native;
+    };
+    const std::array cases{
+        Case{"plain las",
+             R"(["in.las", {"type":"filters.normal","knn":8}, "out.las"])",
+             true, true},
+        Case{"plain laz",
+             R"(["in.laz", {"type":"filters.normal","knn":8}, "out.las"])",
+             true, false},
+        Case{"configured las",
+             R"([{"type":"readers.las","filename":"in.las","count":1},
+                 {"type":"filters.normal","knn":8}, "out.las"])",
+             false, false},
+        Case{"configured laz",
+             R"([{"type":"readers.las","filename":"in.laz","count":1},
+                 {"type":"filters.normal","knn":8}, "out.las"])",
+             false, false},
+    };
+    for (const Case& item : cases)
+    {
+        SCOPED_TRACE(item.name);
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan = pdg::compilePipeline(item.json, dimensions);
+        const auto* reader =
+            std::get_if<pdg::FileStagePlan>(&plan.stages().front().payload);
+        ASSERT_NE(reader, nullptr);
+        EXPECT_EQ(reader->optionFreeLasFamily, item.optionFree);
+        // `native` stays uncompressed-only because it additionally authorizes
+        // memory-mapped record access, which compressed records cannot serve.
+        EXPECT_EQ(plan.stages().front().native, item.native);
+    }
+}
+
 TEST(PipelinePlan, CompilesCountOneHagNnOnTheSharedTwoDimensionalIndex)
 {
     pdg::DimensionRegistry dimensions;
