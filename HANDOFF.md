@@ -61,9 +61,26 @@ Characterisation, all still valid: **deterministic** (5 runs, one hash),
 taken within floating-point distance of SMRF's ground-membership threshold.
 
 **This reproduces with no GPU**, deterministically, by comparing two host
-implementations — so the fix is a plain host-side numeric comparison, not
-kernel debugging. Look at the interpolated surface and the threshold
-comparison in pdg's port against upstream's.
+implementations.
+
+**B0211 located it in the void fill.** The membership test and the Welford mean
+are faithful line for line. The neighbour *selection* is not: upstream builds a
+2D KD-tree over non-void cell centres in world coordinates and takes
+`kdi.neighbors(x, y, 8)` (`filters/SMRFilter.cpp:635,652`), while pdg scans
+valid cells by an **integer** cell-unit distance `deltaColumn² + deltaRow²` and
+keeps eight via `insertNeighbor` (`src/stages/Smrf.cpp:206-218`). The integer
+metric admits exact ties so the *set* can differ, and Welford is
+**order-sensitive** so even the same set in a different order changes low bits
+— perturbing the filled gradient, the threshold, and any point near it.
+Supporting sweep: disagreement falls 99 → 41 → 74 → **1** as `cell` grows
+1 → 2 → 4 → 8 and voids disappear.
+
+**Located, not proved.** Write a small host harness that dumps the filled
+gradient raster from both implementations and compares it, *before* fixing
+anything — this session has four entries where a confident source-derived
+mechanism was overturned by one more measurement. If it holds, make pdg's fill
+reproduce upstream's KD-tree neighbour order exactly, including its tie
+behaviour; a more defensible ordering that disagrees is still a defect.
 
 Shipped behaviour is byte-exact because upstream's SMRF runs by default, but
 **any qualification of pdg's SMRF, host or CUDA, is blocked until the port
@@ -94,7 +111,7 @@ produces different ground classifications.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0210 smrf-port-diverges checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0211 smrf-root-cause checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is

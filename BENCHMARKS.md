@@ -12360,3 +12360,60 @@ Four-category record: pdg's host and CUDA SMRF are identical to each other and
 both differ from pinned PDAL on the same 99 of 1,000,000 points, so the defect
 is in the SMRF port rather than the CUDA path; B0207/B0209's CUDA attribution
 is withdrawn; the defect reproduces without a GPU; no code changed.
+
+## B0211 — Root cause located: the void fill picks and orders neighbours differently
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `bdffddc2e`; **no product code changed**.
+- B0210 established the divergence is between pdg's SMRF port and upstream's,
+  reproducible on the host with no GPU. This locates it.
+- **Two things are faithful**, checked line by line:
+  - The membership test. Upstream: `fabs(ZIpro[cell] - z) > thresh(r, c)` with
+    `thresh = threshold + scalar * gsurfs` (`filters/SMRFilter.cpp:325,381`).
+    pdg: `fabs(provisional[cell] - z[point]) > threshold + scalar *
+    surfaceGradient[cell]` (`src/stages/Smrf.cpp:376-378`). Same formula.
+  - The mean. Upstream fills a void with a Welford recurrence,
+    `M1 += delta / j` (`filters/SMRFilter.cpp:658-660`); pdg uses the same
+    recurrence, `mean += delta / (index + 1)` (`src/stages/Smrf.cpp:219-224`).
+    An ordinary sum-then-divide would have differed; it does not.
+- **One thing is not.** The two select the eight neighbours differently:
+  - Upstream builds a 2D KD-tree over the non-void cell *centres in world
+    coordinates* and takes `kdi.neighbors(x, y, 8)`
+    (`filters/SMRFilter.cpp:635,652`).
+  - pdg scans every valid cell computing an **integer** squared distance in
+    cell units, `deltaColumn² + deltaRow²`, keeping eight through
+    `insertNeighbor` (`src/stages/Smrf.cpp:206-218`).
+- That matters twice over. The integer metric produces **exact ties** among
+  equidistant cells, so the selected *set* can differ; and because the mean is
+  a Welford recurrence rather than a plain average, it is **order-sensitive**,
+  so even an identical set taken in a different order yields different low
+  bits. Either path perturbs the filled gradient, hence the threshold, hence
+  the classification of any point sitting within that distance of it.
+- **Supporting measurement.** Disagreement against the oracle as the raster is
+  made denser, so fewer cells need filling at all:
+
+| `cell` | Differing points | Rate |
+| ---: | ---: | ---: |
+| 1.0 | 99 | 0.00990% |
+| 2.0 | 41 | 0.00410% |
+| 4.0 | 74 | 0.00740% |
+| 8.0 | **1** | 0.00010% |
+
+  Two orders of magnitude across the sweep. Not monotonic at 4.0 — the count
+  also depends on how many points happen to sit near a threshold — but the
+  direction is unambiguous and matches a fault that lives in the void fill.
+- **Recorded as located, not proved.** The definitive check dumps the filled
+  gradient raster from both implementations and compares it directly; that is a
+  small host-side harness, and it should be written before any fix, because
+  this session has four separate entries where a confident source-derived
+  mechanism was overturned by one more measurement.
+- If it holds, the fix is to make pdg's fill reproduce upstream's neighbour
+  order exactly — the KD-tree's, including how it breaks ties — rather than to
+  choose a "better" ordering. Byte-exactness against the pinned oracle is the
+  requirement; a more defensible tie-break that disagrees is still a defect.
+
+Four-category record: pdg's SMRF matches upstream's threshold formula and
+Welford mean but selects void-fill neighbours by an integer cell metric instead
+of upstream's world-coordinate KD-tree, admitting both set and order
+differences into an order-sensitive mean; disagreement falls from 99 to 1 as
+voids are eliminated; located but not proved; no code changed.
