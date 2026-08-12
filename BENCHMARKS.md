@@ -12841,3 +12841,56 @@ Four-category record: hybrid substitution wins by 5.0 ms at 250K, is neutral at
 1M and loses by 50.7 ms at 4M on a crop pipeline, with only r1 resolving in the
 reference set and favouring disabling; the count-aware gating pattern exists for
 expressionstats but not for fused value predicates; no code changed.
+
+## B0220 — The crop ladder is fitted; the gate must not be built from it alone
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `d9c99a378`; **no product code changed**.
+- B0219 identified that hybrid substitution has a crossover and no gate. This
+  fits the ladder, and then declines to build the gate from it, for a reason
+  worth recording.
+- **Fitted ladder — crop-only pipeline, hybrid on minus hybrid off, nine paired
+  runs per row, so upstream is out of the loop entirely:**
+
+| Points | Effect | Slower in | Verdict |
+| ---: | ---: | :-: | --- |
+| 50,000 | **−9.8 ms ± 1.8** | 0/9 | **wins** |
+| 250,000 | **−4.2 ms ± 2.3** | 0/9 | **wins** |
+| 1,000,000 | +4.0 ms ± 9.3 | 5/9 | neutral |
+| 2,000,000 | +11.6 ms ± 17.4 | 6/9 | neutral |
+| 4,000,000 | **+51.9 ms ± 14.5** | 9/9 | **loses** |
+
+  Two resolvable wins below 250K, two neutral rows, one resolvable loss at 4M.
+  A threshold at one million points would capture both wins and exclude the
+  loss.
+- **And that is exactly the gate I am not going to build yet.** The measured
+  ladder covers *one* fused program shape: a bare value predicate with no
+  arithmetic. B0180 is the standing record of what a selection change fitted to
+  one shape does — it recovered nndistance and normal while destroying
+  `assign`+`ferry` from 7.492x to 1.041x, and had to be reverted. A point-count
+  threshold applied to fused substitution generally would be the same move.
+- Attempting to measure the arithmetic shape produced **two invalid runs, both
+  recorded rather than quietly dropped**:
+  - `filters.ferry` with `Intensity=>Intensity` fails with `Can't ferry
+    dimension 'Intensity' to itself`, so both sides did nothing and reported an
+    impossible 17 ms for 4M points. Byte-"exactness" compared two absent
+    outputs.
+  - Corrected to a ferry between distinct standard dimensions, the shape runs
+    (381.6 ms at 1M, 1484.4 ms at 4M) but pdg lands within a few percent of
+    pinned PDAL in **every** configuration — default, `PDG_DISABLE_NATIVE`,
+    `PDG_DISABLE_HYBRID` — so this pipeline never reaches the qualified fused
+    lane and says nothing about it either.
+- So the honest state is: the predicate-only ladder is solid and the arithmetic
+  ladder does not yet exist, because the shape that produced B0181's 7.492x has
+  not been reconstructed. **Building the gate requires that second ladder
+  first.** Reconstruct B0181's shape from its record — and per D0215, from the
+  calibration file rather than by retyping it — then fit both before choosing a
+  threshold.
+- Value at stake, unchanged and worth the follow-up: roughly **2.3 points on
+  r1** and up to **50 ms** on a 4M crop.
+
+Four-category record: fused value-predicate substitution wins by 9.8 ms at 50K
+and 4.2 ms at 250K, is neutral at 1M and 2M, and loses by 51.9 ms at 4M; the
+gate is deliberately not built because the ladder covers only the
+arithmetic-free shape and B0180 records the cost of generalising from one; two
+invalid measurements are recorded; no code changed.
