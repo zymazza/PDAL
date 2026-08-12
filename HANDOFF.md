@@ -5,7 +5,10 @@ Date: 2026-08-12
 This is an operational handoff, not a specification. If anything here conflicts
 with `spec.md` or `DECISIONS.md`, those two files are the sole source of truth.
 Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
-`docs/testing-strategy.md`, and `docs/stage-coverage.md` before resuming.
+`docs/testing-strategy.md`, and `docs/stage-coverage.md` before resuming, and
+`docs/diagnostics.md` before investigating anything — several conclusions in
+`BENCHMARKS.md` were wrong for a slice or more because an instrument existed
+and was not used.
 
 ## Clean stopping point
 

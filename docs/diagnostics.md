@@ -1,0 +1,59 @@
+# Diagnostic instruments
+
+Every entry here is **opt-in and changes no output**. They exist because of
+D0215: a gate that refuses, or a path that is slow, must be able to say why.
+Several findings in `BENCHMARKS.md` were only possible because one of these
+existed, and several wrong conclusions survived for a slice or more because one
+did not.
+
+The ordering below is roughly "cheapest first". Prefer an instrument over
+reading source: B0195, B0203, B0207 and B0214 each recorded a confident
+mechanism derived from source that a later measurement overturned.
+
+## Zero-code techniques
+
+These need no build and are often decisive.
+
+| Technique | Answers |
+| --- | --- |
+| `PDG_ORACLE_PDAL=/bin/true` | How much work does the engine do **before** delegating to the oracle? The measured wall time is the engine's own overhead, because the handoff becomes free. B0196 used this to show a translate's whole deficit was two dynamic-link cycles; B0205 used it to find 236 ms of discarded work on an SMRF pipeline. |
+| `PDG_ORACLE_PDAL=<path>` | Which `pdal` does the engine hand off to? Pointing it at the pinned oracle isolates "the engine chose badly" from "the engine's own PDAL build is slower". |
+| upstream `filters.smrf` `dir` option | Dumps `zimin`, `zipro`, `gsurfs` and their filled variants as GeoTIFF. **The band is Float32**, so at typical elevations one ulp is ~3e-5; differences below that mean agreement, not a small disagreement (B0213). |
+| forcing routes with `PDG_EXPERIMENTAL_*` / `PDG_REQUIRE_*` | Whether a route is *reachable* and whether it is *exact*. The `REQUIRE` variants fail closed with a named error; the `EXPERIMENTAL` variants do not, which is how B0207 found a byte-inexact path exiting 0. |
+
+## Built-in instruments
+
+| Variable | Emits | Answers |
+| --- | --- | --- |
+| `PDG_DEBUG_ADMISSION_PHASES` | `clog`, one line per checkpoint | Where an automatic admission attempt gave up, and how long each phase took. Declines return before stats are written, so this is the only view of them. B0196 used it to refute a 100x-wrong estimate of the admission cost; B0205 used it to find ~172 ms of CUDA discovery spent on a plan-decidable refusal. |
+| `PDG_DEBUG_SMRF_FILL` | `clog`, one line per fill site | How many void cells each of the three `fillRaster` calls actually fills. Note there are **three** call sites (minimum, provisional, gradient) — reading only the last is how B0212 nearly recorded a false refutation. |
+| `PDG_DEBUG_SMRF_DUMP=<prefix>` | `<prefix><stage>.f64` | Each SMRF intermediate as raw little-endian doubles in the port's cell order (`cell = column * rows + row`). Pairs with upstream's `dir` output to localise a divergence to a stage. B0213 used it to pin pdg's SMRF disagreement to the provisional surface's void fill. |
+| `PDG_DEBUG_HYBRID` | `stderr` | Why the hybrid rewrite declined or which probe failed. |
+| `PDG_DEBUG_HYBRID_OUTLIER_PHASES` | `stderr` | Phase timings inside the hybrid outlier path. |
+| `PDG_DEBUG_FUSED_JIT` | `stderr` | Fused point-program JIT specialisation decisions. |
+
+## Reported state
+
+`pdg resident --stats <file>` carries two sections added for the same reason:
+
+- `plan` — the planner-derived attributes the compose matchers test (`native`,
+  `preferred_residency`, `resident_region`, `device_knn_gather_neighbors`,
+  `device_query_bytes_per_point`, `device_index_build_bytes_per_point`,
+  `device_to_host_bytes_per_input_point`, plus `resident_regions`,
+  `index_builds`, `grid_builds` and the residency boundaries). Emitted **even
+  when placement is unavailable**, because that is the case it explains.
+- `placement.input_record_bytes` / `placement.output_record_bytes` — the
+  derived record sizes, so a value that used to be a hardcoded constant is
+  readable rather than inferred (D0218).
+
+## Two standing warnings
+
+1. **Never read `--stats` from `pdg resident` to explain a `pdg pipeline`
+   timing.** They are the same function with `automaticAdmission` flipped, so
+   the numbers look comparable and are not. `pdg resident` reported 146 ms on a
+   translate whose public-path admission costs 0.17 ms (B0185, B0196).
+2. **Use paired alternating runs, not medians of three.** Reference-pipeline
+   single-run spreads reach 463 ms; a median-of-3 sweep produced a clean-looking
+   result that was entirely noise. `scripts/pdg/benchmark_reference.py` reports
+   a paired standard error and a `resolvable` flag — read the flag before
+   quoting a speedup (B0199, B0200, B0201).
