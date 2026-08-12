@@ -84,16 +84,35 @@ recorded description. B0176 and B0177 measured seven automatic envelopes on the
 | `lof(minpts=10)` + assign | 7.901x | 9.597x at 4M | yes |
 | `approximatecoplanar(knn=8)` + ferry | 4.075x | 4.231x at 1M | yes |
 | `nndistance(kth,k=10)` + assign | 0.997x | 5.229x at 4M | no — selection |
-| `estimaterank` + `optimalneighborhood` | 0.982x | 8.157x | no — mixed models |
+| `estimaterank` + `optimalneighborhood` | **7.821x** | 8.157x | yes — requires `estimaterank.knn=14` (B0184) |
 | eigen family, three consumers | **10.134x** | 10.257x | yes — requires `always_up=false` (B0183) |
+| `radiusassign` (direct) | **2.728x** | 5.503x | yes — requires `is3d=true`, `update_expression` (B0184) |
+| `outlier` + `nndistance` | **23.785x** | 21.390x | yes, but *not* via the envelope — resident refuses (B0184) |
+| radius `outlier` + `radialdensity` | 0.979x | 15.897x | no — refused on a planner-derived attribute (B0184) |
 | `mortonorder` | 1.029x | listed automatic | no — missing model |
 
 Reachable does not mean the others are wrong: they were qualified on exact
-shapes whose full detail may not survive prose. It means a user following this
-table gets the speed in the first three rows and parity in the last four. Under
-D0208, where the criterion is measured speed on real pipelines, **qualified but
-unreachable is its own defect class** and should be recorded as one rather than
-counted as coverage.
+shapes whose full detail may not survive prose. Under D0208, where the
+criterion is measured speed on real pipelines, **qualified but unreachable is
+its own defect class** and should be recorded as one rather than counted as
+coverage.
+
+**B0183/B0184 substantially revise this section, and the revision is a
+correction to method, not to the engine.** The seven B0177 rows were
+reconstructed by hand-transcribing predicates out of `RuntimePlacement.cpp`.
+`test/data/pdg/placement-calibration-sm89.json` stores under `pipelines` the
+*exact pipeline every model was calibrated on*, and reading it flips four
+verdicts: the eigen family, rank-optimal, radiusassign, and outlier+nndistance
+are all reachable and fast. **Reconstruct envelopes from the calibration file,
+never from the matcher source.**
+
+Two further cautions this produced. `outlier` + `nndistance` reaches 23.785x
+byte-exact while the resident executor *refuses* it, so "envelope refused" does
+not imply "not accelerated" — B0177 drew that inference and it is unsound. And
+`missing_calibration_model` is often a fallback artifact rather than the real
+cause: when a compose matcher declines, the per-stage path reports the first
+stage lacking a model (`filters.outlier` has none), which hides the actual
+predicate that failed.
 
 ## Reading this table: coverage work versus fast-path work (D0204, D0208)
 

@@ -10965,3 +10965,68 @@ model, or selection changes.
 Four-category record: `filters.normal`/`eigenvalues`/`covariancefeatures` as a
 composed family are confirmed automatically selected and reachable at 10.134x
 on the named 1M shape with `always_up=false`; no code changed.
+
+## B0184 — The reconstruction was in the repo: four of six compose envelopes reach
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `aa176e20f`; no product code changes.
+- B0183 found the eigen family reachable once `always_up=false` was supplied,
+  and flagged that B0177's negative verdicts were built by hand-transcribing
+  matcher predicates out of C++ and so were untrustworthy. This slice redid all
+  six compose envelopes properly.
+- **Method finding, and the real error behind B0177/B0182/B0183.**
+  `test/data/pdg/placement-calibration-sm89.json` stores, under `pipelines`,
+  the *exact pipeline each model was calibrated on* — `always_up: false` and
+  all — for every one of the 35 models. Three benchmark slices reconstructed
+  envelopes by reading `RuntimePlacement.cpp` predicates by hand when the
+  authoritative, machine-readable answer was already committed. The
+  reachability "defect" was substantially a failure to read the record.
+- Six envelopes, every literal supplied, 1M fixture, complete-process wall
+  clock through the public `pdg pipeline`, three runs, median:
+
+| Envelope | Pinned PDAL | `pdg` | Speedup | Byte-exact | Resident executor |
+| --- | ---: | ---: | ---: | :-: | --- |
+| eigen family | 14.450 s | 1.442 s | **10.021x** | yes | engaged |
+| rank-optimal | 11.307 s | 1.446 s | **7.821x** | yes | engaged |
+| approximate-coplanar + ferry | 4.129 s | 0.994 s | **4.153x** | yes | engaged |
+| radiusassign (direct) | 1.650 s | 0.605 s | **2.728x** | yes | engaged |
+| outlier + nndistance | 7.974 s | 0.335 s | **23.785x** | yes | refused |
+| radius outlier + radialdensity | 5.952 s | 6.082 s | 0.979x | yes | refused |
+
+- **Four of six engage**, not the three of seven B0177 reported. Two verdicts
+  flip outright: rank-optimal from "no — mixed models" to 7.821x, and
+  radiusassign, whose earlier attempt failed only because this slice first
+  wrote `value` where the option is `update_expression`.
+- The non-default options each envelope requires, which no prose record named:
+
+| Envelope | Options whose defaults are wrong for it |
+| --- | --- |
+| eigen family | `normal.always_up=false` (default **true**), `eigenvalues.normalize=true` (default **false**), `knn=12` on all three (defaults 8/8/10) |
+| rank-optimal | `estimaterank.knn=14` (default 8) |
+| radiusassign | `is3d=true` (default **false**); the option is `update_expression`, not `value` |
+| radius outlier + radialdensity | `radius=1.01` on both (default 1.0) |
+
+- `outlier + nndistance` is the slice's most interesting row: the resident
+  executor **refuses** it, yet it still runs **23.785x** faster byte-exact. The
+  automatic compose envelope is not the only accelerated route, so "envelope
+  refused" must never be read as "no acceleration" — B0177 drew exactly that
+  inference and it is unsound.
+- Both refusals report `missing_calibration_model`, which is a fallback
+  artifact: `filters.outlier` has no per-stage model, so when a compose matcher
+  declines, the per-stage path finds nothing. Their calibrated pipelines match
+  the reconstructions field for field, so the mismatch is on a **planner-derived**
+  attribute the user cannot set — `deviceKnnGatherNeighbors`,
+  `deviceQueryBytesPerPoint`, `preferredResidency`, `indexBuilds`, or a
+  residency boundary. `PDG_DISABLE_KNN_DISTANCE_PREFILTER`,
+  `PDG_DISABLE_NND_DEVICE_REPAIR`, `PDG_DISABLE_OUTLIER_DEVICE_REPAIR`, and
+  `PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY` each leave the refusal unchanged, so
+  it is none of those four.
+- **Stopped rather than guessing further.** Three slices have now inferred
+  matcher predicates without instrumentation, and two of the three were wrong.
+  The tooling gap is the blocker: `--stats` exposes no compiled-plan
+  introspection, so a declining matcher cannot say which predicate failed.
+
+Four-category record: four of six compose envelopes are confirmed reachable and
+automatically selected at 10.021x/7.821x/4.153x/2.728x byte-exact on the named
+1M shape with the option sets above; one is refused yet 23.785x by another
+route; one is refused and flat; no code changed.

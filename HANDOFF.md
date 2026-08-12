@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0183 eigen-family-reachable checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0184 envelope-reachability-audit checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2068,28 +2068,39 @@ about adding models, since `eigen-family-compose` and `rank-optimal-compose`
 already exist and are measured. It is that the **matchers** are keyed so tightly
 the models are unreachable.
 
-**B0183 withdraws B0182's conclusion: the eigen family is reachable.** The
-matcher requires `!normal->alwaysUp`, and `filters.normal`'s `always_up`
-defaults to **true**, so a pipeline must explicitly set `"always_up": false`.
-Every reconstruction until now used the default. With it added, the envelope
-engages and measures **10.134x byte-exact** against B0075's recorded 10.257x —
-agreement within 1.2%. The route, the model and the record were all correct.
+**B0184 redid the reachability audit properly and four of six compose envelopes
+reach.** The method error behind B0177, B0182 and B0183 was this:
+`test/data/pdg/placement-calibration-sm89.json` stores under `pipelines` the
+exact pipeline every one of the 35 models was calibrated on — `always_up: false`
+and all — and three slices instead hand-transcribed predicates out of
+`RuntimePlacement.cpp`. **Reconstruct envelopes from the calibration file.**
 
-B0182's "unreachable even from its own source" headline is withdrawn, and so is
-its recommendation to relax `sameAssignProgram`: that matcher was never the
-blocker, and relaxing it would have widened an envelope without cause. The
-reachability problem is real but narrower — these envelopes require options
-whose **defaults are the opposite** of what they need, and nothing in the
-record names them. That is a documentation defect, not an architectural one.
+Measured on the 1M fixture through public `pdg pipeline`, byte-exact
+throughout: eigen family **10.021x**, rank-optimal **7.821x**,
+approximate-coplanar+ferry **4.153x**, radiusassign **2.728x** — all four with
+the resident executor engaged. `outlier`+`nndistance` reaches **23.785x** while
+the resident executor *refuses* it, which retires B0177's inference that a
+refused envelope means no acceleration. Radius-outlier+radialdensity is refused
+and flat at 0.979x.
 
-The single next task is B0184: record each automatic envelope's full required
-option set alongside its qualification, starting with the two now known —
-`always_up=false` for the eigen family, and whatever `rank-optimal-compose`
-requires (`measuredRankOptimalRegion` in `src/plan/RuntimePlacement.cpp` is the
-authority, and its assignments are `Classification = Rank`,
-`Intensity = OptimalKNN`, `PointSourceId = OptimalRadius`). Then re-run the
-reachability audit with correct reconstructions; B0177's verdicts were measured
-against reconstructions that may be wrong the same way this one was.
+Both refusals report `missing_calibration_model`, but that is a fallback
+artifact: `filters.outlier` has no per-stage model, so a declining compose
+matcher surfaces that instead of the predicate that actually failed. Their
+calibrated pipelines match the reconstructions field for field, so the mismatch
+is on a planner-derived attribute a user cannot set —
+`deviceKnnGatherNeighbors`, `deviceQueryBytesPerPoint`, `preferredResidency`,
+`indexBuilds`, or a residency boundary. Four `PDG_DISABLE_*` toggles were ruled
+out; the slice then stopped rather than guess a fourth time.
+
+The single next task is B0185: make a declining matcher say *why*. Three slices
+have now inferred matcher predicates without instrumentation and two were
+wrong, so this is the blocker, not a convenience. The smallest form is a
+compiled-plan section in `--stats` carrying the per-stage planner-derived
+fields the compose matchers test (`native`, `preferredResidency`,
+`residentRegion`, `deviceKnnGatherNeighbors`, `deviceQueryBytesPerPoint`,
+`deviceIndexBuildBytesPerPoint`) plus `residentRegions`, `indexBuilds` and the
+residency boundaries. That is diagnostics-only, changes no placement decision,
+and immediately resolves the two open refusals.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
