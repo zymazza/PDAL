@@ -12733,3 +12733,55 @@ Four-category record: substituting pdg's `smrf`+`hag_nn` on r2's shape is
 device SMRF is capped at 4,096 raster cells against r2/r3's 115,500 and cannot
 engage; item 6's 0.599x figure describes a raster at most 64x64; the 242 ms is
 a pinned allocation made before the support check; no code changed.
+
+## B0218 — Why the qualified HAG-NN speedup cannot reach a real pipeline
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `10ca735c0`; **no product code changed**.
+- B0217 withdrew `filters.hag_nn` as r2's unclaimed win on timing alone. This
+  establishes the structural reason, so the conclusion does not rest on one
+  measurement.
+- **Measured on a ground-classified 1M fixture**, `filters.hag_nn` alone,
+  median of 5, byte-exact where noted:
+
+| Route | Wall |
+| --- | ---: |
+| pinned PDAL | 992.5 ms |
+| pdg substituting its own `hag_nn` | **1351.0 ms** (byte-exact) |
+
+  pdg's host implementation is **+358 ms, roughly 36% slower** than upstream's
+  on real data.
+- **The CUDA route cannot engage from a pipeline at all.**
+  `tryCudaHagNnColumn` returns immediately unless
+  `region.maximumNeighbors != 0` (`src/pdal/PdgNeighborhood.cpp:3347,3359`),
+  and that field is a **hidden planner argument** (`pdg_region_neighbors`,
+  `src/pdal/PdgHagNnFilter.cpp:104-107`) defaulting to 0. Only resident
+  placement supplies it. `PDG_REQUIRE_CUDA_HYBRID=1` confirms the outcome:
+  `required exact CUDA hybrid hag_nn path was not used`.
+- So the chain is: `hag_nn` has **no calibration model**, therefore no automatic
+  resident placement, therefore no planner region, therefore
+  `maximumNeighbors == 0`, therefore no CUDA. `docs/stage-coverage.md` already
+  records the first link — "counts one through seven remain explicit because
+  data-dependent repair and an absent calibrated model prohibit automatic
+  selection" — and this measures what it costs: the qualified 2.5--3.0x routes
+  are unreachable from any pipeline a user writes.
+- **One experiment here was invalid and is recorded as such.** Setting
+  `pdg_region_neighbors` by hand to force the envelope produced a 36.2 ms run
+  with non-exact output, which looked like a dramatic speedup. It was not: the
+  hidden arguments make the pipeline undispatchable to the engine, so it was
+  delegated to the oracle, which rejects them — `filters.hag_nn: Unexpected
+  argument 'pdg_region_dimensions'`. The run did no work. Checking the exit
+  path before believing a 27x number is the same discipline that caught B0212's
+  false refutation.
+- Consequence for the work order: r2's 49% is not addressable by the existing
+  CUDA route. Making it addressable means fitting a `hag_nn` calibration model
+  and discharging the data-dependent repair proof — the same programme
+  `docs/stage-coverage.md` says is outstanding — not flipping a flag. Until
+  then the honest statement is that pdg's `hag_nn` is 36% slower than
+  upstream's and is correctly not substituted by default.
+
+Four-category record: pdg's host `hag_nn` is 1351.0 ms against pinned PDAL's
+992.5 ms byte-exactly; the CUDA route requires a planner-supplied
+`maximumNeighbors` that no pipeline can provide, so the qualified 2.5--3.0x
+routes are structurally unreachable; one forcing experiment was invalid and is
+recorded; no code changed.
