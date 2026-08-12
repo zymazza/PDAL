@@ -12119,3 +12119,47 @@ Four-category record: the SMRF deficit is ~172 ms of discarded CUDA discovery
 and placement for a refusal the compiled plan already determines; a
 `NoDeviceCandidate` hoist lands; the model-existence hoist saves 167 ms but
 fails two process gates and is reverted; 775/775 and 486/486 tests pass.
+
+## B0206 — The SMRF regression is closed: ~246 ms returned, byte-exact
+
+- Recorded: 2026-08-12.
+- Source state: `048dcb734` plus the model-existence hoist, this time with a
+  guard that survives every gate.
+- B0205 measured the fix at 167 ms and reverted it because approximating
+  `buildRuntimePlacement`'s facts-gated exceptions with their plan-only region
+  lookups broke two process gates. This lands it with a **coarse** guard
+  instead of an approximate one: if the plan contains any stage type the two
+  direct composition regions are built from — `filters.outlier`,
+  `filters.nndistance`, `filters.radialdensity` — `planStructureRefusal`
+  defers entirely and lets `buildRuntimePlacement` decide with the facts in
+  hand. Every other plan with an empty-model device stage refuses for free.
+- Deferring coarsely rather than guessing precisely is the whole difference.
+  The B0205 attempt tried to reproduce a facts-gated decision without the
+  facts; this one declines to decide whenever those facts could matter.
+- Measured on the 1M LAZ fixture, paired and alternating, byte-exact:
+
+| Shape | Before (B0203) | After |
+| --- | ---: | ---: |
+| `smrf` | +246.3 ms ± 13.9 | **−0.3 ms ± 27.8** |
+| `smrf` + `hag_nn` | +251.5 ms ± 20.2 | **+14.2 ms ± 22.2** |
+
+  The admission attempt now declines at **5.3 ms instead of 174.5 ms**. The
+  residual on the two-stage shape is the ordinary engine image load (B0196),
+  inside its own interval.
+- Coverage: **775/775 CUDA and 486/486 sanitizer tests pass**, including the
+  two process gates B0205's attempt broke.
+- Reference pipelines are unchanged, and that is expected rather than
+  disappointing: r2 0.9913x ± 0.0056, r3 0.9727x ± 0.0042, r1 0.9372x ± 0.0070,
+  r5 0.9420x ± 0.0059. r2 and r3 contain SMRF but escape the engine entirely —
+  their `writers.gdal` and `extra_dims` sinks leave nothing placeable, so they
+  were already delegating to the oracle before this change. The win is for
+  LAS-to-LAS pipelines with SMRF, which the reference set happens not to
+  contain but which are a common ground-classification shape.
+- One measurement improved: r2 is now resolvable at 0.9913x ± 0.0056 where
+  B0201 had it at 0.9945x ± 0.0119 and not resolvable. That is a tighter
+  interval from more pairs, not a change in the engine.
+
+Four-category record: an empty-model device stage now refuses from the compiled
+plan, returning ~246 ms to LAS-to-LAS SMRF pipelines byte-exactly; the direct
+composition stage types defer to the facts-gated path; 775/775 and 486/486
+tests pass.

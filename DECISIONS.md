@@ -9717,3 +9717,47 @@ loading a CUDA-linked binary to reach that decision. The saving is measured at
   construction.
 - It does not help the reference pipelines. None of r1–r6 is a bare translate,
   so D0208's criterion is untouched by this entry.
+
+## D0220 — Hoist a plan-decidable refusal; defer coarsely where facts decide
+
+D0214 established that a pipeline which can never be placed should decline
+before CUDA device and profile discovery, and hoisted `planStructureRefusal` to
+do it. That hoist judged topology and cardinality only. B0205 measured what it
+missed: `filters.smrf` is native and device-preferred, so it passes every
+structural check, but carries no placement model — and the resulting refusal
+happened inside `buildRuntimePlacement`, after ~170 ms of discovery that the
+compiled plan had already made unnecessary.
+
+**Decision.** Any refusal decidable from the compiled plan alone is taken in
+`planStructureRefusal`, before device discovery. This now includes a plan with
+no device-capable stage (`NoDeviceCandidate`) and a plan whose device stage has
+no calibration model (`MissingCalibrationModel`).
+
+**Decision.** Where `buildRuntimePlacement` excepts a case using executor facts
+that the plan-only path does not have, the plan-only path **defers on the whole
+class** rather than approximating the exception. Concretely: a plan containing
+`filters.outlier`, `filters.nndistance` or `filters.radialdensity` skips the
+model-existence refusal entirely, because the two direct composition regions
+are built from those stages and their admission is facts-gated.
+
+**Rationale.** B0205 tried the approximation — the plan-only region lookups —
+and it broke `pdg_resident_outlier_direct_gpu` and
+`pdg_resident_radialdensity_direct_gpu`, because a drifted shape that misses
+the plan-only matcher then receives a different and less accurate reason than
+the facts-gated path would give it. A coarse guard costs a little discovery on
+plans containing those three stages and is never wrong; an approximate one is
+cheaper and is sometimes wrong, which D0215 already establishes is the worse
+trade for a refusal.
+
+**Consequences.**
+
+- Returning ~246 ms to LAS-to-LAS SMRF pipelines, byte-exact, with 775/775 and
+  486/486 tests passing.
+- No reference pipeline moves. r2 and r3 contain SMRF but delegate to the
+  oracle before reaching this path, so D0208's criterion is untouched.
+- The refusal reason a caller sees must stay the one `buildRuntimePlacement`
+  would have produced. Both hoisted reasons satisfy that; a future hoist must
+  demonstrate it rather than assume it.
+- When a new stage type joins a facts-gated composition region, it must be
+  added to the deferral list, or the hoist will refuse a shape that runtime
+  placement would have admitted.

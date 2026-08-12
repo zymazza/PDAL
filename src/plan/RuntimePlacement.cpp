@@ -604,6 +604,40 @@ planStructureRefusal(const Plan& plan) noexcept
                      }))
         return RuntimePlacementUnavailableReason::NoDeviceCandidate;
 
+    // B0206: a device stage with no calibration model can never be placed
+    // either, and that too is decidable from the compiled plan.
+    //
+    // `filters.smrf` is the measured case: native, device-preferred, so it
+    // passes every check above, but with no placement model. The refusal
+    // therefore happened inside `buildRuntimePlacement` after full CUDA device
+    // and profile discovery, which B0205 measured at ~170 ms spent to reach a
+    // conclusion the plan already determined.
+    //
+    // `buildRuntimePlacement` excuses an empty model only for the two direct
+    // composition regions, and those exceptions are gated on executor facts
+    // this function does not have. B0205 tried approximating them with their
+    // plan-only region lookups and broke two process gates, because a drifted
+    // shape that misses the plan-only matcher then gets a different -- and
+    // less accurate -- reason than the facts-gated path would give it.
+    //
+    // So this guard is coarse on purpose: if the plan contains any stage type
+    // those regions are built from, defer entirely and let
+    // `buildRuntimePlacement` decide with the facts in hand. Every other plan,
+    // including every SMRF pipeline, refuses for free.
+    const auto participatesInDirectComposition = [](const PlannedStage& stage)
+    {
+        return stage.descriptor.type == "filters.outlier" ||
+               stage.descriptor.type == "filters.nndistance" ||
+               stage.descriptor.type == "filters.radialdensity";
+    };
+    if (std::none_of(plan.stages().begin(), plan.stages().end(),
+                     participatesInDirectComposition))
+        for (const PlannedStage& stage : plan.stages())
+            if (stage.native &&
+                stage.preferredResidency == MemoryKind::Device &&
+                stage.descriptor.placementModel.empty())
+                return RuntimePlacementUnavailableReason::
+                    MissingCalibrationModel;
     return RuntimePlacementUnavailableReason::None;
 }
 
