@@ -9947,3 +9947,62 @@ performance-qualified no; automatically selected no.
 
 Four-category record: unchanged. Diagnostic accuracy only; no stage behavior,
 coverage, model, or selection changes.
+
+## B0164 — `filters.sample` matters for what it blocks, not what it costs
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `214733374`; no product code changes. B0163 named
+  the real remaining work for `r1` and `r4` as native `filters.reprojection`
+  and `filters.sample`. D0208 requires measuring before implementing, so both
+  were ablated against the pinned oracle on the 1M LAZ fixture before either is
+  scheduled.
+
+**`r4-denoise-thin`**, median of three per variant:
+
+| Variant | Median, s | Attributed |
+| --- | ---: | --- |
+| full | 4.577148 | — |
+| without `filters.sample` | 4.129814 | `sample` = 0.447334 s, **9.8%** |
+| without `filters.outlier` | 0.893614 | `outlier` = 3.683534 s, **80.5%** |
+
+The dominant cost is `filters.outlier`, and **this repository already has a
+qualified CUDA path for it** — B0088 measured 21.389523x on an explicit 1M
+composition and B0124 qualifies the standalone statistical shape at
+6.521497x/10.739669x. That path cannot run here for one reason: `filters.sample`
+is unsupported, and an unsupported stage refuses the entire pipeline
+(B0158/B0163).
+
+So the case for implementing `filters.sample` is not its own 9.8%. It is that a
+9.8% stage is withholding an already-built, already-proven acceleration from the
+80.5% next to it. That is a far stronger justification than "sample is slow",
+and it is the opposite of what a cost-ranked queue would have chosen.
+
+**`r1-translate`**, same method:
+
+| Variant | Median, s | Attributed |
+| --- | ---: | --- |
+| full (crop then reproject) | 0.482196 | — |
+| without `filters.reprojection` | 0.265198 | `reprojection` = 0.216998 s, **45.0%** |
+| without `filters.crop` | 1.142377 | crop *saves* 0.660181 s |
+
+Reprojection is 45% of `r1`'s wall, but unlike outlier it has no existing fast
+path, and it is a PROJ/GDAL coordinate transform whose exactness depends on
+datum grids and library internals — a bridge candidate under D0019 rather than
+a kernel. Note also that `crop` *reduces* total wall by 0.66 seconds by
+discarding points before reprojection and the writer, which is why the naive
+reading of these ablations is misleading: removing a filter can make a pipeline
+slower.
+
+- Priority this establishes, against the plan's current order: `filters.sample`
+  before `filters.reprojection`. Sample unlocks a measured 21x on 80.5% of a
+  reference workflow; reprojection is 45% of a shorter one with nothing built
+  to unlock and a much harder exactness story.
+- A cheaper alternative worth testing first: `r4` might not need a native
+  `sample` at all if the planner can place the *prefix* of a pipeline up to an
+  unsupported stage rather than refusing the whole graph. That would unlock
+  outlier's existing path without implementing anything new, and would
+  generalize to every pipeline containing one unsupported stage — which,
+  per B0163, is most of them. That is the measurement B0165 should make.
+
+Four-category record: unchanged. Measurement only; no product code, coverage,
+model, or selection changes.

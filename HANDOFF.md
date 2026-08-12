@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0162 coordinate-predicate-placement checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0164 ablation checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1778,19 +1778,34 @@ second blocker: `r1` also has `filters.reprojection`, unsupported and tripping
 the same catch-all (B0158), and `r4` also has `filters.sample`, which is not a
 predicate at all.
 
-The single next task is B0163: split the catch-all refusal into distinct
-reasons — a stage that declares a cardinality change without qualifying, versus
-a stage whose properties are unknown because it is unsupported. B0158 showed
-`fusion.cardinalityPreserving` defaults to false
-(`include/pdg/Plan.hpp:123`), so every unsupported fallback stage reports a
-cardinality problem it does not have. Until those are separated, every
-diagnosis of a real pipeline starts from a misleading reason — which misdirected
-this session's plan three times.
+**B0163 split the catch-all refusal** into `unsupported_stage` versus
+`non_cardinality_preserving_stage`. Behaviour is unchanged; the reasons are now
+true. It immediately corrected the plan: `filters.sample` was never a
+cardinality problem, it is simply unsupported, and so is
+`filters.reprojection`.
 
-Then: `filters.sample` and the other non-predicate cardinality stages,
-`filters.expression` residency, `extra_dims` with calibration, COPC/EPT
-readers, `mixed_calibration_models`, and the selection proof burden. The D0207
-gather work stays last.
+**B0164 then ablated both before scheduling either**, per D0208. In `r4`,
+`filters.outlier` is **80.5%** of wall (3.683534 s) and `filters.sample` only
+9.8% (0.447334 s) — and outlier **already has a qualified 21.389523x CUDA
+path** (B0088). It cannot run because `sample` is unsupported and one
+unsupported stage refuses the whole pipeline. The case for implementing
+`sample` is therefore what it blocks, not what it costs. In `r1`,
+`filters.reprojection` is 45.0% of wall but has no existing fast path and is a
+PROJ/GDAL bridge candidate rather than a kernel. Note `crop` *reduces* r1's
+wall by 0.66 s, so removing a filter can make a pipeline slower — read these
+ablations carefully.
+
+The single next task is B0165, which may make `sample` unnecessary: measure
+whether the planner can place the *prefix* of a pipeline up to an unsupported
+stage instead of refusing the whole graph. That would unlock outlier's existing
+21x on `r4` without implementing anything new, and would generalize to every
+pipeline containing one unsupported stage — which per B0163 is most of them.
+If prefix placement is not feasible, implement `filters.sample` before
+`filters.reprojection`, for the reasons above.
+
+Then: `filters.expression` coordinate residency, `extra_dims` with calibration,
+COPC/EPT readers, `mixed_calibration_models`, and the selection proof burden.
+The D0207 gather work stays last.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
