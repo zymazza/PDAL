@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0143/D0205 HAG-NN count-envelope
+- Branch: `p3-skewness-resident`, B0144/D0206 wide-count qualification
   checkpoint. D0098 is still the last new stage
-  port; B0050 through B0143 are
+  port; B0050 through B0144 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -227,6 +227,19 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   3.340694x — the highest HAG-NN result so far, confirming B0142's prediction
   that the opportunity grows with count. Not a performance qualification; no
   selector/model is added.
+- B0144 current-clean qualifies representative counts rather than every count.
+  Count 16 measures 0.397297088 seconds versus 1.224026575 seconds pinned PDAL
+  (3.080885x, 67.541792% lower wall) and count 64 measures 0.470088827 versus
+  2.056411590 seconds (4.374517x, 77.140334% lower), both byte-exact and both
+  reproducing B0142's pinned artifacts. Speedup rises with count — 2.518270x at
+  one, 2.968895x at seven, 3.080885x at 16, 4.374517x at 64 — confirming
+  B0142's prediction. **This endpoint does not stop.** The fresh profiles
+  record 39 launches; all kernels are 5.297114% of wall at count 16 and
+  17.937498% at count 64, with the shared `bvhKnnGatherKernel` alone at
+  5.108745% and 17.576763%. Startup falls to 28.2567% purely because the wall
+  grew, exactly as D0204 predicted. For the first time on this family a
+  reusable component clears the 5--10% gate by a wide margin, and it is the
+  *shared* gather every neighborhood consumer uses.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1610,18 +1623,22 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0144: qualify the count envelope cleanly from the
-B0143 implementation commit. Per D0203 this qualifies *representative* counts
-rather than every count — 16 and 64 are the natural pair, since 16 is the
-measured best result and 64 is the cap — each with five alternating exact pairs
-and a fresh exact-output profile, then apply the endpoint stopping rule. Add no
-calibration ladder, placement model, or automatic selector.
+The single next task is B0145: profile the shared Morton-BVH kNN gather at wide
+count against its uniform-grid counterpart and name its limiter before
+proposing any change. This is the first HAG-NN endpoint whose profile argues
+for continuing rather than stopping, and the target is shared by every
+neighborhood consumer in the catalog, so a win there compounds. B0053 already
+rejected bounded launch-shape variants for the *uniform-grid* gather; that
+negative result must be re-checked against the BVH path rather than assumed to
+transfer. Any change must hold every existing exact contract — candidate order,
+tie and incompleteness status, and the host repair predicates that depend on
+them — across all shared-index consumers, not just HAG-NN. D0204's admission
+rule still forbids new standalone per-stage kernels; this reopens the shared
+gather only.
 
-After B0143, the first slice of the D0204 order is a *measurement*: LAZ and
-COPC decode against pinned PDAL on the reference machine. No LAZ or COPC
-number exists in this repository yet, so the I/O ranking is currently an
-extrapolation and must be confirmed before any P4 implementation. Do not reopen
-the process-level CUDA startup partition: B0054 and B0108 already closed it.
+After that, the D0204 order begins with a LAZ/COPC decode *measurement*, since
+that ranking is still an extrapolation.
+
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=8`) and the raster/overlay catalog remain goals, but

@@ -152,7 +152,10 @@ current-clean qualifies only the named explicit count-seven direct fixture at
 count seven is sufficiently optimized for now. It is not automatically
 selected. B0143 then closes the envelope at 64, the shared index's own
 neighbour cap, with a proof matrix generated over count; a dirty-snapshot
-count-16 direct pair is 3.340694x. `count >= 65` remains pinned-host owned.
+count-16 direct pair is 3.340694x. B0144 then qualifies representative counts
+at 3.080885x (16) and 4.374517x (64); speedup rises with count because stock
+cost grows while device cost grows far more slowly. `count >= 65` remains
+pinned-host owned.
 
 ## Options
 

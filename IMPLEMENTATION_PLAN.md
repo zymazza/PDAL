@@ -1352,14 +1352,29 @@ still proved at width. One exact dirty-snapshot count-16 pair measures
 3.340694x, the highest HAG-NN result recorded and a direct confirmation of
 B0142's prediction that the opportunity grows with count.
 
-The single next smallest high-value task is B0144: qualify that envelope from
-the clean implementation commit at representative counts — 16 and 64 — rather
-than every count, each with five alternating exact pairs and a fresh
-exact-output profile, then apply the endpoint stopping rule. Add no calibration
-ladder, placement model, or automatic selector. After that, the D0204 order
-begins with a LAZ/COPC decode *measurement*, since that ranking is still an
-extrapolation. Do not reopen the process-level CUDA startup partition without
-new evidence — B0054 and B0108 already closed it.
+B0144 qualifies that envelope at representative counts: 3.080885x at count 16
+and 4.374517x at count 64, both byte-exact, with speedup rising with count
+exactly as B0142 predicted. Unlike every earlier HAG-NN endpoint it does not
+stop. Its fresh profiles put all kernels at 5.297114% of wall at count 16 and
+17.937498% at count 64, with the shared `bvhKnnGatherKernel` alone at
+17.576763% at count 64 — a reusable component clearing the 5--10% gate by a
+wide margin, in the one category D0204 identified as historically paying.
+Startup falls to 28.2567% purely because the wall grew, confirming D0204's
+fixed-cost claim.
+
+The single next smallest high-value task is B0145: profile the shared
+Morton-BVH kNN gather at wide count against its uniform-grid counterpart and
+name its limiter before proposing any change. The target is shared by every
+neighborhood consumer, so a win compounds across the catalog. B0053's rejection
+of bounded launch-shape variants applies to the uniform-grid gather and must be
+re-checked against the BVH path rather than assumed to transfer. Any change
+must hold candidate order, tie and incompleteness status, and the dependent
+host repair predicates across every shared-index consumer. This reopens the
+shared gather only; D0204's admission rule still forbids new standalone
+per-stage kernels. After that, the D0204 order begins with a LAZ/COPC decode
+*measurement*, since that ranking is still an extrapolation. Do not reopen the
+process-level CUDA startup partition without new evidence — B0054 and B0108
+already closed it.
 
 ## Execution status — 2026-08-09
 

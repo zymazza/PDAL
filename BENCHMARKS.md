@@ -8883,3 +8883,79 @@ Four-category record: functionally supported yes through exact pinned-PDAL
 fallback at every measured count; GPU-native no above seven;
 performance-qualified no; automatically selected no. This slice changes no
 product code and authorizes only B0143's parameterized envelope.
+
+## B0144 — The wide-count HAG-NN envelope is qualified, and does not stop
+
+- Recorded: 2026-08-12.
+- Source state: clean implementation commit
+  `b889df20b`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Nsight Compute 2026.2.1, Linux 7.1.3, NVMe/ext4, `powersave`, Release
+  GCC/nvcc `-O3 -DNDEBUG`. The engine is 11,431,296 bytes at SHA-256
+  `f07f70017120b30d30022b1c3ee72afd68dc1b26c967c3a453bf4cf9d99a17c8`; the
+  oracle is unchanged at
+  `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained deterministic 1,000,002-point offset-grid fixture,
+  40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable. Per D0203 this qualifies
+  *representative* counts rather than every count: 16 is the measured best
+  result and 64 is the shared index's cap.
+
+| Route | Pinned PDAL median, s | Direct median, s | Result |
+| --- | ---: | ---: | ---: |
+| Explicit direct `count=16` | 1.224026575 (1.214699759--1.238045213) | 0.397297088 (0.389458039--0.472356726) | **3.080885x; 67.541792% lower wall** |
+| Explicit direct `count=64` | 2.056411590 (2.047132184--2.080334497) | 0.470088827 (0.447547193--0.511722719) | **4.374517x; 77.140334% lower wall** |
+
+Both routes are byte-exact against pinned PDAL at 48,000,909 bytes — count 16
+at `09d466acd02a63c9720b5ee6af9342e0857d91b4816183e10260d5c6c754574e` and
+count 64 at `e210627724a51919f338c0b318bdbb54e9230673d807c03c4ab094d7f5309f4c`
+— and both reproduce B0142's pinned artifacts for those counts. Each proves
+`planner_resident_shared_index_direct_las`, the mapped source, record-summary
+index configuration, no host XYZ mirror, one predicted and observed index,
+direct binary64 output, and terminal-spill elision.
+
+Speedup rises with count exactly as B0142 predicted, because stock cost grows
+with count while the device path's cost grows far more slowly: 2.518270x at
+count one, 2.968895x at seven, 3.080885x at 16, and 4.374517x at 64.
+
+**This endpoint does not stop, and that is the point.** The fresh
+exact-output profiles record 39 launches each. At count 16 all kernels are
+21.045280 milliseconds/5.297114% of wall; at count 64 they are 84.322176
+milliseconds/17.937498%. The shared `bvhKnnGatherKernel` alone is 20.296896
+milliseconds/5.108745% at count 16 and 82.626400 milliseconds/17.576763% at
+count 64, while the ordered HAG projection stays negligible at 0.298016 and
+1.242848 milliseconds. Both wide counts select the adaptive Morton-BVH gather,
+where counts up to seven selected the uniform-grid gather at 20 launches.
+
+The unprofiled attribution confirms where the wall now sits. At count 64,
+rewritten manager execution is 0.186896368 seconds/39.7577% of wall — the
+shared gather is most of it — while validation/placement/preflight falls to
+0.132831631 seconds/28.2567% and canonical publication to 0.016081078
+seconds/3.4209%. At count 16 the same partitions are 30.0595%, 45.0716%, and
+4.0958%.
+
+Two consequences follow. First, the fixed startup partition behaves exactly as
+D0204 said: it is roughly constant in absolute terms, so its share falls from
+50.412811% at count seven to 28.2567% at count 64 purely because the wall grew.
+Second, and unlike every HAG-NN endpoint before it, a reusable component now
+clears the 5--10% gate by a wide margin. The shared kNN gather at 17.576763%
+of wall is a genuine optimization target, and it is *shared* — every
+neighborhood consumer in the catalog uses it. That is precisely the category
+D0204 identified as the one where kernel work has historically paid, and it is
+the first HAG-NN endpoint whose profile argues for continuing rather than
+stopping.
+
+Retained evidence: paired reports
+`build/benchmarks/b0144-hag-nn-count{16,64}-direct-current-clean-1m.json` at
+34,238/34,219 bytes; NCU reports
+`build/profiles/b0144-hag-nn-count{16,64}-direct-1m.ncu-rep` at
+2,426,059/2,423,620 bytes; profiled and unprofiled stats alongside them.
+
+Four-category record: functionally supported yes; GPU-native for the bounded
+count-one-through-64 masked-index query and ordered projection with exact host
+repair; performance-qualified for the named explicit 1,000,002-point direct
+fixtures at counts 16 and 64 on the recorded SM89 machine; automatically
+selected no.

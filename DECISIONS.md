@@ -9107,3 +9107,58 @@ their historical text.
 - Next: B0144 commits this cleanly and qualifies representative counts —
   not every count, per D0203 — with five alternating exact pairs and a fresh
   exact-output profile each, then applies the endpoint stopping rule.
+
+## D0206 — Qualify the wide-count HAG-NN envelope and reopen the shared gather
+
+- Date: 2026-08-12.
+- Status: accepted a fixture-specific performance qualification at
+  representative counts and, unusually, declined to stop. Added no model,
+  calibration ladder, or automatic selector.
+- Measure: from clean implementation commit `b889df20b`, five alternating
+  exact pairs at count 16 measure 1.224026575 seconds pinned PDAL versus
+  0.397297088 seconds direct (3.080885x, 67.541792% lower wall), and at count
+  64 measure 2.056411590 versus 0.470088827 seconds (4.374517x, 77.140334%
+  lower). Both are byte-exact at 48,000,909 bytes and reproduce B0142's pinned
+  artifacts for those counts.
+- Representative rather than exhaustive: per D0203 this qualifies counts 16 and
+  64 — the measured best result and the cap — not every count. The qualification
+  is explicitly fixture-specific and count-specific and must not be read as a
+  claim about intermediate counts.
+- Trend: speedup rises with count (2.518270x at one, 2.968895x at seven,
+  3.080885x at 16, 4.374517x at 64) because stock cost grows with count while
+  the device path's cost grows far more slowly. This is the direct confirmation
+  of B0142's prediction and the reason the parameterized envelope was worth
+  closing in one slice.
+- Profile: 39 launches at both counts. All kernels are 5.297114% of wall at
+  count 16 and 17.937498% at count 64; the shared `bvhKnnGatherKernel` alone is
+  5.108745% and 17.576763%. The ordered HAG projection stays negligible at
+  0.298016 and 1.242848 milliseconds. Both wide counts select the adaptive
+  Morton-BVH gather where counts up to seven selected the uniform-grid gather.
+- Startup behaves as predicted: its share falls from 50.412811% at count seven
+  to 28.2567% at count 64 purely because the wall grew, confirming D0204's
+  claim that the partition is roughly fixed in absolute terms and that its
+  apparent dominance is a small-endpoint artifact. It remains closed by B0054
+  and B0108.
+- Decision not to stop: for the first time on this family, a reusable component
+  clears the 5--10% gate by a wide margin. The shared kNN gather at 17.576763%
+  of count-64 wall is a genuine target, and it is shared by every neighborhood
+  consumer in the catalog — nndistance, LOF, statistical outlier,
+  approximatecoplanar, normal, the eigen family, neighborclassifier, and the
+  HAG family all query it. Optimizing it is exactly the category D0204
+  identified as the one where kernel work has historically paid (D0074's 22M
+  gather 32.2 s -> 0.49 s; B0064's 9.242103% endpoint reduction). The stopping
+  rule therefore does not fire here.
+- Scope guard: this reopens the *shared* gather only. It authorizes no new
+  standalone per-stage kernel, and D0204's admission rule still governs those.
+  Any gather change must hold every existing exact contract — candidate order,
+  tie and incompleteness status reporting, and the host repair predicates that
+  depend on them — across all shared-index consumers, not just HAG-NN.
+- Coverage: functionally supported yes; GPU-native for counts one through 64
+  inside the proved envelope with exact host repair; performance-qualified for
+  the named count-16 and count-64 1,000,002-point direct fixtures on the
+  recorded SM89 machine; automatically selected no.
+- Next: B0145 profiles the shared Morton-BVH kNN gather at wide count against
+  its uniform-grid counterpart and names its limiter before proposing any
+  change. B0053 already rejected bounded launch-shape variants for the
+  uniform-grid gather, so that negative result must be checked against the BVH
+  path rather than assumed to transfer.
