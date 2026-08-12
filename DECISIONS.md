@@ -8878,3 +8878,54 @@ their historical text.
 - Next: B0141 commits this implementation cleanly, runs five alternating exact
   current-binary pairs plus one fresh exact-output profile, and applies the
   endpoint stopping rule. No calibration ladder, model, or selector follows.
+
+## D0202 — Qualify and stop the explicit HAG-NN count-seven endpoint
+
+- Date: 2026-08-12.
+- Status: accepted a fixture-specific performance qualification and applied the
+  endpoint stopping rule; added no model, calibration ladder, or automatic
+  selector.
+- Measure: from clean implementation commit
+  `437b0b0606cfd4f1e195511e2ad928e281b944dd`, five alternating exact pairs
+  measure 1.051637191 seconds pinned PDAL versus 0.355388678 seconds for the
+  required explicit direct count-seven route, or 2.959118x and 66.206152%
+  lower wall. Every pair emits the same 48,000,909-byte LAS at SHA-256
+  `98fb53141a3da0e8d0d3bf94384f7dba21d8468b9448189a881f079b34df3536`.
+- Route proof: `planner_resident_shared_index_direct_las`, mapped source,
+  record-summary index configuration, no complete host XYZ mirror, one
+  predicted and observed planner-owned index, direct one-binary64 output,
+  matching boundary accounting, one 25,000,050-byte upload, zero spill, zero
+  fallback, and terminal-spill elision.
+- Profile: the fresh output-bound NCU capture reproduces the same hash and
+  records 20 launches totaling 6.421888 milliseconds, only 1.807004% of
+  candidate median. The shared `knnGatherKernel` is 5.961088
+  milliseconds/1.677343% and the count-seven HAG projection only 0.120224
+  milliseconds/0.033829%. An unprofiled stats pass reconciles 0.301803236
+  seconds of engine command work: 0.179161423 validation/placement/preflight,
+  0.103735030 rewritten manager, 0.017892503 canonical publication, and
+  0.001014280 other control.
+- Stopping rule: no reusable surface survives its own prior evidence.
+  Canonical publication is a 5.034629% full-elimination ceiling that cannot
+  actually be eliminated, since the artifact must still be written, and
+  B0129/B0131 already stopped at comparable 7.5%/7.8% ceilings. The manager is
+  29.189177% of wall but owns the exact shared-index query, transfers, and
+  result path and would need a 17.130% reduction merely to save 5% complete
+  wall, while all its kernels together are 1.807004%. The largest interval,
+  validation/placement/preflight at 50.412811%, is the process-level CUDA
+  startup B0054 measured as necessary and B0108 prototyped away for only
+  3.636364%.
+- Structural observation: that startup partition is roughly fixed in absolute
+  terms, so it necessarily dominates a sub-half-second endpoint. It is a
+  shared limiter of every small direct route rather than anything specific to
+  count seven, and it is already closed by measurement. Recording it here
+  prevents a future slice from rediscovering it as an apparent count-seven
+  opportunity.
+- Coverage: functionally supported yes; GPU-native only inside the bounded
+  explicit count-seven query/projection envelope with exact host repair;
+  performance-qualified only for the named 1,000,002-point SM89 fixture;
+  automatically selected no.
+- Next: B0142 selects the next slice from the performance-first queue. Count
+  eight and wider remain host-owned. Because the lane is already
+  count-generic, the queue may consider closing the remaining range as one
+  parameterized proof envelope rather than one count per slice; that decision
+  needs its own measure-first entry.

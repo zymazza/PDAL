@@ -2129,6 +2129,19 @@ not qualify performance. B0141 requires a clean implementation commit, five
 alternating exact pairs, and a fresh output-bound profile before any
 count-seven performance claim or stopping decision.
 
+B0141 satisfies that qualification contract from clean implementation commit
+`437b0b060`. Five alternating exact pairs preserve the 48,000,909-byte oracle
+artifact and measure 2.959118x pinned PDAL. The output-bound NCU capture
+reproduces the same hash and records 6.421888 milliseconds across 20 kernels,
+only 1.807004% of candidate median; the HAG projection is 0.120224
+milliseconds. An independent unprofiled stats pass bounds canonical
+publication at a 5.034629% full-elimination ceiling that cannot actually be
+eliminated, and shows the complete manager would need a 17.130% reduction
+merely to save 5% process wall. The dominant 50.412811% interval is the
+process-level CUDA startup already closed by B0054 and B0108, so it is not a
+new opportunity. Count seven is performance-qualified only for the named
+explicit fixture, remains unselected, and is sufficiently optimized for now.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

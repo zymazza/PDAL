@@ -1275,17 +1275,33 @@ planner-owned index, direct binary64 publication, one 25,000,050-byte upload,
 and zero spill/fallback boundaries. This clears the retention gate but is not
 performance qualification evidence.
 
-The single next smallest high-value task is B0141: qualify that explicit
-count-seven endpoint from a clean implementation commit with five alternating
-exact current-binary pairs and one fresh exact-output profile, then apply the
-endpoint stopping rule. Add no calibration ladder, placement model, or
-automatic selector.
+B0141 current-clean qualifies that explicit count-seven endpoint on
+implementation commit `437b0b060`. Five alternating exact pairs measure
+1.051637191 seconds pinned PDAL versus 0.355388678 seconds direct, or
+2.959118x and 66.206152% lower wall, while proving the mapped source, record
+summary, no host XYZ mirror, one planner-owned index, one 25,000,050-byte
+upload, zero spill/fallback, direct binary64 publication, and exact
+48,000,909-byte output. The fresh output-bound profile records 20 launches
+totaling 6.421888 milliseconds/1.807004% of candidate wall; the shared kNN
+gather is 1.677343% and the HAG projection 0.033829%. Canonical publication is
+a 5.034629% full-elimination ceiling that cannot actually be eliminated, and
+the complete manager would need a 17.130% reduction merely to save 5% wall.
+The largest interval is the 50.412811% validation/placement/preflight startup
+that B0054 measured as necessary and B0108 prototyped away for only 3.636364%.
+That startup is roughly fixed in absolute terms, so it dominates any
+sub-half-second endpoint and is a shared structural limiter rather than a
+count-seven opportunity. The endpoint is therefore performance-qualified only
+for the named 1M SM89 fixture, sufficiently optimized, and unselected.
 
-Because the lane is already count-generic, a later slice may reasonably ask
-whether the remaining `count >= 8` range should be closed as one parameterized
-proof envelope up to the shared index's neighbor cap rather than one count per
-slice; that is a scoping decision for the queue, not a licence to widen the
-bound without proofs.
+The single next smallest high-value task is B0142: choose the next slice from
+the performance-first order above by measuring first. Count eight and wider
+remain host-owned. Because the lane is already count-generic, the queue may
+reasonably ask whether the remaining `count >= 8` range should be closed as one
+parameterized proof envelope up to the shared index's neighbor cap rather than
+one count per slice; that is a scoping decision needing its own measure-first
+entry, not a licence to widen the bound without proofs. Do not reopen the
+process-level CUDA startup partition without new evidence — B0054 and B0108
+already closed it.
 
 ## Execution status — 2026-08-09
 

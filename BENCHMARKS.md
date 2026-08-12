@@ -8713,3 +8713,89 @@ B0139 clears only B0140's cheap bounded-reuse prototype gate. B0140 writes the
 count-seven proof matrix first and reuses the existing mapped source,
 planner-owned 2D query, ordered projection, repair semantics, and direct
 publisher only if its exact complete-process prototype clears 5--10%.
+
+## B0141 — Exact direct HAG-NN count seven is qualified and stopped
+
+- Recorded: 2026-08-12.
+- Source state: clean implementation commit
+  `437b0b0606cfd4f1e195511e2ad928e281b944dd`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Nsight Compute 2026.2.1, Linux 7.1.3, NVMe/ext4, `powersave`, Release
+  GCC/nvcc `-O3 -DNDEBUG`. Dispatcher/engine/oracle are
+  1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `4b8e13b3eaa1db7a1076b5a1d896a2ec79a466a20e1f25d3414cde98e64a37f5`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained deterministic 1,000,002-point LAS 1.4 format-7/
+  40-byte offset-grid fixture, 40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  The graph is `readers.las -> filters.hag_nn(count=7) ->
+  writers.las(extra_dims=all)`; the seventh/eighth candidate boundary is
+  distinct, with an enumerated separation of 0.2 for interior rows and 1.0 at
+  both X extremes.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable. All return codes are zero and
+  stdout/stderr are empty and identical. The paired gate, NCU capture, and
+  unprofiled stats execution reproduce one 48,000,909-byte LAS at SHA-256
+  `98fb53141a3da0e8d0d3bf94384f7dba21d8468b9448189a881f079b34df3536`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL | 1.051637191 (1.045154099--1.053903072) | baseline |
+| Required explicit direct count seven | 0.355388678 (0.342540568--0.410180236) | **2.959118x paired PDAL; 66.206152% lower wall** |
+
+The route proves `planner_resident_shared_index_direct_las`, mapped source,
+record-summary index configuration, no complete host XYZ mirror, one predicted
+and observed planner-owned index, direct one-binary64 output, matching boundary
+accounting, zero fallback/spill, and terminal-spill elision.
+
+The fresh output-bound NCU capture records 20 launches totaling 6.421888
+milliseconds, only 1.807004% of candidate median. The shared `knnGatherKernel`
+is 5.961088 milliseconds/1.677343% of wall and the ordered count-seven HAG
+projection is 0.120224 milliseconds/0.033829%. An unprofiled stats pass
+reconciles 0.301803236 seconds of engine command work: 0.179161423
+validation/placement/preflight, 0.103735030 rewritten manager, 0.017892503
+canonical publication, and 0.001014280 other control.
+
+Applying the stopping rule, no reusable surface survives its own prior
+evidence. Canonical publication is only a 5.034629% full-elimination ceiling
+and cannot actually be eliminated, because the 48,000,909-byte artifact must
+still be written; B0129 and B0131 already measured 7.5%/7.8% publication
+ceilings on comparable direct endpoints and stopped there. The rewritten
+manager is 29.189177% of wall but owns the exact shared-index query,
+transfers, and result path, and would need a 17.130% reduction merely to save
+5% complete wall while all its kernels together are 1.807004%. The largest
+single interval is validation/placement/preflight at 50.412811%, but B0054
+already measured that partition as necessary process-level CUDA startup —
+here 0.079376482 seconds of device/profile discovery plus 0.097017067 seconds
+of initial memory-budget placement — and B0108 prototyped bypassing it,
+measured only 3.636364%, and observed startup moving between placement
+subphases rather than disappearing.
+
+That startup is roughly fixed in absolute terms, so it necessarily dominates a
+sub-half-second endpoint: it is a shared structural limiter of every small
+direct route rather than anything specific to count seven, and it is already
+closed by measurement. The count-seven endpoint is therefore
+performance-qualified only for the named 1,000,002-point SM89 fixture,
+sufficiently optimized, explicit, and unselected.
+
+Retained evidence:
+
+- paired report: 34,212 bytes/SHA-256
+  `0f6e16dbb22773e87d57f821cd7c066fe3c451c989c15adebcd9ac5800dc212c`;
+- NCU report: 1,543,734 bytes/SHA-256
+  `4a0b3756014735134c457ce0d91eae4e32b6eb5bf86a03669b75a66e573f5359`;
+- profiled/unprofiled stats: 10,294/10,294 bytes at SHA-256
+  `b1fa9372c25540ee1c5f55e2408e571fd780bd59a4aa1141294ccd859477d2b9` /
+  `3058e9ef6bd09fdb0313eb1b1532a0b34f6654bf6b2c8600029915c5c90ac5ed`;
+- complete command/input/binary/output/profile/stopping manifest:
+  `build/benchmarks/b0141-hag-nn-count7-direct-profile-manifest.json`,
+  10,584 bytes/SHA-256
+  `fa99292b19fbac91e287e0a49c58578dd97aec4095d6537915821f2ea9b153cf`.
+
+Four-category record: functionally supported yes; GPU-native only for the
+bounded count-seven masked-index query and ordered projection while rejected
+rows and canonical output retain exact host ownership; performance-qualified
+only for this named explicit 1,000,002-point direct fixture on the recorded
+SM89 machine; automatically selected no.

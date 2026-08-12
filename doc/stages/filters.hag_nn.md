@@ -144,11 +144,13 @@ at 2.968895x. Its fresh profile identifies no reusable 5--10% endpoint surface,
 so count six is sufficiently optimized for now. These explicit proofs do not
 establish automatic selection or complete the broader HAG family.
 
-B0139 measured count seven before implementation. B0140 then extends the same
-exact envelope to count seven: it is GPU-native inside the proved
-masked-2D-index envelope with exact host repair, and its dirty-snapshot
-2.886489x pair is directional only. Count seven is not performance-qualified
-or automatically selected; `count >= 8` remains pinned-host owned.
+B0139 measured count seven before implementation and B0140 extends the same
+exact envelope to it, GPU-native inside the proved masked-2D-index envelope
+with exact host repair. B0138's dirty-snapshot history aside, B0141
+current-clean qualifies only the named explicit count-seven direct fixture at
+2.959118x; its fresh profile identifies no reusable 5--10% endpoint surface, so
+count seven is sufficiently optimized for now. It is not automatically
+selected, and `count >= 8` remains pinned-host owned.
 
 ## Options
 

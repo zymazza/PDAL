@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0140/D0201 HAG-NN count-seven
-  implementation-retention checkpoint. D0098 is still the last new stage
-  port; B0050 through B0140 are
+- Branch: `p3-skewness-resident`, B0141/D0202 HAG-NN count-seven clean
+  qualification and stopping checkpoint. D0098 is still the last new stage
+  port; B0050 through B0141 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -165,6 +165,24 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   25,000,050-byte upload, and zero spill/fallback boundaries. This retains the
   implementation direction but is not a performance qualification; no
   selector/model is added.
+- B0141 current-clean qualifies that named explicit count-seven route at
+  0.355388678 seconds versus 1.051637191 seconds pinned PDAL, or 2.959118x.
+  The exact profile records 20 launches/6.421888 milliseconds, only 1.807004%
+  of wall; the HAG projection is 0.120224 milliseconds and publication a
+  5.034629% full-elimination ceiling that cannot actually be eliminated. The
+  manager would need a 17.130% reduction to save 5% wall. The largest
+  interval is the 50.412811% validation/placement/preflight startup that B0054
+  measured as necessary and B0108 prototyped away for only 3.636364%; that
+  startup is roughly fixed in absolute terms, so it dominates any
+  sub-half-second endpoint and is a shared limiter rather than a count-seven
+  opportunity. Count seven is performance-qualified only for the named
+  1,000,002-point SM89 fixture, sufficiently optimized, explicit, and
+  unselected. The paired report is
+  `build/benchmarks/b0141-hag-nn-count7-direct-current-clean-1m.json`; the
+  complete manifest is
+  `build/benchmarks/b0141-hag-nn-count7-direct-profile-manifest.json`
+  (10,584 bytes/SHA-256
+  `fa99292b19fbac91e287e0a49c58578dd97aec4095d6537915821f2ea9b153cf`).
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1543,16 +1561,19 @@ count seven is 1.050776026 seconds, the fresh control 0.292334145 seconds, the
 stock stage surface 0.758441881 seconds/72.179214%, and the profiled
 post-index query/projection tail 88.392121% of filter time.
 
-B0140 completed that extension and its proof matrix; the retained
-dirty-snapshot direction is 2.886489x.
+B0140 completed that extension and its proof matrix, and B0141 qualified and
+stopped the endpoint at 2.959118x.
 
-The single next task is B0141: qualify the explicit count-seven direct route
-from a clean implementation commit. Run five alternating exact current-binary
-pairs against pinned PDAL plus one fresh exact-output profile, then apply the
-endpoint stopping rule — publish a qualification only for the named fixture,
-and stop tuning unless the profile identifies an independent reusable
-component worth 5--10% of complete wall. Do not add a calibration ladder,
-placement model, or automatic selector.
+The single next task is B0142: select the next slice from the performance-first
+queue in `IMPLEMENTATION_PLAN.md` by measuring first. Count eight and wider
+remain host-owned. Two candidates are already named by evidence rather than by
+stage count. First, because the HAG-NN lane is count-generic, the queue may
+consider closing the remaining `count >= 8` range as one parameterized proof
+envelope up to the shared index's neighbor cap instead of one count per slice;
+that needs its own measure-first entry. Second, D0202 records that the fixed
+process-level CUDA startup partition now dominates every sub-half-second direct
+endpoint, but B0054 and B0108 already closed it by measurement, so do not
+reopen it without new evidence.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=7`) and the raster/overlay catalog remain goals, but
