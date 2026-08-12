@@ -170,7 +170,10 @@ if (PDG_ENABLE_CUDA)
         CUDA_STANDARD_REQUIRED ON
         CUDA_ARCHITECTURES "${PDG_CUDA_ARCHITECTURES}")
     target_link_libraries(pdg_core PUBLIC CUDA::cudart CUDA::nvtx3
-        CUDA::nvrtc CUDA::cuda_driver)
+        CUDA::cuda_driver ${CMAKE_DL_LIBS})
+# B0155: NVRTC is resolved with dlopen at first fused-JIT compilation instead of
+# being a DT_NEEDED dependency, keeping its 5.4 ms load off every invocation
+# that never compiles a kernel.
 endif()
 
 add_library(pdg_dispatch STATIC

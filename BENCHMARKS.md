@@ -9508,3 +9508,53 @@ loaded eagerly in every process.
 
 Four-category record: unchanged. No product code, coverage, model, or selection
 changes.
+
+## B0155 — Lazy NVRTC cuts engine startup overhead by 43%
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `b3e721a84`.
+- Change: NVRTC is resolved through `dlopen` at the first fused-JIT
+  compilation instead of being a `DT_NEEDED` link dependency. Seven symbols
+  are bound behind a small shim in `src/io/las/LasTranslateKernels.cu`;
+  `CUDA::nvrtc` is removed from the engine's link line. A missing library or
+  symbol yields no JIT, which the caller already handles as a compile failure
+  and falls back from, so the failure mode is unchanged.
+- Result, 25 samples per binary:
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| `pdg-engine --version` overhead vs `pdal` | 0.022902 | **0.013117** |
+
+  A **9.785-millisecond** recovery, 43% of the engine's startup overhead, and
+  `ldd` no longer lists `libnvrtc` at all. The saving exceeds the 5.4
+  milliseconds B0154's microbenchmark attributed to mapping the library,
+  because dropping the dependency also removes its relocation and
+  symbol-resolution work.
+- Reference baseline, versus B0146:
+
+| Workflow | B0146 | B0155 |
+| --- | ---: | ---: |
+| `r1-translate` | 0.903899x | 0.927326x |
+| `r2-ground-normalize` | 0.980306x | 0.993634x |
+| `r3-dtm` | 0.970380x | 0.977296x |
+| `r4-denoise-thin` | 1.004472x | 0.995213x |
+| `r5-copc-query` | 0.917378x | 0.936423x |
+| `r6-features` | 0.999277x | 0.991691x |
+
+  Five of six improve; the movements are one to two percent, consistent with a
+  fixed ten-millisecond saving against workflows of 0.24 to 9 seconds. This
+  does not turn any workflow into a win and is not claimed to.
+- Correctness: `CudaLasPointProgram.FusedJitSpecializesEveryAdmittedFormat`
+  still compiles a specialization for every admitted LAS record format, taking
+  310 milliseconds of real compilation, so the JIT is genuinely exercised
+  through the shim rather than silently skipped. The CUDA Release binary passes
+  580 tests and host ASan/UBSan 389, both plus the two optional corpus skips,
+  and the dispatcher-boundary, resident-pipeline, extra-double-direct,
+  native-translate-format-3, and fused assign/ferry process gates pass.
+- Remaining: about 13 milliseconds of engine startup overhead survives, which
+  B0154 attributed to the engine binary and its PDAL linkage rather than to
+  CUDA. `libcudart` (+0.83 ms) and `libcuda` (+1.50 ms) are genuinely needed
+  whenever CUDA is used and are not candidates for the same treatment.
+
+Four-category record: unchanged. No stage behavior, coverage, model, or
+selection changes.

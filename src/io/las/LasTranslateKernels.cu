@@ -10,6 +10,8 @@
 #include <cuda.h>
 #include <nvrtc.h>
 
+#include <dlfcn.h>
+
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -1878,6 +1880,64 @@ extern "C" __global__ void __launch_bounds__(256, 5) pdgJitFusedKernel(
     return source;
 }
 
+// B0155: NVRTC is 114.5 MB and costs 5.4 ms to load in every process, yet it is
+// only needed when D0076's fused JIT actually compiles, which most pipelines
+// never do. Resolving it through dlopen on first use keeps that cost off every
+// other invocation. The symbol set is small and fixed; a missing library or
+// symbol simply means no JIT, which the caller already treats as a compile
+// failure and falls back from.
+struct NvrtcApi
+{
+    nvrtcResult (*createProgram)(nvrtcProgram*, const char*, const char*, int,
+                                 const char* const*, const char* const*) =
+        nullptr;
+    nvrtcResult (*compileProgram)(nvrtcProgram, int, const char* const*) =
+        nullptr;
+    nvrtcResult (*getProgramLogSize)(nvrtcProgram, std::size_t*) = nullptr;
+    nvrtcResult (*getProgramLog)(nvrtcProgram, char*) = nullptr;
+    nvrtcResult (*getPtxSize)(nvrtcProgram, std::size_t*) = nullptr;
+    nvrtcResult (*getPtx)(nvrtcProgram, char*) = nullptr;
+    nvrtcResult (*destroyProgram)(nvrtcProgram*) = nullptr;
+
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return createProgram && compileProgram && getProgramLogSize &&
+               getProgramLog && getPtxSize && getPtx && destroyProgram;
+    }
+};
+
+const NvrtcApi* loadNvrtc()
+{
+    static const NvrtcApi* const resolved = []() -> const NvrtcApi*
+    {
+        static NvrtcApi api;
+        // Versioned SONAME first, then the development symlink, so a
+        // runtime-only CUDA install resolves without the full toolkit.
+        void* handle = dlopen("libnvrtc.so.13", RTLD_LAZY | RTLD_LOCAL);
+        if (!handle)
+            handle = dlopen("libnvrtc.so", RTLD_LAZY | RTLD_LOCAL);
+        if (!handle)
+            return nullptr;
+        api.createProgram = reinterpret_cast<decltype(api.createProgram)>(
+            dlsym(handle, "nvrtcCreateProgram"));
+        api.compileProgram = reinterpret_cast<decltype(api.compileProgram)>(
+            dlsym(handle, "nvrtcCompileProgram"));
+        api.getProgramLogSize =
+            reinterpret_cast<decltype(api.getProgramLogSize)>(
+                dlsym(handle, "nvrtcGetProgramLogSize"));
+        api.getProgramLog = reinterpret_cast<decltype(api.getProgramLog)>(
+            dlsym(handle, "nvrtcGetProgramLog"));
+        api.getPtxSize = reinterpret_cast<decltype(api.getPtxSize)>(
+            dlsym(handle, "nvrtcGetPTXSize"));
+        api.getPtx =
+            reinterpret_cast<decltype(api.getPtx)>(dlsym(handle, "nvrtcGetPTX"));
+        api.destroyProgram = reinterpret_cast<decltype(api.destroyProgram)>(
+            dlsym(handle, "nvrtcDestroyProgram"));
+        return api.valid() ? &api : nullptr;
+    }();
+    return resolved;
+}
+
 // One compiled specialization per generated source; a failed compilation is
 // cached as null so the interpreter fallback is chosen without retrying.
 CUfunction jitFusedKernel(const FusedPointProgram& program,
@@ -1920,25 +1980,29 @@ CUfunction jitFusedKernel(const FusedPointProgram& program,
         cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor,
                                device) != cudaSuccess)
         return fail();
+    const NvrtcApi* nvrtc = loadNvrtc();
+    if (!nvrtc)
+        return fail();
     nvrtcProgram compiled = nullptr;
-    if (nvrtcCreateProgram(&compiled, source->c_str(), "pdg_jit_fused.cu", 0,
-                           nullptr, nullptr) != NVRTC_SUCCESS)
+    if (nvrtc->createProgram(&compiled, source->c_str(), "pdg_jit_fused.cu", 0,
+                             nullptr, nullptr) != NVRTC_SUCCESS)
         return fail();
     const std::string architecture = "--gpu-architecture=compute_" +
                                      std::to_string(major) +
                                      std::to_string(minor);
     const char* options[] = {architecture.c_str(), "--std=c++17"};
     const bool built =
-        nvrtcCompileProgram(compiled, 2, options) == NVRTC_SUCCESS;
+        nvrtc->compileProgram(compiled, 2, options) == NVRTC_SUCCESS;
     if (!built && std::getenv("PDG_DEBUG_FUSED_JIT"))
     {
         std::size_t logBytes = 0;
         std::string log;
-        if (nvrtcGetProgramLogSize(compiled, &logBytes) == NVRTC_SUCCESS &&
+        if (nvrtc->getProgramLogSize(compiled, &logBytes) ==
+                NVRTC_SUCCESS &&
             logBytes)
         {
             log.resize(logBytes);
-            nvrtcGetProgramLog(compiled, log.data());
+            nvrtc->getProgramLog(compiled, log.data());
         }
         std::fprintf(stderr,
                      "pdg fused JIT compile failed:\n%s\n--- source\n%s\n",
@@ -1948,14 +2012,14 @@ CUfunction jitFusedKernel(const FusedPointProgram& program,
     if (built)
     {
         std::size_t bytes = 0;
-        if (nvrtcGetPTXSize(compiled, &bytes) == NVRTC_SUCCESS && bytes)
+        if (nvrtc->getPtxSize(compiled, &bytes) == NVRTC_SUCCESS && bytes)
         {
             ptx.resize(bytes);
-            if (nvrtcGetPTX(compiled, ptx.data()) != NVRTC_SUCCESS)
+            if (nvrtc->getPtx(compiled, ptx.data()) != NVRTC_SUCCESS)
                 ptx.clear();
         }
     }
-    nvrtcDestroyProgram(&compiled);
+    nvrtc->destroyProgram(&compiled);
     if (ptx.empty())
         return fail();
     CUmodule module = nullptr;

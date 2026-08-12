@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0154 startup-attribution checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0155 lazy-NVRTC checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1712,19 +1712,30 @@ envelope, which most pipelines never enter, yet it is a `DT_NEEDED` dependency
 loaded eagerly in every process. The remaining ~15 ms is the engine binary and
 its PDAL linkage.
 
-The single next task is B0155: `dlopen` NVRTC on first JIT compilation instead
-of linking it eagerly, recovering ~5.4 ms per invocation. That is 2.2% of
-`r5-copc-query` and 1.1% of `r1-translate` — below the usual 5--10% endpoint
-gate individually, but it is paid by every invocation including those that
-never touch CUDA, which is the category that gate was not written for. Keep the
-fused JIT working and prove it still compiles; measure on the reference
-baseline.
+**B0155 made NVRTC lazy.** It is now `dlopen`ed at the first fused-JIT
+compilation instead of being a `DT_NEEDED` dependency; seven symbols bind
+behind a shim and `CUDA::nvrtc` left the link line. Engine startup overhead
+versus `pdal` fell from 0.022902 s to **0.013117 s**, a 9.785 ms recovery and
+43% of the overhead — more than the 5.4 ms microbenchmark predicted, because
+dropping the dependency also removes its relocation work. Five of six reference
+workflows improved by one to two percent, consistent with a fixed saving
+against 0.24--9 s workloads; none became a win. The fused JIT still compiles a
+specialization for every admitted format (310 ms of real compilation), so it is
+exercised through the shim rather than skipped.
 
-Then B0156 hoists the plan-decidable placement preconditions ahead of CUDA
-discovery (D0214), followed by `extra_dims` publication, COPC/EPT readers,
-`mixed_calibration_models`, and only then a second attempt at selection
-generalization. The D0207 gather work stays last. The LAZ decode is still
-sequential.
+The single next task is B0156: hoist the plan-decidable placement preconditions
+ahead of CUDA device and profile discovery (D0214).
+`non_cardinality_preserving_stage`, `unsupported_topology`, and the
+LAS-family/option-free endpoint facts are all decidable from the compiled plan
+alone, and evaluating them first makes declining free for whitelisted-but-
+unprovable shapes. Measure on the reference baseline.
+
+Then: `extra_dims` publication, COPC/EPT readers, `mixed_calibration_models`,
+and only then a second attempt at selection generalization — which D0214 showed
+must be preceded by cost-ordered admission, not substituted for it. The D0207
+gather work stays last. The LAZ decode is still sequential; about 13 ms of
+engine startup remains, attributed to the binary and its PDAL linkage rather
+than CUDA.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
