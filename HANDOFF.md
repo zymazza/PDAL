@@ -9,7 +9,65 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0205 smrf-explained checkpoint. **Read
+### Current state — read this before the chronology below
+
+The bullets after this block are **chronological and partly superseded**. They
+record how each conclusion was reached, including the wrong turns, which is
+deliberate — but do not quote a figure from them without checking it here
+first. Several early numbers (B0146's `0.903899x--1.004472x` among them) were
+measured before the harness could resolve its own output and are withdrawn.
+
+**Verified end state, 2026-08-12:** tree clean, **775/775 CUDA and 486/486
+sanitizer tests pass**, placement audit at 157 cases over 36 models.
+
+**Reference baseline (B0201, nine paired runs, quote this one):**
+
+| Pipeline | Paired speedup | ±2 s.e. | Verdict |
+| --- | ---: | ---: | --- |
+| r5 COPC query | 0.9420x | 0.0059 | measurably slower |
+| r1 translate | 0.9372x | 0.0070 | measurably slower |
+| r3 DTM | 0.9727x | 0.0042 | measurably slower |
+| r2 ground normalize | 0.9913x | 0.0056 | measurably slower |
+| r6 features | 0.9976x | 0.0090 | parity |
+| r4 denoise + thin | 0.9995x | 0.0041 | parity |
+
+**None is faster than pinned PDAL.** That is D0208's gap, stated at a
+confidence the harness supports.
+
+**Two method warnings, both learned by getting them wrong:**
+
+1. **Never read `--stats` from `pdg resident` to explain a `pdg pipeline`
+   timing.** They are the same function with `automaticAdmission` flipped, so
+   the numbers look comparable and are not (B0185).
+2. **Use paired alternating runs, not medians of three.** Single-run spreads
+   reach 463 ms on r6; a median-of-3 pass produced a clean-looking story that
+   was entirely noise (B0199/B0200/B0201).
+
+**Live threads, each with a measured payoff:**
+
+- **`extra_dims` sink admission** — worth **6.227x byte-exact** on the features
+  shape. Blocked on one stage shape: `filters.sort` writes no columns, so a
+  native sink after it has nothing to name and the spill is empty. Two local
+  fixes are already refuted (B0193); the next move is the direct route's
+  publication contract, not a third patch.
+- **Dispatcher layering** — worth ~15 ms on every pipeline the engine refuses.
+  The "will the engine help?" decision costs 0.2 ms but is taken after a
+  17--38 ms image load. Moving it into the dispatcher needs `pdg_core`'s plan
+  compilation, which has no CUDA dependency (B0198).
+- **Ungated hybrid substitution** — `tryHybridPipeline` substitutes on
+  structural grounds with no cost model, the opposite of the resident path.
+  Measured to cost **r1** 18.6 ms across 15/15 paired runs; r2, r4 and r6 are
+  unresolved, which is itself the argument for gating (B0199).
+- **`filters.hag_nn` is 49% of r2** and is accelerated to 2.5--3.0x in this
+  fork, but only through explicit routes — automatic selection is prohibited
+  by data-dependent repair and an absent model. This is the largest single
+  unclaimed win in the reference set (B0203).
+
+**Work-order status:** item 4 closed previously; this session advanced subsets
+of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
+and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
+
+- Branch: `p3-skewness-resident`, B0206 smrf-fixed checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
