@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0150/D0213 LAZ-decode checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0152/D0213 LAZ-I/O checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1678,29 +1678,32 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-**B0150 landed exact LAZ decode.** `src/io/las/LasChunkDecoder.{hpp,cpp}`
-decodes compressed point records into the engine's uncompressed layout using
-the already-vendored lazperf; all 1,000,000 records of the paired LAZ/LAS
-fixture match byte-for-byte, the CUDA Release binary passes 579 tests and host
-ASan/UBSan 388, both plus the two optional corpus skips. `vendor/` is included
-as SYSTEM for `pdg_core` because lazperf's headers trip `-Werror -Wshadow
--Wpedantic`; the engine's own warning contract is unchanged.
+**B0150--B0152 closed the LAZ gap on both ends.** B0150 added exact decode via
+the already-vendored lazperf (all 1,000,000 records of the paired fixture match
+byte-for-byte). B0151 admitted LAZ *input* to placement, and B0152 admitted
+option-free LAZ *output*. A fully compressed
+`ref-1m.laz -> filters.normal(knn=8) -> out.laz` pipeline now runs
+**1.436302 s versus 4.609780 s pinned PDAL, or 3.21x, byte-exact**, with
+`planner_resident_shared_index` selected. Record access stays uncompressed-only
+throughout: `compressedReader`/`compressedWriter` facts make the direct mapped
+source and the direct publisher decline compressed endpoints explicitly, and a
+configured reader of either extension still fails closed.
 
-The single next task is B0151: wire that decoder into `FileView::pointRecord`
-and `lasHeaderFacts` so LAZ inputs produce valid runtime facts, then re-measure
-the reference baseline. Today the capability exists but nothing uses it —
-`FileView` still throws for compressed files and `lasHeaderFacts` still refuses
-`.laz`, so no reference workflow is accelerated yet and B0150 makes no speed
-claim. Landing a capability and changing admission are separate changes with
-separate risk; keep them separate.
+The single next task is B0153: re-land B0149's generalized automatic selection
+so the public `pdg pipeline` reaches what `pdg resident` already does. B0149
+measured that at 3.62x on uncompressed LAS but reverted it because the
+reference workflows were all blocked by the LAZ gap — that gap is now closed
+for option-free shapes, so the change should finally move the reference
+baseline. Re-measure it there. Keep it fail-closed and discharge the broader
+proof burden D0106 requires, since it widens selection well past the named
+shapes the exactness matrices cover.
 
-Then B0152 adds LAZ encode for writers, B0153 re-lands B0149's generalized
-selection and re-measures its 3.62x on workflows that can finally reach it,
-followed by writer-option admission, `extra_dims` publication, and
-`mixed_calibration_models`. The D0207 gather work stays last. The current
-decode is sequential and copies the mapped view once: it is a correctness
-baseline, and whether chunk-parallel decode is worth building must come from
-measuring the wired-in path rather than from assuming parallel wins.
+Then: writer-option admission (still a real blocker, and the reference
+pipelines deliberately still carry `"compression":"true"` so it stays visible
+rather than being benchmarked away), `extra_dims` publication, COPC/EPT, and
+`mixed_calibration_models`. The D0207 gather work stays last. The LAZ decode is
+still sequential and copies the mapped view once; whether chunk-parallel decode
+is worth building must come from measuring the wired-in path.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

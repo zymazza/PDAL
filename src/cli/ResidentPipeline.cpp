@@ -1150,6 +1150,18 @@ bool directApproximateCoplanarComposition(const Plan& plan) noexcept
            copy.destination == DimensionId(StandardDimension::UserData);
 }
 
+// Lowercased file extension, used to tell `.las` from `.laz` for both
+// endpoints without pulling in the planner's copy of the same rule.
+std::string lowercaseExtension(std::string_view filename)
+{
+    std::string extension =
+        std::filesystem::path(filename).extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char value)
+                   { return static_cast<char>(std::tolower(value)); });
+    return extension;
+}
+
 struct LasHeaderFacts
 {
     std::size_t pointCount = 0;
@@ -1160,6 +1172,10 @@ struct LasHeaderFacts
     // and must never be memory-mapped. Every direct/mapped-source route checks
     // this flag before claiming the raw records.
     bool compressedReader = false;
+    // Likewise for the sink: PDAL's writer compresses on write, so the
+    // *record* size placement budgets is the uncompressed one either way. Only
+    // the direct publisher, which emits raw LAS records itself, needs this.
+    bool compressedWriter = false;
 };
 
 bool planDeclaresNeighborhoodRegion(const Plan& plan);
@@ -1219,7 +1235,7 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
         !readerIsLasFamily ||
         plan.stages().back().role != StageRole::Writer ||
         plan.stages().back().descriptor.type != "writers.las" ||
-        (!plan.stages().back().native &&
+        ((!writer || !writer->optionFreeLasFamily) &&
          (!allowExtraDimensionsAll ||
           (!writer || !writer->extraDimensionsAll))))
         return std::nullopt;
@@ -1228,11 +1244,12 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
     if (!reader || reader->filename.empty())
         return std::nullopt;
 
+    const auto writerExtension =
+        writer ? lowercaseExtension(writer->filename) : std::string();
+    const bool compressedWriter = writerExtension == ".laz";
+
     const std::filesystem::path path(reader->filename);
-    std::string extension = path.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char value)
-                   { return static_cast<char>(std::tolower(value)); });
+    const std::string extension = lowercaseExtension(reader->filename);
     const bool compressedReader = extension == ".laz";
     if (extension != ".las" && !compressedReader)
         return std::nullopt;
@@ -1271,7 +1288,8 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
     if (!recordBytes)
         return std::nullopt;
     return LasHeaderFacts{static_cast<std::size_t>(points), pointFormat,
-                          recordBytes, compressedReader};
+                          recordBytes, compressedReader,
+                          compressedWriter};
 }
 
 const char* placementChoiceName(PlacementChoice choice) noexcept
@@ -3221,7 +3239,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                                 return std::holds_alternative<OrderingProgram>(
                                     stage.payload);
                             });
-            if (tryDirectResidentLasOutput &&
+            // B0152/D0213: the direct publisher emits raw LAS records, so it
+            // cannot serve a compressed sink. A LAZ output still accelerates —
+            // it just publishes through PDAL's unchanged writer instead.
+            if (tryDirectResidentLasOutput && las && !las->compressedWriter &&
                 (!planContainsSkewness || experimentalDirectSkewness) &&
                 (!planContainsOrdering || experimentalDirectSort) &&
                 !rewrite.selectedRegions.empty() &&

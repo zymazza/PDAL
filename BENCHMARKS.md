@@ -9353,3 +9353,47 @@ Four-category record: `readers.las` LAZ input is functionally supported through
 the engine's placement path; GPU-native unchanged; performance-qualified no —
 3.69x here is a single named directional pair, not a five-pair qualification;
 automatically selected no.
+
+## B0152 — LAZ output admits too; end-to-end LAZ accelerates at 3.21x
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `2a1931be0`.
+- Change: `lasHeaderFacts` now accepts an option-free LAZ *writer* as well,
+  mirroring B0151's reader admission, and carries a `compressedWriter` fact.
+  The direct publisher, which emits raw LAS records itself, refuses a
+  compressed sink explicitly; a LAZ output still accelerates by publishing
+  through PDAL's unchanged writer.
+- Why the record size stays valid: PDAL compresses on write, so the record
+  length placement budgets is the uncompressed one either way. Nothing in the
+  memory estimate changes because the sink is compressed.
+- Result on `readers.las(ref-1m.laz) -> filters.normal(knn=8) ->
+  writers.las(out.laz)`:
+
+| Command | Median, s | Output SHA-256 prefix |
+| --- | ---: | --- |
+| pinned `pdal pipeline` | 4.609780 | `c3ef7f7979c559c2` |
+| `pdg resident` | **1.436302** | `c3ef7f7979c559c2` |
+
+  **3.21x, byte-exact, fully compressed on both ends**, with
+  `planner_resident_shared_index` selected and the direct publisher correctly
+  unused.
+- Supporting measurement: `writers.las` to a `.laz` filename with and without
+  an explicit `"compression":"true"` option produces byte-identical output
+  (`f67b58140a37f903…`). The option is redundant when the extension already
+  implies compression, which is why an option-free LAZ sink is a realistic
+  shape rather than a contrived one.
+- Deliberately **not** done: the reference pipelines still carry their explicit
+  `"compression":"true"` option and are left that way on purpose. Removing it
+  would make the benchmark match what the engine can admit, which is gaming the
+  measurement rather than improving the product. Writer options remain a real
+  blocker, are already queued, and stay visible in the reference baseline until
+  they are actually fixed.
+- Gates: CUDA Release 580 tests and host ASan/UBSan 389, both plus the two
+  optional corpus skips; dispatcher-boundary, resident-pipeline,
+  outlier-direct, radialdensity-direct, and extra-double-direct process gates
+  all pass.
+
+Four-category record: LAZ input and output are functionally supported through
+the engine's placement path; GPU-native unchanged; performance-qualified no —
+3.21x is one named directional pair, not a five-pair qualification;
+automatically selected no, pending selection generalization.
