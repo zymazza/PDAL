@@ -1678,7 +1678,16 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0150: implement the LAZ chunk decoder. D0212 puts it
+The single next task is B0150: implement the LAZ chunk decoder. **Scope note
+that materially shrinks it: lazperf is already vendored at `vendor/lazperf`,
+already built by the fork's CMake (`cmake/lazperf.cmake`,
+`add_subdirectory(vendor/lazperf)`), and already used by upstream PDAL through
+`pdal/compression/LazPerfVlrCompression.cpp`.** So this is wiring an existing
+licensed codec into `src/io/las/`, not vendoring or writing one, and
+`AGENTS.md` priority 5's LASzip prohibition is satisfied by construction.
+`vendor/lazperf/lazperf.hpp` exposes per-format `point_decompressor_0/1/2/3`
+and `point_decompressor_6/7/8` classes plus matching compressors, which map
+directly onto the formats the engine already admits. D0212 puts it
 first because it is the only queued item that unblocks the reference workflows
 at all — every other item is worth measurably more once it exists and little
 before. `src/io/las/Las.cpp:322` already names the missing piece ("compressed
