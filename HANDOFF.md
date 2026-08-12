@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0169 outlier-step-is-host-side checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0170 outlier-step-partly-repair checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1852,17 +1852,28 @@ The family has form: B0089 found a 4M incomplete-mean host-repair cliff and
 B0090/B0091 fixed the NNDistance side, leaving the standalone statistical path
 unaddressed.
 
-The single next task is B0170, stated so it does not repeat B0168's mistake:
-the repair counters exist only on the resident executor, which will not run
-this shape until it has a calibration model — the thing the ladder was
-measuring for. So do **not** attempt another stats read. Either instrument the
-hybrid wrapper's repair path directly, or drive the standalone outlier route
-through `pdg resident` with placement forced rather than calibrated, which the
-existing `PDG_REQUIRE_*` proof switches already support for other families.
+**B0170 attributed part of the step without touching code.**
+`PDG_KNN_DEVICE_SHELL_BUDGET` controls how many rows go to exact host repair,
+and the repair path builds a full host `KD3Index` per call
+(`src/pdal/PdgNeighborhood.cpp:3246`). Raising it from 32 to 256 cuts 4M by
+**16.2%** (810.4 to 679.2 ns/pt) but 2M by only 6.1% (472.0 to 443.4) —
+repair is real and size-dependent. It is still not the main cause: at budget
+256 the 4M cost remains 1.53x the 2M cost per point.
+
+Running total for the step, all measured: device kernels 4.6% (B0169), exact
+host repair roughly 16% at 4M, and the remaining majority unattributed and
+host-side. Excluded so far: index backend, tiling, input density, launch-count
+or work-partition change, and repair as a sufficient cause.
+
+The single next task is B0171: add stats-only telemetry to the hybrid wrapper —
+transfers, PointView marshalling, column materialization — following the
+additive pattern of B0046, B0049 and B0095. Four slices of ablation moved the
+unexplained share from 100% to roughly 80%; instrumenting is now cheaper than
+narrowing further. Note the trap B0168 hit: the existing repair counters are
+resident-executor only and will not populate for this shape.
 
 Unchanged consequence: a standalone `outlier` model must be fitted per regime
-or bounded below 4M, and since the regime boundary is host-side, a model that
-ignores it would misattribute host cost to the device.
+or bounded below 4M, and the ladder already has the rows for either.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

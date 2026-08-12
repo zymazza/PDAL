@@ -10266,3 +10266,48 @@ Four-category record: unchanged. Measurement only.
 
 Four-category record: unchanged. Profile only; no product code, coverage,
 model, or selection changes.
+
+## B0170 — Repair is part of the outlier step, but not most of it
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `0cc235c8e`; no product code changes. B0169 left
+  the choice between instrumenting the hybrid wrapper and forcing placement;
+  neither was needed, because the shell budget already controls the variable of
+  interest without touching code.
+- Method: `PDG_KNN_DEVICE_SHELL_BUDGET` bounds the device walk and therefore how
+  many rows are declared incomplete and sent to exact host repair (D0074). The
+  repair path builds a full host `KD3Index` per call
+  (`src/pdal/PdgNeighborhood.cpp:3246`), so if repair drives the 2M-to-4M step,
+  raising the budget should flatten it.
+
+| Size | Budget 32 (default) | Budget 256 | Change |
+| --- | ---: | ---: | ---: |
+| 2M | 472.0 ns/pt | 443.4 ns/pt | -6.1% |
+| 4M | 810.4 ns/pt | 679.2 ns/pt | **-16.2%** |
+
+- **Repair is real, size-dependent, and insufficient as an explanation.**
+  Raising the budget helps 4M nearly three times as much as 2M, which is
+  consistent with more incomplete rows at the larger size and with the KD3
+  rebuild being the expensive part. But the step survives: at budget 256 the
+  4M cost is still 1.53x the 2M cost per point, where a flat regime would show
+  parity. Repair accounts for part of the gap, not the bulk of it.
+- Running total for the 2M-to-4M step, all measured rather than inferred:
+  device kernels 4.6% (B0169), exact host repair roughly 16% at 4M (this
+  slice), and the remaining majority still unattributed and host-side.
+- What is now excluded: index backend, tiling, host-side input density
+  (B0168), work-partition or launch-count change (B0169), and repair as a
+  sufficient cause (this slice). What remains unexamined is the rest of the
+  hybrid wrapper — transfers, PointView marshalling, and column
+  materialization — which the existing telemetry does not cover for the
+  non-resident path.
+- B0171 should therefore add stats-only telemetry to the hybrid wrapper, the
+  same additive pattern B0046, B0049 and B0095 used for other paths, rather
+  than continue narrowing by ablation. Four slices of ablation have taken the
+  unexplained share from 100% to roughly 80%; instrumenting is now the cheaper
+  route to the rest.
+- Unchanged practical consequence: a standalone `outlier` model must be fitted
+  per regime or bounded below 4M. Nothing measured so far changes that, and the
+  ladder already has the rows for either choice.
+
+Four-category record: unchanged. Measurement only; no product code, coverage,
+model, or selection changes.
