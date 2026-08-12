@@ -12894,3 +12894,60 @@ and 4.2 ms at 250K, is neutral at 1M and 2M, and loses by 51.9 ms at 4M; the
 gate is deliberately not built because the ladder covers only the
 arithmetic-free shape and B0180 records the cost of generalising from one; two
 invalid measurements are recorded; no code changed.
+
+## B0221 — The arithmetic ladder clears the way; the gate is blocked one level up
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `66ed117f2`; the gate was written, measured to have
+  **no effect**, and **reverted**.
+- B0220 refused to gate fused substitution on a crop-only ladder until the
+  arithmetic shape was measured. It is measured now, from the calibration
+  file's own `fused` pipeline rather than retyped (D0215).
+- **The arithmetic shape is untouched by hybrid substitution**, which removes
+  the B0180 objection entirely:
+
+| Points | vs pinned PDAL | hybrid on − off |
+| ---: | ---: | ---: |
+| 50,000 | 1.675x | +1.1 ms ± 0.7 |
+| 250,000 | 3.676x | +0.1 ms ± 1.1 |
+| 1,000,000 | 6.716x | +0.4 ms ± 0.8 |
+| 4,000,000 | **9.470x** | +1.3 ms ± 2.2 |
+
+  Byte-exact throughout. The calibrated fused program reaches the **native**
+  lane, not the hybrid rewriter, so disabling hybrid moves it by at most 1.3 ms.
+  Gating hybrid substitution cannot harm it.
+- **And the filter-only direction generalises** beyond `crop`, nine paired runs
+  each: `range` −6.2 ms at 250K and **+99.1 ms** at 4M; `expression` −4.4 ms at
+  250K and **+91.2 ms** at 4M. All three value predicates win small and lose
+  large.
+- So the gate was implemented: a filter-only region — value predicates with no
+  `assign` or `ferry` — declines substitution at or above one million points,
+  the threshold the ladder supports. 775/775 tests passed.
+- **It has no effect, and the reason is structural.** Two conditions in
+  `src/cli/HybridPipeline.cpp:207-223` make it unreachable:
+  1. The point-count probe runs only when
+     `rewritten.hasPointCountDependentCudaCandidate`, which **only the
+     expressionstats path ever sets**. For a crop pipeline the count is never
+     probed, so `automaticPointCount` stays 0 and the threshold never trips.
+  2. Even with a count, the count-aware rewrite is accepted only when
+     `candidate.replacementRegions > rewritten.replacementRegions` — only if it
+     substitutes **more**. A gate that substitutes **fewer** can never be
+     adopted through this path.
+  The machinery was built for a rule that adds substitutions at scale, and this
+  is a rule that removes them. Measured after the change: 4M still +45.7 ms,
+  r1 still 0.9356 ± 0.0052. Dead code, so it was reverted.
+- What the next attempt needs, precisely: probe the point count for filter-only
+  regions too (the filename is already captured as
+  `result.automaticPointCountFilename`), and let a count-aware rewrite be
+  adopted when it substitutes fewer regions, not only more. That second part
+  changes an acceptance rule shared with expressionstats, so it needs its own
+  justification rather than being widened in passing.
+- Value still on the table: up to **99 ms** on a 4M filter-only pipeline and
+  ~2.3 points on r1.
+
+Four-category record: the calibrated fused shape measures 1.675x to 9.470x
+byte-exact and is unaffected by hybrid substitution, clearing B0180's
+objection; `range` and `expression` confirm the filter-only crossover; the gate
+is implemented and provably unreachable because the count probe is
+expressionstats-only and the acceptance rule requires more substitutions, not
+fewer; reverted; 775/775 tests pass.
