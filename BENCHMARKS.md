@@ -12018,3 +12018,48 @@ Four-category record: SMRF is 45% of r3 and 20% of r2 while `hag_nn` is 49% of
 r2, correcting item 6; a LAS-to-LAS SMRF pipeline is +246 ms slower through pdg
 in 5/5 paired runs, byte-exact, independent of every acceleration toggle; no
 code changed.
+
+## B0204 — B0203's mechanism is refuted; the SMRF regression is real and unexplained
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `aa3b9758c`; **no product code changed**.
+- B0203 measured a ~230 ms regression on SMRF pipelines and inferred the
+  mechanism: pdg's own `filters.smrf` running in place of upstream's. **That
+  inference is refuted.** `HybridSmrfStage` is `"filters.pdg_smrf"`
+  (`include/pdg/Hybrid.hpp:41`), a distinct type name, so pdg's filter never
+  shadows upstream's, and the only code that substitutes it is the hybrid
+  rewriter (`src/plan/Hybrid.cpp:1640`) — which `PDG_DISABLE_HYBRID` switches
+  off without changing the deficit.
+- **What is measured, and it is solid.** Against the pinned oracle on the same
+  1M fixture, paired and alternating:
+
+| Binary / condition | Deficit | Slower in |
+| --- | ---: | :-: |
+| fork's own `pdal` CLI (same `libpdalcpp` as the engine) | −15.5 ms ± 30.4 | 4/7 |
+| `pdg` | +226.7 ms ± 27.2 | 7/7 |
+| `pdg`, `PDG_DISABLE_HYBRID=1` | +245.8 ms ± 11.6 | 7/7 |
+| `pdg`, `PDG_DISABLE_CUDA_HYBRID=1` | +250.1 ms ± 18.3 | 7/7 |
+| `pdg-engine` directly | +243.2 ms ± 13.9 | 7/7 |
+| `pdg-engine`, hybrid off | +249.7 ms ± 10.9 | 7/7 |
+
+- Ruled out by measurement, not argument: hybrid substitution, the native lane
+  (`PDG_DISABLE_NATIVE`), CUDA (`PDG_ENABLE_CUDA=0`), **the fork's own PDAL
+  build** — its `pdal` CLI links the identical `libpdalcpp` and is at parity —
+  stage-name shadowing, and I/O format (+243.8 laz→laz, +235.0 laz→las,
+  +264.9 las→las). Output is byte-identical in every case.
+- Isolated to the stage: on the same fixture, read+write is −26.2 ms ± 37.2,
+  `hag_nn` alone is −0.8 ms ± 32.8, and `smrf` alone is +246.3 ms ± 13.9.
+- **The mechanism is not identified, and this slice stops rather than guess an
+  eighth time.** Six hypotheses have been eliminated; the pattern is the one
+  B0195/B0196 already paid for, where reading source produced a confident wrong
+  answer and one instrument settled it in a single run. The next step is to
+  instrument the engine's in-process execution path the way `AdmissionTrace`
+  instruments admission, not to reason further about it.
+- B0203's other findings stand and are unaffected: SMRF is 45% of r3 and 20% of
+  r2, `filters.hag_nn` is 49% of r2, and item 6's framing of r2 as an SMRF
+  problem is still wrong.
+
+Four-category record: the SMRF regression is ~250 ms, byte-exact, reproducible
+in 7/7 paired runs, and independent of every acceleration toggle, PDAL build
+and I/O format; B0203's inferred mechanism is refuted; no mechanism is claimed;
+no code changed.

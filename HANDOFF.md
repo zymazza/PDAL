@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0203 smrf-regression checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0204 smrf-unexplained checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2205,13 +2205,26 @@ it `execv`s the oracle and upstream's SMRF runs. **Any LAS-to-LAS pipeline with
 SMRF that the engine executes itself pays ~230 ms** — a common
 ground-classification shape the reference set happens not to contain.
 
-The single next task is to confirm the mechanism before optimizing anything:
-the effect is isolated to the stage, byte-exact, and toggle-independent, which
-points at pdg's own `filters.smrf` (`src/pdal/PdgSmrfFilter.cpp`) running in
-place of upstream's whenever the engine executes in process. Under D0208 this
-outranks the remaining tax work — ~230 ms is an order of magnitude larger than
-the ~15 ms engine load, and it is a regression against the oracle rather than a
-missed win.
+**B0204 refuted that mechanism.** `HybridSmrfStage` is `"filters.pdg_smrf"`
+(`include/pdg/Hybrid.hpp:41`), a distinct name, so pdg's filter never shadows
+upstream's; the only substituter is the hybrid rewriter
+(`src/plan/Hybrid.cpp:1640`), and disabling it does not change the deficit.
+
+Six hypotheses are now eliminated **by measurement**: hybrid substitution, the
+native lane, CUDA, the fork's own PDAL build (its `pdal` CLI links the
+identical `libpdalcpp` and is at parity, −15.5 ms ± 30.4), stage-name
+shadowing, and I/O format (+243.8 laz→laz, +235.0 laz→las, +264.9 las→las).
+`pdg-engine` itself is +243.2 ms ± 13.9, slower in 7/7.
+
+**No mechanism is claimed.** The single next task is to instrument the engine's
+in-process execution path the way `AdmissionTrace` instruments admission —
+B0195/B0196 already paid for the lesson that reading source here produces a
+confident wrong answer while one instrument settles it in a run. Do not reason
+further about it first.
+
+Under D0208 this outranks the remaining tax work: ~250 ms is an order of
+magnitude larger than the ~15 ms engine load, and it is a regression against
+the oracle rather than a missed win.
 
 **B0201 corrected B0200's metric and produced the baseline that supersedes
 every earlier reference figure.** B0200 shipped the *range* of paired speedups
