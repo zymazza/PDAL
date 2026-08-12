@@ -200,7 +200,17 @@ category:
    change needing its own proofs and baseline measurement. Note also that any pipeline containing
    an unsupported stage is refused whole under this reason, which is a far
    broader constraint than a cardinality rule.
-3. **Discharge the selection proof burden, then generalize selection.** B0156
+3. **Broaden calibration coverage — B0157 and B0165 both landed here from
+   opposite directions.** Placement models are keyed at option level, not
+   stage-sequence level: `outlier` finds no model even in a shape close to
+   B0088's qualified composition, and writer `extra_dims` is refused because
+   the model is measured on the canonical output layout. This gates `r4`, gates
+   `extra_dims`, and gates every route in the automatic-selection candidate
+   list below, all of which need "a calibrated model plus a fail-closed
+   admission predicate". It is the most reusable remaining item: one mechanism
+   unlocks many routes. Measure what a model must cover before building one.
+
+4. **Discharge the selection proof burden, then generalize selection.** B0156
    removed the cost objection — declining is now free, and generalized
    selection no longer regresses anything. What remains is that it extends
    automatic selection past what the exactness matrices prove. That burden

@@ -10006,3 +10006,54 @@ slower.
 
 Four-category record: unchanged. Measurement only; no product code, coverage,
 model, or selection changes.
+
+## B0165 — Prefix placement would not help: calibration coverage is the next wall
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `27a3d94ba`; no product code changes.
+- Hypothesis under test (from B0164): `r4` might not need a native
+  `filters.sample` at all if the planner could place the pipeline *prefix* —
+  `outlier` and `range` — and leave the unsupported `sample` on the host. That
+  would have unlocked outlier's qualified 21.389523x on 80.5% of `r4`'s wall
+  with nothing new implemented.
+- **The hypothesis is false, and the reason is more useful than the
+  hypothesis.** Split into two processes, the prefix measures 4.045113 seconds
+  in pinned PDAL and 3.988288 in `pdg` — **1.014x, not accelerated at all**.
+  Prefix placement cannot unlock an acceleration that does not engage for the
+  prefix on its own.
+- Why it does not engage, measured by narrowing the shape:
+
+| Pipeline | Refusal |
+| --- | --- |
+| `outlier` + `range`, LAZ in | `missing_calibration_model` |
+| `outlier` alone, LAZ in | `missing_calibration_model` |
+| `outlier` alone, uncompressed LAS in | `missing_calibration_model` |
+| `outlier` + `nndistance(kth,k=10)`, uncompressed LAS in | `missing_calibration_model` |
+
+  The last row is close to B0088's qualified composition and still finds no
+  model. B0092's automatic envelope is the exact
+  `mean_k=8,multiplier=2,class=7 -> nndistance(kth,k=10)` default-LAS shape, so
+  the models are keyed at **option level**, not at stage-sequence level. A
+  pipeline missing `class=7`, or ending at a writer instead of an assign, is a
+  different shape as far as calibration is concerned.
+- This is the same wall B0157 hit from the other side. Admitting writer
+  `extra_dims` was blocked because the placement calibration is measured on the
+  canonical output layout; admitting `outlier` here is blocked because no model
+  covers the shape. Two independent attempts, one conclusion: **after admission
+  and refusal accuracy are fixed, calibration coverage is what stands between
+  the reference workflows and the accelerations that already exist.**
+- Consequence for the plan: implementing `filters.sample` natively is no longer
+  justified by B0164's reasoning, because the 80.5% it was supposed to unlock
+  does not currently accelerate anyway. Both `sample` and the calibration
+  question would have to be solved for `r4` to move, and calibration is the
+  larger and more reusable of the two — it gates `extra_dims`, `outlier` here,
+  and every route in D0204's automatic-selection candidate list, all of which
+  were found blocked on a calibrated model plus a fail-closed predicate.
+- Honest limit: this measures `pdg resident`, which bypasses automatic
+  selection. It establishes that *placement* finds no model for these shapes.
+  It does not establish that the qualified B0088/B0092 routes are broken —
+  those were measured on their exact named shapes and there is no evidence
+  against them here.
+
+Four-category record: unchanged. Measurement only; no product code, coverage,
+model, or selection changes.
