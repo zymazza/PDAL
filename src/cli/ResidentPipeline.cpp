@@ -2511,6 +2511,65 @@ Json statsJson(
             {"execution", std::move(execution)}};
 }
 
+// B0196/D0215: report where an admission attempt gave up.
+//
+// `pdg pipeline` is `runResidentPipelineImpl(..., automaticAdmission=true)`;
+// when it declines it returns `std::nullopt` and the caller re-reads, prepares
+// and executes the pipeline by another route. B0194 measured that discarded
+// attempt at a fixed ~19 ms and could not attribute ~13 ms of it, because
+// stats are written only on the success path and every decline returns before
+// reaching them. B0195 narrowed the question to *where* a decline becomes
+// determined, so the attempt could stop there instead of not starting — a
+// blanket early exit would forfeit measured wins such as B0188's 6.351x.
+//
+// Diagnostics only, and inert unless `PDG_DEBUG_ADMISSION_PHASES` is set: it
+// records a checkpoint label and reports it on destruction. It changes no
+// decision and no output.
+class AdmissionTrace
+{
+public:
+    explicit AdmissionTrace(bool automatic) noexcept
+        : m_enabled(automatic &&
+                    std::getenv("PDG_DEBUG_ADMISSION_PHASES") != nullptr),
+          m_started(ResidentCommandClock::now())
+    {
+    }
+    AdmissionTrace(const AdmissionTrace&) = delete;
+    AdmissionTrace& operator=(const AdmissionTrace&) = delete;
+
+    void at(const char* checkpoint) noexcept
+    {
+        if (m_enabled)
+        {
+            const double now = std::chrono::duration<double>(
+                                   ResidentCommandClock::now() - m_started)
+                                   .count();
+            std::clog << "pdg-admission: reached " << checkpoint << " at "
+                      << (now * 1.0e3) << " ms\n";
+            m_checkpoint = checkpoint;
+        }
+    }
+    void accepted() noexcept { m_accepted = true; }
+
+    ~AdmissionTrace()
+    {
+        if (!m_enabled)
+            return;
+        const double total = std::chrono::duration<double>(
+                                 ResidentCommandClock::now() - m_started)
+                                 .count();
+        std::clog << "pdg-admission: " << (m_accepted ? "accepted" : "declined")
+                  << " after " << (total * 1.0e3) << " ms; last checkpoint "
+                  << m_checkpoint << '\n';
+    }
+
+private:
+    bool m_enabled = false;
+    bool m_accepted = false;
+    const char* m_checkpoint = "entry";
+    ResidentCommandClock::time_point m_started;
+};
+
 bool writeStats(std::string_view destination, const Json& document)
 {
     std::ofstream output(std::filesystem::path(destination),
@@ -2610,6 +2669,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         }
     }
 
+    AdmissionTrace admissionTrace(automaticAdmission);
+
     const std::optional<ResidentCommandClock::time_point> commandStarted =
         statsDestination.empty()
             ? std::nullopt
@@ -2625,6 +2686,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                   << '\n';
         return 1;
     }
+    admissionTrace.at("pipeline-text-read");
     const bool requireAutomaticEigenFamily =
         std::getenv("PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT") != nullptr;
     const bool automaticEigenFamily =
@@ -2867,6 +2929,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     : std::nullopt;
         DimensionRegistry dimensions;
         const Plan plan = compilePipeline(*pipelineText, dimensions);
+        admissionTrace.at("plan-compiled");
         const bool supportsDirectExtraDoubleOutput =
             supportsDirectResidentExtraDoubleOutput(plan);
         const bool experimentalDirectExtraDoubleOutput =
@@ -2938,6 +3001,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         validation.prepare();
         const std::size_t pointRecordBytes =
             validation.pointTable().layout()->pointSize();
+        admissionTrace.at("original-pipeline-prepared");
         const std::optional<ResidentCommandClock::time_point>
             originalValidationEnded =
                 validationStarted
@@ -2964,8 +3028,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         // pay full CUDA device and profile discovery, ~0.175 s, only to
         // decline afterwards. The reason reported is identical to the one
         // `buildRuntimePlacement` would have produced.
+        admissionTrace.at("las-header-facts");
         const RuntimePlacementUnavailableReason structuralRefusal =
             planStructureRefusal(plan);
+        admissionTrace.at("plan-structure-refusal");
         if (!las)
             runtime.unavailableReason =
                 RuntimePlacementUnavailableReason::InvalidRuntimeFacts;
@@ -3967,6 +4033,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             }
         }
 
+        admissionTrace.accepted();
         if (!statsDestination.empty() &&
             !writeStats(
                 statsDestination,

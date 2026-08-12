@@ -11611,3 +11611,62 @@ unattributed and two candidate attributions are refuted; no code changed.
 Four-category record: the public pipeline path is a declined-and-discarded
 automatic resident admission; a blanket early exit would forfeit measured wins
 including 6.351x; no code changed.
+
+## B0196 — The tax is two dynamic-link cycles, and B0195's explanation was wrong
+
+- Recorded: 2026-08-12.
+- Source state: `099f58817` plus `AdmissionTrace`, a diagnostics-only addition
+  that is inert unless `PDG_DEBUG_ADMISSION_PHASES` is set.
+- B0195 concluded, by reading the dispatch path rather than measuring it, that
+  the per-pipeline tax was a declined admission attempt being discarded.
+  **That is wrong.** The instrument settles it in one run:
+
+```
+pdg-admission: reached pipeline-text-read at 0.036 ms
+pdg-admission: reached plan-compiled   at 0.156 ms
+pdg-admission: declined after 0.166 ms; last checkpoint plan-compiled
+```
+
+  The attempt costs **0.17 ms**, not 19 ms — a hundredfold error. It declines
+  immediately after plan compilation, before the duplicated
+  `PipelineManager::prepare()` it was suspected of paying for, and it costs the
+  same 0.17 ms at 10k and at 4M.
+- **Where the time actually goes.** A two-stage translate is accelerated by
+  nothing: `tryAutomaticResidentLasPipeline` declines at plan-compile,
+  `tryNativePipeline` requires at least three stages, and `main` falls through
+  to `runOracle`, which `execv`s pinned PDAL. Measured on the 10k translate:
+
+| | median |
+| --- | ---: |
+| pinned PDAL alone | 22.74 ms |
+| `pdg-engine` (declines, then execs the oracle) | 39.74 ms |
+| **difference** | **17.00 ms** |
+
+  Of which 0.17 ms is the admission attempt. The remaining ~16.8 ms is
+  **loading the 11 MB engine image and its 76 shared libraries — including
+  `libcudart` and `libcuda`, which pinned PDAL does not link — and then
+  `execv`ing PDAL, which loads its own 71.** Two full dynamic-link cycles where
+  PDAL does one. The `pdg` dispatcher adds a third image on top.
+- That also explains the shape B0194 measured: the cost is fixed because
+  dynamic linking does not care about point count, and it is invisible at 4M
+  only because a one-second run swamps it.
+- **Three of my explanations for this tax are now refuted, each by a better
+  measurement than the last:** binary loading via whole-run differencing
+  (B0194, wrong figures), a duplicated PDAL prepare (B0194, too small), and a
+  discarded admission attempt (B0195, wrong by 100x). The first two were
+  withdrawn by a control; the third only fell to instrumentation, which is the
+  D0215 rule earning its place a second time.
+- The fix this points at is cheap and is *not* the one B0195 warned against.
+  Nothing needs to stop admitting early: the attempt is already free. The waste
+  is routing a pipeline to the engine image at all when the engine will hand it
+  straight back to the oracle. `classifyPipelineForDispatch`
+  (`src/cli/Dispatch.cpp:171`) sends anything with potential native LAS I/O to
+  the engine, including two-stage translates the `pipeline` command can never
+  accelerate. Routing those to the oracle directly would avoid one whole image
+  load. Not attempted here: it needs its own slice and a check that no
+  accelerated shape is misrouted.
+
+Four-category record: the admission attempt is 0.17 ms, not the tax; ~16.8 ms
+is two dynamic-link cycles from the engine image exec'ing the oracle;
+`AdmissionTrace` ships as opt-in diagnostics; 774/774 CUDA and 485/485
+sanitizer tests pass.
