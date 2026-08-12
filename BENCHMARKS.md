@@ -10164,3 +10164,54 @@ Every row is byte-exact against pinned PDAL.
 
 Four-category record: unchanged. Ladder measurement only; no model, coverage,
 or selection changes.
+
+## B0168 — The outlier cliff is a step, not a slope, and four causes are excluded
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `b9af6db89`; no product code changes.
+- B0167 found the ladder rising to 8.446x at 2M then falling to 4.947x at 4M,
+  and said the repair counters could simply be read. **That was wrong and is
+  corrected here:** those counters are published by the *resident* executor,
+  while the ladder measures the *hybrid* per-stage path. Asking `pdg resident`
+  for them returns `pdal_standard_host` with null repair blocks, because
+  placement still finds no model (B0166). The claim was made from memory of the
+  stats schema rather than from a run.
+- Extending the ladder answers the shape question:
+
+| Points | Pinned PDAL, s | Forced CUDA, s | Speedup | Host ns/pt | **CUDA ns/pt** |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 50,000 | 0.206651 | 0.267278 | 0.773x | 4133.0 | 5345.6 |
+| 250,000 | 0.973985 | 0.339349 | 2.870x | 3895.9 | 1357.4 |
+| 1,000,000 | 3.956684 | 0.600461 | 6.589x | 3956.7 | 600.5 |
+| 2,000,000 | 7.979494 | 0.944761 | 8.446x | 3989.7 | **472.4** |
+| 4,000,000 | 16.135653 | 3.262016 | 4.947x | 4033.9 | **815.5** |
+| 8,000,000 | 32.370720 | 6.493723 | 4.985x | 4046.3 | **811.7** |
+
+  Device cost per point *steps* from 472 to ~813 nanoseconds between 2M and 4M
+  and then stays flat. It is a mode change that switches on once and remains
+  on, not a progressive degradation — which matters, because a model fitted
+  across it would mispredict on both sides while a model fitted per-regime
+  would not.
+- Four candidate causes are excluded by measurement:
+  1. **Index backend.** At 4M, adaptive is 798.4 ns/pt and forced uniform grid
+     801.6, so adaptive already chooses grid; forced Morton BVH is worse at
+     1063.2. At 2M the same holds (486.0 adaptive, 461.2 grid, 965.1 BVH). The
+     backend does not switch across the step.
+  2. **The grid path itself is where the step lives** — forced grid alone goes
+     461.2 to 801.6 ns/pt, reproducing it without any adaptive decision.
+  3. **Tiling.** `ResidentTilePoints` is 131,072, so every size from 250K up is
+     already multi-tile; nothing changes at 4M.
+  4. **Host-side density effects.** Host cost per point is flat at
+     3896--4046 ns across the whole 160x range, so the fixtures are not getting
+     harder in a way that would explain a device-only step.
+- What remains, and what B0169 should test: a device-memory or work-partition
+  threshold crossed between 2M and 4M — at 4M the kNN candidate arrays alone
+  are about 144 MB at D0073's 36 bytes per point, before columns and scratch.
+  An Nsight Compute capture at 2M and 4M would show directly whether the gather
+  changes occupancy, spills, or launch count, and that is a profile rather than
+  another guess.
+- The practical consequence stands regardless of cause: **a standalone
+  `outlier` model must be fitted per regime, or bounded below 4M**, and the
+  ladder now has the rows to do either.
+
+Four-category record: unchanged. Measurement only.

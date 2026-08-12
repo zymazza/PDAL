@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0167 outlier-ladder checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0168 outlier-cliff-narrowed checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1824,16 +1824,28 @@ near-linear at 3896--4134 ns/point across an 80x range, so a
 **No model was fitted and no selection envelope admitted** — those are
 behavioral changes left for a deliberate decision.
 
-The single next task is B0168: explain the 4M row before fitting anything.
-Speedup rises to 8.446x at 2M and falls to 4.947x at 4M while host time stays
-linear, so the regression is device-side — forced CUDA triples from 0.944761 s
-to 3.262016 s for twice the points. That is the signature of exact host repair
-engaging, which this family has form for: B0089 found a 4M incomplete-mean
-host-repair cliff and B0090/B0091 fixed the *NNDistance* side. The repair
-counters are already published in `--stats`, so this is a read rather than an
-experiment. Then extend the ladder to 8M and 16M to see whether the curve
-recovers, and only then fit. **Fitting through the cliff would bake it into the
-coefficients and mispredict on both sides.**
+**B0168 narrowed the cliff and corrected a claim.** B0167 said the repair
+counters could be read; that was wrong — they are published by the *resident*
+executor while the ladder measures the *hybrid* path, and `pdg resident` still
+returns `pdal_standard_host` with null repair blocks because placement finds no
+model. Extending the ladder to 8M shows device cost per point **steps** from
+472.4 ns at 2M to 815.5 at 4M and then holds at 811.7 at 8M: a mode change that
+switches on once, not a slope.
+
+Four causes are excluded by measurement: the index backend does not switch
+(adaptive 798.4 ns/pt at 4M versus forced grid 801.6 and forced BVH 1063.2, and
+the same ordering at 2M); the step reproduces under forced grid alone
+(461.2 -> 801.6); tiling is constant since `ResidentTilePoints` is 131,072 so
+every size from 250K is multi-tile; and host cost per point is flat at
+3896--4046 ns across the whole 160x range, so it is device-only.
+
+The single next task is B0169: capture Nsight Compute at 2M and 4M and compare
+the shared kNN gather's occupancy, spills, and launch count. At 4M the
+candidate arrays alone are ~144 MB at D0073's 36 bytes per point, so a
+device-memory or work-partition threshold is the leading hypothesis — but that
+is a profile to run, not another guess. **Whatever the cause, a standalone
+`outlier` model must be fitted per regime or bounded below 4M**, and the ladder
+now has the rows for either.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
