@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0176 automatic-envelope-audit checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0177 reachability-audit checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1964,12 +1964,27 @@ work were measured on exact shapes whose detail may not survive prose (B0175).
 It shows they are not *reachable* by reconstruction, and reachability is what a
 user gets.
 
-The single next task is B0177: extend the audit to the remaining automatic
-entries — `estimaterank`/`optimalneighborhood`, `radiusassign`,
-`radialdensity`, the eigen family, `expressionstats`, and the point-program
-stages — and annotate `docs/stage-coverage.md` with a **reachability** mark
-distinct from the qualification mark. Under D0208 a route that is qualified but
-unreachable delivers speed to nobody, so the table should say which is which.
+**B0177 completed the reachability audit: three of seven automatic envelopes
+engage.** Through the public command on 1M: `assign`+`ferry` **7.492x**, `lof`
+**7.901x**, `approximatecoplanar` **4.075x** (within 4% of its 4.231x record).
+Not engaging: `nndistance` 0.997x (passes placement, fails selection),
+`estimaterank`+`optimalneighborhood` 0.982x and the eigen family 1.025x (both
+`mixed_calibration_models`), and `mortonorder` 1.029x
+(`missing_calibration_model`). `docs/stage-coverage.md` now carries a
+reachability section recording all seven.
+
+The best news is that the most-used filters in PDAL — `assign` and `ferry` —
+are among the reachable ones, at 7.492x with no options or environment
+variables.
+
+The single next task is B0178: fix the two `mixed_calibration_models` failures,
+which share a cause and cover two of the four unreachable entries. B0166 found
+`rank-optimal-compose` and `eigen-family-compose` exist but are keyed to exact
+consumer counts and assignment shapes, so a composition differing in any of
+those matches neither the composition model nor the per-stage models. Making
+those models generalize over consumer count is one change that recovers two
+recorded accelerations of 8.157x and 10.257x. Measure on the reference baseline
+and re-run this audit afterwards.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

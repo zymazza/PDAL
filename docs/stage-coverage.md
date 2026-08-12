@@ -71,6 +71,30 @@ with outlier.
 Other planner-resident force/experimental execution
 and the production-default-off P1.5 placement model do not add to that count.
 
+## Reachability: what a user following this table actually gets (B0176/B0177)
+
+A fifth property sits behind the four columns and is not implied by any of
+them: whether an envelope can be *reached* by reconstructing it from its
+recorded description. B0176 and B0177 measured seven automatic envelopes on the
+1,000,000-point fixture through the public `pdg pipeline`:
+
+| Route | Measured | Recorded | Reachable |
+| --- | ---: | --- | :-: |
+| `assign` + `ferry` (point program) | 7.492x | fused point program | yes |
+| `lof(minpts=10)` + assign | 7.901x | 9.597x at 4M | yes |
+| `approximatecoplanar(knn=8)` + ferry | 4.075x | 4.231x at 1M | yes |
+| `nndistance(kth,k=10)` + assign | 0.997x | 5.229x at 4M | no — selection |
+| `estimaterank` + `optimalneighborhood` | 0.982x | 8.157x | no — mixed models |
+| eigen family, three consumers | 1.025x | 10.257x | no — mixed models |
+| `mortonorder` | 1.029x | listed automatic | no — missing model |
+
+Reachable does not mean the others are wrong: they were qualified on exact
+shapes whose full detail may not survive prose. It means a user following this
+table gets the speed in the first three rows and parity in the last four. Under
+D0208, where the criterion is measured speed on real pipelines, **qualified but
+unreachable is its own defect class** and should be recorded as one rather than
+counted as coverage.
+
 ## Reading this table: coverage work versus fast-path work (D0204, D0208)
 
 D0208 restates the goal: speed on the reference pipelines in

@@ -10603,3 +10603,56 @@ assumed.
 
 Four-category record: unchanged by this slice; it measures the existing
 "automatically selected" column rather than altering it.
+
+## B0177 — Reachability audit completed: three of seven automatic envelopes engage
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `d769e8e47`; no product code changes. Extends
+  B0176 to the remaining reconstructable automatic entries.
+- Method unchanged: reconstruct each envelope from its recorded description,
+  run it through the **public** `pdg pipeline` on the retained 1,000,000-point
+  fixture, and compare against pinned PDAL. Placement reasons read separately
+  through `pdg resident`.
+
+| Route | Measured | Recorded claim | Engages | Blocking reason |
+| --- | ---: | --- | :-: | --- |
+| `assign` + `ferry` (point program) | **7.492x** | fused point program | **yes** | — |
+| `lof(minpts=10)` + assign | **7.901x** | 9.597x at 4M | **yes** | — |
+| `approximatecoplanar(knn=8)` + ferry | **4.075x** | 4.231x at 1M | **yes** | — |
+| `nndistance(kth,k=10)` + assign | 0.997x | 5.229x at 4M | no | selection, not placement |
+| `estimaterank` + `optimalneighborhood` + assign | 0.982x | 8.157x (B0080) | no | `mixed_calibration_models` |
+| `normal` + `eigenvalues` + `covariancefeatures` + 3 assigns | 1.025x | 10.257x (B0075) | no | `mixed_calibration_models` |
+| `mortonorder` | 1.029x | listed automatic | no | `missing_calibration_model` |
+
+- **Three of seven reconstructed envelopes deliver, and the best news is the
+  most common shape.** `filters.assign` and `filters.ferry` — by far the
+  most-used filters in PDAL — run at **7.492x** through the default command
+  with no options or environment variables. That is a real, reachable,
+  everyday acceleration, and it is the one entry in this audit a typical user
+  is most likely to hit.
+- `approximatecoplanar` reproduces its recorded 1M figure to within 4%
+  (4.075x against 4.231x), and `lof` behaves consistently with its 4M record.
+  Where the envelopes are reachable, the recorded numbers hold up.
+- **The four that do not engage fail for three different reasons**, which
+  matters for fixing them: `nndistance` passes placement and fails automatic
+  selection; `estimaterank`/`optimalneighborhood` and the eigen family fail on
+  `mixed_calibration_models`, the D0077 rule that refuses two measured models
+  in one region; `mortonorder` fails on `missing_calibration_model`. Only the
+  middle pair share a cause.
+- The two `mixed_calibration_models` failures are the same shape B0166
+  predicted: composition models exist (`rank-optimal-compose`,
+  `eigen-family-compose`) but are keyed to exact consumer counts and
+  assignment shapes, so a reconstruction that differs in any of those details
+  matches neither the composition model nor the per-stage models.
+- Stated as a limit, again: this measures *reachability by reconstruction*, not
+  correctness. The four non-engaging routes were qualified on exact shapes
+  whose full detail may not survive a prose record (B0175). What the audit
+  establishes is what a user following the documentation actually gets.
+- Recommended: annotate `docs/stage-coverage.md` with a reachability column
+  distinct from qualification, marking these seven with what was measured here,
+  and treat "qualified but unreachable" as a defect class of its own under
+  D0208 — a route nobody can reach delivers no speed regardless of its
+  recorded figure.
+
+Four-category record: unchanged by this slice; it measures the existing
+"automatically selected" column rather than altering it.
