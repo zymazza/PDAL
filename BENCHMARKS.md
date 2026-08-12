@@ -10656,3 +10656,54 @@ Four-category record: unchanged by this slice; it measures the existing
 
 Four-category record: unchanged by this slice; it measures the existing
 "automatically selected" column rather than altering it.
+
+## B0178 — The audit converges: two gates, and one withholds a measured 3.6x
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `b51c6b5fd`; no product code changes.
+- B0177 recommended generalizing the composition models over consumer count.
+  **That recommendation was wrong and is withdrawn here**: claiming a model
+  measured on three consumers applies to two is an envelope extension without
+  measurement, which is exactly what B0157's process gate objects to and why
+  that prototype was reverted. Narrowing by measurement first was the correct
+  move instead.
+- Narrowing the eigen family by consumer count:
+
+| Shape | Executor | Reason |
+| --- | --- | --- |
+| `normal` alone | `planner_resident_shared_index` | none |
+| `normal` + 1 assign | `planner_resident_shared_index` | none |
+| `normal` + `eigenvalues` + 2 assigns | `pdal_standard_host` | `mixed_calibration_models` |
+| 3 consumers + 3 assigns | `pdal_standard_host` | `mixed_calibration_models` |
+
+  One neighborhood consumer is admitted; two or more never are.
+  `eigen-family-compose` does not match any of these reconstructions, so
+  B0075's 10.257x route requires a shape detail the record does not convey.
+- **The whole audit now resolves into two independent gates.** Placement
+  decides whether a shape has a usable calibration; automatic selection decides
+  whether the public command uses it. Every result in B0176--B0178 sits in one
+  of four cells, and the interesting cell is the third:
+
+| | Selection admits | Selection refuses |
+| --- | --- | --- |
+| **Placement admits** | `lof` 7.901x, `approximatecoplanar` 4.075x, point program 7.492x | **`normal`+assign, `nndistance`** |
+| **Placement refuses** | — | eigen family, rank/optimal, `mortonorder` |
+
+- **The third cell is the finding.** `normal` + assign measures 4.4416 seconds
+  in pinned PDAL, 4.4609 through the public `pdg pipeline`, and **1.2273
+  through `pdg resident` — 3.62x, byte-exact**. Placement already accepts it.
+  The resident lane already delivers it. Only the automatic-selection whitelist
+  withholds it, and `nndistance` sits in the same cell (B0176). This is the
+  same 3.62x B0149 measured and reverted, now confirmed on a second route and
+  with its blocking gate isolated.
+- That makes the cheapest large win in the product precisely the item B0149
+  deferred and B0156 unblocked: **generalizing automatic selection is worth
+  ~3.6x on single-consumer neighborhood pipelines, the cost objection is gone
+  (B0156 made declining free), and only the proof burden remains.** Discharging
+  that burden — broadening the exactness matrices to cover what selection would
+  newly admit — is a well-defined slice, not an open question.
+- Recorded as a correction to my own recommendation: B0177's suggested next
+  step would have extended a calibration envelope without evidence. One slice
+  of measurement replaced it with a better-founded and larger target.
+
+Four-category record: unchanged. Measurement only.

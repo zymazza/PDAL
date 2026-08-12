@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0177 reachability-audit checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0178 two-gates checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1977,14 +1977,29 @@ The best news is that the most-used filters in PDAL — `assign` and `ferry` —
 are among the reachable ones, at 7.492x with no options or environment
 variables.
 
-The single next task is B0178: fix the two `mixed_calibration_models` failures,
-which share a cause and cover two of the four unreachable entries. B0166 found
-`rank-optimal-compose` and `eigen-family-compose` exist but are keyed to exact
-consumer counts and assignment shapes, so a composition differing in any of
-those matches neither the composition model nor the per-stage models. Making
-those models generalize over consumer count is one change that recovers two
-recorded accelerations of 8.157x and 10.257x. Measure on the reference baseline
-and re-run this audit afterwards.
+**B0178 withdrew B0177's recommendation and found something better.**
+Generalizing composition models over consumer count would extend an envelope
+without measurement — B0157's gate objects to exactly that. Narrowing by
+measurement instead: one neighborhood consumer is admitted (`normal`, `normal`
++ assign both reach `planner_resident_shared_index`), two or more never are
+(`mixed_calibration_models`), and `eigen-family-compose` matches none of the
+reconstructions.
+
+**The audit resolves into two independent gates** — placement decides whether a
+shape has a usable calibration, selection decides whether the public command
+uses it — and the interesting cell is *placement admits, selection refuses*.
+`normal` + assign measures 4.4416 s pinned PDAL, 4.4609 through
+`pdg pipeline`, and **1.2273 through `pdg resident`: 3.62x, byte-exact.**
+`nndistance` sits in the same cell (B0176).
+
+The single next task is B0179: **discharge the selection proof burden and
+generalize automatic selection.** It is the cheapest large win in the product —
+~3.6x on single-consumer neighborhood pipelines, already built, already exact,
+already sanitizer-clean. B0149 measured it and reverted on two objections;
+B0156 removed the cost objection by making declining free; only the proof
+burden remains, and it is well-defined: broaden the exactness matrices to cover
+what selection would newly admit, then flip the gate, then re-run the
+reachability audit and the reference baseline.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
