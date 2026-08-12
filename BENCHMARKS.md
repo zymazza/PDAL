@@ -9704,3 +9704,62 @@ not admitting a bare predicate between a plain reader and a plain writer.
 
 Four-category record: unchanged. No product code, coverage, model, or selection
 changes.
+
+## B0159 — One conservative flag makes every coordinate filter unplaceable
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `a6944bc53`. The change is a
+  characterization test only; no product behavior is altered.
+- B0158 established that `crop`, `range`, `sample`, `expression`, and even
+  `reprojection` all report `non_cardinality_preserving_stage`, and that the
+  declared-predicate exemption meant to admit them was not firing. This finds
+  why, by printing every clause of that exemption for a compiled plan.
+
+| Filter | native | **device** | predicate | pure | det-safe | order | mutCoord | hasWhere | whereMergeNA |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `expression` `Z > 0` | 1 | **0** | 1 | 1 | 1 | 1 | 0 | 0 | 1 |
+| `range` `Z[0:200]` | 1 | **0** | 1 | 1 | 1 | 1 | 0 | 0 | 1 |
+| `crop` 2D bounds | 1 | **0** | 1 | 1 | 1 | 1 | 0 | 0 | 1 |
+| `expression` `Intensity > 100` | 1 | **1** | 1 | 1 | 1 | 1 | 0 | 0 | 1 |
+| `range` `Intensity[100:200]` | 1 | **1** | 1 | 1 | 1 | 1 | 0 | 0 | 1 |
+
+Every clause passes for all five. The exemption fails on exactly one:
+`preferredResidency == MemoryKind::Device`.
+
+Plan-time residency comes from `predicateSupportsExactDevice(program)`
+(`src/stages/Assign.cpp:600`), which calls
+`exactDeviceExpression(expression, /*allowCoordinateLoads=*/false)`. **Any
+predicate reading X, Y, or Z is therefore planned to Host**, fails the
+exemption, and refuses the entire pipeline.
+
+Confirmed end to end: `filters.range` on `Intensity` reaches
+`missing_calibration_model`, a genuine placement decision, where the identical
+filter on `Z` reports `non_cardinality_preserving_stage`.
+
+- The conservatism has a real basis. A coordinate load is exact on device only
+  when the column is binary64, or signed-32 with a zero scale offset, which is
+  a property of the runtime batch rather than of the plan. The two-argument
+  `predicateSupportsExactDevice(batch, program)` overload checks precisely that
+  and already exists. The plan-time check lacks a batch, so it assumes the
+  worst.
+- The consequence is disproportionate. `filters.crop` is *inherently* a
+  coordinate predicate and can never be placed under this rule; neither can
+  `filters.range` on Z, nor `filters.sample`. Those are among the most-used
+  filters in PDAL, and a single conservative argument makes every pipeline
+  containing one unplaceable in full — reported, per B0158, under a reason that
+  describes a different condition.
+- Direction for a fix, not taken here: the repository's established pattern is
+  to declare optimistically at plan time, verify against the real batch at
+  runtime, and fail closed to the exact host path — which is exactly what the
+  two-argument overload is for. Applying that pattern to coordinate predicates
+  would let placement consider them while keeping the exactness guarantee at
+  the point where it can actually be checked. That is a placement-semantics
+  change and needs its own slice, its own proofs, and a reference-baseline
+  measurement.
+- Retained: `tests/unit/predicate_residency_test.cpp` pins the current
+  behaviour for both coordinate and non-coordinate predicates, so a future
+  change to it is deliberate and visible rather than silent. CUDA Release now
+  passes 582 tests and host ASan/UBSan 391, both plus the two optional corpus
+  skips.
+
+Four-category record: unchanged. Characterization test only.

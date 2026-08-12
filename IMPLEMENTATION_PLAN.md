@@ -178,7 +178,17 @@ category:
    count". The work is therefore to split those two conditions into distinct
    reasons and to find why the declared-predicate exemption does not admit a
    bare predicate — not, as previously written here, to express these stages as
-   predicates, which they already are. Note also that any pipeline containing
+   predicates, which they already are. B0159 answered the second half: every
+   clause of the exemption passes except `preferredResidency == Device`,
+   because plan-time residency calls
+   `exactDeviceExpression(expression, allowCoordinateLoads=false)`
+   (`src/stages/Assign.cpp:600`), so any predicate reading X, Y, or Z is
+   planned to Host. `crop` is inherently such a predicate and can never be
+   placed; the identical `range` filter is refused on `Z` and admitted on
+   `Intensity`. The fix is to apply the repository's own declare-then-verify
+   pattern — the runtime `predicateSupportsExactDevice(batch, program)`
+   overload already checks the real condition — which is a placement-semantics
+   change needing its own proofs and baseline measurement. Note also that any pipeline containing
    an unsupported stage is refused whole under this reason, which is a far
    broader constraint than a cardinality rule.
 3. **Discharge the selection proof burden, then generalize selection.** B0156

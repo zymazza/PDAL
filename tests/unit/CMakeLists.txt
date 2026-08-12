@@ -27,6 +27,7 @@ add_executable(pdg_unit_tests
     ordinal_test.cpp
     partition_test.cpp
     plan_test.cpp
+    predicate_residency_test.cpp
     point_batch_test.cpp
     raster_grid_test.cpp
     resident_pipeline_test.cpp
