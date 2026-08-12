@@ -14,8 +14,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <limits>
+#include <string>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -186,6 +188,33 @@ void insertNeighbor(std::array<RasterNeighbor, 8>& neighbors,
         ++count;
 }
 
+// B0213: dump an intermediate raster so it can be compared against upstream's.
+//
+// Upstream SMRF already writes `zimin`, `zimin_fill`, `zipro`, `zipro_fill`,
+// `gsurfs` and `gsurfs_fill` when its `dir` option is set
+// (`filters/SMRFilter.cpp`), and B0210 established that pdg's port disagrees
+// with it on 99 of 1,000,000 points. Nothing on this side could be compared
+// against those, so every hypothesis about *where* the two diverge has been
+// argued from output classifications and counts -- and B0211's was withdrawn
+// by B0212 for exactly that reason.
+//
+// This writes the same stages as raw little-endian doubles in the port's own
+// cell order, so the first raster that differs localises the divergence
+// instead of leaving it to inference. Inert unless `PDG_DEBUG_SMRF_DUMP` names
+// a path prefix; it changes no value.
+void dumpRaster(const char* stage, const std::vector<double>& values)
+{
+    const char* prefix = std::getenv("PDG_DEBUG_SMRF_DUMP");
+    if (!prefix)
+        return;
+    std::ofstream out(std::string(prefix) + stage + ".f64",
+                      std::ios::binary | std::ios::trunc);
+    if (!out)
+        return;
+    out.write(reinterpret_cast<const char*>(values.data()),
+              static_cast<std::streamsize>(values.size() * sizeof(double)));
+}
+
 // B0212: report how much work the void fill actually does.
 //
 // B0211 located pdg's divergence from upstream SMRF in this function: upstream
@@ -343,7 +372,9 @@ SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program)
         if (std::isnan(minimum[cell]) || z[point] < minimum[cell])
             minimum[cell] = z[point];
     }
+    dumpRaster("minimum", minimum);
     fillRaster(minimum, frame);
+    dumpRaster("minimum_fill", minimum);
 
     std::vector<double> negativeMinimum(minimum.size());
     std::transform(minimum.begin(), minimum.end(), negativeMinimum.begin(),
@@ -381,7 +412,9 @@ SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program)
     for (std::size_t cell = 0U; cell < provisional.size(); ++cell)
         if (objects[cell] == 1 || low[cell] == 1 || net[cell] == 1)
             provisional[cell] = std::numeric_limits<double>::quiet_NaN();
+    dumpRaster("provisional", provisional);
     fillRaster(provisional, frame);
+    dumpRaster("provisional_fill", provisional);
 
     std::vector<double> scaled(provisional.size());
     std::transform(provisional.begin(), provisional.end(), scaled.begin(),
@@ -393,7 +426,9 @@ SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program)
     for (std::size_t cell = 0U; cell < frame.size(); ++cell)
         surfaceGradient[cell] =
             std::sqrt(gx[cell] * gx[cell] + gy[cell] * gy[cell]);
+    dumpRaster("gradient", surfaceGradient);
     fillRaster(surfaceGradient, frame);
+    dumpRaster("gradient_fill", surfaceGradient);
 
     SmrfResult result{frame.rows, frame.columns, 0U, 0U};
     if (!program.onlyGround)

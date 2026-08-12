@@ -12470,3 +12470,56 @@ fixture, withdrawing B0211's mechanism wording; void counts fall monotonically
 while disagreement does not, withdrawing the cell-size sweep as support; the
 neighbour-selection difference remains the only concrete divergence found and
 is now unsupported rather than weakly supported; 775/775 tests pass.
+
+## B0213 — Confirmed: the divergence originates in the provisional surface's void fill
+
+- Recorded: 2026-08-12.
+- Source state: `71cfa2306` plus `PDG_DEBUG_SMRF_DUMP`, an opt-in raster dump
+  that writes each SMRF stage as raw little-endian doubles and changes no value.
+- B0211 located the divergence in the void fill's neighbour selection but was
+  argued from output; B0212 withdrew its wording and its supporting sweep and
+  said the next step was to compare the intermediate rasters directly. This
+  does that, and the hypothesis survives.
+- Upstream already dumps its intermediates via the `dir` option. Comparing them
+  stage by stage against pdg's, `cell=8.0` on the 1M fixture so the raster is
+  1,880 cells, using sorted finite values so cell ordering cannot confound it:
+
+| Upstream | pdg | max&#124;diff&#124; | Verdict |
+| --- | --- | ---: | --- |
+| `zimin.tif` | `minimum` | 1.465e-05 | agree |
+| `zimin_fill.tif` | `minimum_fill` | 1.465e-05 | agree |
+| `zipro.tif` | `provisional` | 1.465e-05 | agree |
+| **`zipro_fill.tif`** | **`provisional_fill`** | **1.624e-02** | **diverge** |
+| `gsurfs.tif` | `gradient` | 3.141e-04 | propagated |
+| `gsurfs_fill.tif` | `gradient_fill` | 3.141e-04 | propagated |
+
+- **The precision caveat is load-bearing.** Upstream writes those rasters as
+  **Float32**, whose ulp at these elevations (~401 m) is 3.05e-05. So every
+  1.465e-05 row is *below the dump's own resolution* and means agreement, not a
+  small difference. Only `zipro_fill` at 1.624e-02 — roughly 500 ulp — is
+  resolvable, with the gradient's 3.141e-04 following from it. Reading that
+  table without the band type would invert its meaning.
+- So the chain is: minimum surface **agrees**, its fill **agrees**, provisional
+  surface **agrees**, provisional surface's **fill diverges**, and everything
+  downstream inherits it — gradient, threshold, classification. NaN counts
+  match at every stage (228/228, then 7/7), so both implementations see the
+  same voids; they fill them differently.
+- **B0211's mechanism is confirmed and B0212's correction of its site is
+  upheld.** The divergent step is `fillRaster` — upstream's world-coordinate
+  KD-tree neighbours versus pdg's integer cell-distance neighbours, through an
+  order-sensitive Welford mean — acting on the **provisional** surface, not the
+  gradient. At `cell=8.0` just **seven** filled cells are enough to shift the
+  surface by 1.6e-2 and flip one point's classification.
+- What remains, and it is now small: confirm which of the two divergences —
+  neighbour *set* (integer-metric ties) or neighbour *order* (Welford) — carries
+  it, then make pdg's fill reproduce upstream's KD-tree order including its tie
+  behaviour. Both dumps are byte-comparable now, so that is a bounded
+  experiment rather than an argument.
+- 775/775 tests pass; both instruments are opt-in and write only to `clog` or a
+  named prefix.
+
+Four-category record: comparing every SMRF intermediate against upstream's own
+dumps localises the divergence to the provisional surface's void fill at
+1.624e-02 against a Float32 dump ulp of 3.05e-05, with all earlier stages
+agreeing below dump precision and identical void counts throughout; B0211's
+mechanism is confirmed at the site B0212 identified; 775/775 tests pass.

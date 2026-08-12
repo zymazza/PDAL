@@ -80,9 +80,25 @@ through the minimum or provisional surface. And the cell-size sweep does *not*
 support the hypothesis: minimum-fill counts fall monotonically
 (16,353 → 3,658 → 906 → 228) while disagreement does not (99 → 41 → **74** → 1),
 so `cell=4.0` fills 4x less than `cell=2.0` and disagrees on nearly twice as
-many points. The neighbour-selection difference is still the only concrete
-divergence found between the implementations, but it is now **unsupported**
-rather than weakly supported.
+many points. **B0213 then confirmed it directly.** `PDG_DEBUG_SMRF_DUMP` writes each stage
+as raw doubles; upstream's `dir` option already writes its own. Comparing them
+at `cell=8.0` (1,880 cells, sorted finite values): `zimin` 1.465e-05,
+`zimin_fill` 1.465e-05, `zipro` 1.465e-05, **`zipro_fill` 1.624e-02**, `gsurfs`
+3.141e-04. Upstream's dumps are **Float32** (ulp 3.05e-05 at these elevations),
+so every 1.465e-05 row means *agreement* and only `zipro_fill` is resolvable —
+about 500 ulp. **Read that table with the band type or it inverts.**
+
+So: minimum agrees, its fill agrees, provisional agrees, **provisional's fill
+diverges**, and gradient/threshold/classification inherit it. Void counts match
+throughout (228/228, then 7/7) — both see the same voids and fill them
+differently. At `cell=8.0`, **seven** filled cells shift the surface 1.6e-2 and
+flip one classification.
+
+Remaining, and now bounded: determine whether the neighbour *set*
+(integer-metric ties) or the neighbour *order* (order-sensitive Welford) carries
+it, then make pdg's fill reproduce upstream's KD-tree order including tie
+behaviour. Both dumps are byte-comparable, so this is an experiment rather than
+an argument.
 
 **Located, not proved.** Two confirmation routes were tried and neither
 landed, so budget for this. Upstream's `dir` option already dumps
@@ -129,7 +145,7 @@ produces different ground classifications.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0212 smrf-fill-instrumented checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0213 smrf-divergence-confirmed checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
