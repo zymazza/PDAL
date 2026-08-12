@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0187 normal+covariancefeatures-compose checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0188 native-laz-reader checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2068,42 +2068,45 @@ about adding models, since `eigen-family-compose` and `rank-optimal-compose`
 already exist and are measured. It is that the **matchers** are keyed so tightly
 the models are unreachable.
 
-**B0185 closed reachability** — all six compose envelopes reach (10.021x,
-7.821x, 4.153x, 2.728x, 23.785x, 17.846x); none was ever unreachable, and
-D0215 records the chain. Two standing rules: copy calibrated pipelines out of
+**B0185 closed reachability** — all six compose envelopes reach; none was ever
+unreachable (D0215). Standing rules: copy calibrated pipelines out of
 `test/data/pdg/placement-calibration-sm89.json` **verbatim**, and never read
 `--stats` from `pdg resident` to explain a `pdg pipeline` timing.
 
-**B0186 baselined D0208's real criterion:** all six reference pipelines are
-byte-exact and at or below parity (1.003x, 0.993x, 0.996x, 0.973x, 0.915x,
-0.917x). Two mechanisms — a fixed ~17 ms per-pipeline admission tax (~7 ms CUDA
-discovery, ~10 ms not), and, for r6, an admission *policy* rather than a
-missing kernel.
+**B0186 baselined D0208's real criterion:** all six reference pipelines
+byte-exact and at or below parity. Two causes — a fixed ~17 ms per-pipeline
+admission tax, and for r6 an admission *policy*, not a missing kernel.
 
-**B0187 fixed the policy the sound way (D0216).** `normal` +
-`covariancefeatures` now has a fitted composition model over a measured 50K–4M
-ladder, byte-exact at every row: **1.458x / 3.871x / 6.351x / 7.147x /
-7.260x**, predicting within 3.63% and matching the measured winner everywhere.
-The mixed-models rule was **not** relaxed. 774/774 CUDA and 485/485 sanitizer
-tests pass; the audit passes at 157 cases over 36 models.
+**B0187 fitted the missing composition model** for `normal` +
+`covariancefeatures` (D0216): measured 50K–4M ladder, byte-exact,
+1.458x/3.871x/6.351x/7.147x/7.260x, predicting within 3.63%. The mixed-models
+rule was not relaxed.
 
-**r6-features is nonetheless still 0.985x, and that is the whole next task.**
-The B0185 diagnostic shows its reader and writer are `native=false`. Three
-independent I/O properties each defeat the composition alone, and r6 has all
-three: `.laz` input, `.laz` output (`compression`), and `extra_dims=all`. The
-model was fitted on native LAS I/O, so admitting the LAZ path would predict
-compression cost with a curve that never measured it — the unsoundness D0077
-exists to prevent.
+**B0188 made option-free `.laz` readers native** (D0217). Reader nativeness had
+required an uncompressed filename on the stated grounds that `native` also
+authorizes memory-mapping; that claim was checked and is false — mapping lives
+solely in `DirectResidentPointTable` under `directResidentLasSource`, which
+carries its own `!compressedReader` guard, and `FileView::pointRecord` throws
+on compressed data. Headroom was measured first: pinned `laz -> las` translate
+(0.309 s) is *faster* than `las -> las` (0.326 s), so decode is not a cost,
+while encode is (+0.112 s) — hence readers only. The composition now reaches
+compressed input at **4.079x / 6.341x / 7.221x** byte-exact, within its own fit
+error of the uncompressed rows. 774/774 CUDA and 485/485 sanitizer tests pass.
 
-The single next task is to make LAZ input native for the resident path, which
-is work-order item 1 and is now quantified: it unlocks a measured **6.351x at
-1M** on r6's exact shape. `src/io/las/LasChunkDecoder.{hpp,cpp}` already decodes
-compressed records byte-exactly (B0150/D0212/D0213) but is not wired into the
-reader's nativeness decision; start at `lasHeaderFacts` in
-`src/cli/ResidentPipeline.cpp` and the `native` assignment for `readers.las`.
-Do each of the three I/O properties as its own slice, measuring r6 after each —
-`.laz` input first, since it is the one with a decoder already built. **Do not
-widen the composition envelope to cover non-native I/O instead** (D0216).
+**r6-features is 0.9925x and the diagnostic now names exactly one blocker:**
+`writers.las` is `native=false`. Reader, `normal` and `covariancefeatures` are
+all native. r6 writes `.laz` with `extra_dims=all`, so two writer properties
+remain, and unlike decode both are **real unmodelled costs** — encode measured
+at +0.112 s.
+
+The single next task is `extra_dims=all` on an uncompressed writer, not the
+`.laz` sink. It is the cheaper of the two (no encode cost to model), it is
+already half-recognized in `src/plan/Pipeline.cpp` as `extraDimensionsAll`
+beside the `native` assignment, and it alone unlocks the r6 *shape* on
+uncompressed output so the win can be measured before the encode model exists.
+Then fit the encode cost and admit `.laz` writers, per D0216 — **do not admit a
+`.laz` sink without first measuring what encoding costs**, because that is the
+one term this slice deliberately left out.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
