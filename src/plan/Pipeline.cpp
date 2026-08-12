@@ -2581,10 +2581,29 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 node.contains("extra_dims") &&
                 node.at("extra_dims").is_string() &&
                 node.at("extra_dims").get<std::string>() == "all";
+            // B0153/D0214: `compression:true` on a `.laz` sink is admitted as
+            // well. It is redundant with the extension -- writing the same
+            // points to `out.laz` with and without it produces byte-identical
+            // files (B0152) -- so it cannot change the record layout placement
+            // budgets. Any other combination, including `compression:false` or
+            // compression on a `.las` name, stays unadmitted because there the
+            // option genuinely decides the encoding.
+            const bool redundantLazCompression =
+                stage.role == StageRole::Writer && !filename.empty() &&
+                lowercase(std::filesystem::path(filename).extension().string())
+                        == ".laz" &&
+                node.contains("compression") &&
+                hasOnlyOptions(node, {"type", "filename", "tag", "inputs",
+                                      "compression"}) &&
+                ((node.at("compression").is_boolean() &&
+                  node.at("compression").get<bool>()) ||
+                 (node.at("compression").is_string() &&
+                  lowercase(node.at("compression").get<std::string>()) ==
+                      "true"));
             const bool optionFreeLasFamily =
                 (type == "readers.las" || type == "writers.las") &&
                 !filename.empty() && isLasFamilyFilename(filename) &&
-                supportedOptions;
+                (supportedOptions || redundantLazCompression);
             stage.payload =
                 FileStagePlan{filename, extraDimensionsAll, optionFreeLasFamily};
             if (stage.native)

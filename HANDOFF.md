@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0152/D0213 LAZ-I/O checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0153/D0214 admission-cost checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1689,21 +1689,31 @@ throughout: `compressedReader`/`compressedWriter` facts make the direct mapped
 source and the direct publisher decline compressed endpoints explicitly, and a
 configured reader of either extension still fails closed.
 
-The single next task is B0153: re-land B0149's generalized automatic selection
-so the public `pdg pipeline` reaches what `pdg resident` already does. B0149
-measured that at 3.62x on uncompressed LAS but reverted it because the
-reference workflows were all blocked by the LAZ gap — that gap is now closed
-for option-free shapes, so the change should finally move the reference
-baseline. Re-measure it there. Keep it fail-closed and discharge the broader
-proof burden D0106 requires, since it widens selection well past the named
-shapes the exactness matrices cover.
+**B0153 measured generalized selection against the reference baseline and it
+regressed real work.** With the LAZ gap closed, B0149's relaxation of the three
+automatic-admission gates was re-landed and measured: `r1-translate` fell from
+0.903899x to **0.660230x** and `r4-denoise-thin` from 1.004472x to 0.928523x,
+with nothing improving. The mechanism was measured, not inferred: `r1` is never
+accelerated either way — its placement is unavailable with
+`non_cardinality_preserving_stage` because crop changes point count — but
+without the whitelist it first pays 0.174804 s of CUDA device and profile
+discovery before declining. On a 0.7 s workflow that is a quarter of the wall.
+**The whitelist is load-bearing for cost, not only for proof**, and the
+generalization is reverted. `compression:true` on a `.laz` sink is retained as
+admitted, proved byte-identical to the option-free form.
 
-Then: writer-option admission (still a real blocker, and the reference
-pipelines deliberately still carry `"compression":"true"` so it stays visible
-rather than being benchmarked away), `extra_dims` publication, COPC/EPT, and
-`mixed_calibration_models`. The D0207 gather work stays last. The LAZ decode is
-still sequential and copies the mapped view once; whether chunk-parallel decode
-is worth building must come from measuring the wired-in path.
+The single next task is B0154: hoist the cheap placement preconditions ahead of
+CUDA device and profile discovery. `non_cardinality_preserving_stage`,
+`unsupported_topology`, and the LAS-family/option-free endpoint facts are all
+decidable from the compiled plan alone, and evaluating them first makes
+declining free. That helps every pipeline the engine cannot accelerate —
+currently most of them — and it is a prerequisite for any later selection
+generalization rather than an alternative to it. Measure on the reference
+baseline.
+
+Then: `extra_dims` publication, COPC/EPT readers, `mixed_calibration_models`,
+and only then a second attempt at selection generalization. The D0207 gather
+work stays last. The LAZ decode is still sequential.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

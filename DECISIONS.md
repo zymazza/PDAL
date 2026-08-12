@@ -9471,3 +9471,41 @@ their historical text.
   through lazperf's `reader::chunk_decompressor`, and the decision on whether it
   is worth building must come from a measurement of the wired-in path, not from
   the assumption that parallel decode must win.
+
+## D0214 — The admission whitelist is a cost mechanism; order checks by cost
+
+- Date: 2026-08-12.
+- Status: accepted a measured negative result and a design correction; reverted
+  a prototype; retained a small admission widening.
+- Measure: re-landing B0149's generalized automatic selection, with the LAZ gap
+  now closed by B0150--B0152, regresses the reference baseline. `r1-translate`
+  falls from 0.903899x to 0.660230x and `r4-denoise-thin` from 1.004472x to
+  0.928523x. No workflow improves materially.
+- Mechanism: `r1` is not accelerated in either configuration — its placement is
+  unavailable with `non_cardinality_preserving_stage` because the crop filter
+  changes point count. The whitelist rejected it on cheap JSON structure before
+  any device work; without the whitelist it first pays runtime placement's CUDA
+  device and profile discovery, 0.174804 seconds measured, and then declines
+  anyway. On a 0.7-second workflow that is roughly a quarter of the wall.
+- Design correction: D0106's narrow automatic admission has been treated in
+  this session as conservatism about proof. It is also a cost mechanism. The
+  decline path must stay free, because most pipelines decline. Any future
+  generalization must order admission checks by cost — every structural test
+  that can reject without touching CUDA runs before device and profile
+  discovery — rather than removing the early gate.
+- Next: **B0154 hoists the cheap placement preconditions ahead of CUDA device
+  and profile discovery.** `non_cardinality_preserving_stage`,
+  `unsupported_topology`, and the LAS-family/option-free endpoint facts are all
+  decidable from the compiled plan alone. Making them reject before device work
+  turns declining into a free operation, which helps every pipeline the engine
+  cannot accelerate — currently most of them — and is a prerequisite for any
+  later selection generalization rather than an alternative to it.
+- Retained: `compression:true` on a `.laz` sink is admitted, proved
+  byte-identical to the option-free form in B0152. Other compression
+  combinations stay unadmitted.
+- Session tally, recorded because the pattern is the lesson: five attributions
+  were corrected by measurement (B0146 by B0147, B0147 by B0148, D0211 by
+  D0212, and D0212's selection direction by this entry), and four prototypes
+  were built and reverted. Every correction came from measuring the specific
+  mechanism. The recurring failure mode was reasoning from code structure to
+  expected behaviour; the recurring fix was a single-variable measurement.

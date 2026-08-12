@@ -2728,6 +2728,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         throw pdal::pdal_error(
             "required direct sort composition envelope was not used");
     }
+    // B0153/D0214 measured that removing this early gate costs every
+    // non-admissible pipeline ~0.175 s of CUDA device/profile discovery before
+    // it declines, a 34% regression on the shortest reference workflow. The
+    // whitelist is therefore load-bearing for cost, not only for proof: cheap
+    // structural rejection must happen before any device work.
     if (automaticAdmission &&
         !automaticResidentLasOutputEnvelope(*pipelineText) &&
         !automaticEigenFamily && !automaticRankOptimal &&

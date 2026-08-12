@@ -9397,3 +9397,58 @@ Four-category record: LAZ input and output are functionally supported through
 the engine's placement path; GPU-native unchanged; performance-qualified no —
 3.21x is one named directional pair, not a five-pair qualification;
 automatically selected no, pending selection generalization.
+
+## B0153 — Generalized selection regresses real workflows by 34%
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `7fd9e5885`. The selection
+  generalization measured here is reverted; the LAZ writer-option admission is
+  retained.
+- Retained change: `writers.las` with `compression:true` on a `.laz` filename
+  is now admitted. B0152 proved that form byte-identical to the option-free
+  `.laz` sink, so it cannot change the record layout placement budgets. Any
+  other combination — `compression:false`, or compression on a `.las` name —
+  stays unadmitted, because there the option genuinely decides the encoding.
+- Reverted change: relaxing the three automatic-admission gates so any pipeline
+  runtime placement can prove is admitted. B0149 measured this at 3.62x on
+  uncompressed LAS and deferred it behind the LAZ gap. With that gap now
+  closed, it was re-landed and measured against the reference baseline:
+
+| Workflow | B0146 baseline | Generalized selection | Reverted |
+| --- | ---: | ---: | ---: |
+| `r1-translate` | 0.903899x | **0.660230x** | 0.902110x |
+| `r2-ground-normalize` | 0.980306x | 0.984650x | 0.996375x |
+| `r3-dtm` | 0.970380x | 0.982109x | 0.954402x |
+| `r4-denoise-thin` | 1.004472x | 0.928523x | 0.997660x |
+| `r5-copc-query` | 0.917378x | 0.904648x | 0.937867x |
+| `r6-features` | 0.999277x | 0.996746x | 1.005921x |
+
+  Generalized selection **regresses `r1-translate` by 34%** and `r4` by 7%. It
+  is not a win being blocked by something else; it is actively harmful.
+- Mechanism, measured rather than inferred: `r1` is never accelerated at all.
+  Its placement is unavailable with `non_cardinality_preserving_stage` — the
+  crop filter changes point count — so it runs `pdal_standard_host` either way.
+  What changed is *when* it finds out. With the whitelist, a non-matching
+  pipeline is rejected on cheap JSON structure before any device work. Without
+  it, every such pipeline first pays runtime placement's CUDA device and
+  profile discovery, measured at 0.174804 seconds in the stats capture, and
+  only then declines. On a 0.7-second workflow that fixed cost is roughly a
+  quarter of the wall.
+- **The whitelist is load-bearing for cost, not only for proof.** D0106's
+  narrow admission has been read in this session as excessive caution; it is
+  also what keeps the decline path free. Any future generalization must order
+  admission checks by cost — every structural test that can reject a pipeline
+  without touching CUDA must run before device and profile discovery.
+  `non_cardinality_preserving_stage` is exactly such a test and is currently
+  evaluated after it.
+- That ordering is the actionable next step, and it is worth more than
+  generalized selection was: it would make declining free, which benefits every
+  pipeline the engine cannot accelerate — currently most of them.
+- Gates on the retained state: CUDA Release 580 tests and host ASan/UBSan 389,
+  both plus the two optional corpus skips; dispatcher-boundary,
+  resident-pipeline, radialdensity-direct, and extra-double-direct process
+  gates pass. The reverted baseline shows no regression against B0146 and `r6`
+  is marginally above parity at 1.005921x.
+
+Four-category record: unchanged. The retained admission change adds no
+selection; the generalization is reverted.
