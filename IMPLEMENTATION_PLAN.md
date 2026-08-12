@@ -165,11 +165,22 @@ category:
    established applies directly: header-derived placement facts may accept a
    format the engine cannot memory-map, provided every route that turns those
    facts into raw-record access refuses it explicitly.
-2. **Express cardinality-changing stages as declared predicates.** `crop`,
-   `range`, `sample`, and `decimation` unblock `r1` and `r4` and appear in a
-   large fraction of real pipelines. The planner's declared-predicate path
-   already exists and is fail-closed; the work is describing these stages in
-   its terms and proving the descriptions.
+2. **Fix the cardinality refusal, which B0158 showed is a catch-all that
+   misreports.** `crop` and `range` already compile to `PredicateProgram` with
+   `native = true` and a device residency preference, and are refused anyway;
+   so is `filters.expression`, which `docs/stage-coverage.md` lists as
+   automatically selected. And `filters.reprojection`, which cannot change
+   point count, reports the same cardinality refusal — because
+   `fusion.cardinalityPreserving` defaults to `false`
+   (`include/pdg/Plan.hpp:123`), so any stage not explicitly declaring itself
+   preserving, including every unsupported fallback stage, trips it. The
+   refusal means "not known to preserve point count", not "changes point
+   count". The work is therefore to split those two conditions into distinct
+   reasons and to find why the declared-predicate exemption does not admit a
+   bare predicate — not, as previously written here, to express these stages as
+   predicates, which they already are. Note also that any pipeline containing
+   an unsupported stage is refused whole under this reason, which is a far
+   broader constraint than a cardinality rule.
 3. **Discharge the selection proof burden, then generalize selection.** B0156
    removed the cost objection — declining is now free, and generalized
    selection no longer regresses anything. What remains is that it extends

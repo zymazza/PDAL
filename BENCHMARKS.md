@@ -9646,3 +9646,61 @@ evaluated changed.
 
 Four-category record: unchanged. Prototype reverted; no product code, coverage,
 model, or selection changes.
+
+## B0158 — `non_cardinality_preserving_stage` is a catch-all, and it misreports
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `e306ee871`; no product code changes. This is a
+  diagnostic finding that corrects the plan written in `f88f314da`.
+- Method: single-filter `readers.las -> filter -> writers.las` pipelines over
+  the 250K fixture, each run through `pdg resident --stats` with the refusal
+  read directly.
+
+| Pipeline | Refusal |
+| --- | --- |
+| `filters.crop` (2D bounds) | `non_cardinality_preserving_stage` |
+| `filters.range` (`Z[0:200]`) | `non_cardinality_preserving_stage` |
+| `filters.sample` (radius 1.0) | `non_cardinality_preserving_stage` |
+| `filters.expression` (`Z > 0`) | `non_cardinality_preserving_stage` |
+| `filters.reprojection` | `non_cardinality_preserving_stage` |
+
+Two of these results contradict what the codebase says about itself.
+
+**`filters.reprojection` preserves cardinality.** It cannot change point count,
+yet it reports a cardinality refusal. The cause is that
+`StageDescriptor::fusion.cardinalityPreserving` defaults to `false`
+(`include/pdg/Plan.hpp:123`), so every stage that does not explicitly declare
+itself preserving — which includes every unsupported stage compiled to
+`FallbackStagePlan` — is treated as cardinality-changing. The refusal therefore
+means "some stage is not *known* to preserve point count", not "some stage
+changes point count". Those are very different statements, and the reported one
+is wrong.
+
+**`filters.expression` is listed as automatically selected** in
+`docs/stage-coverage.md`, compiles to a `PredicateProgram`, and is exactly the
+declared-predicate shape the cardinality exemption exists to admit — yet it is
+refused in the simplest possible pipeline. Whatever the exemption admits, it is
+not admitting a bare predicate between a plain reader and a plain writer.
+
+- Correction to the plan: item 2 of the work order claimed that expressing
+  `crop`, `range`, and `sample` as declared predicates would unblock `r1` and
+  `r4`. That is not established. `crop` and `range` *already* compile to
+  `PredicateProgram` with `native = true` and a device residency preference
+  (`src/plan/Pipeline.cpp:2687` and `:2715`), and they are refused anyway. The
+  work is not to express them as predicates; it is to find why the existing
+  exemption does not fire, and to separate the two conditions the refusal
+  currently conflates.
+- Also relevant to `r1`: it contains `filters.reprojection`, so even a complete
+  fix for cardinality-changing filters would not admit it. Any pipeline
+  containing an unsupported stage is refused whole, reported as a cardinality
+  problem. That is a much broader constraint than the plan recorded.
+- Next: B0159 should split the refusal into two distinct reasons — a stage that
+  declares a cardinality change without a qualifying predicate, versus a stage
+  whose properties are unknown because it is unsupported — and then determine
+  why the declared-predicate exemption does not admit a bare
+  `filters.expression`. Diagnosis before implementation: this session has now
+  corrected eight attributions, and every one came from measuring rather than
+  reading.
+
+Four-category record: unchanged. No product code, coverage, model, or selection
+changes.
