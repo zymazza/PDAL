@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0146/D0209 reference-baseline checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0147/D0210 root-cause checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -21,8 +21,20 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   route fires; every workflow runs `pdal_standard_host`. D0209 identifies three
   independent admission blockers, all engine policy: any writer `extra_dims`,
   LAZ output, and two neighborhood consumers in one graph. The next slices
-  (B0147--B0149) remove those, because a faster kernel that never runs is worth
-  nothing. D0098 is still the last new stage
+  next slices remove those, because a faster kernel that never runs is worth
+  nothing.
+- **B0147 finds the root cause is one rule, not three blockers.** A
+  `readers.las`/`writers.las` stage is native only with no options beyond
+  `type`, `filename`, `tag`, `inputs` (`src/plan/Pipeline.cpp:2558`), and
+  `lasHeaderFacts` refuses runtime facts unless both endpoints are native, so
+  **any** writer option — `a_srs`, `scale_x`, `offset_x`, `forward`,
+  `minor_version`, `dataformat_id`, `extra_dims`, `compression` — drops the
+  whole pipeline to `pdal_standard_host`. The accelerated envelope is
+  option-free uncompressed LAS on both ends. D0210 corrects D0209: writer
+  options are policy, but LAZ is a genuine capability gap —
+  `src/io/las/Las.cpp:322` throws "compressed LAZ records require the chunk
+  decoder" and no codec exists. D0204's I/O-first ranking is therefore now
+  measured rather than extrapolated. D0098 is still the last new stage
   port; B0050 through B0146 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
@@ -1645,16 +1657,20 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0147: admit writer `extra_dims` to the accelerated
-path. A feature pipeline that cannot write its computed dimensions is useless,
-and this single rule blocks `r6-features` and essentially all real feature
-work. Measure the result on the reference baseline, not an isolated endpoint,
-and hold the exact-output contract. B0148 then admits LAZ output and B0149
-tackles `mixed_calibration_models` for multi-consumer neighborhood graphs,
-which needs a calibration answer rather than a policy relaxation.
+The single next task is B0148: widen the writer option envelope. Admit header
+and metadata options that provably do not change point mathematics — `a_srs`,
+`forward`, `minor_version`, `dataformat_id`, and `scale`/`offset` where the
+publisher can honour them exactly. This is the cheapest speed in the product,
+because the compute path already exists and is proven exact; only admission and
+publication need widening. Each admitted option needs its own exact
+differential proving the published bytes are unchanged, and the result must be
+measured on the reference baseline rather than an isolated endpoint.
 
-The D0207 shared-gather occupancy work stays queued behind these: a 17%
-improvement to a kernel that never runs is worth nothing.
+Then B0149 generalizes B0107's one-binary64 publisher to arbitrary `extra_dims`
+so feature pipelines can write their features; B0150 builds the LAZ chunk codec
+(P4), which is real implementation work and unblocks every reference workflow;
+and B0151 addresses `mixed_calibration_models`. The D0207 shared-gather
+occupancy work stays queued behind all of them.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

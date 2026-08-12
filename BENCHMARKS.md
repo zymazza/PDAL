@@ -9102,3 +9102,65 @@ admission probe recorded in this entry, and the harness itself at
 Four-category record: unchanged. This slice changes no stage behavior. It
 establishes the baseline that D0208 made the progress metric and identifies the
 first three concrete targets.
+
+## B0147 — The accelerated envelope requires an option-free uncompressed LAS writer
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `0239ebee4`; no product code changes. This is a
+  root-cause analysis of B0146's baseline.
+- Method: single-variable probes of a `readers.las -> filters.normal(knn=8) ->
+  writers.las` pipeline on the retained 250K fixture, reading the placement
+  decision from `pdg resident --stats`.
+
+B0146 found `pdg` slower than stock on five of six reference workflows with
+every workflow running `pdal_standard_host`, and D0209 attributed that to three
+independent admission blockers. That attribution was too generous. The true
+cause is a single rule, and it is far narrower than three blockers suggests:
+
+| Writer | Result |
+| --- | --- |
+| `writers.las`, no options | **accelerates** |
+| `+ a_srs` | host, `invalid_runtime_facts` |
+| `+ scale_x`/`offset_x` | host, `invalid_runtime_facts` |
+| `+ forward` | host, `invalid_runtime_facts` |
+| `+ minor_version` | host, `invalid_runtime_facts` |
+| `+ dataformat_id` | host, `invalid_runtime_facts` |
+| `+ extra_dims` (named or `all`) | host, `invalid_runtime_facts` |
+| `+ compression` (LAZ) | host, `invalid_runtime_facts` |
+
+**Any writer option whatsoever disqualifies the entire pipeline from
+acceleration.** `src/plan/Pipeline.cpp:2558` marks a `readers.las`/`writers.las`
+stage native only when `hasOnlyOptions(node, {"type", "filename", "tag",
+"inputs"})` and the filename is uncompressed LAS; `lasHeaderFacts` in
+`src/cli/ResidentPipeline.cpp:1191` then refuses to produce runtime facts
+unless both endpoints are native, so runtime placement reports
+`invalid_runtime_facts` and the whole graph falls to unaccelerated host PDAL.
+
+The accelerated envelope is therefore *option-free uncompressed LAS on both
+ends*. Real pipelines routinely set `a_srs`, `scale_x`/`offset_x`, `forward`,
+`minor_version`, `dataformat_id`, or `extra_dims`, and routinely read and write
+LAZ. That is why not one qualified route fires in any reference workflow.
+
+The two causes are not the same kind of problem, and D0209 conflated them:
+
+- **Writer options are policy.** `a_srs`, `forward`, `minor_version`,
+  `dataformat_id`, and `scale`/`offset` are header and metadata concerns that
+  do not change the point-processing mathematics at all. The gate rejects them
+  because the native writer only knows one canonical layout, not because the
+  compute path cannot run. Widening this is admission and publisher work, and
+  it is the cheapest available speed in the product.
+- **LAZ is a genuine capability gap.** `src/io/las/Las.cpp:322` throws
+  "compressed LAZ records require the chunk decoder", and no such decoder or
+  encoder exists anywhere in the engine. LAZ cannot be admitted by relaxing a
+  predicate; it needs the chunk codec that P4 has always planned. This is now
+  measured justification for D0204's ranking of native I/O first, replacing the
+  extrapolation that ranking previously rested on.
+
+Correction to D0209, recorded rather than quietly amended: D0209 described all
+three blockers as "engine policy rather than algorithmic limits". That is right
+for writer options and wrong for LAZ, which has no codec at all. The
+`mixed_calibration_models` blocker for two neighborhood consumers is a third,
+separate issue and remains as described.
+
+Four-category record: unchanged. No product code, coverage, model, or
+selection changes.

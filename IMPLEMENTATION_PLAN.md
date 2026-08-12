@@ -125,7 +125,12 @@ Do not reopen it without new evidence.
 
 Work in this order:
 
-1. **Native I/O (P4): chunk-parallel LAZ/COPC decode and encode.** Once a
+1. **Native I/O (P4): chunk-parallel LAZ/COPC decode and encode.** B0146/B0147
+   converted this from extrapolation to measurement: the reference workflows
+   read and write LAZ, `src/io/las/Las.cpp:322` shows the engine has no codec
+   at all, and every reference workflow therefore runs unaccelerated. Before
+   the codec, B0148 widens the writer option envelope, which is cheaper and
+   unblocks the uncompressed subset immediately. Once a
    stage's kernels are a few percent of wall, I/O is the pipeline. The strongest
    evidence in the record is already I/O-shaped: B0050's profile named
    0.492926525-second reader/table materialization as the largest reusable

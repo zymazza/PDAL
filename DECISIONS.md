@@ -9304,3 +9304,49 @@ their historical text.
   rather than an isolated endpoint.
 - The D0207 gather optimization is not cancelled but is queued behind these,
   because a 17% improvement to a kernel that never runs is worth nothing.
+
+## D0210 — Widen the native I/O option envelope before anything else
+
+- Date: 2026-08-12.
+- Status: accepted a root-cause correction to D0209 and a re-ordered queue.
+  Changed no product code.
+- Root cause of B0146's baseline: a single rule, not three blockers. A
+  `readers.las`/`writers.las` stage is native only when it carries no options
+  beyond `type`, `filename`, `tag`, and `inputs`
+  (`src/plan/Pipeline.cpp:2558`), and `lasHeaderFacts` refuses runtime facts
+  unless both endpoints are native, so any writer option at all drops the whole
+  pipeline to `pdal_standard_host`. Probes confirm `a_srs`, `scale_x`,
+  `offset_x`, `forward`, `minor_version`, `dataformat_id`, `extra_dims`, and
+  `compression` each individually disqualify acceleration.
+- Correction to D0209: it called all the blockers "engine policy rather than
+  algorithmic limits". That holds for writer options, which are header and
+  metadata concerns that do not touch the point-processing mathematics, but not
+  for LAZ. `src/io/las/Las.cpp:322` throws "compressed LAZ records require the
+  chunk decoder" and no such codec exists in the engine, so LAZ is a real
+  capability gap rather than a predicate to relax.
+- Consequence: D0204 ranked native I/O first on an explicit extrapolation. That
+  ranking is now measured. The reference workflows read and write LAZ, and the
+  engine physically cannot, so LAZ decode and encode is both the largest
+  measured cost and a hard prerequisite for any acceleration reaching a user.
+- Queue, in order:
+  1. **B0148 — widen the writer option envelope.** Admit header and metadata
+     options that provably do not change point mathematics: `a_srs`,
+     `forward`, `minor_version`, `dataformat_id`, and `scale`/`offset` where
+     the publisher can honour them exactly. This is the cheapest speed in the
+     product because the compute path already exists and is proven exact. Each
+     admitted option needs an exact differential and must be measured on the
+     reference baseline.
+  2. **B0149 — `extra_dims` in the resident publisher.** Generalize B0107's
+     one-binary64 direct publisher to arbitrary declared extra dimensions, so a
+     feature pipeline can write its features.
+  3. **B0150 — the LAZ chunk codec (P4).** Decode first, then encode, with
+     chunk-parallel decode as the design target. This is real implementation
+     work, not a predicate change, and it unblocks every reference workflow.
+  4. **B0151 — `mixed_calibration_models`** for multi-consumer neighborhood
+     graphs, which needs a calibration answer rather than a policy relaxation.
+- The D0207 shared-gather occupancy work stays queued behind all of these.
+- Guard: every item above must hold the exact-output contract and be measured
+  on the reference baseline rather than an isolated endpoint. Widening
+  admission is exactly the kind of change that can trade correctness for
+  speed, so each admitted option requires its own differential proving the
+  published bytes are unchanged.
