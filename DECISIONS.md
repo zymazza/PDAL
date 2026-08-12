@@ -9162,3 +9162,37 @@ their historical text.
   change. B0053 already rejected bounded launch-shape variants for the
   uniform-grid gather, so that negative result must be checked against the BVH
   path rather than assumed to transfer.
+
+## D0207 — The shared BVH gather's limiter is register pressure
+
+- Date: 2026-08-12.
+- Status: profiling only. Changed no product code, coverage, model, or
+  automatic selection; rejected two candidate directions by measurement.
+- Backend rejected as the lever: five alternating same-binary count-64 runs
+  measure adaptive at 0.476555539 seconds, forced Morton BVH at 0.477948684
+  (+0.2923%, noise), and forced uniform grid at 0.832525226 (+74.6964%), all
+  byte-identical. The planner's adaptive selection is already optimal at wide
+  count, so there is no backend change to make.
+- Limiter named: `bvhKnnGatherKernel` runs 82.63 milliseconds over 15,626
+  blocks of 64 threads with 48 registers per thread. Compute throughput is
+  67.00% against 49.95% memory and DRAM, so it is compute/latency-bound rather
+  than bandwidth-bound. Achieved occupancy is 72.72% against an 83.33%
+  theoretical ceiling, and the block limits are registers 20, SM 24, warps 24,
+  shared memory 32 — register pressure is the binding constraint. Static and
+  dynamic shared memory are both zero, so shared-memory staging is unused and
+  is not the constraint.
+- Next hypothesis: raise occupancy by reducing register pressure on this
+  specific kernel — `__launch_bounds__` or a launch-shape change — and measure
+  it. B0053's rejection of bounded launch-shape variants was measured on the
+  uniform-grid `knnGatherKernel`, which has a different register and occupancy
+  profile, so it must be re-measured here rather than assumed to transfer.
+- Guard: this kernel is shared. Any change must preserve exact candidate order,
+  tie and incompleteness status reporting, and the host repair predicates that
+  depend on them, across every shared-index consumer, and must be validated
+  against the whole neighborhood family rather than HAG-NN alone. A change that
+  improves HAG-NN while perturbing another consumer's repair predicate is a
+  regression even if its own gate passes.
+- Next: B0146 may prototype the occupancy change behind the usual cheap gate,
+  retaining it only for an exact same-binary 5--10% complete-process
+  improvement on at least one shared-index consumer, with the full
+  neighborhood matrix and all four Compute Sanitizer tools clean.

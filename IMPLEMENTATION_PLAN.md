@@ -1362,16 +1362,26 @@ wide margin, in the one category D0204 identified as historically paying.
 Startup falls to 28.2567% purely because the wall grew, confirming D0204's
 fixed-cost claim.
 
-The single next smallest high-value task is B0145: profile the shared
-Morton-BVH kNN gather at wide count against its uniform-grid counterpart and
-name its limiter before proposing any change. The target is shared by every
-neighborhood consumer, so a win compounds across the catalog. B0053's rejection
-of bounded launch-shape variants applies to the uniform-grid gather and must be
-re-checked against the BVH path rather than assumed to transfer. Any change
-must hold candidate order, tie and incompleteness status, and the dependent
-host repair predicates across every shared-index consumer. This reopens the
-shared gather only; D0204's admission rule still forbids new standalone
-per-stage kernels. After that, the D0204 order begins with a LAZ/COPC decode
+B0145 profiles that gather and names its limiter. Backend choice is rejected as
+the lever by measurement: adaptive 0.476555539 s, forced BVH 0.477948684 s
+(+0.2923%, noise), forced uniform grid 0.832525226 s (+74.6964%), all
+byte-identical, so the planner's adaptive selection is already optimal at wide
+count. `bvhKnnGatherKernel` is compute/latency-bound (67.00% compute versus
+49.95% memory throughput) and its occupancy is capped by register pressure:
+48 registers per thread allow only 20 blocks per SM against SM and warp limits
+of 24, giving 72.72% achieved against an 83.33% theoretical ceiling. Shared
+memory is unused and is not the constraint.
+
+The single next smallest high-value task is B0146: prototype that occupancy
+change — `__launch_bounds__` or launch shape on this kernel — behind the usual
+cheap gate, retaining it only for an exact same-binary 5--10% complete-process
+improvement on at least one shared-index consumer. B0053's launch-shape
+rejection was measured on the uniform-grid kernel and must be re-measured here.
+Validate against the whole neighborhood matrix and all four Compute Sanitizer
+tools, because the kernel is shared: a change that improves HAG-NN while
+perturbing another consumer's repair predicate is a regression even if its own
+gate passes. This remains the shared gather only; D0204's admission rule still
+forbids new standalone per-stage kernels. After that, the D0204 order begins with a LAZ/COPC decode
 *measurement*, since that ranking is still an extrapolation. Do not reopen the
 process-level CUDA startup partition without new evidence — B0054 and B0108
 already closed it.

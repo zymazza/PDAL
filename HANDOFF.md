@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0144/D0206 wide-count qualification
+- Branch: `p3-skewness-resident`, B0145/D0207 shared-gather profiling
   checkpoint. D0098 is still the last new stage
-  port; B0050 through B0144 are
+  port; B0050 through B0145 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -240,6 +240,16 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   grew, exactly as D0204 predicted. For the first time on this family a
   reusable component clears the 5--10% gate by a wide margin, and it is the
   *shared* gather every neighborhood consumer uses.
+- B0145 changes no product code and names that gather's limiter. Backend choice
+  is rejected as the lever: five alternating same-binary count-64 runs measure
+  adaptive 0.476555539 s, forced BVH 0.477948684 s (+0.2923%, noise), and
+  forced uniform grid 0.832525226 s (+74.6964%), all byte-identical, so the
+  adaptive selection is already optimal. `bvhKnnGatherKernel` is 82.63 ms over
+  15,626 blocks of 64 threads at 48 registers/thread, with 67.00% compute
+  versus 49.95% memory throughput — compute/latency-bound, not
+  bandwidth-bound. Achieved occupancy is 72.72% against an 83.33% ceiling and
+  the block limits are registers 20, SM 24, warps 24, shared memory 32, so
+  **register pressure is the binding constraint**. Shared memory is unused.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1623,18 +1633,19 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0145: profile the shared Morton-BVH kNN gather at wide
-count against its uniform-grid counterpart and name its limiter before
-proposing any change. This is the first HAG-NN endpoint whose profile argues
-for continuing rather than stopping, and the target is shared by every
-neighborhood consumer in the catalog, so a win there compounds. B0053 already
-rejected bounded launch-shape variants for the *uniform-grid* gather; that
-negative result must be re-checked against the BVH path rather than assumed to
-transfer. Any change must hold every existing exact contract — candidate order,
-tie and incompleteness status, and the host repair predicates that depend on
-them — across all shared-index consumers, not just HAG-NN. D0204's admission
-rule still forbids new standalone per-stage kernels; this reopens the shared
-gather only.
+The single next task is B0146: prototype the occupancy change that D0207
+identifies — reduce register pressure on `bvhKnnGatherKernel` via
+`__launch_bounds__` or a launch-shape change — behind the usual cheap gate.
+Retain it only for an exact same-binary 5--10% complete-process improvement on
+at least one shared-index consumer. B0053's rejection of launch-shape variants
+was measured on the uniform-grid `knnGatherKernel` and must be re-measured
+here, not assumed to transfer. Because the kernel is shared by nndistance, LOF,
+statistical outlier, approximatecoplanar, normal, the eigen family,
+neighborclassifier, and the HAG family, validate against the whole neighborhood
+matrix and all four Compute Sanitizer tools: a change that improves HAG-NN
+while perturbing another consumer's repair predicate is a regression even if
+its own gate passes. Backend selection and shared-memory staging are already
+rejected by measurement.
 
 After that, the D0204 order begins with a LAZ/COPC decode *measurement*, since
 that ranking is still an extrapolation.

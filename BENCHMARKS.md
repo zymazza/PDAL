@@ -8959,3 +8959,61 @@ count-one-through-64 masked-index query and ordered projection with exact host
 repair; performance-qualified for the named explicit 1,000,002-point direct
 fixtures at counts 16 and 64 on the recorded SM89 machine; automatically
 selected no.
+
+## B0145 — The shared BVH kNN gather is register-limited, not backend-limited
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `782d6fe35`; no product code changes. Pinned
+  upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Nsight Compute 2026.2.1, Release `-O3 -DNDEBUG`.
+- Workload: the exact explicit `count=64` direct endpoint from B0144 on the
+  retained 1,000,002-point offset-grid fixture.
+
+B0144 reopened this endpoint because the shared `bvhKnnGatherKernel` reached
+17.576763% of wall. B0145 names its limiter before any change is proposed.
+
+**Backend selection is already correct and is not the lever.** Five alternating
+same-binary runs at count 64, each with the output removed first so the
+no-overwrite refusal does not mask a result:
+
+| Backend | Median, s | Versus adaptive |
+| --- | ---: | ---: |
+| Adaptive (selects Morton BVH) | 0.476555539 | baseline |
+| Forced Morton BVH | 0.477948684 | +0.2923% (noise) |
+| Forced uniform grid | 0.832525226 | **+74.6964%** |
+
+All three emit byte-identical output at SHA-256
+`e210627724a51919f338c0b318bdbb54e9230673d807c03c4ab094d7f5309f4c`, so the
+planner's adaptive choice is confirmed optimal at wide count and no backend
+change is available.
+
+**The kernel is compute/latency-bound and occupancy-capped by registers.** From
+the B0144 count-64 capture, `bvhKnnGatherKernel` runs 82.63 milliseconds over a
+15,626-block grid at 64 threads per block with 48 registers per thread. Compute
+(SM) throughput is 67.00% against 49.95% memory and DRAM throughput, so it is
+not bandwidth-bound. Achieved occupancy is 72.72% against an 83.33% theoretical
+ceiling, and the occupancy limiters are explicit: block limit registers 20,
+versus 24 for the SM limit, 24 for warps, and 32 for shared memory. Register
+pressure is therefore the binding constraint — 48 registers per thread allows
+only 20 blocks per SM, which is below the hardware's 24-block ceiling.
+
+Static and dynamic shared memory per block are both zero, so shared-memory
+staging is unused and is not the constraint.
+
+The measured next hypothesis is occupancy through register pressure — a
+`__launch_bounds__` or launch-shape change on this specific kernel — not a
+backend change, not shared-memory staging, and not a new kernel family. B0053's
+rejection of bounded launch-shape variants was measured on the *uniform-grid*
+`knnGatherKernel`, whose register and occupancy profile differs, so that
+negative result must be re-measured here rather than assumed to transfer.
+
+Any change must hold the exact candidate order, tie and incompleteness status
+reporting, and the host repair predicates that depend on them, across every
+shared-index consumer — nndistance, LOF, statistical outlier,
+approximatecoplanar, normal, the eigen family, neighborclassifier, and the HAG
+family — not just HAG-NN.
+
+Four-category record: unchanged by this slice. No product code, coverage,
+model, or automatic selection changes; this is a profiling record that names a
+limiter and rejects two candidate directions by measurement.
