@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0153/D0214 admission-cost checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0154 startup-attribution checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1702,18 +1702,29 @@ discovery before declining. On a 0.7 s workflow that is a quarter of the wall.
 generalization is reverted. `compression:true` on a `.laz` sink is retained as
 admitted, proved byte-identical to the option-free form.
 
-The single next task is B0154: hoist the cheap placement preconditions ahead of
-CUDA device and profile discovery. `non_cardinality_preserving_stage`,
-`unsupported_topology`, and the LAS-family/option-free endpoint facts are all
-decidable from the compiled plan alone, and evaluating them first makes
-declining free. That helps every pipeline the engine cannot accelerate —
-currently most of them — and it is a prerequisite for any later selection
-generalization rather than an alternative to it. Measure on the reference
+**B0154 attributed the constant overhead.** The `pdg` dispatcher is not the
+problem — `pdg --version` costs the same as `pdal --version`. The engine binary
+costs **+0.022902 s** more to load than upstream's `pdal`, which accounts for
+essentially all of the +0.025756 s measured on a trivial pipeline. CUDA
+libraries are about 7.7 ms of that: `libcudart` +0.83 ms, `libcuda` +1.50 ms,
+and **`libnvrtc` +5.42 ms**. NVRTC (114.5 MB) exists only for D0076's fused JIT
+envelope, which most pipelines never enter, yet it is a `DT_NEEDED` dependency
+loaded eagerly in every process. The remaining ~15 ms is the engine binary and
+its PDAL linkage.
+
+The single next task is B0155: `dlopen` NVRTC on first JIT compilation instead
+of linking it eagerly, recovering ~5.4 ms per invocation. That is 2.2% of
+`r5-copc-query` and 1.1% of `r1-translate` — below the usual 5--10% endpoint
+gate individually, but it is paid by every invocation including those that
+never touch CUDA, which is the category that gate was not written for. Keep the
+fused JIT working and prove it still compiles; measure on the reference
 baseline.
 
-Then: `extra_dims` publication, COPC/EPT readers, `mixed_calibration_models`,
-and only then a second attempt at selection generalization. The D0207 gather
-work stays last. The LAZ decode is still sequential.
+Then B0156 hoists the plan-decidable placement preconditions ahead of CUDA
+discovery (D0214), followed by `extra_dims` publication, COPC/EPT readers,
+`mixed_calibration_models`, and only then a second attempt at selection
+generalization. The D0207 gather work stays last. The LAZ decode is still
+sequential.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

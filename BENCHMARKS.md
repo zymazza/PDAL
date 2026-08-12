@@ -9452,3 +9452,59 @@ automatically selected no, pending selection generalization.
 
 Four-category record: unchanged. The retained admission change adds no
 selection; the generalization is reverted.
+
+## B0154 — The constant `pdg` overhead is process startup, and NVRTC is a third of the removable part
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `62c0006f3`; no product code changes. This is a
+  measurement of the fixed cost B0146 observed as a roughly constant +0.02 to
+  +0.05 seconds on every reference workflow.
+- Method: a trivial `readers.las -> writers.las` pipeline over 25,000 points
+  isolates startup from work, `--version` isolates process load from pipeline
+  execution, and trivial C programs linked against individual CUDA libraries
+  attribute the load cost.
+
+| Measurement | Median, s |
+| --- | ---: |
+| `pdal pipeline` (25K trivial) | 0.028292 |
+| `pdg pipeline` (25K trivial) | 0.054048 |
+| `pdal --version` | 0.013294 |
+| `pdg --version` (dispatcher only) | 0.013943 |
+| `pdg-engine --version` | 0.036196 |
+
+The dispatcher itself is not the problem: `pdg --version` costs the same as
+`pdal --version`. The engine binary costs **+0.022902 seconds** more to load
+than upstream's `pdal`, which accounts for essentially all of the +0.025756
+observed on the trivial pipeline.
+
+Attribution of the CUDA share, each measured against an identical trivial
+program:
+
+| Linked | Median, s | Delta vs unlinked |
+| --- | ---: | ---: |
+| nothing | 0.000399 | — |
+| `libcudart` (0.7 MB) | 0.001230 | +0.000831 |
+| `libnvrtc` (114.5 MB) | 0.005822 | **+0.005423** |
+| `libcudart` + `libnvrtc` | 0.006603 | +0.006204 |
+| + `libcuda` (107.4 MB) | 0.008106 | +0.007707 |
+
+CUDA libraries account for about 7.7 milliseconds of the engine's 22.9, and
+`libnvrtc` alone is 5.4 of that. NVRTC exists solely for D0076's fused JIT
+envelope, which most pipelines never enter, yet it is a `DT_NEEDED` dependency
+loaded eagerly in every process.
+
+- Available saving: `dlopen`-ing NVRTC on first JIT compilation instead of
+  linking it eagerly recovers about 5.4 milliseconds per process. Against the
+  reference workflows that is 2.2% of `r5-copc-query`, 1.1% of `r1-translate`,
+  and negligible on the long ones — individually below the repository's usual
+  5--10% endpoint gate, but it is a cross-cutting cost paid by every invocation
+  including those that never touch CUDA, which is the category the gate was not
+  written for.
+- The remaining ~15 milliseconds is the engine binary and its PDAL linkage
+  rather than CUDA, and is not addressed by any change proposed here.
+- Stated honestly: this measurement does not by itself make any reference
+  workflow faster. It converts "pdg has a constant overhead" into a specific,
+  attributed number with one identified removable component.
+
+Four-category record: unchanged. No product code, coverage, model, or selection
+changes.
