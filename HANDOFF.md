@@ -46,108 +46,35 @@ confidence the harness supports.
    reach 463 ms on r6; a median-of-3 pass produced a clean-looking story that
    was entirely noise (B0199/B0200/B0201).
 
-**Correctness defect (B0207--B0210), ranks above the performance threads below.**
-pdg's `filters.smrf` disagrees with the pinned oracle on **99 of 1,000,000
-points**, every difference at record offset 16 — `Classification`, the field
-SMRF exists to set — while exiting 0.
+**SMRF byte-exactness defect: FOUND AND FIXED (B0207--B0216).** pdg's
+`filters.smrf` disagreed with the pinned oracle on 99 of 1,000,000 points, all
+in `Classification`, because its void fill broke distance ties at the eighth
+neighbour differently. It is now **byte-identical at cell sizes 1.0, 2.0, 4.0
+and 8.0** (previously 99, 41, 74 and 1 differing points) and **13.5 ms faster**
+than pinned PDAL with 0 of 7 paired runs slower. 775/775 CUDA and 486/486
+sanitizer tests pass.
 
-**It is the port, not CUDA.** Running pdg's SMRF on the host
-(`PDG_EXPERIMENTAL_CUDA_HYBRID=1` *and* `PDG_DISABLE_CUDA_HYBRID=1`) gives the
-same 99 differences, and pdg host vs pdg CUDA is **0**. B0207/B0209 blamed the
-CUDA path; that is withdrawn. The disagreeing pair is *pdg's SMRF* versus
-*upstream's SMRF*, and the CUDA/host axis is irrelevant.
+The fix injects the oracle's own index rather than approximating it:
+`classifySmrf` takes an optional `RasterVoidFill`, and `PdgSmrfFilter` supplies
+one built on the same `KD2Index` over the same cell centres in the same order.
+`pdg_core` keeps its PDAL-free layering; the built-in rule remains the default.
+B0215 had shown upstream's tie order is its KD-tree's traversal and matches no
+short rule — copying it would have matched 2 of 3 contested cells and left the
+defect in place.
 
-Characterisation, all still valid: **deterministic** (5 runs, one hash),
-**bidirectional** (59 points 1→2, 40 points 2→1), **spatially unclustered**,
-**grid-independent** (no nearer a 1.0 m cell edge than ordinary points), and a
-**constant 0.0099--0.0116% rate** from 250K to 4M. That is a per-point decision
-taken within floating-point distance of SMRF's ground-membership threshold.
+**Two consequences worth acting on.** First, `PDG_REQUIRE_CUDA_HYBRID=1`
+reports the device SMRF path was never used on this fixture, so every
+measurement in B0207--B0215 was of the host path, and item 6's "SMRF measured
+at 0.599x on CUDA" should be re-taken before it is trusted. Second, hybrid
+substitution of SMRF is now *safe*, which unblocks measuring whether pdg's SMRF
+is worth substituting at all.
 
-**This reproduces with no GPU**, deterministically, by comparing two host
-implementations.
-
-**B0211 located it in the void fill.** The membership test and the Welford mean
-are faithful line for line. The neighbour *selection* is not: upstream builds a
-2D KD-tree over non-void cell centres in world coordinates and takes
-`kdi.neighbors(x, y, 8)` (`filters/SMRFilter.cpp:635,652`), while pdg scans
-valid cells by an **integer** cell-unit distance `deltaColumn² + deltaRow²` and
-keeps eight via `insertNeighbor` (`src/stages/Smrf.cpp:206-218`). The integer
-metric admits exact ties so the *set* can differ, and Welford is
-**order-sensitive** so even the same set in a different order changes low bits
-— perturbing the filled gradient, the threshold, and any point near it.
-**B0212 withdrew the support and part of the wording.** `PDG_DEBUG_SMRF_FILL`
-(opt-in counter in `fillRaster`) shows three fill sites — minimum, provisional,
-gradient — and the **gradient fill does zero work** on this fixture, so B0211's
-"perturbs the filled gradient" is wrong; if the fill is the mechanism it acts
-through the minimum or provisional surface. And the cell-size sweep does *not*
-support the hypothesis: minimum-fill counts fall monotonically
-(16,353 → 3,658 → 906 → 228) while disagreement does not (99 → 41 → **74** → 1),
-so `cell=4.0` fills 4x less than `cell=2.0` and disagrees on nearly twice as
-many points. **B0213 then confirmed it directly.** `PDG_DEBUG_SMRF_DUMP` writes each stage
-as raw doubles; upstream's `dir` option already writes its own. Comparing them
-at `cell=8.0` (1,880 cells, sorted finite values): `zimin` 1.465e-05,
-`zimin_fill` 1.465e-05, `zipro` 1.465e-05, **`zipro_fill` 1.624e-02**, `gsurfs`
-3.141e-04. Upstream's dumps are **Float32** (ulp 3.05e-05 at these elevations),
-so every 1.465e-05 row means *agreement* and only `zipro_fill` is resolvable —
-about 500 ulp. **Read that table with the band type or it inverts.**
-
-So: minimum agrees, its fill agrees, provisional agrees, **provisional's fill
-diverges**, and gradient/threshold/classification inherit it. Void counts match
-throughout (228/228, then 7/7) — both see the same voids and fill them
-differently. At `cell=8.0`, **seven** filled cells shift the surface 1.6e-2 and
-flip one classification.
-
-**B0214 settled it: the set, via tie-breaking.** An offline model of pdg's rule
-(integer squared cell distance, ties by lowest cell index, as `insertNeighbor`
-does) reproduces pdg's filled values bit for bit, and shows that of 7 void
-cells the 3 disagreeing with upstream are **exactly** those where more
-candidates tie at the eighth-nearest distance than there are slots left
-(3-tied/1-slot, 3/2, 4/2), while the 4 agreeing ones have tied==slots (3/3,
-4/4, 4/4, 3/3). 7 of 7, no counterexample.
-
-Order-sensitivity of the Welford mean is **excluded**: the two implementations
-enumerate in different orders regardless of ties, so it would have perturbed
-all seven cells; four agree exactly.
-
-**B0215 withdrew "one ordering convention".** Upstream's choices were recovered
-exactly by enumerating tie subsets: at cell 307 it takes the *same-column*
-candidate (30,5) over both (28,7) and (32,7); at 309 it takes the two *highest*
-columns (31,7),(32,8). No short rule fits both — that is nanoflann traversal
-order falling out of the tree's split structure, not a convention. pdg's rule
-(lowest cell index) is simple and simply different.
-
-So the fix is one of: **(1)** build an equivalent index in pdg and query it the
-same way — exact by construction, but puts a KD-tree with upstream's split
-behaviour inside `src/stages/Smrf.cpp`, which has no such dependency today;
-**(2)** reproduce nanoflann's traversal empirically — brittle, and a silent
-mismatch reintroduces this defect class; **(3)** a tie-free formulation, which
-is order-independent but not byte-exact against the pinned oracle, so it is
-only available if the oracle moves. **Recommended: option 1, as a real slice
-rather than a patch.**
-
-Measurement unchanged: 3 contested cells of 1,880, largest elevation effect
-2.374e-02, 99 of 1,000,000 points misclassified at `cell=1.0`.
-
-**Located, not proved.** Two confirmation routes were tried and neither
-landed, so budget for this. Upstream's `dir` option already dumps
-`gsurfs_fill.tif`, but **pdg's port has no `dir` option**
-(`src/pdal/PdgSmrfFilter.cpp:47-66`), so there is nothing to compare it
-against without adding one. The no-void route — run SMRF on a regular-grid
-fixture where no cell needs filling, and expect exact agreement — is sound but
-**expensive**: `hag-nn-unique-grid-1m.las` did not finish under pdg in ten
-minutes, though the oracle completed, so a dense grid is pathological for one
-or both implementations and that is worth knowing separately. Prefer adding a
-`dir`-equivalent dump to pdg's port, or use a *small* dense fixture.
-
-Write that comparison *before* fixing anything — this session has four entries where a confident source-derived
-mechanism was overturned by one more measurement. If it holds, make pdg's fill
-reproduce upstream's KD-tree neighbour order exactly, including its tie
-behaviour; a more defensible ordering that disagrees is still a defect.
-
-Shipped behaviour is byte-exact because upstream's SMRF runs by default, but
-**any qualification of pdg's SMRF, host or CUDA, is blocked until the port
-reproduces the oracle** — item 6's "0.599x on CUDA" measured a port that
-produces different ground classifications.
+**Remaining, unreachable but real:** `fillRasterKernel`
+(`src/stages/SmrfKernels.cu`) still implements the integer-metric rule. Nothing
+measured is affected because the device path does not run, but a selectable
+device SMRF would reintroduce the defect, and a device cannot host a KD-tree —
+so either run the fill on host for the device path too (the raster is small) or
+leave device SMRF unqualified.
 
 **Live threads, each with a measured payoff:**
 
@@ -173,7 +100,7 @@ produces different ground classifications.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0215 smrf-fix-scoped checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0216 smrf-exact checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
