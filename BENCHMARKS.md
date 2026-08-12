@@ -9851,3 +9851,50 @@ model, or selection changes.
 
 Four-category record: unchanged. Verification only; no product code, coverage,
 model, or selection changes.
+
+## B0162 — Coordinate predicates are placeable; `crop` and `range` reach a real decision
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `d6cdbed51`.
+- Change: `predicateMaySupportExactDevice` permits coordinate loads at plan
+  time, and the `filters.crop` and `filters.range` compile sites use it. The
+  column question is deferred to the two places that can answer it against a
+  real batch — the resident preflight, which fails closed before commitment,
+  and `evaluatePredicateDevice`.
+- Safety established before the change, not assumed after it. B0161 showed the
+  resident lane builds its batch with the same zero coordinate offset as the
+  preflight probe; B0162 extended that check to every other device
+  predicate-evaluating path — `PdgPointProgramFilter` (`:723`, `:851`, `:1000`)
+  and the fused LAS translate lane (`LasTranslateKernels.cu:2198`) — and all of
+  them use a zero offset too. Probe and evaluator therefore agree everywhere,
+  so an optimistic plan-time declaration cannot become a post-commitment error.
+- Result: `filters.crop` and `filters.range` on `Z` now pass the
+  declared-predicate exemption and reach `missing_calibration_model` — the same
+  genuine placement decision the identical filter on `Intensity` already
+  reached — instead of the misleading `non_cardinality_preserving_stage`. The
+  cropped output is byte-identical to pinned PDAL at `14200985bbf86937`.
+- **Reference baseline is unchanged** (`r1` 0.939589x, `r4` 0.999023x, `r6`
+  0.999933x) and both workflows still refuse, because each contains a *second*
+  blocker this slice does not address: `r1` also has `filters.reprojection`,
+  which is unsupported and trips the same catch-all refusal (B0158), and `r4`
+  also has `filters.sample`, which is not a predicate at all. That is stated
+  plainly rather than presented as a partial win: the change removes one of two
+  blockers from each workflow and moves neither into acceleration.
+- Deliberately not widened: `filters.expression`. It carries
+  `placementModel = "point-program"` and feeds the fused point-program
+  selection paths, so relaxing its residency has a materially larger blast
+  radius and deserves its own slice and measurement.
+  `PredicateResidency.CoordinateExpressionIsStillPlannedToHost` pins that
+  asymmetry so it reads as a decision rather than an oversight.
+- The characterization test written in B0159 did its job: it asserted the old
+  Host residency, failed when this change landed, and was updated deliberately
+  rather than silently.
+- Gates: CUDA Release 583 tests and host ASan/UBSan 391, both plus the two
+  optional corpus skips; dispatcher-boundary, resident-pipeline,
+  extra-double-direct, fused assign/ferry, and — most relevant here — the
+  `hybrid_crop_2d_host_exact` and `hybrid_range_fused_host_exact` exactness
+  lanes all pass.
+
+Four-category record: `filters.crop` and `filters.range` become placement
+candidates rather than automatic refusals; GPU-native unchanged;
+performance-qualified no; automatically selected no.

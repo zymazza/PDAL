@@ -2699,8 +2699,11 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             {
                 stage.payload =
                     compileRange(node, dimensions, stage.descriptor);
+                // B0162: coordinate loads are admitted here and re-checked
+                // against a real batch by the preflight and the device
+                // evaluator, which both fail closed.
                 stage.preferredResidency =
-                    predicateSupportsExactDevice(
+                    predicateMaySupportExactDevice(
                         std::get<PredicateProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;
@@ -2723,8 +2726,10 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             if (supportedOptions)
             {
                 stage.payload = compileCrop(node, dimensions, stage.descriptor);
+                // B0162: as for `filters.range` above; `filters.crop` is
+                // inherently a coordinate predicate and was unplaceable.
                 stage.preferredResidency =
-                    predicateSupportsExactDevice(
+                    predicateMaySupportExactDevice(
                         std::get<PredicateProgram>(stage.payload))
                         ? MemoryKind::Device
                         : MemoryKind::Host;

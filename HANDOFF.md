@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0161 probe-hazard-cleared checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0162 coordinate-predicate-placement checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1759,32 +1759,38 @@ is built with a **zero** coordinate offset
 offsets, so an optimistic plan-time declaration could pass preflight and then
 throw inside `evaluatePredicateDevice` after commitment.
 
-**B0161 discharged the first checklist item and the hazard is closed.** The
-resident execution lane builds its `PointBatch` at
-`src/pdal/PdgResidentContext.cpp:1409` with the *identical*
-`CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0})` the preflight probe uses
-at `:204`, so probe and evaluator agree by construction. The file's real
-offsets never reach the batch encoding; they are absorbed at hydration. Making
-the probe model a different encoding is therefore *not* a prerequisite.
+**B0161--B0162 made coordinate predicates placeable.** B0161 cleared the probe
+hazard: the resident lane builds its batch with the same zero coordinate offset
+as the preflight probe (`PdgResidentContext.cpp:1409` and `:204`), and B0162
+extended that check to every other device predicate path —
+`PdgPointProgramFilter` and the fused LAS translate lane — all zero offset. So
+probe and evaluator agree everywhere and an optimistic plan-time declaration
+cannot become a post-commitment error. B0162 then added
+`predicateMaySupportExactDevice`, which permits coordinate loads at plan time,
+and wired it into the `crop` and `range` compile sites. Both now reach
+`missing_calibration_model` — a genuine placement decision — instead of the
+misleading `non_cardinality_preserving_stage`, with cropped output byte-exact.
+`filters.expression` was deliberately not widened; it carries
+`placementModel = "point-program"` and needs its own slice.
 
-The single next task is B0162: relax plan-time residency for coordinate
-predicates — replace `predicateSupportsExactDevice(program)` at the `crop` and
-`range` compile sites (`src/plan/Pipeline.cpp:2703`, `:2726`) with a variant
-that permits coordinate loads, leaving exactness to the preflight and the
-device evaluator. Confirm first that no non-resident path evaluates a predicate
-on device, since B0161 verified only the resident lane. Gate on the heavy
-physical process lanes as well as the reference baseline: the failure mode
-after commitment is an error rather than a wrong number. This unblocks
-`r4-denoise-thin` and is a prerequisite for `r1-translate`.
+**The reference baseline did not move**, because `r1` and `r4` each carry a
+second blocker: `r1` also has `filters.reprojection`, unsupported and tripping
+the same catch-all (B0158), and `r4` also has `filters.sample`, which is not a
+predicate at all.
 
-That unblocks `r4-denoise-thin` and is a prerequisite for `r1-translate`, which
-additionally contains `filters.reprojection` and is refused whole because any
-unsupported stage trips the same check. Separating that reason from the genuine
-cardinality one (B0158) is worth doing alongside.
+The single next task is B0163: split the catch-all refusal into distinct
+reasons — a stage that declares a cardinality change without qualifying, versus
+a stage whose properties are unknown because it is unsupported. B0158 showed
+`fusion.cardinalityPreserving` defaults to false
+(`include/pdg/Plan.hpp:123`), so every unsupported fallback stage reports a
+cardinality problem it does not have. Until those are separated, every
+diagnosis of a real pipeline starts from a misleading reason — which misdirected
+this session's plan three times.
 
-Then: `extra_dims` with calibration, COPC/EPT readers, `mixed_calibration_models`,
-and the selection proof burden. The D0207 gather work stays last. The LAZ decode
-is still sequential; ~13 ms of engine startup remains.
+Then: `filters.sample` and the other non-predicate cardinality stages,
+`filters.expression` residency, `extra_dims` with calibration, COPC/EPT
+readers, `mixed_calibration_models`, and the selection proof burden. The D0207
+gather work stays last.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

@@ -602,6 +602,11 @@ bool predicateSupportsExactDevice(const PredicateProgram& program) noexcept
     return exactDeviceExpression(program.expression, false);
 }
 
+bool predicateMaySupportExactDevice(const PredicateProgram& program) noexcept
+{
+    return exactDeviceExpression(program.expression, true);
+}
+
 bool predicateSupportsExactDevice(const PointBatch& batch,
                                   const PredicateProgram& program) noexcept
 {
