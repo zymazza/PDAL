@@ -8565,3 +8565,75 @@ B0136 clears only B0137's cheap bounded-reuse prototype gate. B0137 writes the
 count-six proof matrix first and reuses the existing mapped source,
 planner-owned 2D query, ordered projection, repair semantics, and direct
 publisher only if its exact complete-process prototype clears 5--10%.
+
+## B0138 — Exact direct HAG-NN count six is qualified and stopped
+
+- Recorded: 2026-08-12.
+- Source state: clean implementation commit
+  `c3602239bf4d329f66dcc7fca19ac769ebdac239`; pinned upstream remains
+  `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Nsight Compute 2026.2.1, Linux 7.1.3, NVMe/ext4, `powersave`, Release
+  GCC/nvcc `-O3 -DNDEBUG`. Dispatcher/engine/oracle are
+  1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `63f9bfdd65107c417827f86b90df3767f36f21c67669f6cc262e008ea4e0bacc`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained deterministic 1,000,002-point LAS 1.4 format-7/
+  40-byte offset-grid fixture, 40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  The graph is `readers.las -> filters.hag_nn(count=6) ->
+  writers.las(extra_dims=all)`; the sixth/seventh candidate boundary is
+  distinct.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable. All return codes are zero and
+  stdout/stderr are empty and identical. The paired gate, NCU capture, and
+  unprofiled stats execution reproduce one 48,000,909-byte LAS at SHA-256
+  `675b88f1902a37a659fe6ba837a4e0f6985f3cf54fd676a80df66c757205272c`.
+
+| Route | Median (p5--p95), s | Relative result |
+| --- | ---: | ---: |
+| Pinned PDAL | 1.023952521 (1.018354355--1.052223809) | baseline |
+| Required explicit direct count six | 0.344893464 (0.338467237--0.372728767) | **2.968895x paired PDAL; 66.317436% lower wall** |
+
+The route proves `planner_resident_shared_index_direct_las`, mapped source,
+record-summary index configuration, no complete host XYZ mirror, one predicted
+and observed planner-owned index, direct one-binary64 output, matching boundary
+accounting, zero fallback/spill, and terminal-spill elision.
+
+The fresh output-bound NCU capture records 20 launches totaling 5.324470
+milliseconds, only 1.543801% of candidate median. The shared
+`knnGatherKernel` is 4.880000 milliseconds/1.414930% of wall and the ordered
+count-six HAG projection is 0.104670 milliseconds/0.030349%. An unprofiled
+stats pass reconciles 0.263096283 seconds of engine command work:
+0.168170740 validation/placement/preflight, 0.079468215 rewritten manager,
+0.014819996 canonical publication, and 0.000637332 other control. Publication
+is only a 4.296978% full-elimination ceiling. The full manager is 23.041380%
+of process wall, but owns the exact shared-index query, transfers, and result
+path and would need a 21.700089% reduction merely to save 5% complete wall.
+No independent reusable component at that scale is identified. B0108 already
+proved that bypassing the apparent placement interval moves startup and saves
+only 3.636364%. The count-six endpoint is sufficiently optimized for now.
+
+Retained evidence:
+
+- paired report: 34,223 bytes/SHA-256
+  `406e95f0837596f08bfe96c403ec12326580777f13342abb38d2a585134c5025`;
+- NCU report: 1,544,971 bytes/SHA-256
+  `c83ea588b729fbc42c37393362cc1006d2b3bcaedda8debc2e3e2e9873e52514`;
+- profiled/unprofiled stats: 10,293/10,293 bytes at SHA-256
+  `1dad3d9567a4938f0f24a63b593df5816f6e903e7887e5f1ea3d614fcd6d08d8` /
+  `cfa4b360aeeb83727d0ed4d8ae62c8b92d1c8f10c6056bfefb20a118eb1bf673`;
+- complete command/input/binary/output/profile/stopping manifest:
+  `build/benchmarks/b0138-hag-nn-count6-direct-profile-manifest.json`, 11,887
+  bytes/SHA-256
+  `1d0ca83cc719ade40f7feb886f729a6f75bc1b3f7471afd0129e92fac4097f27`.
+
+Four-category record: functionally supported yes; GPU-native only for the
+bounded count-six masked-index query and ordered projection while rejected
+rows and canonical output retain exact host ownership; performance-qualified
+only for this named explicit 1,000,002-point direct fixture on the recorded
+SM89 machine; automatically selected no. B0139 next measures pinned PDAL
+`hag_nn(count=7)` plus an output-shaped control before implementation, testing
+reuse of the same shared-index/direct-publication architecture without a new
+kernel family, model, selector, or calibration ladder.

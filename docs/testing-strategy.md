@@ -2073,6 +2073,28 @@ implementation but may not qualify performance. B0138 requires a clean
 implementation commit, five alternating exact pairs, and a fresh output-bound
 profile before any count-six performance claim or stopping decision.
 
+B0138 satisfies that qualification contract from clean implementation commit
+`c3602239b`. Five alternating exact pairs preserve the 48,000,909-byte oracle
+artifact and measure 2.968895x pinned PDAL. The output-bound NCU capture
+reproduces the same hash and records 5.324470 milliseconds across 20 kernels,
+only 1.543801% of candidate median; the HAG projection is 0.104670
+milliseconds. An independent unprofiled stats pass bounds canonical
+publication at a 4.296978% full-elimination ceiling and shows that the complete
+manager would need a 21.700089% reduction merely to save 5% process wall,
+without identifying a separable reusable component at that scale. Count six
+is performance-qualified only for the named explicit fixture, remains
+unselected, and is sufficiently optimized for now.
+
+B0139 must again measure before implementation: use the deterministic
+offset-grid fixture to run five alternating exact pinned-PDAL count-seven
+pairs and the existing output-shaped control, then bind an exact-output CPU
+phase profile naming the dominant stock cost. This is a hypothesis test for
+reuse of the existing mapped source, planner-owned masked query, ordered
+projection, repair path, and one-binary64 publisher. No count-seven code,
+private index, kernel family, calibration ladder, model, or selector precedes
+that evidence; any later prototype must retain only after an exact same-binary
+5--10% complete-process gate.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

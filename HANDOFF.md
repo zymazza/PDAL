@@ -1,6 +1,6 @@
 # PDAL-GPU resident-execution handoff
 
-Date: 2026-08-11
+Date: 2026-08-12
 
 This is an operational handoff, not a specification. If anything here conflicts
 with `spec.md` or `DECISIONS.md`, those two files are the sole source of truth.
@@ -9,8 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0137/D0198 HAG-NN count-six implementation
-  checkpoint. D0098 is still the last new stage port; B0050 through B0137 are
+- Branch: `p3-skewness-resident`, B0138/D0199 HAG-NN count-six clean
+  qualification and stopping checkpoint. D0098 is still the last new stage
+  port; B0050 through B0138 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -119,6 +120,20 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   2.882422x, with one index and zero spills. This retains the implementation
   direction but is not a performance qualification; no selector/model is
   added.
+- B0138 current-clean qualifies that named explicit count-six route at
+  0.344893464 seconds versus 1.023952521 seconds pinned PDAL, or 2.968895x.
+  The exact profile records 20 launches/5.324470 milliseconds, only 1.543801%
+  of wall; the HAG projection is 0.104670 milliseconds and publication is a
+  4.296978% full-elimination ceiling. The full manager would need a 21.700089%
+  reduction merely to save 5% wall, and no independent reusable component at
+  that scale is identified. Count six is performance-qualified only for the
+  named 1,000,002-point SM89 fixture, sufficiently optimized, explicit, and
+  unselected. The paired report is
+  `build/benchmarks/b0138-hag-nn-count6-direct-current-clean-1m.json`; the
+  complete command/input/binary/output/profile manifest is
+  `build/benchmarks/b0138-hag-nn-count6-direct-profile-manifest.json`
+  (11,887 bytes/SHA-256
+  `1d0ca83cc719ade40f7feb886f729a6f75bc1b3f7471afd0129e92fac4097f27`).
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1492,11 +1507,15 @@ projection path, 8.419990% and 89.906906% of the filter respectively. This
 clears a cheap reuse prototype and identifies the dominant cost; it changes no
 coverage or selection.
 
-The single next task is B0138: from the clean B0137 implementation commit, run
-five alternating exact current-binary count-six direct pairs and one fresh
-output-bound profile, then apply the endpoint stopping rule. Do not add a
-private index, new kernel family, calibration ladder, model, or automatic
-selector.
+The single next task is B0139: measure pinned PDAL `hag_nn(count=7)` and the
+existing output-shaped control on the deterministic offset-grid fixture before
+implementation, then bind an exact-output CPU phase profile naming the stock
+dominant cost. This is an explicit hypothesis that count seven can cheaply
+reuse the mapped source, planner-owned masked 2D query, ordered projection,
+repair semantics, and one-binary64 publisher. Do not add count-seven product
+code, a private index, new kernel family, calibration ladder, model, or
+automatic selector before the evidence. Any later prototype must retain only
+after an exact same-binary 5--10% complete-process gate.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=7`) and the raster/overlay catalog remain goals, but

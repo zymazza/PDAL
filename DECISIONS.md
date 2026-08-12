@@ -8741,3 +8741,47 @@ their historical text.
 - Next: B0138 commits this implementation cleanly, runs five alternating exact
   current-binary pairs plus one fresh exact-output profile, and applies the
   endpoint stopping rule. No calibration ladder, model, or selector follows.
+
+## D0199 — Qualify and stop the explicit HAG-NN count-six endpoint
+
+- Date: 2026-08-12.
+- Status: accepted the named clean count-six performance qualification and
+  declared that endpoint sufficiently optimized; no model or automatic
+  selector is added.
+- Measure: from clean implementation commit
+  `c3602239bf4d329f66dcc7fca19ac769ebdac239`, five alternating exact pairs
+  measure 1.023952521 seconds pinned PDAL and 0.344893464 seconds for the
+  required explicit direct route, or 2.968895x/66.317436% lower wall. Every
+  run, the fresh NCU capture, and the unprofiled stats pass reproduce the same
+  48,000,909-byte LAS at SHA-256
+  `675b88f1902a37a659fe6ba837a4e0f6985f3cf54fd676a80df66c757205272c`.
+- Proof: the candidate reports the strict planner-resident direct executor,
+  mapped source and record summary, no host XYZ mirror, exactly one predicted
+  and observed planner-owned index, zero spill/fallback boundaries, direct
+  one-binary64 publication, matching boundary accounting, and terminal-spill
+  elision.
+- Profile/stopping rule: 20 launches total 5.324470 milliseconds/1.543801% of
+  candidate wall; the shared gather is 4.880000 milliseconds/1.414930% and
+  the ordered count-six projection is 0.104670 milliseconds/0.030349%.
+  Canonical publication has only a 4.296978% full-elimination ceiling. The
+  0.079468215-second complete manager would require a 21.700089% reduction to
+  save 5% process wall, but no independent reusable component at that scale is
+  identified; B0108 already rejects the apparent placement shortcut at only
+  3.636364%. Further endpoint tuning is deferred.
+- Coverage: functionally supported yes; GPU-native only in the bounded
+  explicit count-six query/projection envelope with exact host repair and
+  publication ownership; performance-qualified only for the named 1,000,002-
+  point direct SM89 fixture; automatically selected no.
+- Next: B0139 measures pinned PDAL `hag_nn(count=7)` and an output-shaped
+  control before any implementation. It tests reuse of the same planner-owned
+  query/direct-publication architecture; no private index, new kernel family,
+  model, selector, or calibration ladder precedes that evidence.
+- Evidence: paired report 34,223 bytes/SHA-256
+  `406e95f0837596f08bfe96c403ec12326580777f13342abb38d2a585134c5025`;
+  NCU report 1,544,971 bytes/
+  `c83ea588b729fbc42c37393362cc1006d2b3bcaedda8debc2e3e2e9873e52514`;
+  profiled/unprofiled stats 10,293/10,293 bytes at
+  `1dad3d9567a4938f0f24a63b593df5816f6e903e7887e5f1ea3d614fcd6d08d8` /
+  `cfa4b360aeeb83727d0ed4d8ae62c8b92d1c8f10c6056bfefb20a118eb1bf673`;
+  complete manifest 11,887 bytes/
+  `1d0ca83cc719ade40f7feb886f729a6f75bc1b3f7471afd0129e92fac4097f27`.

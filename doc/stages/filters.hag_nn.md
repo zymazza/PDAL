@@ -137,10 +137,11 @@ PDAL for the count-one direct composition, B0121 records 2.606656x for count
 two, B0122 records 2.655409x for count three, and B0105 records 1.562755x for
 the count-four forced fixture. B0135 records 2.930506x for the explicit
 count-five direct composition. B0137 establishes exact GPU-native count-six
-coverage and a directional 2.882422x dirty-snapshot viability result, but count
-six remains unmeasured for performance qualification pending B0138. These
-explicit proofs do not establish automatic selection or complete the broader
-HAG family.
+coverage and its dirty-snapshot 2.882422x result remains directional history;
+B0138 current-clean qualifies only the named explicit count-six direct fixture
+at 2.968895x. Its fresh profile identifies no reusable 5--10% endpoint surface,
+so count six is sufficiently optimized for now. These explicit proofs do not
+establish automatic selection or complete the broader HAG family.
 
 ## Options
 

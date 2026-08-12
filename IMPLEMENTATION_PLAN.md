@@ -1228,11 +1228,30 @@ pinned PDAL versus 0.355610480 seconds direct, or 2.882422x, with one index,
 zero spills, and exact 48,000,909-byte publication. This clears the retention
 gate but is not performance qualification evidence.
 
-The single next smallest high-value task is B0138: commit B0137 cleanly, then
-run five alternating exact current-binary pairs and one output-bound profile
-for the named count-six direct route. Apply the endpoint stopping rule from
-that clean evidence. No private index, new kernel family, model, automatic
-selector, or calibration ladder follows.
+B0138 current-clean qualifies that explicit count-six endpoint on implementation
+commit `c3602239b`. Five alternating exact pairs measure 1.023952521 seconds
+pinned PDAL versus 0.344893464 seconds direct, or 2.968895x, while proving the
+mapped source, record summary, no host XYZ mirror, one planner-owned index,
+zero spills, direct binary64 publication, and exact 48,000,909-byte output.
+The fresh output-bound profile records 20 launches totaling 5.324470
+milliseconds/1.543801% of candidate wall; the shared kNN gather is 4.880000
+milliseconds/1.414930% and the HAG projection only 0.104670 milliseconds.
+Canonical publication is a 4.296978% full-elimination ceiling. The complete
+manager is 23.041380%, but would need a 21.700089% reduction merely to save 5%
+process wall and exposes no independent reusable component at that scale.
+B0108 already rejects the apparent placement shortcut below 5%. The explicit
+count-six endpoint is therefore performance-qualified only for the named 1M
+SM89 fixture and sufficiently optimized; no model or automatic selector
+follows.
+
+The single next smallest high-value task is B0139: measure pinned PDAL
+`hag_nn(count=7)` and the existing output-shaped control on the deterministic
+seventh-candidate fixture before implementation. This is an explicit
+hypothesis that another bounded extension can reuse the same mapped source,
+planner-owned 2D query, exact repair, and direct publisher. Proceed only if the
+stock surface remains material and a cheap exact current-binary prototype
+clears 5--10%; add no private index, new kernel family, calibration ladder,
+model, or automatic selector before that evidence.
 
 ## Execution status — 2026-08-09
 
