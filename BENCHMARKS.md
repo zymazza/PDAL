@@ -11771,3 +11771,52 @@ pipelines are untouched; no reference pipeline changes.
 Four-category record: r1 and r5's deficits are 110% and 101% accounted for by
 the engine path they never use; both route there legitimately; the fix is to
 decide before loading, not to widen B0197's shape rule; no code changed.
+
+## B0199 — Hybrid substitution has no cost gate, and on r1 it loses
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `828117129`; **no product code changed**.
+- B0198 attributed r1 and r5's deficits to the engine path. This asks what
+  inside that path costs the time, and finds a second mechanism distinct from
+  the image load.
+- **`tryHybridPipeline` substitutes pdg filters on structural grounds alone.**
+  `src/cli/HybridPipeline.cpp:200-242` gates on `replacementRegions`, a linear
+  pipeline, stable input order, CUDA availability, and for some stages a
+  point-count probe. There is no calibration model and no host-versus-device
+  cost comparison. If a substitution is structurally possible it happens. This
+  is the opposite of the resident path, which refuses whenever its measured
+  model says host wins (D0077), and it is the mechanism D0208 was written
+  against: the goal is speed, not GPU.
+- On r1 that costs real time. Fifteen alternating pairs, byte-exact throughout:
+
+| | median |
+| --- | ---: |
+| hybrid on | 516.8 ms |
+| hybrid off (`PDG_DISABLE_HYBRID=1`) | 498.3 ms |
+| **paired delta** | **+18.6 ms median, +23.9 ms mean** |
+
+  Hybrid was slower in **15 of 15 pairs** — a sign test at p ≈ 3e-5. r1's
+  remaining deficit against pinned PDAL is the B0198 image load.
+- **A measurement-method correction, because I nearly recorded the opposite.**
+  A first pass at median-of-3 across all six reference pipelines produced
+  deltas of +24.1, −41.2, −1.6, +18.4, +1.9 and −43.6 ms and looked like a
+  clean "hybrid helps two, hurts three" story. Re-running four of them at
+  seven samples showed single-run spreads of 68.9, 101.8, 96.5 and 463.3 ms —
+  every one of those deltas was inside its own noise. Only a paired
+  alternating protocol with fifteen pairs resolved r1. **The three-sample
+  numbers were noise and are withdrawn.**
+- So the honest scope of this finding is narrow: hybrid substitution is
+  ungated, and on **r1** it is measurably slower. For r2, r4 and r6 the
+  difference is not resolvable by this method, and no claim is made either way.
+  Whether hybrid helps or hurts elsewhere is unmeasured, which is precisely the
+  problem an ungated path creates.
+- Recommended: gate hybrid substitution on a measured model, as placement is.
+  That is a calibration program rather than a patch — B0171 established that
+  the hybrid and resident executors are different implementations, so resident
+  models do not transfer — and it should start with whichever substitutions the
+  reference pipelines actually trigger.
+
+Four-category record: hybrid substitution is gated on structure with no cost
+model; on r1 it costs 18.6 ms median across 15 of 15 paired runs, byte-exact;
+r2/r4/r6 are unresolved and a three-sample pass over them is withdrawn as noise;
+no code changed.

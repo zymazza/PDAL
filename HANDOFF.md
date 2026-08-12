@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0198 wasted-image-load checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0199 ungated-hybrid checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2185,6 +2185,33 @@ direct output machinery publishes, not a set of SoA columns. The plan cannot
 describe "the same columns, in a new order," so the sink has nothing to name;
 and forcing a fallback fails because the direct sort route wants its own
 publication path, not a full-record pack.
+
+**B0199 found a second mechanism behind the reference deficits.**
+`tryHybridPipeline` substitutes pdg filters on **structural grounds alone**
+(`src/cli/HybridPipeline.cpp:200-242`: `replacementRegions`, linearity, stable
+order, CUDA availability, a point-count probe for some stages). There is no
+calibration model and no host-versus-device comparison — the opposite of the
+resident path, which refuses when its measured model says host wins (D0077),
+and exactly what D0208 was written against.
+
+On r1 it loses: 516.8 ms with hybrid against 498.3 ms without, **+18.6 ms
+median paired delta, slower in 15 of 15 alternating pairs**, byte-exact. The
+rest of r1's deficit is B0198's image load.
+
+**Method warning, learned the hard way here.** A median-of-3 pass over all six
+reference pipelines gave +24.1/−41.2/−1.6/+18.4/+1.9/−43.6 ms and looked like a
+clean story. Re-running at seven samples showed single-run spreads of
+68.9–463.3 ms: every one of those deltas was inside its own noise, and they are
+withdrawn. Only a paired alternating protocol resolved r1. **Reference
+pipelines need paired alternating runs, not medians of three** — the spread on
+r6 alone is 463 ms.
+
+So r2, r4 and r6 are **unresolved**, and no claim is made about them. That is
+itself the argument for the fix: an ungated path's effect is unmeasured by
+construction. Recommended is to gate hybrid substitution on a measured model as
+placement is — a calibration program, not a patch, since B0171 established the
+hybrid and resident executors are different implementations and resident models
+do not transfer.
 
 **B0196 refuted B0195 with an instrument**, and B0197/B0198 acted on the truth.
 `AdmissionTrace` (opt-in via `PDG_DEBUG_ADMISSION_PHASES`) shows the automatic
