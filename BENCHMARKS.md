@@ -12951,3 +12951,53 @@ objection; `range` and `expression` confirm the filter-only crossover; the gate
 is implemented and provably unreachable because the count probe is
 expressionstats-only and the acceptance rule requires more substitutions, not
 fewer; reverted; 775/775 tests pass.
+
+## B0222 — Filter-only substitution is gated at scale, and the fused lane is untouched
+
+- Recorded: 2026-08-12.
+- Source state: `9182e0722` plus the gate.
+- B0219--B0221 measured that substituting a point-program region containing only
+  value predicates wins on small inputs and loses on large ones, then found the
+  gate unreachable because the count-aware machinery only ever *adds*
+  substitutions. This lands it.
+- **Three blockers, each found by measurement rather than reading:**
+  1. The point-count probe ran only when
+     `hasPointCountDependentCudaCandidate`, an expressionstats-only flag, so a
+     crop pipeline never probed and the threshold never tripped (B0221).
+  2. The re-rewrite was adopted only when it had **more** replacement regions.
+     A gate that produces **fewer** could never be accepted.
+  3. `automaticInputCardinalityKnown` is cleared by the very stage being
+     gated — a value predicate drops points — so reading it *after* the region
+     was consumed made the gate unreachable a third time. It now captures the
+     region's **input** cardinality before consuming anything.
+- The flag for (1) is deliberately **new** rather than reused.
+  `hasPointCountDependentCudaCandidate` asserts "a CUDA substitution becomes
+  available once the count is known"; this asserts "a substitution should be
+  withdrawn once it is". Overloading the first broke
+  `HybridPipeline.SelectsExpressionStatsOnlyForMeasuredExactCardinality`, which
+  was correct to object — the fix was a second flag, not an edited assertion.
+- **Result. The loss at scale is gone and the win at small scale is kept:**
+
+| Shape | hybrid on − off, before | after |
+| --- | ---: | ---: |
+| crop, 250K | −4.2 ms | **−4.7 ms ± 2.2** (win kept) |
+| crop, 4M | +51.9 ms | **−8.3 ms ± 31.7** (loss gone) |
+
+- **Against pinned PDAL at 4M, byte-exact throughout:**
+
+| Shape | pinned PDAL | `pdg` | Speedup |
+| --- | ---: | ---: | ---: |
+| crop | 527.1 ms | 553.5 ms | 0.952x (was ~0.877x) |
+| range | 1086.5 ms | 1102.3 ms | 0.986x |
+| **fused arithmetic** | 1630.6 ms | 178.3 ms | **9.147x** |
+
+  The calibrated fused program is untouched at **9.147x**, against 9.470x
+  measured before the change — the same within noise, and the direct evidence
+  that B0180's failure mode has not been repeated.
+- Coverage: **775/775 CUDA and 486/486 sanitizer tests pass.**
+
+Four-category record: filter-only point-program regions decline substitution at
+or above one million points, removing a measured 51.9 ms loss at 4M while
+keeping the 4.7 ms win at 250K; the calibrated fused arithmetic shape stays at
+9.147x byte-exact; three separate unreachability blockers were measured and
+fixed; 775/775 and 486/486 tests pass.

@@ -1381,6 +1381,13 @@ bool stageIsValuePredicate(const Json& stage)
            type == "filters.crop";
 }
 
+// B0222: the stages that give a fused region arithmetic worth fusing.
+bool stageIsPointArithmetic(const Json& stage)
+{
+    const std::string type = stage.at("type").get<std::string>();
+    return type == "filters.assign" || type == "filters.ferry";
+}
+
 bool decimationNeedsStandardCountValidation(const Json& stage)
 {
     if (stage.at("type").get<std::string>() != "filters.decimation")
@@ -2152,6 +2159,13 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             result.hasUnstableInputOrderRegion = true;
         Json region = Json::array();
         bool regionHasValuePredicate = false;
+        bool regionHasPointArithmetic = false;
+        // B0222: the *input* cardinality, captured before the region consumes
+        // its stages. A value predicate drops points, so consuming one clears
+        // `automaticInputCardinalityKnown` -- and every region this gate cares
+        // about contains one, which would make the gate unreachable if it read
+        // the flag afterwards.
+        const bool regionInputCardinalityKnown = automaticInputCardinalityKnown;
         while (index < pipeline->size() &&
                eligiblePointStage(pipeline->at(index)))
         {
@@ -2169,8 +2183,44 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                 decimationNeedsStandardCountValidation(candidate);
             regionHasValuePredicate =
                 regionHasValuePredicate || stageIsValuePredicate(candidate);
+            regionHasPointArithmetic =
+                regionHasPointArithmetic || stageIsPointArithmetic(candidate);
             region.push_back(candidate);
             ++index;
+        }
+        // B0222: a filter-only region stops paying for itself at scale.
+        //
+        // Substituting a point-program region with no arithmetic -- only
+        // `crop`, `range` or `expression` -- is a measured win on small inputs
+        // and a measured loss on large ones. Nine paired runs per row against
+        // the same binary with substitution disabled: crop -9.8 ms at 50K and
+        // -4.2 ms at 250K but +51.9 ms at 4M; range -6.2 ms at 250K and
+        // +99.1 ms at 4M; expression -4.4 ms at 250K and +91.2 ms at 4M. All
+        // three agree, and the loss grows with the input, because such a
+        // region has no per-point arithmetic to fuse and only adds the
+        // substitution's own overhead.
+        //
+        // Regions containing `assign` or `ferry` are deliberately untouched.
+        // B0180 records a selection rule fitted to one shape destroying
+        // another, and B0221 measured the calibrated `fused` shape at
+        // 1.675x/3.676x/6.716x/9.470x against pinned PDAL -- it reaches the
+        // *native* lane, and hybrid on versus off moves it by at most 1.3 ms.
+        //
+        // One million is the ladder's own boundary: a resolvable win at and
+        // below 250K, neutral at 1M, a resolvable loss at 4M. Unknown
+        // cardinality keeps the previous behaviour.
+        const bool filterOnlyRegion =
+            regionHasValuePredicate && !regionHasPointArithmetic;
+        if (filterOnlyRegion && regionInputCardinalityKnown)
+        {
+            result.hasPointCountDependentDecline = true;
+            if (automaticPointCount >= 1'000'000U)
+            {
+                ++result.declinedFilterOnlyRegions;
+                for (const Json& stage : region)
+                    rewritten.push_back(stage);
+                continue;
+            }
         }
         result.fusedStages += region.size();
         ++result.replacementRegions;
