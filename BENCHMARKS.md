@@ -11291,3 +11291,43 @@ Four-category record: option-free `.laz` readers are native and the
 `normal` + `covariancefeatures` composition reaches 4.079x–7.221x byte-exact on
 compressed input; r6-features remains refused on its writer alone; the direct
 mapping path is untouched and still compressed-free.
+
+## B0189 — `extra_dims=all` is not the cheap half: it changes the output record
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `044bdab8b`; **no product code changed**.
+- B0188's recorded next task claimed `extra_dims=all` was the cheaper of r6's
+  two writer blockers because, unlike a `.laz` sink, it has "no encode cost to
+  model." Measuring before implementing shows **that premise is wrong**, so
+  this records the correction instead of proceeding.
+- The r6 features shape on an uncompressed sink, 1M points:
+
+| Sink | Pinned PDAL | `pdg` | Result | Output |
+| --- | ---: | ---: | ---: | ---: |
+| plain `.las` | 8.285 s | 1.291 s | **6.419x**, byte-exact | 36,000,375 B |
+| `.las` + `extra_dims=all` | 8.404 s | 8.420 s | 0.998x, refused | 100,001,965 B |
+
+- The output is **100 bytes per point, not 36** (1,965-byte header plus
+  1,000,000 × 100 B). `extra_dims=all` serializes every computed dimension —
+  the normal, the eigen-derived features — so the record grows by 64 bytes.
+- `runtimeFacts->outputRecordBytes` is assigned from one of two compile-time
+  constants, `DefaultLasOutputRecordBytes = 36` or
+  `ExtraDoubleLasOutputRecordBytes = 48`, at both of its assignment sites in
+  `src/cli/ResidentPipeline.cpp`. Nothing derives it from the writer's actual
+  layout. Admitting an `extra_dims=all` writer as native without changing that
+  would hand the placement model a 36-byte output record for a 100-byte sink,
+  understating the terminal spill boundary by 64 B/point — roughly 64 MB of
+  unaccounted transfer at 1M points.
+- So both of r6's writer blockers carry an unmodelled cost term, not one:
+  a `.laz` sink costs measured encode time (+0.112 s, B0188), and
+  `extra_dims=all` costs a record size the facts do not currently compute. The
+  honest next step is to derive `outputRecordBytes` from the writer's real
+  layout first, as its own slice, and only then admit either writer.
+- **Stopped here rather than implementing**, per the standing instruction to
+  measure first and report when a premise breaks. The headroom is real and
+  worth the follow-up: 8.404 s against a device path already proven at 1.291 s
+  for the same neighborhood work.
+
+Four-category record: `extra_dims=all` output is measured at 100 B/point
+against the facts' hardcoded 36 B; no code changed; r6's remaining two writer
+blockers both require a cost term that does not yet exist.

@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0188 native-laz-reader checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0189 writer-record-size checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2099,14 +2099,30 @@ all native. r6 writes `.laz` with `extra_dims=all`, so two writer properties
 remain, and unlike decode both are **real unmodelled costs** — encode measured
 at +0.112 s.
 
-The single next task is `extra_dims=all` on an uncompressed writer, not the
-`.laz` sink. It is the cheaper of the two (no encode cost to model), it is
-already half-recognized in `src/plan/Pipeline.cpp` as `extraDimensionsAll`
-beside the `native` assignment, and it alone unlocks the r6 *shape* on
-uncompressed output so the win can be measured before the encode model exists.
-Then fit the encode cost and admit `.laz` writers, per D0216 — **do not admit a
-`.laz` sink without first measuring what encoding costs**, because that is the
-one term this slice deliberately left out.
+**B0189 corrects B0188's own next-task premise.** B0188 recorded
+`extra_dims=all` as the cheaper writer blocker because it has no encode cost.
+Measuring first shows it has a different unmodelled cost: the output record is
+**100 bytes per point, not 36** (measured 1,965 B header + 1M x 100 B), because
+every computed normal and eigen feature is serialized.
+`runtimeFacts->outputRecordBytes` is assigned from one of two compile-time
+constants (`DefaultLasOutputRecordBytes = 36`, `ExtraDoubleLasOutputRecordBytes
+= 48`) at both assignment sites in `src/cli/ResidentPipeline.cpp`; nothing
+derives it from the writer's layout. Admitting that sink as native today would
+understate the terminal spill boundary by 64 B/point, about 64 MB at 1M points.
+
+So **both** r6 writer blockers carry an unmodelled term, not one. No code was
+changed for B0189.
+
+The single next task is therefore to derive `outputRecordBytes` from the
+writer's actual layout, as its own slice, before admitting either writer. Both
+assignment sites are in `src/cli/ResidentPipeline.cpp` near the
+`runtimeFacts.emplace()` calls, and `validation.pointTable().layout()` is
+already in scope there (it currently supplies `fallbackRecordBytes`) — but note
+that is the in-memory layout size, not the LAS record size, so the derivation
+needs the writer's extra-dimension sizing rather than that value directly. Only
+after that: admit `extra_dims=all`, measure, then fit the encode cost and admit
+`.laz` sinks (D0216). The headroom is worth it — pinned PDAL takes 8.404 s on
+the shape whose neighborhood work is already proven at 1.291 s.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
