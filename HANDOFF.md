@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0156 cost-ordered-admission checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0160 predicate-residency-diagnosis checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1739,16 +1739,41 @@ but now for one reason instead of two — it is harmless yet still produces no
 measured reference gain, while extending selection past what the exactness
 matrices prove. Cost was the blocking objection; proof burden is what remains.
 
-The single next task is B0157: `extra_dims` publication — generalize B0107's
-one-binary64 direct publisher to arbitrary declared extra dimensions, so a
-feature pipeline can write its features and `r6-features` becomes admissible at
-all. Measure on the reference baseline.
+**B0157--B0160 diagnosed why real pipelines are unplaceable, and corrected the
+plan twice.** B0157 found writer `extra_dims` blocked by *calibration*, not
+admission: admitting it works and keeps output exact, but the placement model
+predicts timing from canonical-layout record sizes, and a process gate asserts
+this deliberately — so it belongs with the calibration work and the prototype
+was reverted. B0158 found `non_cardinality_preserving_stage` is a catch-all
+that misreports: `fusion.cardinalityPreserving` defaults to false
+(`include/pdg/Plan.hpp:123`), so any stage not declaring itself preserving —
+including every unsupported fallback stage such as `filters.reprojection` —
+trips it. B0159 found the actual cause: every clause of the declared-predicate
+exemption passes except `preferredResidency == Device`, because plan-time
+residency calls `exactDeviceExpression(expression, allowCoordinateLoads=false)`
+(`src/stages/Assign.cpp:600`), so **any predicate reading X, Y or Z is planned
+to Host**. The identical `filters.range` is refused on `Z` and admitted on
+`Intensity`. B0160 then found the hazard in the obvious fix: the preflight probe
+is built with a **zero** coordinate offset
+(`src/pdal/PdgResidentContext.cpp:203`) while real LAS data carries large
+offsets, so an optimistic plan-time declaration could pass preflight and then
+throw inside `evaluatePredicateDevice` after commitment.
 
-Then COPC/EPT readers (`r5` is blocked by `readers.copc` being unadmitted),
-`mixed_calibration_models` (blocks `r6`'s two neighborhood consumers), and a
-deliberate discharge of the selection proof burden. The D0207 gather work stays
-last. The LAZ decode is still sequential; ~13 ms of engine startup remains,
-attributed to the binary and its PDAL linkage rather than CUDA.
+The single next task is B0161: implement that fix in the order B0160 sets out —
+confirm every resident path materializes binary64 XYZ, make the preflight probe
+model the real coordinate encoding so probe and evaluator agree, then relax
+plan-time residency, and gate on the heavy physical process lanes as well as the
+reference baseline. The failure mode is a post-commitment error on ordinary
+data, not a wrong number, so it deserves the heavy lanes.
+
+That unblocks `r4-denoise-thin` and is a prerequisite for `r1-translate`, which
+additionally contains `filters.reprojection` and is refused whole because any
+unsupported stage trips the same check. Separating that reason from the genuine
+cardinality one (B0158) is worth doing alongside.
+
+Then: `extra_dims` with calibration, COPC/EPT readers, `mixed_calibration_models`,
+and the selection proof burden. The D0207 gather work stays last. The LAZ decode
+is still sequential; ~13 ms of engine startup remains.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

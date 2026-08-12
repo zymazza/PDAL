@@ -9763,3 +9763,52 @@ filter on `Z` reports `non_cardinality_preserving_stage`.
   skips.
 
 Four-category record: unchanged. Characterization test only.
+
+## B0160 — The declare-then-verify fix has a probe-fidelity hazard
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `2a1c5e717`; no product code changes. This
+  completes B0159's diagnosis with the constraint an implementer must satisfy.
+- B0159 established the fix direction: stop refusing coordinate predicates at
+  plan time and let the existing runtime checks decide. Before attempting it,
+  the two runtime checks were examined, and they do not behave the same way.
+
+  1. **The resident preflight** (`src/pdal/PdgResidentContext.cpp:268`) calls
+     `predicateSupportsExactDevice(probe, program)` and **throws** on failure.
+     Under automatic admission a throw before commitment returns to the
+     unchanged public selector, so this is a clean fail-closed fallback.
+  2. **The device evaluator** (`src/stages/AssignKernels.cu:476`) makes the
+     same call and also throws — but it runs *during* execution, after
+     commitment, where a throw is an error rather than a fallback.
+
+  So the safety of an optimistic plan-time declaration rests entirely on the
+  preflight rejecting anything the evaluator would later reject.
+
+- **The probe is not faithful on the property that matters.** It is constructed
+  at `src/pdal/PdgResidentContext.cpp:203` with
+  `CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0})` — a **zero** scale
+  offset. The runtime exactness rule accepts a signed-32 coordinate column only
+  when its offset is zero, so the probe represents the most permissive possible
+  case. Real LAS data does not: the retained AHN fixtures carry offsets around
+  184500 and 494923.
+- The hazard is therefore concrete. If any resident path presents coordinates
+  as signed-32 rather than binary64, an optimistic plan-time declaration would
+  pass the preflight against a zero-offset probe and then throw inside
+  `evaluatePredicateDevice` on real data — converting today's graceful host
+  fallback into a hard failure, after commitment, on exactly the most common
+  filters in PDAL.
+- There is good reason to believe the engine always materializes binary64 XYZ
+  — B0051 hydrates mapped LAS coordinates into binary64 columns and
+  `projectHagNnColumn` requires binary64 XYZ — in which case the first clause
+  of the rule is satisfied and the offset never matters. **That belief is not
+  evidence.** It must be verified against the real resident path before the
+  plan-time check is relaxed, and the verification belongs with the change.
+- Implementer's checklist for the fix, in order: confirm every resident path
+  materializes coordinates as binary64; make the preflight probe model the real
+  coordinate encoding rather than a zero offset, so probe and evaluator agree;
+  only then relax plan-time residency; and gate on the heavy physical process
+  lanes as well as the reference baseline, because the failure mode is a
+  post-commitment error on ordinary data rather than a wrong number.
+
+Four-category record: unchanged. Analysis only; no product code, coverage,
+model, or selection changes.
