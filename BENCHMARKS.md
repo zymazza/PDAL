@@ -11954,3 +11954,67 @@ stays open; 775/775 tests pass.
 Four-category record: r5's ~15 ms deficit is entirely the engine path across
 15/15 paired runs; hybrid substitution is not a contributor for r5; no code
 changed.
+
+## B0203 — `filters.smrf` through pdg costs ~230 ms more, and item 6's premise is wrong
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `a74786478`; **no product code changed**.
+- First slice this session against work-order **item 6** ("host-side
+  optimization where CUDA loses"), which names r2 and r3 and asserts both are
+  dominated by SMRF.
+- **The item's premise is half wrong.** Decomposing the two pipelines under
+  pinned PDAL by truncation, 1M LAZ fixture:
+
+| r3 stage added | wall | delta |
+| --- | ---: | ---: |
+| read + write | 335.3 ms | — |
+| + `smrf` | 625.5 ms | **+290.2 ms** |
+| + `range` | 549.9 ms | −75.6 ms (fewer points to write) |
+| + `writers.gdal` idw | 649.5 ms | +99.6 ms |
+
+| r2 stage added | wall | delta | share |
+| --- | ---: | ---: | ---: |
+| read + write laz | 472.6 ms | — | 30% |
+| + `smrf` | 790.3 ms | +317.7 ms | **20%** |
+| + `hag_nn` | 1555.7 ms | +765.4 ms | **49%** |
+
+  SMRF dominates r3 at 45%, but **r2 is dominated by `filters.hag_nn` at 49%**,
+  with SMRF only 20%. Item 6's framing of r2 as an SMRF problem should be
+  corrected.
+- **A larger finding fell out of checking it.** On a LAS-to-LAZ pipeline
+  containing `filters.smrf`, pdg is **+246.3 ms ± 13.9 slower in 5/5 paired
+  runs**, byte-exact. Isolating each stage on the same fixture:
+
+| Shape | pdg deficit | Slower in |
+| --- | ---: | :-: |
+| read + write laz | −26.2 ms ± 37.2 | 0/5 |
+| **`smrf` only** | **+246.3 ms ± 13.9** | **5/5** |
+| `hag_nn` only | −0.8 ms ± 32.8 | 4/5 |
+| `smrf` + `hag_nn` | +251.5 ms ± 20.2 | 5/5 |
+
+  Every other stage is at parity; the whole deficit is SMRF, and it is roughly
+  78% on top of SMRF's own ~318 ms cost.
+- It is **not** any acceleration route. The deficit persists at +221.7 ms with
+  everything default, +235.6 ms with `PDG_DISABLE_HYBRID` and
+  `PDG_DISABLE_NATIVE` both set, and +230.0 ms with `PDG_ENABLE_CUDA=0`. So it
+  is not hybrid substitution (B0199's mechanism), not the native lane, and not
+  CUDA — it is what runs when the engine executes a pipeline in process.
+- This does **not** contradict r2 and r3 measuring near parity. Both escape it:
+  r3's `writers.gdal` and r2's `extra_dims=HeightAboveGround=float32` leave the
+  engine with nothing it can place, so it `execv`s the oracle and pinned PDAL's
+  SMRF runs. The regression reaches any LAS-to-LAS pipeline with SMRF that the
+  engine executes itself — a common ground-classification shape that the
+  reference set happens not to contain.
+- The mechanism is inferred rather than measured: the effect is isolated to the
+  SMRF stage, survives every acceleration toggle, and is byte-exact, which
+  points at pdg's own `filters.smrf` implementation being used in place of
+  upstream's whenever the engine runs the pipeline. Confirming that is the next
+  step and should precede any optimization.
+- Under D0208 this outranks the remaining tax work: ~230 ms on a 1M-point
+  ground classification is an order of magnitude larger than the ~15 ms engine
+  load, and it is a regression against the oracle rather than a missed win.
+
+Four-category record: SMRF is 45% of r3 and 20% of r2 while `hag_nn` is 49% of
+r2, correcting item 6; a LAS-to-LAS SMRF pipeline is +246 ms slower through pdg
+in 5/5 paired runs, byte-exact, independent of every acceleration toggle; no
+code changed.

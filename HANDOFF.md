@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0202 r5-attribution-closed checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0203 smrf-regression checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2185,6 +2185,33 @@ direct output machinery publishes, not a set of SoA columns. The plan cannot
 describe "the same columns, in a new order," so the sink has nothing to name;
 and forcing a fallback fails because the direct sort route wants its own
 publication path, not a full-record pack.
+
+**B0203 opened work-order item 6 and found the session's largest regression.**
+Item 6 frames r2 and r3 as SMRF problems. Decomposing them under pinned PDAL:
+SMRF is **45% of r3** (+290 ms) but only **20% of r2**, which is dominated by
+**`filters.hag_nn` at 49%** (+765 ms). Item 6's r2 framing needs correcting.
+
+Checking that turned up something bigger. On a LAS-to-LAZ pipeline containing
+`filters.smrf`, pdg is **+246.3 ms ± 13.9 slower in 5/5 paired runs**,
+byte-exact. Stage isolation puts the entire deficit on SMRF: read+write −26.2,
+`hag_nn` only −0.8, `smrf` only **+246.3**, both together +251.5. It survives
+every toggle — +221.7 default, +235.6 with `PDG_DISABLE_HYBRID` and
+`PDG_DISABLE_NATIVE`, +230.0 with `PDG_ENABLE_CUDA=0` — so it is not hybrid
+substitution, not the native lane, and not CUDA.
+
+r2 and r3 escape it only because their writers (`writers.gdal`,
+`extra_dims=HeightAboveGround=float32`) leave the engine nothing to place, so
+it `execv`s the oracle and upstream's SMRF runs. **Any LAS-to-LAS pipeline with
+SMRF that the engine executes itself pays ~230 ms** — a common
+ground-classification shape the reference set happens not to contain.
+
+The single next task is to confirm the mechanism before optimizing anything:
+the effect is isolated to the stage, byte-exact, and toggle-independent, which
+points at pdg's own `filters.smrf` (`src/pdal/PdgSmrfFilter.cpp`) running in
+place of upstream's whenever the engine executes in process. Under D0208 this
+outranks the remaining tax work — ~230 ms is an order of magnitude larger than
+the ~15 ms engine load, and it is a regression against the oracle rather than a
+missed win.
 
 **B0201 corrected B0200's metric and produced the baseline that supersedes
 every earlier reference figure.** B0200 shipped the *range* of paired speedups
