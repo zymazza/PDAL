@@ -85,6 +85,75 @@ selectable device SMRF would reintroduce the defect, and a device cannot host a
 KD-tree — so either run the fill on host for the device path too (the raster is
 small) or leave device SMRF unqualified.
 
+### Session change log, 2026-08-12 (B0183--B0222) and where to distrust it
+
+49 commits; 917 insertions across 18 product files. Every behaviour change
+below is byte-exact against the pinned oracle and passes 775/775 CUDA and
+486/486 sanitizer tests. **The confidence notes are the point of this entry** —
+read them before building on any of it.
+
+**Behaviour changes**
+
+| # | Change | Files |
+| --- | --- | --- |
+| 1 | `normal-covariancefeatures-compose` calibration model + matcher; 1.458x--7.260x over a measured 50K--4M envelope (B0187) | `RuntimePlacement.cpp`, `PlacementProfile.cpp`, calibration JSON, tests |
+| 2 | Option-free `.laz` **readers** are native; 4.079x--7.221x on compressed input (B0188, D0217) | `Pipeline.cpp`, `plan_test.cpp` |
+| 3 | `outputRecordBytes` derived from the writer's layout instead of two constants; `formatCarriesField` exported (B0191, D0218) | `ResidentPipeline.cpp`, `LasFerry.cpp`, `io/Las.hpp` |
+| 4 | A bare LAS reader→writer pipeline routes straight to the oracle; 19.34 ms → 0.96 ms at 10k (B0197, D0219) | `Dispatch.cpp`, `dispatcher_test.cpp` |
+| 5 | `NoDeviceCandidate` and model-existence refusals hoisted ahead of CUDA discovery; ~246 ms returned to LAS→LAS SMRF pipelines (B0205/B0206, D0220) | `RuntimePlacement.cpp` |
+| 6 | SMRF void fill uses the oracle's own `KD2Index` via a `RasterVoidFill` hook; 99 → **0** differing points and 13.5 ms faster (B0216) | `stages/Smrf.hpp`, `Smrf.cpp`, `PdgSmrfFilter.cpp` |
+| 7 | Filter-only point-program regions decline substitution at ≥1M points; +51.9 ms → −8.3 ms at 4M, fused lane untouched at 9.147x (B0222) | `Hybrid.hpp`, `Hybrid.cpp`, `HybridPipeline.cpp` |
+
+**Diagnostics only** (opt-in, change no values — see `docs/diagnostics.md`):
+`--stats` gained a `plan` section emitted even when placement is unavailable
+(B0185, D0215) and `input/output_record_bytes` (B0191);
+`PDG_DEBUG_ADMISSION_PHASES` (B0196), `PDG_DEBUG_SMRF_FILL` (B0212),
+`PDG_DEBUG_SMRF_DUMP` (B0213).
+
+**Harness:** `benchmark_reference.py` reports a paired standard error and a
+`resolvable` flag (B0200/B0201).
+
+#### Least confident, most first
+
+1. **The filter-only substitution gate (7).** Trust this least. It is a
+   **default-path** behaviour change; its threshold sits at 1M where the
+   measurement is *neutral* (+4.0 ms ± 9.3), so the boundary itself is inside
+   noise — only ≤250K (win) and 4M (loss) are resolvable. The ladder is one
+   fixture family, one machine, and `crop` is the only predicate measured at
+   more than two point counts. **Unmeasured:** regions mixing a predicate with
+   adjacent arithmetic, predicates followed by ordinal stages, and any
+   expressionstats pipeline *after* the acceptance-rule change — I argued that
+   change is inert when the new flag is zero, but did not measure it. Three
+   prior attempts at this gate each failed on an unreachability I had not
+   predicted, so my model of that code path has been wrong three times running.
+2. **`outputRecordBytes` derivation (3).** The derived value is only consumed
+   when a writer is native, and `extra_dims` writers are not. So the 100-byte
+   path is **effectively unexercised in the shipped configuration** — I verified
+   it once under the sink-admission change that was then reverted. The plain
+   36-byte case is covered; the interesting case is not.
+3. **The composition model (1).** Five points, one fixture, one machine. The
+   50K floor rests on a single forced-device measurement, and I did not re-verify
+   the model's predictions after (5) and (7) landed. `knn` is pinned to 8 by
+   design, which is honest but makes it narrow.
+4. **The coarse guard in (5).** It defers whenever a plan contains
+   `filters.outlier`, `filters.nndistance` or `filters.radialdensity` — three
+   stage types I chose by reading the two direct-region matchers. If a future
+   composition region is built from different stages, the guard silently stops
+   covering it. D0220 records this; it is a real fragility, not a hypothetical.
+5. **`.laz` reader nativeness (2).** Three independent guards keep mapping off
+   compressed records and byte-exactness held across a ladder, but I *reasoned*
+   about the guards rather than testing a compressed direct-source path,
+   because it is unreachable today. Guard order matters if that changes.
+6. **The harness interval.** Two standard errors is a normal approximation, not
+   a t-interval, at n=9. It is labelled an approximation and is directionally
+   right, but do not treat `resolvable` as a formal test. I also shipped the
+   *wrong* statistic first (a range, which grows with sample size) and corrected
+   it an hour later — B0200 versus B0201.
+
+Most confident: the SMRF fix (6), because it is exact by construction rather
+than by tuning — it asks the oracle's own index instead of reproducing its tie
+order — and the diagnostics, which cannot change a value.
+
 **Live threads, each with a measured payoff:**
 
 - **`extra_dims` sink admission** — worth **6.227x byte-exact** on the features
