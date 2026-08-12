@@ -143,6 +143,10 @@ at 2.968895x. Its fresh profile identifies no reusable 5--10% endpoint surface,
 so count six is sufficiently optimized for now. These explicit proofs do not
 establish automatic selection or complete the broader HAG family.
 
+B0139 measures count seven before implementation: it remains exact through the
+pinned host fallback and is not GPU-native, performance-qualified, or
+automatically selected.
+
 ## Options
 
 count

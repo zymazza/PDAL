@@ -8785,3 +8785,47 @@ their historical text.
   `cfa4b360aeeb83727d0ed4d8ae62c8b92d1c8f10c6056bfefb20a118eb1bf673`;
   complete manifest 11,887 bytes/
   `1d0ca83cc719ade40f7feb886f729a6f75bc1b3f7471afd0129e92fac4097f27`.
+
+## D0200 — Measure HAG-NN count seven before extending the envelope
+
+- Date: 2026-08-12.
+- Status: accepted a cheap explicit prototype direction; changed no product
+  code, coverage, model, or automatic selection.
+- Measure: from clean commit
+  `a03b5bc19c7f8f1588de8a8821c12b4a3c52b6f6`, five alternating exact pairs
+  measure pinned PDAL `hag_nn(count=7)` at 1.050776026 seconds. The current
+  `pdg` default correctly delegates at 1.075603836 seconds. Both produce the
+  same 48,000,909-byte artifact at SHA-256
+  `98fb53141a3da0e8d0d3bf94384f7dba21d8468b9448189a881f079b34df3536`, which
+  differs from the count-six artifact, so the seventh retained candidate
+  genuinely changes the published interpolation.
+- Fixture: the retained deterministic offset-grid fixture is reused unchanged.
+  Ground rows lie on `Y == 0` at integer X while query rows carry a `Y / 5` X
+  offset, so all candidate distances are distinct; the enumerated
+  seventh/eighth separation is 0.2 for interior rows and 1.0 at both X
+  extremes. No new fixture is generated.
+- Control/profile: the fresh pinned output-shaped control is 0.292334145
+  seconds, leaving 0.758441881 seconds/72.179214% of stock wall attributable
+  to the stage, above count six's 70.931468%. The exact-output
+  optimized-oracle phase capture measures the filter at 0.801285042 seconds:
+  2D-index construction is only 0.077581237 seconds/9.682102%, post-index
+  query/projection is 0.708272845 seconds/88.392121%, and 0.015430960 seconds
+  covers the ground/non-ground split, bounds, and return.
+- Path: test a bounded extension of the existing mapped source, planner-owned
+  masked 2D query, ordered projection, exact repair semantics, and generic
+  one-binary64 publisher. A private index, new kernel family, model, selector,
+  and calibration ladder are rejected at this decision point.
+- Coverage: count seven remains functionally supported through unchanged
+  pinned-PDAL fallback; GPU-native no; performance-qualified no; automatically
+  selected no. The evidence clears only a cheap-prototype gate.
+- Next: B0140 writes the count-seven proof matrix first, then extends only the
+  strict explicit envelope. Retain it only for an exact current-binary
+  complete-process improvement of at least 5--10%.
+- Evidence: count-seven/control reports 17,088/17,112 bytes at SHA-256
+  `694a25733b1ea915f79fa56eac8502485d071c8a3629a28a5b6d2bac7579be94` /
+  `ad9a2d28808bbfdc64eda6a49eaeb7b0175a3341847cb8dfb28e23fc46ce9fa4`;
+  phase script/log 2,562/1,706 bytes at
+  `e4ac7c6439c094ff99eeb04c9aaab9d67f4512371d4bacc979b221437d49d655` /
+  `0a40b23ca920e76230b386e4ec4dafa55d025de8aea116ba3e9fbf0f07ffe36c`;
+  complete manifest 9,513 bytes/
+  `846a142bafe25921232dfff03766cad82ffdd2572249766b4591a7d70516227d`.

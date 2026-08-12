@@ -8637,3 +8637,79 @@ SM89 machine; automatically selected no. B0139 next measures pinned PDAL
 `hag_nn(count=7)` plus an output-shaped control before implementation, testing
 reuse of the same shared-index/direct-publication architecture without a new
 kernel family, model, selector, or calibration ladder.
+
+## B0139 — HAG-NN count seven keeps the same measured shared-query opportunity
+
+- Recorded: 2026-08-12.
+- Source state: clean commit
+  `a03b5bc19c7f8f1588de8a8821c12b4a3c52b6f6`; no product code changes.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Linux 7.1.3, NVMe/ext4, `powersave`, Release GCC/nvcc `-O3 -DNDEBUG`.
+  Dispatcher/engine/oracle are 1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `63f9bfdd65107c417827f86b90df3767f36f21c67669f6cc262e008ea4e0bacc`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained deterministic 1,000,002-point LAS 1.4 format-7/
+  40-byte offset-grid fixture, 40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  Its 619-byte recipe is SHA-256
+  `838d0b3971f79162ddd51e18dcb667bc57bcff7a981a189a0b7407b52ccf7fa2`. Ground
+  rows lie on `Y == 0` at integer X while query rows carry a `Y / 5` X offset,
+  so every retained candidate distance is distinct; the enumerated
+  seventh/eighth separation is 0.2 for interior rows and 1.0 at both X
+  extremes. The measured graph is `readers.las -> filters.hag_nn(count=7) ->
+  writers.las(extra_dims=all)`; the control omits the filter.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable for each graph. All return codes
+  are zero and stdout/stderr are empty and identical.
+
+| Graph/route | Median (p5--p95), s | Result |
+| --- | ---: | ---: |
+| Count seven, pinned PDAL | 1.050776026 (1.050400297--1.059520197) | stock baseline |
+| Count seven, current default delegate | 1.075603836 (1.068820923--1.111794632) | exact fallback, 0.976917x |
+| Output control, pinned PDAL | 0.292334145 (0.288523700--0.295751643) | output-shaped baseline |
+| Output control, current default delegate | 0.313784972 (0.312955319--0.322609344) | exact fallback, 0.931638x |
+
+The count-seven pairs and CPU profile reproduce one 48,000,909-byte LAS at
+SHA-256
+`98fb53141a3da0e8d0d3bf94384f7dba21d8468b9448189a881f079b34df3536`. That
+artifact differs from B0136/B0138's count-six
+`675b88f1902a37a659fe6ba837a4e0f6985f3cf54fd676a80df66c757205272c`, so the
+seventh retained candidate genuinely changes the published interpolation. The
+control reproduces B0136's 40,000,701-byte
+`6876e51cba9a3145a0d16a88aac819971badc771bdc668b6ea30626e8d57af92`.
+Subtracting the fresh pinned output-control median leaves 0.758441881 seconds,
+72.179214% of complete stock wall, attributable to the stage — above count
+six's 70.931468% on the same fixture.
+
+The bounded optimized-oracle GDB phase capture measures 0.801285042 seconds
+inside `HagNnFilter::filter`: 0.077581237 seconds/9.682102% builds the 2D
+index, 0.708272845 seconds/88.392121% remains after index construction through
+the query, ordered projection, and filter return, and 0.015430960 seconds
+covers the ground/non-ground split, bounds, and return. The oracle binary is
+byte-identical to B0136's and `count` is a runtime option, so the same
+post-`build2dIndex` instruction breakpoint applies. The dominant opportunity is
+therefore still reuse of the existing masked query/projection architecture, not
+a private index or new kernel family. This is a prototype-direction record, not
+a GPU performance qualification.
+
+Retained evidence:
+
+- count-seven/control paired reports: 17,088/17,112 bytes at SHA-256
+  `694a25733b1ea915f79fa56eac8502485d071c8a3629a28a5b6d2bac7579be94` /
+  `ad9a2d28808bbfdc64eda6a49eaeb7b0175a3341847cb8dfb28e23fc46ce9fa4`;
+- phase script/log: 2,562/1,706 bytes at SHA-256
+  `e4ac7c6439c094ff99eeb04c9aaab9d67f4512371d4bacc979b221437d49d655` /
+  `0a40b23ca920e76230b386e4ec4dafa55d025de8aea116ba3e9fbf0f07ffe36c`;
+- complete command/input/binary/output/profile/decision manifest:
+  `build/benchmarks/b0139-hag-nn-count7-measurement-profile-manifest.json`,
+  9,513 bytes/SHA-256
+  `846a142bafe25921232dfff03766cad82ffdd2572249766b4591a7d70516227d`.
+
+Four-category record: functionally supported yes through exact pinned-PDAL
+fallback; GPU-native no; performance-qualified no; automatically selected no.
+B0139 clears only B0140's cheap bounded-reuse prototype gate. B0140 writes the
+count-seven proof matrix first and reuses the existing mapped source,
+planner-owned 2D query, ordered projection, repair semantics, and direct
+publisher only if its exact complete-process prototype clears 5--10%.

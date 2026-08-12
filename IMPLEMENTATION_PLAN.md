@@ -1244,14 +1244,30 @@ count-six endpoint is therefore performance-qualified only for the named 1M
 SM89 fixture and sufficiently optimized; no model or automatic selector
 follows.
 
-The single next smallest high-value task is B0139: measure pinned PDAL
-`hag_nn(count=7)` and the existing output-shaped control on the deterministic
-seventh-candidate fixture before implementation. This is an explicit
-hypothesis that another bounded extension can reuse the same mapped source,
-planner-owned 2D query, exact repair, and direct publisher. Proceed only if the
-stock surface remains material and a cheap exact current-binary prototype
-clears 5--10%; add no private index, new kernel family, calibration ladder,
-model, or automatic selector before that evidence.
+B0139 completes that measurement on clean commit `a03b5bc19` and changes no
+product code. The retained offset-grid fixture is reused unchanged because its
+enumerated seventh/eighth candidate separation is 0.2 for interior rows and 1.0
+at both X extremes. Five alternating exact pairs measure pinned PDAL
+`hag_nn(count=7)` at 1.050776026 seconds against a correctly delegating
+1.075603836-second default, and the count-seven artifact differs from the
+count-six artifact, so the seventh retained candidate genuinely changes the
+published interpolation. The fresh pinned output-shaped control is 0.292334145
+seconds, leaving 0.758441881 seconds/72.179214% of stock wall in the stage —
+above count six's 70.931468%. The exact-output optimized-oracle phase capture
+reproduces the paired hash and measures 0.801285042 seconds inside the filter:
+9.682102% builds the 2D index and 88.392121% is the post-index query and
+ordered projection. The stock surface is therefore material and the dominant
+cost is again the query/projection tail, not index construction.
+
+The single next smallest high-value task is B0140: write the count-seven proof
+matrix first, then cheaply extend only the strict explicit HAG-NN envelope to
+count seven, reusing the same mapped source, planner-owned masked 2D query,
+ordered projection, exact repair semantics, resident bridge, and one-binary64
+publisher. Proceed only if a cheap exact current-binary prototype clears
+5--10% complete-process; add no private index, new kernel family, calibration
+ladder, model, or automatic selector before that evidence, and qualify only
+from a clean implementation commit with five alternating exact pairs and a
+fresh profile.
 
 ## Execution status — 2026-08-09
 

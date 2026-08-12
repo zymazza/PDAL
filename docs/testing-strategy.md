@@ -2095,6 +2095,24 @@ private index, kernel family, calibration ladder, model, or selector precedes
 that evidence; any later prototype must retain only after an exact same-binary
 5--10% complete-process gate.
 
+B0139 satisfies that measurement contract from clean commit `a03b5bc19`. The
+reused offset-grid fixture keeps every candidate distance distinct — the
+enumerated seventh/eighth separation is 0.2 for interior rows and 1.0 at both
+X extremes — so no new fixture is generated. Five alternating exact pairs
+measure pinned PDAL at 1.050776026 seconds against a correctly delegating
+1.075603836-second default, and the count-seven artifact differs from the
+count-six artifact, proving the seventh candidate changes the published
+interpolation. The fresh control leaves a 0.758441881-second/72.179214% stock
+stage surface, and the exact-output phase capture reproduces the paired hash
+while attributing 9.682102% of filter time to index construction and
+88.392121% to the post-index query/projection tail. This clears only B0140's
+cheap prototype gate. B0140 must add count-seven native, eighth-candidate,
+cutoff, arithmetic, backend, tie/incomplete/insufficient/nonfinite-Z repair,
+nonfinite-XY fallback, count-eight fallback, lifecycle,
+direct-source/publication, atomic rejection, sanitizer, and option-free
+fallback proofs before widening the explicit envelope. Automatic selection
+remains out of scope.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

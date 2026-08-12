@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0138/D0199 HAG-NN count-six clean
-  qualification and stopping checkpoint. D0098 is still the last new stage
-  port; B0050 through B0138 are
+- Branch: `p3-skewness-resident`, B0139/D0200 HAG-NN count-seven
+  measurement checkpoint. D0098 is still the last new stage
+  port; B0050 through B0139 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -134,6 +134,22 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   `build/benchmarks/b0138-hag-nn-count6-direct-profile-manifest.json`
   (11,887 bytes/SHA-256
   `1d0ca83cc719ade40f7feb886f729a6f75bc1b3f7471afd0129e92fac4097f27`).
+- B0139 changes no product code. Five exact pairs put pinned PDAL count seven
+  at 1.050776026 seconds and the fresh output-shaped control at 0.292334145
+  seconds, leaving 0.758441881 seconds/72.179214% in the stage. The reused
+  offset-grid fixture needs no regeneration: its enumerated seventh/eighth
+  candidate separation is 0.2 interior and 1.0 at both X extremes, and the
+  count-seven artifact differs from the count-six artifact. The exact-output
+  CPU phase capture attributes only 9.682102% of filter time to index
+  construction and 88.392121% to the post-index query/projection tail. This
+  clears a cheap reuse prototype but adds no native coverage or selection.
+  The paired reports are
+  `build/benchmarks/b0139-hag-nn-count7-current-clean-1m.json` and
+  `build/benchmarks/b0139-hag-nn-output-control-current-clean-1m.json`; the
+  complete manifest is
+  `build/benchmarks/b0139-hag-nn-count7-measurement-profile-manifest.json`
+  (9,513 bytes/SHA-256
+  `846a142bafe25921232dfff03766cad82ffdd2572249766b4591a7d70516227d`).
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1507,15 +1523,23 @@ projection path, 8.419990% and 89.906906% of the filter respectively. This
 clears a cheap reuse prototype and identifies the dominant cost; it changes no
 coverage or selection.
 
-The single next task is B0139: measure pinned PDAL `hag_nn(count=7)` and the
-existing output-shaped control on the deterministic offset-grid fixture before
-implementation, then bind an exact-output CPU phase profile naming the stock
-dominant cost. This is an explicit hypothesis that count seven can cheaply
-reuse the mapped source, planner-owned masked 2D query, ordered projection,
-repair semantics, and one-binary64 publisher. Do not add count-seven product
-code, a private index, new kernel family, calibration ladder, model, or
-automatic selector before the evidence. Any later prototype must retain only
-after an exact same-binary 5--10% complete-process gate.
+B0139 completed that measurement from clean commit `a03b5bc19`: pinned PDAL
+count seven is 1.050776026 seconds, the fresh control 0.292334145 seconds, the
+stock stage surface 0.758441881 seconds/72.179214%, and the profiled
+post-index query/projection tail 88.392121% of filter time.
+
+The single next task is B0140: write the count-seven proof matrix first, then
+cheaply extend only the strict explicit HAG-NN envelope — the existing mapped
+source, planner-owned masked 2D query, ordered projection, exact repair
+semantics, resident bridge, and one-binary64 publisher — to count seven. The
+matrix must cover native count-seven results, a distinct eighth candidate on
+both index backends, cutoff/bounds arithmetic, tie/incomplete/insufficient/
+nonfinite-Z repair, nonfinite-XY fallback, count-eight fallback, lifecycle,
+direct source/publication, atomic rejection, sanitizers, and option-free
+fallback. Do not add a private index, new kernel family, calibration ladder,
+model, or automatic selector. Retain the prototype only after an exact
+same-binary 5--10% complete-process gate, and qualify it only from a clean
+implementation commit with five alternating exact pairs and a fresh profile.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=7`) and the raster/overlay catalog remain goals, but
