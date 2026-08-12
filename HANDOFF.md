@@ -9,8 +9,8 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0142/D0203 HAG-NN count-range scoping
-  checkpoint. D0098 is still the last new stage
+- Branch: `p3-skewness-resident`, D0204 roadmap-reprioritization checkpoint.
+  D0098 is still the last new stage
   port; B0050 through B0142 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
@@ -196,6 +196,22 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   parameterized envelope instead of roughly 57 further per-count triads. The
   manifest is
   `build/benchmarks/b0142-hag-nn-count-range-measurement-manifest.json`.
+- D0204 changes no product code and retires no stage or route. It re-reads the
+  benchmark corpus and reprioritizes: native LAZ/COPC I/O, then cross-stage
+  residency and product reuse, then fallback-frequency reduction, then
+  automatic selection of already-qualified routes, then remaining per-stage
+  kernels as an explicit catalog-coverage obligation. It adds an admission rule
+  — no new standalone per-stage kernel without a same-machine profile showing
+  that stage dominating a real end-to-end pipeline — and retires per-value
+  proof ladders in favour of parameterized envelopes.
+  Two framings were corrected against the record rather than inherited.
+  "Kernels are noise" is false as a generalization: shared kernel work produced
+  the largest wins here (D0074's 22M gather 32.2 s -> 0.49 s; the shared gather
+  is still ~22% of the qualified 4M nndistance endpoint; B0064 took a further
+  9.242103% off it). It is *standalone per-stage* kernels that have never paid.
+  And the ~50% startup share is a sub-second-endpoint artifact of a roughly
+  fixed 0.176-second cost, already closed by B0054/B0108. The conclusions hold;
+  the reasons changed.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1579,17 +1595,23 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0143: raise the bounded exact HAG-NN envelope from
-seven to the shared index's existing cap of 64 in one slice, with a proof
-matrix generated over count rather than transcribed per count. Keep
-`count > 64`, option/layout/source drift, and ordinary unforced execution
-host-owned. Prove the distinct (k+1) candidate on both index backends,
-cutoffs, inclusive bounds, arithmetic, tie/incomplete/insufficient/nonfinite
-repair, lifecycle, bridge, direct source/publication, and atomic rejection
-across representative counts spanning the range, then qualify representative
-counts rather than every count. Add no private index, kernel family,
-calibration ladder, placement model, or automatic selector. Do not reopen the
-process-level CUDA startup partition: B0054 and B0108 already closed it.
+The single next task is B0143, which is already written and gate-green but
+**not committed**: it is parked on the git stash as "B0143 in flight:
+parameterized HAG-NN count envelope to the shared index cap of 64". It raises
+the bounded exact envelope from seven to 64 with a proof matrix generated over
+count, keeps `count > 64` and every option/layout/source drift host-owned, and
+adds a wider 79-ground fixture so the direct route is proved at wide counts.
+At the point it was parked, the full Release unit binary passed 577 tests with
+two optional corpus skips, the 200-case host and 192-case CUDA process matrices
+passed, and the direct-output process gate passed. Restore it with
+`git stash pop`, re-run those three gates plus host ASan/UBSan and all four
+Compute Sanitizer tools, then commit and qualify representative counts.
+
+After B0143, the first slice of the D0204 order is a *measurement*: LAZ and
+COPC decode against pinned PDAL on the reference machine. No LAZ or COPC
+number exists in this repository yet, so the I/O ranking is currently an
+extrapolation and must be confirmed before any P4 implementation. Do not reopen
+the process-level CUDA startup partition: B0054 and B0108 already closed it.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=8`) and the raster/overlay catalog remain goals, but

@@ -8973,3 +8973,87 @@ their historical text.
   proof matrix, keeps `count > 64` and every option/layout/source drift
   host-owned, and qualifies representative counts rather than every count. No
   calibration ladder, placement model, or automatic selector follows.
+
+## D0204 — Reprioritize toward I/O, residency, and selection; gate new per-stage kernels
+
+- Date: 2026-08-12.
+- Status: accepted a scheduling and labeling change from a re-reading of the
+  existing benchmark corpus. Changes no product code, retires no stage or
+  route, and removes no kernel.
+- Form: this is a new entry rather than an edit to D0099 because `AGENTS.md`
+  makes `DECISIONS.md` append-only and forbids rewriting prior entries. D0099
+  remains valid and is extended, not replaced: its measure-and-profile-first
+  loop still governs, and this entry adds an explicit admission rule plus a
+  priority order.
+- Verification first. The proposal that prompted this entry asserted that
+  kernel time is a rounding error in real endpoints. Every number it cited is
+  accurate — count-seven 20 launches/6.421888 ms/1.807004% of wall with the HAG
+  projection at 0.120224 ms/0.033829%; B0138 1.543801%; B0135 1.277263%;
+  B0113 0.588151%; B0095 2.460417%; startup 50.412811% of the count-seven
+  endpoint; SMRF 0.599x, PMF 0.583x, CSF 0.289x; B0052 -35.541759%,
+  B0111 -34.483%, B0060 -8.02744%, B0062 -5.693104% — but two of its framings
+  do not survive the record and are corrected here.
+- Correction 1: "kernels are noise" is false as a generalization. The
+  distinction is shared versus standalone, not kernel versus non-kernel. D0074
+  took the 22M kNN gather from 32.2 seconds to 0.49 seconds, the single largest
+  measured win in this repository. The same shared `knnGatherKernel` is still
+  137.767712 milliseconds and 97.3487% of kernel time on the qualified 4M
+  nndistance endpoint, roughly 22% of its 0.623028204-second wall, and B0064's
+  parallel repair kernel took a further 9.242103% off that endpoint. B0124 also
+  leaves its shared gather above the 5% gate. Shared kernel work has paid more
+  than anything else in the record and is not deprioritized. What has never
+  paid is the *standalone per-stage* kernel: SMRF, PMF, CSF, ELM,
+  transformation, IQR, MAD, and colorinterp are all measured slower than stock
+  and all correctly host-selected. The reprioritization survives with this
+  label corrected; the conclusion is the same but the reason is different.
+- Correction 2: the ~50% startup share is a small-endpoint artifact, not a
+  general limiter. The partition is about 0.176 seconds and roughly constant in
+  absolute terms, so it is ~50% of a 0.355-second HAG endpoint, ~28% of the
+  0.623-second 4M nndistance endpoint, and negligible at 22M. B0054 measured it
+  as necessary process-level CUDA startup and B0108 prototyped bypassing it for
+  only 3.636364%. It is already closed and must not be reopened without new
+  evidence, and it must not be cited as a reason to reprioritize large-workload
+  work.
+- No recent slice contradicts the corrected claim. B0139--B0142 are consistent
+  with it: the HAG-NN family's kernels are genuinely negligible while its stock
+  host cost is 72.3867%--85.9009% of wall, which is precisely the profile that
+  makes query/boundary work rather than kernel work the target.
+- Priority order (recorded in full in `IMPLEMENTATION_PLAN.md`): native
+  LAZ/COPC I/O; cross-stage residency and planner-owned product reuse;
+  fallback-frequency reduction; automatic selection of already-qualified
+  routes; then remaining per-stage kernels as a catalog-coverage obligation.
+  The I/O ranking rests partly on extrapolation and this entry says so: every
+  benchmark here reads uncompressed LAS and no LAZ or COPC measurement exists,
+  so the first P4 slice must be a measurement rather than an implementation.
+- Admission rule for new standalone per-stage kernels: none is scheduled
+  without a same-machine profile showing that stage dominating a real
+  end-to-end pipeline. Exact-but-slower native implementations remain
+  force-only, are labeled catalog coverage, and are never presented as
+  speedups. D0019's catalog-wide obligation is unchanged; this governs
+  scheduling and labeling only.
+- Automatic-selection candidates. Ten routes are GPU-native with a
+  positive-sounding qualification but unselected; four —
+  `filters.transformation`, `filters.iqr`, `filters.mad`, `filters.colorinterp`
+  — are qualified *negatively* and must never be promoted. The six genuine
+  candidates are `filters.sort`, `filters.neighborclassifier`,
+  `filters.label_duplicates`, `filters.skewnessbalancing`, `filters.hag_nn`
+  explicit `count=1..7`, and `filters.hag_delaunay` explicit `count=3`. All six
+  are blocked by the same two missing artifacts — a calibrated placement model
+  and a fail-closed admission predicate — so this is one reusable mechanism
+  already built five times (B0080, B0092/B0093, B0097, D0106, D0108), not six
+  separate pieces of work. Several are additionally gated by data-dependent
+  exact repair, so admission must stay narrow and fail-closed.
+- Per-count proof ladders are retired. B0142 measured that HAG-NN stock cost is
+  strongly sub-linear in count (9.142857x more neighbours for 2.3241x more
+  stock stage time) while the engine is already count-generic, so D0203's
+  parameterized envelope replaces per-count slices. Generalizing: a proof
+  ladder over a numeric option is closed as one parameterized envelope whenever
+  the implementation is already generic over that option and the measured cost
+  is not superlinear in it. No proof obligation is relaxed by this; the matrix
+  is generated over the option instead of transcribed per value.
+- Coverage: unchanged by this entry. No stage or route is retired, demoted in
+  capability, or removed; only scheduling priority and labeling change.
+- Next: the next implementable slice is B0143, the already-written D0203
+  parameterized HAG-NN envelope, which is complete and gate-green but not yet
+  committed. After it, the first P4 slice is a measurement of LAZ/COPC decode
+  against pinned PDAL on the reference machine.

@@ -2142,6 +2142,35 @@ process-level CUDA startup already closed by B0054 and B0108, so it is not a
 new opportunity. Count seven is performance-qualified only for the named
 explicit fixture, remains unselected, and is sufficiently optimized for now.
 
+## Parameterized option envelopes replace per-value proof ladders (D0204)
+
+B0142 measured that HAG-NN stock cost is strongly sub-linear in `count`
+(9.142857x more neighbours for 2.3241x more stock stage time) while the device
+projection is already generic over `count`. D0203 therefore closes the range as
+one parameterized envelope and D0204 generalizes the rule: a proof ladder over
+a numeric option is closed as a single parameterized envelope whenever the
+implementation is already generic over that option and the measured cost is not
+superlinear in it.
+
+This relaxes no proof obligation. The matrix must still cover the distinct
+(k+1) candidate on both index backends, cutoffs, inclusive bounds, arithmetic
+edges, tie/incomplete/insufficient/nonfinite repair, lifecycle, bridge, direct
+source and publication, and atomic rejection — but it is *generated* over the
+option rather than transcribed per value, and representative values spanning
+the range are qualified rather than every value. Two obligations are added
+rather than removed:
+
+- every generated fixture that requires the native path must be proved
+  tie-free in exact binary64 before it is accepted, because a generator can
+  silently produce a fixture whose candidate distances collide; and
+- the value immediately above the admissible cap must be proved to retain
+  pinned behaviour, so the envelope has a tested upper edge.
+
+Both obligations are live experience rather than theory: while writing the
+count-seven matrix, one hand-chosen ground produced a squared distance
+bit-identical to another ground's, and the exactness guard correctly declined
+the native path. The fixture was replaced; the guard was not relaxed.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

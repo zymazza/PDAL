@@ -51,61 +51,87 @@ candidate must follow this loop:
 8. Publish a performance claim only with its same-machine baseline, profile,
    and append-only `BENCHMARKS.md` record.
 
-The measured priority order is:
+The measured priority order is (rewritten by D0204 after B0142; the previous
+eight-item order is superseded but its evidence is retained in the entries it
+cites):
 
-1. **Profile representative mixed pipelines before changing code.** B0037
-   closes the first terrain-to-feature gate: an exact all-native
-   `PMF -> HAG-NN(count=4) -> normal` prototype is only 0.846x pinned PDAL.
-   Its 3.77-second masked HAG gather, not a product boundary, dominates the
-   4.69-second candidate. B0038 then measures an already-positive resident
-   `LOF -> assign` lane and attributes 2.340 seconds of a 4.410-second
-   instrumented run to exact host closure repair. Cross-kind Grid/2D/3D reuse
-   and endpoint-first work are therefore deferred behind their actual
-   limiters.
-2. **Remove data-dependent exact-repair cliffs while retaining planner-owned
-   indexes.** On the 4M B0038 fixture, 12,716 ambiguous rows plus one
-   incomplete row expand to a 40,982-row exact closure. The resulting full
-   host KD3 build, ordered recomputation, and full-column device refresh consume
-   2.340 seconds, versus about 0.145 seconds for all profiled device kernels.
-   B0039 rejects the current grid's `(distance, point-id)` order as a repair
-   backend: its all-column LOF artifact differs from pinned KD3 order beginning
-   at point 40,449's `LocalOutlierFactor`. Retain host repair. Revisit a device
-   repair only as a reusable planner-owned upstream-order index, not a private
-   LOF structure.
-3. **Fuse resident endpoints and remove redundant writer work after the
-   dominant repair cost.** B0041 qualifies the bounded `UserData`-only
-   endpoint: five exact samples reduce the 4M resident median from 4.197 to
-   3.700 seconds, or 11.8%, and reach 9.608x pinned PDAL. The remaining 100 MB
-   spill costs only 0.0925 seconds of wait plus publication, about 2.5% of the
-   direct median, while exact host repair still takes 2.330 seconds. Defer a
-   deeper device-column sink. B0043 carries the writer bypass into a
-   side-effect-free option-free selector: five clean default-command samples
-   reach 3.724 seconds, or 9.597x pinned PDAL, with no proof/force variable.
-4. **Extend reusable point-operation fusion around resident producers and
-   consumers.** B0014 lifts the same expression class from 1.448x to 18.038x
-   by reaching the fused endpoint. Prefer one exact pass for adjacent
-   assignment, ferry, predicate, packing, projection, and publication work over
-   one launch or one round trip per stage.
-5. **Reuse planner-owned products only where the mixed profile proves value.**
-   The shared neighborhood index/eigensystem is already the strongest measured
-   family. **Hypothesis:** eliminating unnecessary 2D-to-3D rebuilds or
-   Grid-to-index materialization may help more pipelines; exact dimension,
-   source-generation, and invalidation semantics decide whether it is legal.
-6. **Calibrate and enable existing positive lanes before adding similar
-   kernels.** Ordinary-data ladders and option-free selection proofs take
-   precedence for resident neighborhood/HAG candidates that already beat
-   pinned PDAL under force, while data-dependent or unsupported rows remain
-   host-owned.
-7. **Keep GPU-negative terrain and global stages host-selected unless
-   composition changes the complete pipeline.** SMRF, PMF, CSF, ELM, duplicate
-   labeling, and several global maps/partitions have negative complete-process
-   diagnostics. Their dirty snapshots are not D0099 performance
-   qualifications. PMF's final adjacent-pair diagnostic is only 1.039838x;
-   further semantic reuse is a hypothesis, not the next assumed optimization.
-8. **Resume new catalog ports for required coverage after the higher-value
-   pipeline surfaces above are measured or exhausted.** Exact-but-slower native
-   implementations may remain force-only and must not be presented as a
-   speedup or automatically selected.
+**What the record actually shows.** D0204 re-read the benchmark corpus rather
+than assuming, and the split is not "kernels versus everything else". It is
+*shared* kernels versus *standalone per-stage* kernels:
+
+- Shared kernel work produced the largest measured wins in this repository.
+  D0074 took the 22M kNN gather from 32.2 seconds to 0.49 seconds, and the same
+  shared `knnGatherKernel` is still 137.767712 milliseconds and 97.3487% of all
+  kernel time on the qualified 4M nndistance endpoint — about 22% of that
+  endpoint's 0.623028204-second wall. B0064's parallel repair kernel took a
+  further 9.242103% off the same endpoint. Shared kernels are not noise and
+  must not be deprioritized.
+- Standalone per-stage kernels have never paid. SMRF 0.599x, PMF 0.583x, CSF
+  0.289x, ELM 0.866x, transformation 0.357x--1.008x, IQR 0.951x, MAD 0.949x,
+  and colorinterp 0.345x--0.873x are all measured slower than stock and all
+  correctly host-selected.
+- Bounded epilogue kernels are genuinely negligible. On the qualified 1M HAG-NN
+  endpoints all kernels are 1.277263%--1.807004% of wall and the ordered HAG
+  projection alone is 0.033829%.
+- Boundary and residency removal paid repeatedly and cheaply: B0052 -35.541759%,
+  B0111 -34.483%, B0060 -8.02744%, B0062 -5.693104%.
+
+Fixed process-level CUDA startup is about 0.176 seconds and roughly constant,
+so it is ~50% of a 0.355-second HAG endpoint, ~28% of the 0.623-second 4M
+nndistance endpoint, and negligible at 22M. It is a small-endpoint artifact,
+not a general limiter, and B0054 and B0108 already closed it by measurement.
+Do not reopen it without new evidence.
+
+Work in this order:
+
+1. **Native I/O (P4): chunk-parallel LAZ/COPC decode and encode.** Once a
+   stage's kernels are a few percent of wall, I/O is the pipeline. The strongest
+   evidence in the record is already I/O-shaped: B0050's profile named
+   0.492926525-second reader/table materialization as the largest reusable
+   single phase, and the direct mapped-LAS source that followed removed
+   35.541759% of endpoint wall in B0052 and another 34.483% in B0111. Every
+   current benchmark reads uncompressed LAS, while real corpora are
+   predominantly LAZ/COPC, so today's records plausibly *understate* the I/O
+   share for real users. State that plainly as an extrapolation: no LAZ or COPC
+   measurement exists in this repository yet, so the first P4 slice must be a
+   measurement, not an implementation.
+2. **Cross-stage residency and planner-owned product reuse.** Every win of this
+   shape has paid — see the B0052/B0060/B0062/B0111 series above — and it is
+   the one category that compounds across stages instead of helping one.
+3. **Fallback-frequency reduction.** A fallback costs 100% of the benefit, so
+   improving complete index searches, tiling, ambiguity detection, and exact
+   repair scheduling converts already-built native coverage into realized speed.
+   Never replace a tie, incomplete result, or unsupported case with an unproved
+   answer (D0074, D0099).
+4. **Automatic selection of already-qualified routes.** Coverage nobody selects
+   by default delivers zero real-world speed. D0204 identifies the specific
+   candidates and, importantly, the single shared blocker; see the list below.
+5. **Remaining per-stage kernels — catalog-coverage obligation, not
+   performance work.** D0019 still requires catalog-wide native coverage, and
+   nothing here retires a stage or route. But these slices are scheduled as
+   coverage, are labeled as coverage in `docs/stage-coverage.md`, and may not be
+   presented as speedups. They are subject to the admission rule in D0204: no
+   new standalone per-stage kernel is scheduled without a same-machine profile
+   showing that stage dominating a real end-to-end pipeline.
+
+**Automatic-selection candidates (priority 4).** Ten routes are GPU-native and
+carry a positive-sounding qualification while remaining unselected, but four of
+them — `filters.transformation`, `filters.iqr`, `filters.mad`, and
+`filters.colorinterp` — are qualified *negatively* and must never be promoted.
+The six genuine candidates are `filters.sort` (3.300173x explicit direct),
+`filters.neighborclassifier` (3.960x named `k=7` direct route),
+`filters.label_duplicates` (6.775x inside its forced hybrid chain),
+`filters.skewnessbalancing` (2.887507x), `filters.hag_nn` explicit
+`count=1..7` (2.518270x--2.968895x), and `filters.hag_delaunay` explicit
+`count=3` (2.204694x). Every one is blocked by the *same* two missing
+artifacts: a calibrated placement model and a fail-closed admission predicate.
+That is one reusable mechanism, not six pieces of work, and this repository has
+already built it five times — B0080 radiusassign, B0092/B0093 outlier
+composition, B0097 approximatecoplanar, D0106 LOF, and D0108 nndistance. Treat
+the mechanism as the slice and the routes as its instances. Several of these
+routes are additionally gated by data-dependent exact repair, so admission must
+stay narrow and fail-closed; a route whose ordinary data trips fallback is not
+a promotion candidate however fast its named fixture is.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

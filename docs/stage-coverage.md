@@ -71,6 +71,32 @@ with outlier.
 Other planner-resident force/experimental execution
 and the production-default-off P1.5 placement model do not add to that count.
 
+## Reading this table: coverage work versus fast-path work (D0204)
+
+The four columns are independent and none implies another. D0204 adds one more
+distinction that this table must make obvious, because conflating the two has
+been the main way these records get misread:
+
+- **On the measured fast path.** The route is GPU-native, positively
+  performance-qualified, and either automatically selected or a named
+  automatic-selection candidate. These entries exist because they make real
+  pipelines faster.
+- **Catalog-coverage obligation.** The route is GPU-native and exact, but is
+  measured *slower* than stock or has no positive end-to-end qualification, so
+  it stays host-selected. These entries exist because D0019 requires
+  catalog-wide native coverage, not because they are fast. `filters.smrf`
+  (0.599x), `filters.pmf` (0.583x), `filters.csf` (0.289x), `filters.elm`
+  (0.866x), `filters.transformation` (0.357x--1.008x), `filters.iqr` (0.951x),
+  `filters.mad` (0.949x), and `filters.colorinterp` (0.345x--0.873x) are
+  coverage entries. A negative qualification is still a qualification: it is
+  recorded honestly in the Performance-qualified column and must never be read
+  as a speedup or used to argue for automatic selection.
+
+A "Yes" in Performance-qualified therefore means *measured*, not *faster* —
+always read the cited direction. D0204's admission rule follows from this: a
+new standalone per-stage kernel is scheduled only when a same-machine profile
+shows that stage dominating a real end-to-end pipeline.
+
 | Implemented stage or exact envelope | Functionally supported | GPU-native | Performance-qualified | Automatically selected |
 | --- | --- | --- | --- | --- |
 | Pure `readers.las` / `writers.las` format 0–3 and 6–8 translation | Yes | Device translation exists, but the option-free pure-translation path is mapped host | Yes for the mapped-host endpoints in B0001–B0002; no standalone CUDA qualification | No |
