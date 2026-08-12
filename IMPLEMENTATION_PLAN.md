@@ -150,11 +150,18 @@ stages simply are not expressed that way.
 Work in this order. The ordering is by measured blocker coverage, not by
 category:
 
-1. **Admit the sinks and sources real pipelines use.** Writer `extra_dims`
-   first, since it alone blocks `r2` and `r6` and a feature filter that cannot
-   write its features is useless; then `readers.copc` for `r5`; then
-   `writers.gdal` for `r3`. Each is an admission and publication question, not
-   an algorithmic one. LAZ is already done (B0150--B0152), and the pattern it
+1. **Admit the sinks and sources real pipelines use — but B0157 showed this is
+   partly a calibration question, not purely an admission one.** Admitting
+   writer `extra_dims` to placement facts works mechanically and keeps output
+   exact: `r2` and `r6` move from `invalid_runtime_facts` to genuine placement
+   decisions. It was reverted because the placement calibration predicts
+   device-versus-host timing from record sizes measured on the canonical
+   layout, and a wider output record falls outside that envelope — an existing
+   process gate asserts exactly this. So `extra_dims` needs a calibration
+   measured over the wider record, or a placement decision robust to output
+   width, and belongs with item 4 rather than here. `readers.copc` for `r5` and
+   `writers.gdal` for `r3` are untested against the same objection and may face
+   it too; check before assuming they are pure admission work. LAZ is already done (B0150--B0152), and the pattern it
    established applies directly: header-derived placement facts may accept a
    format the engine cannot memory-map, provided every route that turns those
    facts into raw-record access refuses it explicitly.

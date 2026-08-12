@@ -9603,3 +9603,46 @@ selection changes.
 Four-category record: unchanged. Refusal reasons, selection, coverage, and
 stage behavior are all identical; only the order in which refusals are
 evaluated changed.
+
+## B0157 — `extra_dims` admission is a calibration question, not a facts question
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `f88f314da`. The prototype described here is fully
+  reverted; no product code change is retained.
+- Prototype: admit writer `extra_dims` to header-derived placement facts,
+  composing it with B0152's redundant `.laz` compression allowance so a sink
+  carrying both is admitted, and budget the wider output record conservatively
+  from the prepared layout's point size rather than the canonical 36-byte
+  constant.
+- It worked mechanically. A `filters.normal(knn=8)` pipeline writing
+  `extra_dims=all` moved from `pdal_standard_host`/`invalid_runtime_facts` to
+  `planner_resident_shared_index`, and the two reference workflows blocked on
+  this moved from `invalid_runtime_facts` to genuine placement decisions:
+  `r2-ground-normalize` to `missing_calibration_model`, which is correct
+  because SMRF has no model and measures 0.599x on CUDA, and `r6-features` to
+  `mixed_calibration_models`, the known D0077 rule. Output stayed byte-exact
+  throughout and the reference baseline was unchanged within noise.
+- **Reverted, because an existing process gate objects for a reason the
+  prototype did not answer.** `resident_pipeline_process_test.py` asserts that
+  a writer carrying `extra_dims` must report `invalid_runtime_facts`, with the
+  stated rationale that writer options "change the packed output layout and are
+  not represented by the default-format calibration". The conservative
+  budgeting added here addresses *memory*, but the placement calibration
+  predicts device-versus-host *timing* from record sizes measured on the
+  canonical layout. A wider output changes transfer time, so admitting it
+  selects the device using a model whose envelope no longer covers the shape.
+  That is the condition `OutsideCalibrationEnvelope` exists to name.
+- The disciplined resolution is not to edit the assertion to match the code.
+  The test documents a deliberate decision; the prototype had no evidence
+  against it. `extra_dims` therefore belongs with the calibration work
+  alongside `mixed_calibration_models`, not with the admission relaxations that
+  LAZ needed.
+- What this changes about the plan: item 1 of the D0208 work order listed
+  `extra_dims` as an admission and publication question. It is not. Admitting
+  it requires either a calibration measured over the wider output record, or a
+  placement decision that is robust to output width. `readers.copc` and
+  `writers.gdal`, the other two entries in that item, are untested against this
+  objection and may face the same one.
+
+Four-category record: unchanged. Prototype reverted; no product code, coverage,
+model, or selection changes.
