@@ -10916,3 +10916,52 @@ here; the fused point-program lane retains priority where it applies.
 
 Four-category record: unchanged. Investigation only; no product code, coverage,
 model, or selection changes.
+
+## B0183 — The eigen family is reachable: one non-default option gated 10.134x
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `33556e4ef`; no product code changes.
+- B0182 concluded the eigen-family envelope was unreachable even when every
+  literal in `measuredEigenFamilyRegion` was transcribed from source. **That
+  conclusion was wrong, and this slice finds the missing condition.**
+- The matcher requires `!normal->alwaysUp`. `filters.normal`'s `always_up`
+  option **defaults to true**, so a pipeline must explicitly set
+  `"always_up": false` to match. Every reconstruction until now used the
+  default and was refused.
+- With that one option added, the envelope engages and delivers:
+
+| | Pinned PDAL | `pdg pipeline` | Result |
+| --- | ---: | ---: | ---: |
+| eigen family, `always_up=false` | 14.4171 s | 1.4227 s | **10.134x, byte-exact** |
+
+  Against B0075's recorded **10.257x** — agreement to within 1.2%. The route,
+  the model, and the record are all correct and always were.
+- **What was actually wrong was my method, twice.** B0177 missed on `knn=8` and
+  three assign stages. B0182 fixed those, transcribed every literal it could
+  see, still failed, and concluded the envelope was unreachable *in principle*.
+  The real cause was an option the matcher tests but the pipeline never
+  mentions, because its default is the opposite of what the envelope needs. A
+  compiled-plan dump could not show it: `alwaysUp` lives inside the
+  `NormalProgram` payload, and the dump printed only stage-level fields.
+- Corrections this forces, recorded rather than quietly amended:
+  - B0182's headline — "unreachable even from its own source" — is withdrawn.
+    It is reachable, and the source does define it; I did not read the whole
+    condition list carefully enough.
+  - B0182's recommendation to relax `sameAssignProgram` to cost-equivalence is
+    **not** supported by this evidence. That matcher was never the blocker, and
+    relaxing it would have widened an envelope without cause.
+  - B0177's reachability verdict for the eigen family flips from "no" to
+    "yes, with `always_up=false`".
+- The reachability problem is real but narrower than B0182 claimed: these
+  envelopes are reachable, and the barrier is that their conditions include
+  options whose defaults differ from what the envelope requires, with nothing
+  in the record naming them. That is a documentation and discoverability
+  defect, not an architectural one — and it is far cheaper to fix.
+- Recommended: record each automatic envelope's full option set, including
+  non-default values it requires, alongside its qualification. B0075's record
+  names the stages and the speedup but not `always_up=false`, which is the one
+  thing a user needed.
+
+Four-category record: `filters.normal`/`eigenvalues`/`covariancefeatures` as a
+composed family are confirmed automatically selected and reachable at 10.134x
+on the named 1M shape with `always_up=false`; no code changed.

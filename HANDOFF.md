@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0182 envelope-unreachable checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0183 eigen-family-reachable checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2068,13 +2068,28 @@ about adding models, since `eigen-family-compose` and `rank-optimal-compose`
 already exist and are measured. It is that the **matchers** are keyed so tightly
 the models are unreachable.
 
-The single next task is B0183: decide what a matcher may legitimately key on,
-then relax accordingly. Point count, record format, stage sequence, and
-cost-changing options are defensible; exact assignment *expressions* are not,
-because they cannot change the cost of the neighborhood work the model
-predicts. Relaxing `sameAssignProgram` to cost-equivalence rather than
-program-equality is the smallest experiment and is measurable against the
-recorded 10.257x.
+**B0183 withdraws B0182's conclusion: the eigen family is reachable.** The
+matcher requires `!normal->alwaysUp`, and `filters.normal`'s `always_up`
+defaults to **true**, so a pipeline must explicitly set `"always_up": false`.
+Every reconstruction until now used the default. With it added, the envelope
+engages and measures **10.134x byte-exact** against B0075's recorded 10.257x —
+agreement within 1.2%. The route, the model and the record were all correct.
+
+B0182's "unreachable even from its own source" headline is withdrawn, and so is
+its recommendation to relax `sameAssignProgram`: that matcher was never the
+blocker, and relaxing it would have widened an envelope without cause. The
+reachability problem is real but narrower — these envelopes require options
+whose **defaults are the opposite** of what they need, and nothing in the
+record names them. That is a documentation defect, not an architectural one.
+
+The single next task is B0184: record each automatic envelope's full required
+option set alongside its qualification, starting with the two now known —
+`always_up=false` for the eigen family, and whatever `rank-optimal-compose`
+requires (`measuredRankOptimalRegion` in `src/plan/RuntimePlacement.cpp` is the
+authority, and its assignments are `Classification = Rank`,
+`Intensity = OptimalKNN`, `PointSourceId = OptimalRadius`). Then re-run the
+reachability audit with correct reconstructions; B0177's verdicts were measured
+against reconstructions that may be wrong the same way this one was.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

@@ -85,7 +85,7 @@ recorded description. B0176 and B0177 measured seven automatic envelopes on the
 | `approximatecoplanar(knn=8)` + ferry | 4.075x | 4.231x at 1M | yes |
 | `nndistance(kth,k=10)` + assign | 0.997x | 5.229x at 4M | no — selection |
 | `estimaterank` + `optimalneighborhood` | 0.982x | 8.157x | no — mixed models |
-| eigen family, three consumers | 1.025x | 10.257x | no — mixed models |
+| eigen family, three consumers | **10.134x** | 10.257x | yes — requires `always_up=false` (B0183) |
 | `mortonorder` | 1.029x | listed automatic | no — missing model |
 
 Reachable does not mean the others are wrong: they were qualified on exact
