@@ -515,8 +515,15 @@ planStructureRefusal(const Plan& plan) noexcept
             !stage.descriptor.fusion.hasWhere &&
             stage.descriptor.fusion.whereMerge == WhereMergeMode::NotApplicable;
         if (!declaredPredicate)
-            return RuntimePlacementUnavailableReason::
-                NonCardinalityPreservingStage;
+            // B0163: distinguish "not implemented natively, so properties are
+            // unknown" from "declares a cardinality change and does not
+            // qualify". Both refuse, but only the second is a statement about
+            // cardinality, and conflating them sent three separate diagnoses
+            // in one session after the wrong target.
+            return stage.native
+                       ? RuntimePlacementUnavailableReason::
+                             NonCardinalityPreservingStage
+                       : RuntimePlacementUnavailableReason::UnsupportedStage;
     }
     return RuntimePlacementUnavailableReason::None;
 }

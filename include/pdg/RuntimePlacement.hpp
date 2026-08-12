@@ -21,6 +21,14 @@ enum class RuntimePlacementUnavailableReason
     ProfileNotExact,
     InvalidRuntimeFacts,
     UnsupportedTopology,
+    // A stage the engine does not implement natively. Its properties are
+    // unknown rather than known-bad, and `fusion.cardinalityPreserving`
+    // defaults to false, so before B0163 every such stage was reported as a
+    // cardinality problem it does not have (B0158). `filters.reprojection`,
+    // which cannot change point count, reported exactly that.
+    UnsupportedStage,
+    // A stage that genuinely declares a cardinality change and does not
+    // qualify as a declared predicate.
     NonCardinalityPreservingStage,
     MissingCalibrationModel,
     MixedCalibrationModels,

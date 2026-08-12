@@ -165,8 +165,17 @@ category:
    established applies directly: header-derived placement facts may accept a
    format the engine cannot memory-map, provided every route that turns those
    facts into raw-record access refuses it explicitly.
-2. **Fix the cardinality refusal, which B0158 showed is a catch-all that
-   misreports.** `crop` and `range` already compile to `PredicateProgram` with
+2. **Implement the stages real pipelines actually contain.** B0163 split the
+   catch-all refusal, and the answer changed: `filters.reprojection` and
+   `filters.sample` now report `unsupported_stage`, not a cardinality problem.
+   `r1` needs a native reprojection and `r4` needs a native sample; neither is
+   a predicate-expression question. B0162 already made `crop` and `range`
+   placeable. What remains genuinely under the cardinality heading is
+   `filters.expression` on coordinates, still planned to Host by B0162's
+   deliberately narrow scope.
+
+   *(Superseded framing, retained for the record:)* B0158 first showed the
+   refusal was a catch-all that misreports — `crop` and `range` already compile to `PredicateProgram` with
    `native = true` and a device residency preference, and are refused anyway;
    so is `filters.expression`, which `docs/stage-coverage.md` lists as
    automatically selected. And `filters.reprojection`, which cannot change

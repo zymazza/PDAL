@@ -1336,6 +1336,8 @@ unavailableReasonName(RuntimePlacementUnavailableReason reason) noexcept
         return "invalid_runtime_facts";
     case RuntimePlacementUnavailableReason::UnsupportedTopology:
         return "unsupported_topology";
+    case RuntimePlacementUnavailableReason::UnsupportedStage:
+        return "unsupported_stage";
     case RuntimePlacementUnavailableReason::NonCardinalityPreservingStage:
         return "non_cardinality_preserving_stage";
     case RuntimePlacementUnavailableReason::MissingCalibrationModel:

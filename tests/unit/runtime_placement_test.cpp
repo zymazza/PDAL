@@ -1001,8 +1001,12 @@ TEST(RuntimePlacement, KeepsUncomposedOrRepeatedCardinalityChangesUnavailable)
         repeatedResult.unavailableReason,
         pdg::RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
 
-    // An undeclared cardinality change (the host-fallback where form) keeps
-    // the pre-existing fail-closed reason.
+    // The host-fallback `where` form stays refused. B0163 makes the reason
+    // more precise: `hasOnlyOptions` excludes `where`, so this compiles to a
+    // fallback stage with `native == false`, and its cardinality behaviour is
+    // therefore *unknown* rather than known-bad. It now reports
+    // `UnsupportedStage`. The refusal itself is unchanged — only the label,
+    // which is the point of the split.
     pdg::DimensionRegistry whereDimensions;
     const pdg::Plan whereForm = pdg::compilePipeline(
         R"(["in.las",
@@ -1013,9 +1017,8 @@ TEST(RuntimePlacement, KeepsUncomposedOrRepeatedCardinalityChangesUnavailable)
     const pdg::RuntimePlacementResult whereResult = pdg::buildRuntimePlacement(
         whereForm, factsFor(whereForm, 1000U), sm89Profile());
     EXPECT_FALSE(whereResult.available());
-    EXPECT_EQ(
-        whereResult.unavailableReason,
-        pdg::RuntimePlacementUnavailableReason::NonCardinalityPreservingStage);
+    EXPECT_EQ(whereResult.unavailableReason,
+              pdg::RuntimePlacementUnavailableReason::UnsupportedStage);
 }
 
 TEST(RuntimePlacement, AnchorsAComposedNeighborhoodRegionOnItsMeasuredModel)

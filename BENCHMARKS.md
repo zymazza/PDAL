@@ -9898,3 +9898,52 @@ model, or selection changes.
 Four-category record: `filters.crop` and `filters.range` become placement
 candidates rather than automatic refusals; GPU-native unchanged;
 performance-qualified no; automatically selected no.
+
+## B0163 — Split the catch-all refusal; `sample` was never a cardinality problem
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `12ef3d879`.
+- Change: `RuntimePlacementUnavailableReason::UnsupportedStage` is added and
+  `planStructureRefusal` reports it for a stage that is not implemented
+  natively, keeping `NonCardinalityPreservingStage` for a native stage that
+  genuinely declares a cardinality change without qualifying as a declared
+  predicate. Behaviour is unchanged — both still refuse — only the reason is
+  now accurate.
+- Why it mattered: `fusion.cardinalityPreserving` defaults to `false`
+  (`include/pdg/Plan.hpp:123`), so every unsupported fallback stage reported a
+  cardinality problem it does not have (B0158). `filters.reprojection`, which
+  cannot change point count, reported exactly that. This session's plan was
+  misdirected three separate times by reasons that described a different
+  condition from the one that fired.
+
+| Filter | Before | After |
+| --- | --- | --- |
+| `filters.reprojection` | `non_cardinality_preserving_stage` | `unsupported_stage` |
+| `filters.sample` | `non_cardinality_preserving_stage` | `unsupported_stage` |
+| `filters.crop` | `non_cardinality_preserving_stage` | `missing_calibration_model` (B0162) |
+| `filters.expression` on `Z` | `non_cardinality_preserving_stage` | `non_cardinality_preserving_stage` |
+
+- Immediate correction to the plan: **`filters.sample` is not a cardinality
+  problem at all** — it is simply unsupported. The work order said `r4` needed
+  cardinality-changing stages expressed as declared predicates; what `r4`
+  actually needs is a native `filters.sample`. Both reference workflows still
+  refusing now report `unsupported_stage`, which names the real remaining work:
+  `r1` needs `filters.reprojection`, `r4` needs `filters.sample`.
+- `filters.expression` on `Z` legitimately keeps the cardinality reason: it is
+  native, declares a cardinality change, and is still planned to Host by B0162's
+  deliberately narrow scope. The reason is now true of exactly the case it
+  names.
+- One existing assertion changed. `RuntimePlacement.
+  KeepsUncomposedOrRepeatedCardinalityChangesUnavailable` expected the
+  host-fallback `where` form to report the cardinality reason. `hasOnlyOptions`
+  excludes `where`, so that form compiles to a fallback with `native == false`
+  and its cardinality behaviour is unknown rather than known-bad; it now
+  reports `UnsupportedStage`. The refusal is unchanged and only the label moved,
+  which is the purpose of this slice — unlike B0157, where a failing gate
+  encoded a substantive constraint and the prototype was reverted instead.
+- Gates: CUDA Release 583 tests and host ASan/UBSan 391, both plus the two
+  optional corpus skips; dispatcher-boundary, resident-pipeline,
+  extra-double-direct, fused assign/ferry, and crop-2d exactness lanes pass.
+
+Four-category record: unchanged. Diagnostic accuracy only; no stage behavior,
+coverage, model, or selection changes.
