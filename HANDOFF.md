@@ -43,37 +43,32 @@ confidence the harness supports.
    reach 463 ms on r6; a median-of-3 pass produced a clean-looking story that
    was entirely noise (B0199/B0200/B0201).
 
-**Correctness defect found B0207, ranks above the performance threads below.**
-`PDG_EXPERIMENTAL_CUDA_HYBRID=1` makes `filters.smrf` disagree with the pinned
-oracle on **99 of 1,000,000 points**, every difference at record offset 16 —
-`Classification`, the field SMRF exists to set — while exiting 0. Default
-behaviour is byte-exact and `PDG_REQUIRE_CUDA_HYBRID=1` fails closed, so the
-defect is opt-in only. It still matters: the experimental flags are how routes
-are forced for qualification, so item 6's "SMRF measured at 0.599x on CUDA"
-describes a path that does not reproduce the oracle. Host selection stands and
-is better supported than recorded. **Do not qualify a CUDA SMRF for speed until
-it is exact.**
+**Correctness defect (B0207--B0210), ranks above the performance threads below.**
+pdg's `filters.smrf` disagrees with the pinned oracle on **99 of 1,000,000
+points**, every difference at record offset 16 — `Classification`, the field
+SMRF exists to set — while exiting 0.
 
-B0208 narrowed the cause by measurement. The disagreement is **bidirectional**
-(59 points 1→2, 40 points 2→1), so it is not a systematic bias; **spatially
-unclustered** (indices 121 to 951,854, Z spanning nearly the whole file), so it
-is not a tile or chunk edge; and **independent of the SMRF grid** — differing
-points sit no nearer a 1.0 m cell edge than ordinary ones (13.1% vs 21.8%
-within 0.05), so cell-boundary handling is ruled out. What remains is
-threshold-adjacent rounding. B0209 added the two discriminating measurements:
-the CUDA path is **deterministic** (5 runs, one hash), and the disagreement
-rate is **constant across scale** — 0.01160% at 250K, 0.00990% at 1M, 0.01035%
-at 4M. A structural fault scales in steps; a per-point decision near a
-threshold scales linearly.
+**It is the port, not CUDA.** Running pdg's SMRF on the host
+(`PDG_EXPERIMENTAL_CUDA_HYBRID=1` *and* `PDG_DISABLE_CUDA_HYBRID=1`) gives the
+same 99 differences, and pdg host vs pdg CUDA is **0**. B0207/B0209 blamed the
+CUDA path; that is withdrawn. The disagreeing pair is *pdg's SMRF* versus
+*upstream's SMRF*, and the CUDA/host axis is irrelevant.
 
-Four independent properties now agree — deterministic, bidirectional,
-grid-independent, linear in N — and each excludes a different structural
-alternative. **Look at the precision of the interpolated surface and of the
-threshold comparison — an fp32 accumulation or a reassociated expression — not
-the window progression, the rasterisation, or the cell geometry.** The
-definitive test compares computed height-above-surface for the differing points
-on both paths and needs instrumentation inside the filter; every structural
-hypothesis testable from the output has been tried and none survives.
+Characterisation, all still valid: **deterministic** (5 runs, one hash),
+**bidirectional** (59 points 1→2, 40 points 2→1), **spatially unclustered**,
+**grid-independent** (no nearer a 1.0 m cell edge than ordinary points), and a
+**constant 0.0099--0.0116% rate** from 250K to 4M. That is a per-point decision
+taken within floating-point distance of SMRF's ground-membership threshold.
+
+**This reproduces with no GPU**, deterministically, by comparing two host
+implementations — so the fix is a plain host-side numeric comparison, not
+kernel debugging. Look at the interpolated surface and the threshold
+comparison in pdg's port against upstream's.
+
+Shipped behaviour is byte-exact because upstream's SMRF runs by default, but
+**any qualification of pdg's SMRF, host or CUDA, is blocked until the port
+reproduces the oracle** — item 6's "0.599x on CUDA" measured a port that
+produces different ground classifications.
 
 **Live threads, each with a measured payoff:**
 
@@ -99,7 +94,7 @@ hypothesis testable from the output has been tried and none survives.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0209 cuda-smrf-diagnosed checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0210 smrf-port-diverges checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is

@@ -12310,3 +12310,53 @@ and holds a constant 0.0099--0.0116% rate from 250K to 4M, which with B0208's
 bidirectionality and grid-independence identifies per-point threshold rounding
 and excludes every structural alternative testable from the output; no code
 changed.
+
+## B0210 — It is not the CUDA path: pdg's SMRF port itself diverges from upstream
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `70fe14e9e`; **no product code changed**.
+- B0207 through B0209 attributed the SMRF disagreement to the CUDA path and
+  diagnosed it as fp32-versus-fp64 rounding between the CUDA and host
+  implementations. **The attribution is wrong**, and one zero-code experiment
+  shows it.
+- `PdgSmrfFilter` chooses CUDA or host internally
+  (`src/pdal/PdgSmrfFilter.cpp:207-210`), so setting
+  `PDG_EXPERIMENTAL_CUDA_HYBRID=1` *and* `PDG_DISABLE_CUDA_HYBRID=1` substitutes
+  pdg's SMRF and then runs it on the host. Comparing all three on the 1M
+  fixture:
+
+| Comparison | Differing points |
+| --- | ---: |
+| pdg **CUDA** SMRF vs pinned oracle | 99 |
+| pdg **host** SMRF vs pinned oracle | **99** |
+| pdg host vs pdg CUDA | **0** |
+
+- pdg's host and CUDA implementations agree with each other **exactly**, and
+  both diverge from upstream by the same 99 points. So the CUDA kernel is a
+  faithful port of pdg's SMRF; **pdg's SMRF is what differs from PDAL's**.
+- **What this corrects.** B0207 called it "the experimental CUDA SMRF path is
+  not byte-exact" and B0209 concluded "the CUDA and host paths fall on opposite
+  sides". Both statements name the wrong pair. The two implementations that
+  disagree are *pdg's SMRF* and *upstream's SMRF*; the CUDA/host axis has
+  nothing to do with it. I reached the wrong pair by only ever varying the flag
+  that selects CUDA, never the one that selects the port.
+- **What survives, and is now better placed.** All four properties from B0208
+  and B0209 hold — deterministic, bidirectional (59 up, 40 down),
+  grid-independent, and a constant 0.0099--0.0116% rate from 250K to 4M. They
+  still indicate a per-point decision taken near a threshold; the divergence is
+  simply between pdg's port and upstream's original rather than between two
+  precisions of the same port.
+- **This makes the defect much cheaper to fix.** It reproduces with no GPU, on
+  a single machine, deterministically, by comparing two host implementations.
+  No CUDA debugging, no device instrumentation, and the comparison can be a
+  plain unit test over the differing points rather than a kernel probe.
+- Priority is unchanged and the reasoning is now stronger: shipped behaviour is
+  byte-exact because upstream's SMRF runs by default, but *any* qualification
+  of pdg's SMRF — host or CUDA — is blocked until the port reproduces the
+  oracle. Item 6's "0.599x on CUDA" measured a port that produces different
+  ground classifications.
+
+Four-category record: pdg's host and CUDA SMRF are identical to each other and
+both differ from pinned PDAL on the same 99 of 1,000,000 points, so the defect
+is in the SMRF port rather than the CUDA path; B0207/B0209's CUDA attribution
+is withdrawn; the defect reproduces without a GPU; no code changed.
