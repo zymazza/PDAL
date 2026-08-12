@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0141/D0202 HAG-NN count-seven clean
-  qualification and stopping checkpoint. D0098 is still the last new stage
-  port; B0050 through B0141 are
+- Branch: `p3-skewness-resident`, B0142/D0203 HAG-NN count-range scoping
+  checkpoint. D0098 is still the last new stage
+  port; B0050 through B0142 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -183,6 +183,19 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   `build/benchmarks/b0141-hag-nn-count7-direct-profile-manifest.json`
   (10,584 bytes/SHA-256
   `fa99292b19fbac91e287e0a49c58578dd97aec4095d6537915821f2ea9b153cf`).
+- B0142 changes no product code. Five exact pairs at each of counts 8, 12, 16,
+  24, 32, 48, and 64 put pinned PDAL at 1.075645517 through 2.057952491
+  seconds; against a fresh 0.290153739-second control the stage surface rises
+  monotonically from 73.0252% to 85.9009% of stock wall. Cost is strongly
+  sub-linear: 9.142857x more neighbours costs only 2.3241x more stock stage
+  time and stock per-neighbour cost falls 3.93x. The retained fixture keeps the
+  k/(k+1) boundary distinct for every k in 1..64 at a minimum separation of
+  0.2, the device projection is already count-generic, the preflight already
+  budgets `3 + count * (4 + 8)` bytes per point, and the region already rejects
+  `maximumNeighbors > 64`. D0203 therefore closes the remaining range as one
+  parameterized envelope instead of roughly 57 further per-count triads. The
+  manifest is
+  `build/benchmarks/b0142-hag-nn-count-range-measurement-manifest.json`.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1564,19 +1577,22 @@ post-index query/projection tail 88.392121% of filter time.
 B0140 completed that extension and its proof matrix, and B0141 qualified and
 stopped the endpoint at 2.959118x.
 
-The single next task is B0142: select the next slice from the performance-first
-queue in `IMPLEMENTATION_PLAN.md` by measuring first. Count eight and wider
-remain host-owned. Two candidates are already named by evidence rather than by
-stage count. First, because the HAG-NN lane is count-generic, the queue may
-consider closing the remaining `count >= 8` range as one parameterized proof
-envelope up to the shared index's neighbor cap instead of one count per slice;
-that needs its own measure-first entry. Second, D0202 records that the fixed
-process-level CUDA startup partition now dominates every sub-half-second direct
-endpoint, but B0054 and B0108 already closed it by measurement, so do not
-reopen it without new evidence.
+B0142 answered that scoping question with measurement, and D0203 accepted it.
+
+The single next task is B0143: raise the bounded exact HAG-NN envelope from
+seven to the shared index's existing cap of 64 in one slice, with a proof
+matrix generated over count rather than transcribed per count. Keep
+`count > 64`, option/layout/source drift, and ordinary unforced execution
+host-owned. Prove the distinct (k+1) candidate on both index backends,
+cutoffs, inclusive bounds, arithmetic, tie/incomplete/insufficient/nonfinite
+repair, lifecycle, bridge, direct source/publication, and atomic rejection
+across representative counts spanning the range, then qualify representative
+counts rather than every count. Add no private index, kernel family,
+calibration ladder, placement model, or automatic selector. Do not reopen the
+process-level CUDA startup partition: B0054 and B0108 already closed it.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
-`filters.hag_nn,count>=7`) and the raster/overlay catalog remain goals, but
+`filters.hag_nn,count>=8`) and the raster/overlay catalog remain goals, but
 stage count no longer determines their order.
 D0092's exact proof remains proportional to target cells times populated cells;
 do not generalize the controlled B0030/B0031 results to pathological frames,

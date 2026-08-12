@@ -1293,15 +1293,32 @@ sub-half-second endpoint and is a shared structural limiter rather than a
 count-seven opportunity. The endpoint is therefore performance-qualified only
 for the named 1M SM89 fixture, sufficiently optimized, and unselected.
 
-The single next smallest high-value task is B0142: choose the next slice from
-the performance-first order above by measuring first. Count eight and wider
-remain host-owned. Because the lane is already count-generic, the queue may
-reasonably ask whether the remaining `count >= 8` range should be closed as one
-parameterized proof envelope up to the shared index's neighbor cap rather than
-one count per slice; that is a scoping decision needing its own measure-first
-entry, not a licence to widen the bound without proofs. Do not reopen the
-process-level CUDA startup partition without new evidence — B0054 and B0108
-already closed it.
+B0142 settles that scoping question by measuring the range instead of guessing
+it, and changes no product code. Five exact pairs at each of counts 8, 12, 16,
+24, 32, 48, and 64 put pinned PDAL at 1.075645517 through 2.057952491 seconds;
+against a fresh 0.290153739-second output control the stage surface grows from
+0.785491778 to 1.767798752 seconds and from 73.0252% to 85.9009% of stock
+wall. Cost is strongly sub-linear in count — 9.142857x more neighbours for
+2.3241x more stock stage time, with stock per-neighbour cost falling 3.93x —
+because the dominant cost is the largely count-independent per-query index
+traversal. The acceleration opportunity therefore grows with count. The
+retained fixture keeps the k/(k+1) boundary distinct for every k in 1..64, the
+device projection is already count-generic, the preflight already budgets
+`3 + count * (4 + 8)` bytes per point, and the region already rejects
+`maximumNeighbors > 64`.
+
+D0203 therefore closes the remaining range as one parameterized envelope: the
+count ladder is a proof ladder, not an implementation or cost ladder, and
+per-count slices would spend roughly 57 further three-commit triads re-proving
+a structurally identical envelope.
+
+The single next smallest high-value task is B0143: raise the bounded exact
+envelope from seven to the shared index's existing cap of 64 in one slice with
+a proof matrix generated over count, keeping `count > 64`, option/layout/source
+drift, and ordinary unforced execution host-owned, then qualify representative
+counts. Add no private index, kernel family, calibration ladder, placement
+model, or automatic selector. Do not reopen the process-level CUDA startup
+partition without new evidence — B0054 and B0108 already closed it.
 
 ## Execution status — 2026-08-09
 

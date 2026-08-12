@@ -8929,3 +8929,47 @@ their historical text.
   count-generic, the queue may consider closing the remaining range as one
   parameterized proof envelope rather than one count per slice; that decision
   needs its own measure-first entry.
+
+## D0203 — Close the remaining HAG-NN count range as one parameterized envelope
+
+- Date: 2026-08-12.
+- Status: accepted a scoping decision from measurement; changed no product
+  code, coverage, model, or automatic selection.
+- Measure: from clean commit `c4c8dc2af`, five alternating exact pairs at each
+  of counts 8, 12, 16, 24, 32, 48, and 64 put pinned PDAL at 1.075645517,
+  1.147854476, 1.219574480, 1.371048773, 1.508035821, 1.778506026, and
+  2.057952491 seconds. Against a fresh 0.290153739-second pinned output
+  control the stage surface is 0.785491778 through 1.767798752 seconds, rising
+  monotonically from 73.0252% to 85.9009% of stock wall. Every count emits a
+  distinct 48,000,909-byte artifact and the current default delegates all of
+  them exactly at 0.970x--0.988x.
+- Finding: cost is strongly sub-linear in count. Seven to 64 neighbours is
+  9.142857x more neighbours for only 2.3241x more stock stage time, and stock
+  per-neighbour cost falls 3.93x. The dominant stock cost is the largely
+  count-independent per-query index traversal, consistent with D0200's
+  88.392121% post-index attribution. The acceleration opportunity therefore
+  grows, not shrinks, with count.
+- Fixture: enumerating both query lanes at interior and extreme rows shows the
+  retained offset-grid fixture keeps the k/(k+1) boundary distinct for every k
+  in 1..64 at a minimum separation of 0.2. One fixture serves the whole range.
+- Engine readiness: the device projection already accumulates over
+  `min(groundCount, neighbors)` with no fixed-width state; the resident
+  preflight already budgets `3 + count * (4 + 8)` bytes per point, which is
+  771 bytes per point and 771 MB for this fixture at count 64; and the
+  neighborhood region already rejects `maximumNeighbors > 64`. Raising the
+  admissible bound to 64 introduces no new constant and no unbudgeted
+  allocation — 64 is the spatial index's own pre-existing limit.
+- Decision: close counts eight through 64 as one parameterized envelope rather
+  than one count per slice. The count ladder is a proof ladder, not an
+  implementation or cost ladder; per-count slices would spend roughly 57
+  further three-commit triads re-proving a structurally identical envelope.
+  This does not relax any proof obligation: the matrix must still cover the
+  distinct (k+1) candidate, cutoffs, bounds, arithmetic, repair, and fallback
+  behaviour, but generated over count instead of transcribed per count.
+- Coverage: unchanged by this entry. Counts above seven remain functionally
+  supported through pinned fallback, not GPU-native, not
+  performance-qualified, and not automatically selected.
+- Next: B0143 raises the bound to the shared index cap with a count-generated
+  proof matrix, keeps `count > 64` and every option/layout/source drift
+  host-owned, and qualifies representative counts rather than every count. No
+  calibration ladder, placement model, or automatic selector follows.

@@ -8799,3 +8799,87 @@ bounded count-seven masked-index query and ordered projection while rejected
 rows and canonical output retain exact host ownership; performance-qualified
 only for this named explicit 1,000,002-point direct fixture on the recorded
 SM89 machine; automatically selected no.
+
+## B0142 — The HAG-NN count ladder is a proof ladder, not a cost ladder
+
+- Recorded: 2026-08-12.
+- Source state: clean commit
+  `c4c8dc2afab7ae0ee42a3e21c1e0e15c9c8b6ee1`; no product code changes.
+  Pinned upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Linux 7.1.3, NVMe/ext4, `powersave`, Release GCC/nvcc `-O3 -DNDEBUG`.
+  Dispatcher/engine/oracle are 1,838,896/11,431,296/286,832 bytes at SHA-256
+  `0014a770b988dcbc501b3c9e2e057066c784135ee5254aa01fd37b890ceca641`,
+  `4b8e13b3eaa1db7a1076b5a1d896a2ec79a466a20e1f25d3414cde98e64a37f5`,
+  and `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`.
+- Workload: the retained deterministic 1,000,002-point LAS 1.4 format-7/
+  40-byte offset-grid fixture, 40,000,701 bytes/SHA-256
+  `14532b092c348bfa266cccf0d91e73e7cf40ccdebf51a33b79e207439d564d19`.
+  Enumerating both query lanes at every X extreme shows the fixture keeps the
+  k/(k+1) candidate boundary distinct for **every** k in 1..64, at a minimum
+  separation of 0.2. One retained fixture therefore serves the entire
+  admissible range; no new fixture is required.
+- Protocol: frozen UTC epoch 1704067200, warm cache, one untimed warmup and
+  five alternating samples per executable for each graph. All return codes are
+  zero and stdout/stderr are empty and identical.
+
+| Count | Pinned PDAL median, s | Default delegate, s | Stage surface, s | Stage % of stock wall | Stock s/neighbor |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 7 | 1.050776026 | 1.075603836 | 0.760622287 | 72.3867% | 0.1086603 |
+| 8 | 1.075645517 | 1.093987839 | 0.785491778 | 73.0252% | 0.0981865 |
+| 12 | 1.147854476 | 1.162369574 | 0.857700737 | 74.7221% | 0.0714751 |
+| 16 | 1.219574480 | 1.238337434 | 0.929420741 | 76.2086% | 0.0580888 |
+| 24 | 1.371048773 | 1.413859975 | 1.080895034 | 78.8371% | 0.0450373 |
+| 32 | 1.508035821 | 1.525828499 | 1.217882082 | 80.7595% | 0.0380588 |
+| 48 | 1.778506026 | 1.803820015 | 1.488352287 | 83.6855% | 0.0310073 |
+| 64 | 2.057952491 | 2.081910588 | 1.767798752 | 85.9009% | 0.0276219 |
+
+The stage surface subtracts the fresh pinned output-shaped control,
+0.290153739 seconds, which reproduces the established 40,000,701-byte
+`6876e51cba9a3145a0d16a88aac819971badc771bdc668b6ea30626e8d57af92`. Every
+count emits a distinct 48,000,909-byte artifact, so each is a genuinely
+different computation rather than a relabelled one, and the current default
+correctly delegates all of them exactly at 0.970x--0.988x.
+
+Three measured facts decide the scope of the remaining range:
+
+1. **Cost is strongly sub-linear in count.** Going from seven to 64 neighbors
+   is 9.14x more neighbors but only 2.3241x more stock stage time, and the
+   stock per-neighbor cost falls 3.93x across the range. The dominant stock
+   cost is the per-query index traversal, which is largely count-independent;
+   the count-dependent part is the accumulation, which is comparatively cheap.
+   This matches B0139's phase capture, where 88.392121% of filter time was the
+   post-index query/projection.
+2. **The opportunity grows with count.** The stage share of stock wall rises
+   monotonically from 72.3867% at seven to 85.9009% at 64, so wider counts are
+   the *more* attractive acceleration targets, not less.
+3. **The engine is already parameterized for the range.** The device
+   projection accumulates over `min(groundCount, neighbors)` with no
+   fixed-width state; the resident preflight already budgets
+   `3 + count * (4 + 8)` bytes per point, which is 771 bytes per point and 771
+   MB for this fixture at count 64; and the shared index already rejects
+   `maximumNeighbors > 64`. The admissible cap of 64 is therefore the
+   spatial index's own pre-existing limit rather than a new constant.
+
+Consequently the count ladder is a **proof** ladder, not an implementation or
+cost ladder. Closing counts eight through 64 one slice at a time would spend
+roughly 57 further three-commit triads re-proving a structurally identical
+envelope. B0143 should instead close the whole admissible range in one
+parameterized envelope whose proof matrix is generated over count rather than
+written per count.
+
+Retained evidence: per-count paired reports
+`build/benchmarks/b0142-hag-nn-count{8,12,16,24,32,48,64}-current-clean-1m.json`
+at 17,080/17,076/17,088/17,081/17,093/17,093/17,080 bytes, the fresh control
+`build/benchmarks/b0142-hag-nn-output-control-current-clean-1m.json` at 17,100
+bytes/SHA-256
+`e80e13b5909cc5e54f8ca10a33ad0986d20f20111798d8f3469fa65566e3714b`, and the
+complete manifest
+`build/benchmarks/b0142-hag-nn-count-range-measurement-manifest.json`,
+9,083 bytes/SHA-256
+`6031bff39b611d98ad802b1727cd8d9cdd82ad74711f0dbd6803b0a8a837ffdb`.
+
+Four-category record: functionally supported yes through exact pinned-PDAL
+fallback at every measured count; GPU-native no above seven;
+performance-qualified no; automatically selected no. This slice changes no
+product code and authorizes only B0143's parameterized envelope.
