@@ -12785,3 +12785,59 @@ Four-category record: pdg's host `hag_nn` is 1351.0 ms against pinned PDAL's
 `maximumNeighbors` that no pipeline can provide, so the qualified 2.5--3.0x
 routes are structurally unreachable; one forcing experiment was invalid and is
 recorded; no code changed.
+
+## B0219 — Hybrid substitution has a measured crossover and no gate to honour it
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `021aa375e`; **no product code changed**.
+- B0199 found hybrid substitution ungated and measured it costing r1 18.6 ms
+  across 15/15 paired runs, but could resolve nothing else. Three further
+  measurements now give it a shape.
+- **Reference set, hybrid on versus `PDG_DISABLE_HYBRID=1`, nine paired runs
+  each**, quoting the harness's paired mean and two standard errors:
+
+| Pipeline | hybrid on | hybrid off | resolvable? |
+| --- | ---: | ---: | --- |
+| r1 translate | 0.9454 ± 0.0084 | **0.9676 ± 0.0115** | yes — intervals do not overlap |
+| r3 DTM | 0.9707 ± 0.0043 | 0.9734 ± 0.0056 | no |
+| r5 COPC query | 0.9270 ± 0.0178 | 0.9464 ± 0.0174 | no |
+| r2 ground normalize | 0.9958 ± 0.0321 | 0.9885 ± 0.0064 | no |
+
+  Only r1 resolves, and it favours **disabling** substitution. A blanket
+  disable is not justified by this table — three of four are noise.
+- **Isolating the substitution itself** settles what a blanket rule would miss.
+  Comparing pdg-with-hybrid against pdg-without on a crop-only pipeline, nine
+  paired runs, so upstream is out of the loop entirely:
+
+| Points | Substitution effect | |
+| ---: | ---: | --- |
+| 250,000 | **−5.0 ms ± 2.0** | **wins**, slower in 1/9 |
+| 1,000,000 | +1.9 ms ± 6.9 | neutral, 3/9 |
+| 4,000,000 | **+50.7 ms ± 12.4** | **loses**, slower in 9/9 |
+
+- So the honest conclusion is neither "substitution is good" nor "substitution
+  is bad": it **wins below roughly a million points and loses above**, by an
+  amount that grows with the input. That is exactly the shape a point-count
+  envelope describes, and exactly what the resident path's calibration models
+  exist to encode.
+- **The machinery already exists and this path does not use it.**
+  `filters.expressionstats` is gated by
+  `preferDefaultCudaExpressionStats(points, expressions)`
+  (`src/plan/Hybrid.cpp:1567-1570`), a count-aware predicate consulted before
+  substituting, and `rewriteHybridPipeline` already accepts a probed point
+  count for precisely this purpose. `filters.crop` instead reaches the fused
+  point program as a value predicate (`src/plan/Hybrid.cpp:1381`), and that
+  route substitutes on structure alone — even though a `fused-point-program`
+  model exists in the calibration profile.
+- The fix is therefore not new infrastructure but applying the existing pattern:
+  consult a count envelope before folding value predicates into the fused
+  program, fitted from a ladder the way B0187 fitted the composition model.
+  Worth roughly **2.3 points on r1** and up to **50 ms** on a 4M crop.
+- Not attempted here. It is a behaviour change on the default path, so it needs
+  its ladder fitted first, and B0157 is the standing reminder that a plausible
+  threshold chosen without one is how a calibration gate gets quietly widened.
+
+Four-category record: hybrid substitution wins by 5.0 ms at 250K, is neutral at
+1M and loses by 50.7 ms at 4M on a crop pipeline, with only r1 resolving in the
+reference set and favouring disabling; the count-aware gating pattern exists for
+expressionstats but not for fused value predicates; no code changed.
