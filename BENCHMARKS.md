@@ -10808,3 +10808,61 @@ coverage, model, or selection changes.
 
 Four-category record: unchanged. Prototype reverted; no product code, coverage,
 model, or selection changes.
+
+## B0181 — Ranked selection: two routes recovered, the fused lane preserved
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `1a1e8aaae`.
+- B0180 showed that removing the automatic-admission whitelist outright
+  recovers `nndistance` and `normal` + assign but lets the resident executor
+  preempt the faster fused point-program lane, costing `assign` + `ferry` 86%.
+  The fix it named was a ranking between two accelerated paths, not an
+  admission change.
+- Change: automatic admission is generalized, **and ranked**. A plan that
+  declares neither a neighborhood query nor a grid product is a pure point
+  program, which the fused lane already serves faster, so the resident executor
+  declines it (`planDeclaresNeighborhoodRegion` / `planDeclaresGridRegion`).
+  Every fail-closed mechanism is untouched.
+
+| Route | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| `nndistance` + assign | 0.997x | **8.641x** | **+767%** |
+| `normal` + assign | 0.996x | **3.990x** | **+301%** |
+| `lof` + assign | 7.901x | 8.016x | +1.5% |
+| `approximatecoplanar` + ferry | 4.075x | 4.095x | +0.5% |
+| `assign` + `ferry` (fused lane) | 7.492x | 7.353x | −1.9%, noise |
+| `mortonorder` | 1.029x | 1.027x | flat |
+| `estimaterank` + `optimalneighborhood` | 0.982x | 0.974x | still refused |
+| eigen family, three consumers | 1.025x | 0.979x | still refused |
+
+  Every route is byte-exact. `assign` + `ferry` and `mortonorder` were measured
+  over seven runs each to separate noise from regression: 7.353x median against
+  a 7.492x baseline, and `pdg resident` reports `outside_calibration_envelope`
+  for the point program, confirming the fused lane still owns it.
+- **This does not move the release criterion, and is not claimed to.** The six
+  reference workflows measure 0.939079x, 0.983750x, 0.971473x, 0.997713x,
+  0.934460x and 0.998655x — unchanged within noise, because each is blocked by
+  something else entirely: unsupported stages (B0163), writer options (B0147),
+  or `mixed_calibration_models` (B0177). D0208 makes reference-pipeline wall
+  clock the release criterion precisely so that wins elsewhere cannot be
+  mistaken for progress against it.
+- Retained anyway, on this reasoning: the change costs nothing measurable
+  anywhere, is byte-exact on every route tested, passes every gate including
+  B0179's fifteen-case selection matrix, and recovers two shapes —
+  `nndistance` + assign and `normal` + assign — that are ordinary
+  feature-extraction pipelines a user would plausibly write. Declining to
+  retain a free, proven improvement because the six-workflow reference set
+  happens not to contain it would be the mirror-image error of claiming it as
+  release progress.
+- Gates: CUDA Release 583 tests, host ASan/UBSan 392, both plus the two
+  optional corpus skips; dispatcher-boundary, resident-pipeline,
+  extra-double-direct, fused assign/ferry, crop-2d exactness, and the
+  resident-selection matrix all pass.
+- Still refused, and unchanged by this slice: the two `mixed_calibration_models`
+  routes. B0177 identified their cause and B0178 measured that one neighborhood
+  consumer is admitted while two or more never are. That remains open.
+
+Four-category record: `filters.nndistance` and single-consumer neighborhood
+compositions become automatically selected in the ordinary resident envelope;
+GPU-native unchanged; performance-qualified for the named 1M routes measured
+here; the fused point-program lane retains priority where it applies.

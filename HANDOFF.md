@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0180 selection-preempts-fused checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0181 ranked-selection checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2029,13 +2029,31 @@ have revealed it. It also validates auditing beyond the reference baseline:
 pipeline**, so the baseline alone would have shown the change as harmless and
 it would have shipped.
 
-The single next task is B0181: make the generalization prefer the fused
-point-program lane where it applies and fall to the resident executor only for
-graphs the fused lane cannot serve. That is a ranking between two accelerated
-paths, not an admission question, and it is a different slice from the three
-gates B0149 identified. The prize is real and now quantified: **`nndistance`
-7.338x and `normal`+assign 4.001x recovered, without losing `assign`+`ferry`'s
-7.492x.**
+**B0181 landed the ranked generalization B0180 called for.** Automatic
+admission is generalized *and ranked*: a plan declaring neither a neighborhood
+query nor a grid product is a pure point program the fused lane serves faster,
+so the resident executor declines it. Results, all byte-exact:
+`nndistance` + assign **0.997x -> 8.641x**, `normal` + assign
+**0.996x -> 3.990x**, `lof` 8.016x and `approximatecoplanar` 4.095x unchanged,
+and crucially `assign` + `ferry` holds at **7.353x** against its 7.492x
+baseline over seven runs, with `pdg resident` reporting
+`outside_calibration_envelope` for it — the fused lane still owns it.
+
+**It does not move the release criterion and is not claimed to.** The six
+reference workflows are unchanged within noise because each is blocked by
+something else: unsupported stages (B0163), writer options (B0147), or
+`mixed_calibration_models` (B0177). It was retained because it costs nothing
+measurable, is byte-exact everywhere tested, passes every gate including
+B0179's matrix, and recovers two ordinary feature-extraction shapes.
+
+The single next task is B0182: the two `mixed_calibration_models` routes, which
+are now the largest remaining reachability gap. B0178 measured that one
+neighborhood consumer is admitted and two or more never are, and B0166 found
+`eigen-family-compose` and `rank-optimal-compose` exist but match no
+reconstruction. Recovering them is worth a recorded 10.257x and 8.157x. Do not
+generalize the models over consumer count without measuring — B0178 withdrew
+exactly that recommendation, because claiming a three-consumer measurement
+applies to two is the envelope extension B0157's gate rejects.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

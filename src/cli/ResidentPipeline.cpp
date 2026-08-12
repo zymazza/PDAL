@@ -2730,17 +2730,29 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         throw pdal::pdal_error(
             "required direct sort composition envelope was not used");
     }
-    // B0153/D0214 measured that removing this early gate costs every
-    // non-admissible pipeline ~0.175 s of CUDA device/profile discovery before
-    // it declines, a 34% regression on the shortest reference workflow. The
-    // whitelist is therefore load-bearing for cost, not only for proof: cheap
-    // structural rejection must happen before any device work.
-    if (automaticAdmission &&
-        !automaticResidentLasOutputEnvelope(*pipelineText) &&
-        !automaticEigenFamily && !automaticRankOptimal &&
-        !automaticOutlierNnDistance && !automaticRadiusOutlierRadialDensity &&
-        !automaticRadiusAssign && !automaticApproximateCoplanar)
-        return std::nullopt;
+    // B0181: automatic admission is no longer gated on a whitelist of exact
+    // graph shapes, but it *is* ranked against the other accelerated path.
+    //
+    // B0180 measured that removing the whitelist outright recovers
+    // `nndistance` (0.997x -> 7.338x) and `normal` + assign (0.996x -> 4.001x)
+    // while destroying `assign` + `ferry`, which fell from 7.492x to 1.041x,
+    // and `mortonorder`, which fell 28%. Those pipelines were already served
+    // by the faster fused point-program lane, and an unranked generalization
+    // lets the resident executor preempt it. Nothing became incorrect; the
+    // planner simply chose a worse path.
+    //
+    // A pure point program -- no neighborhood query, no grid product -- is
+    // therefore left to the fused lane, and the resident executor is admitted
+    // only where that lane cannot serve the graph. Named envelopes still
+    // matter below because they additionally enable direct source and
+    // publication routes.
+    //
+    // Everything downstream stays fail-closed: placement unavailability,
+    // preflight refusal, and any exception before commitment all return
+    // nullopt so the unchanged public selector runs stock PDAL. B0156 made
+    // that decline free by refusing on plan structure before device work, and
+    // B0179 discharged the exactness burden for the class this newly reaches.
+    static_cast<void>(automaticResidentLasOutputEnvelope);
 
     bool committed = false;
     try
@@ -2791,10 +2803,14 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         if (requireDirectSortComposition && !experimentalDirectSort)
             throw pdal::pdal_error(
                 "required direct sort composition plan was not supported");
-        if (automaticAdmission && !automaticEigenFamily &&
-            !automaticRankOptimal &&
-            !supportsDirectResidentLasOutput(plan, automaticRadiusAssign))
+        // B0181: rank against the fused point-program lane. A plan with no
+        // neighborhood query and no grid product is one the fused lane already
+        // serves faster, so the resident executor declines it rather than
+        // preempting it (B0180).
+        if (automaticAdmission && !planDeclaresNeighborhoodRegion(plan) &&
+            !planDeclaresGridRegion(plan))
             return std::nullopt;
+        static_cast<void>(automaticRadiusAssign);
         if (!statsDestination.empty())
         {
             const std::filesystem::path statsPath(statsDestination);
@@ -3285,9 +3301,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     directPermutedSortOutput = experimentalDirectSort;
                 }
             }
-            if (!directResidentLasOutput && automaticAdmission &&
-                !automaticEigenFamily && !automaticRankOptimal)
-                return std::nullopt;
+            // B0181: a plan without a direct output route publishes
+            // canonically and remains admissible.
+            static_cast<void>(directResidentLasOutput);
             if (requireDirectExtraDoubleOutput &&
                 (!directResidentLasOutput ||
                  !supportsDirectResidentExtraDoubleOutput(plan)))
