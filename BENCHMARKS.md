@@ -10866,3 +10866,53 @@ Four-category record: `filters.nndistance` and single-consumer neighborhood
 compositions become automatically selected in the ordinary resident envelope;
 GPU-native unchanged; performance-qualified for the named 1M routes measured
 here; the fused point-program lane retains priority where it applies.
+
+## B0182 — The eigen-family envelope is unreachable even with source access
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `708d6446d`; no product code changes.
+- B0177 found the three-consumer eigen family refused with
+  `mixed_calibration_models` and B0178 measured that one neighborhood consumer
+  is admitted while two or more never are. B0166 found `eigen-family-compose`
+  exists as a model. This slice reads `measuredEigenFamilyRegion` in
+  `src/plan/RuntimePlacement.cpp:190` and reconstructs its envelope exactly.
+- The envelope is far more specific than any record conveys: six stages,
+  `filters.normal(knn=12)`, `filters.eigenvalues(knn=12, normalize=true)`,
+  `filters.covariancefeatures(knn=12, mode=raw, feature_set=Dimensionality)`,
+  and **one** `filters.assign` stage carrying exactly
+  `Classification = Linearity * 10`, `Intensity = Curvature * 1000`,
+  `UserData = Eigenvalue0 * 100`. B0177's reconstruction used `knn=8` and three
+  separate assign stages, which is why it missed.
+- **Reconstructing all of that from the source still does not match.** The
+  corrected pipeline measures 0.984x and reports `mixed_calibration_models`.
+  A compiled-plan dump confirms every condition that is externally visible is
+  satisfied: six stages, one resident region, all four filter stages native,
+  device-preferred, and in region 0, with `covariance->neighbors == 12` and
+  `mode == Raw`.
+- The remaining candidates are the conditions a dump cannot show —
+  `normal->alwaysUp`, `eigenvalues->normalize`, the exact
+  `CovarianceDimensionality` feature constant, or `sameAssignProgram` against
+  the compiled reference assignments. Identifying which would need
+  instrumentation inside the matcher.
+- **The finding is more useful than the speedup would have been.** B0175
+  observed that a qualified route could not be reconstructed from its prose
+  record. This is stronger: it cannot be reconstructed from *the source code
+  that defines it*, by transcribing every literal in the matcher. An envelope
+  that precise is not a route users can reach; it is a route that exists only
+  for the exact artifact it was measured on.
+- That reframes item 3 of the work order. "Broaden calibration coverage" is not
+  primarily about adding models — `eigen-family-compose` and
+  `rank-optimal-compose` already exist and are already measured. It is about
+  the matchers being keyed so tightly that the models they gate are
+  unreachable. A model that matches one literal pipeline delivers the same
+  value as no model at all, and costs more to maintain.
+- Recommended: before adding any calibration model, decide what a matcher may
+  key on. Point count, record format, stage sequence, and options that change
+  cost are defensible; exact assignment *expressions* are not, since they
+  cannot change the cost of the neighborhood work the model actually predicts.
+  Relaxing `sameAssignProgram` to a cost-equivalence check rather than a
+  program-equality check would be the smallest experiment, and it is
+  measurable against the recorded 10.257x.
+
+Four-category record: unchanged. Investigation only; no product code, coverage,
+model, or selection changes.

@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0181 ranked-selection checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0182 envelope-unreachable checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2046,14 +2046,35 @@ something else: unsupported stages (B0163), writer options (B0147), or
 measurable, is byte-exact everywhere tested, passes every gate including
 B0179's matrix, and recovers two ordinary feature-extraction shapes.
 
-The single next task is B0182: the two `mixed_calibration_models` routes, which
-are now the largest remaining reachability gap. B0178 measured that one
-neighborhood consumer is admitted and two or more never are, and B0166 found
-`eigen-family-compose` and `rank-optimal-compose` exist but match no
-reconstruction. Recovering them is worth a recorded 10.257x and 8.157x. Do not
-generalize the models over consumer count without measuring — B0178 withdrew
-exactly that recommendation, because claiming a three-consumer measurement
-applies to two is the envelope extension B0157's gate rejects.
+**B0182 read the eigen-family matcher and still could not reach it.**
+`measuredEigenFamilyRegion` (`src/plan/RuntimePlacement.cpp:190`) requires six
+stages, `normal(knn=12)`, `eigenvalues(knn=12, normalize)`,
+`covariancefeatures(knn=12, raw, Dimensionality)`, and **one** assign stage
+carrying exactly `Classification = Linearity * 10`,
+`Intensity = Curvature * 1000`, `UserData = Eigenvalue0 * 100`. B0177's
+reconstruction used `knn=8` and three assign stages, which explains that miss —
+but transcribing every literal from the source **still** yields 0.984x and
+`mixed_calibration_models`. A compiled-plan dump confirms every externally
+visible condition holds: six stages, one region, all four filters native,
+device-preferred, region 0, `neighbors == 12`, `mode == Raw`.
+
+**This is stronger than B0175's finding.** A qualified route could not be
+reconstructed from its prose record; this one cannot be reconstructed from the
+source that defines it. Such an envelope is not a route users reach — it exists
+for the exact artifact it was measured on.
+
+That reframes work-order item 3: "broaden calibration coverage" is not mainly
+about adding models, since `eigen-family-compose` and `rank-optimal-compose`
+already exist and are measured. It is that the **matchers** are keyed so tightly
+the models are unreachable.
+
+The single next task is B0183: decide what a matcher may legitimately key on,
+then relax accordingly. Point count, record format, stage sequence, and
+cost-changing options are defensible; exact assignment *expressions* are not,
+because they cannot change the cost of the neighborhood work the model
+predicts. Relaxing `sameAssignProgram` to cost-equivalence rather than
+program-equality is the smallest experiment and is measurable against the
+recorded 10.257x.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
