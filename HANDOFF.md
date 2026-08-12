@@ -72,8 +72,17 @@ keeps eight via `insertNeighbor` (`src/stages/Smrf.cpp:206-218`). The integer
 metric admits exact ties so the *set* can differ, and Welford is
 **order-sensitive** so even the same set in a different order changes low bits
 — perturbing the filled gradient, the threshold, and any point near it.
-Supporting sweep: disagreement falls 99 → 41 → 74 → **1** as `cell` grows
-1 → 2 → 4 → 8 and voids disappear.
+**B0212 withdrew the support and part of the wording.** `PDG_DEBUG_SMRF_FILL`
+(opt-in counter in `fillRaster`) shows three fill sites — minimum, provisional,
+gradient — and the **gradient fill does zero work** on this fixture, so B0211's
+"perturbs the filled gradient" is wrong; if the fill is the mechanism it acts
+through the minimum or provisional surface. And the cell-size sweep does *not*
+support the hypothesis: minimum-fill counts fall monotonically
+(16,353 → 3,658 → 906 → 228) while disagreement does not (99 → 41 → **74** → 1),
+so `cell=4.0` fills 4x less than `cell=2.0` and disagrees on nearly twice as
+many points. The neighbour-selection difference is still the only concrete
+divergence found between the implementations, but it is now **unsupported**
+rather than weakly supported.
 
 **Located, not proved.** Two confirmation routes were tried and neither
 landed, so budget for this. Upstream's `dir` option already dumps
@@ -120,7 +129,7 @@ produces different ground classifications.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0211 smrf-root-cause checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0212 smrf-fill-instrumented checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is

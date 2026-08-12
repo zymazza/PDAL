@@ -13,6 +13,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -184,6 +186,30 @@ void insertNeighbor(std::array<RasterNeighbor, 8>& neighbors,
         ++count;
 }
 
+// B0212: report how much work the void fill actually does.
+//
+// B0211 located pdg's divergence from upstream SMRF in this function: upstream
+// picks the eight neighbours with a 2D KD-tree over cell centres in world
+// coordinates, this picks them by an integer cell-unit distance, and the mean
+// is a Welford recurrence, so a different neighbour set *or order* moves the
+// filled value's low bits. A cell-size sweep supported that indirectly --
+// disagreement fell from 99 points to 1 as the raster densified -- but nothing
+// yet reports whether this function ran at all.
+//
+// Inert unless `PDG_DEBUG_SMRF_FILL` is set, and it changes no value. It exists
+// so the correlation can be measured directly rather than inferred from cell
+// size, which is a proxy for void count and not the thing itself.
+void reportFill(std::size_t voids, std::size_t cells)
+{
+    if (!std::getenv("PDG_DEBUG_SMRF_FILL"))
+        return;
+    std::clog << "pdg-smrf-fill: filled " << voids << " void cells of " << cells
+              << " (" << (cells ? 100.0 * static_cast<double>(voids) /
+                                      static_cast<double>(cells)
+                                : 0.0)
+              << "%)\n";
+}
+
 void fillRaster(std::vector<double>& values, const RasterFrame& frame)
 {
     std::vector<std::size_t> valid;
@@ -192,7 +218,11 @@ void fillRaster(std::vector<double>& values, const RasterFrame& frame)
         if (!std::isnan(values[cell]))
             valid.push_back(cell);
     if (valid.empty())
+    {
+        reportFill(0U, values.size());
         return;
+    }
+    std::size_t filled = 0U;
 
     for (std::size_t column = 0U; column < frame.columns; ++column)
     {
@@ -223,8 +253,10 @@ void fillRaster(std::vector<double>& values, const RasterFrame& frame)
                 mean += delta / static_cast<double>(index + 1U);
             }
             values[cell] = mean;
+            ++filled;
         }
     }
+    reportFill(filled, values.size());
 }
 
 std::vector<int> progressiveFilter(const std::vector<double>& input,

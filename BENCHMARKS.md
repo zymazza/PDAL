@@ -12417,3 +12417,56 @@ Welford mean but selects void-fill neighbours by an integer cell metric instead
 of upstream's world-coordinate KD-tree, admitting both set and order
 differences into an order-sensitive mean; disagreement falls from 99 to 1 as
 voids are eliminated; located but not proved; no code changed.
+
+## B0212 — The fill instrument corrects B0211, and the correlation does not hold up
+
+- Recorded: 2026-08-12.
+- Source state: `fd9b84777` plus `PDG_DEBUG_SMRF_FILL`, a diagnostics-only
+  counter in `fillRaster` that is inert unless the variable is set and changes
+  no value.
+- B0211 located the SMRF divergence in the void fill's neighbour selection and
+  recorded it as *located, not proved*. The instrument was built to prove it.
+  It did not; it corrected it twice instead.
+- **First correction — the gradient fill never runs.** `fillRaster` is called
+  three times (`src/stages/Smrf.cpp:346,384,396`) on the minimum surface, the
+  provisional surface and the surface gradient. Measured on the 1M fixture:
+
+| `cell` | cells | minimum fill | provisional fill | **gradient fill** | differing points |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.0 | 115,500 | 16,353 | 34,818 | **0** | 99 |
+| 2.0 | 29,250 | 3,658 | 3,025 | **0** | 41 |
+| 4.0 | 7,500 | 906 | 79 | **0** | 74 |
+| 8.0 | 1,880 | 228 | 7 | **0** | 1 |
+
+  B0211 says the divergence "perturbs the filled gradient". It cannot: that
+  fill does nothing on this data. If the mechanism is the fill at all, it acts
+  through the **minimum or provisional surface**, and B0211's wording is
+  withdrawn.
+- **Second correction — the correlation is not there.** B0211 offered the
+  cell-size sweep (99 → 41 → 74 → 1) as support, reading it as void count
+  falling. Void counts do fall monotonically — 16,353 → 3,658 → 906 → 228 for
+  the minimum — but the disagreement does not follow: `cell=4.0` does 4x less
+  filling than `cell=2.0` and disagrees on nearly twice as many points. **The
+  sweep does not support the hypothesis**, and its apparent support came from
+  assuming a proxy tracked the thing it proxied.
+- The hypothesis is not dead — the fills that do run use exactly the divergent
+  neighbour selection B0211 identified, and that remains the only concrete
+  difference found between the two implementations. It is simply **unsupported
+  by evidence** now rather than weakly supported, and the next step is to
+  compare the filled minimum and provisional rasters directly rather than to
+  reason about counts.
+- **A method note worth more than the result.** The first run of this
+  experiment reported "0 voids filled" at every cell size and looked like a
+  clean refutation, because the parser took only the *last* of three fill
+  reports. A wrong refutation of my own hypothesis was one commit away. Three
+  call sites, one regex, `findall(...)[-1]` — the instrument was right and the
+  reading of it was not, which is the same failure mode as B0185's two
+  admission modes.
+- Shipped behaviour is unchanged; 775/775 tests pass. The counter is opt-in and
+  writes only to `clog`.
+
+Four-category record: the surface-gradient fill performs zero work on this
+fixture, withdrawing B0211's mechanism wording; void counts fall monotonically
+while disagreement does not, withdrawing the cell-size sweep as support; the
+neighbour-selection difference remains the only concrete divergence found and
+is now unsupported rather than weakly supported; 775/775 tests pass.
