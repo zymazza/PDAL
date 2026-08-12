@@ -4,31 +4,72 @@ This plan refines the phase queue in `spec.md` into reviewable vertical slices.
 The default acceptance contract is exact compatibility with the pinned
 upstream PDAL oracle; see `docs/testing-strategy.md` and decision D0002.
 
-## Product completion contract
+## Product completion contract (revised by D0208)
 
-This is a catalog-wide PDAL implementation, not a special-case LAS tool. The
-phase catalog in `spec.md` sets implementation order; it does not authorize a
-reduced final product. As recorded in D0019:
+The goal is speed on the pipelines people actually run. CUDA is one means to
+that end, not the end itself. This contract replaces the catalog-wide
+GPU-coverage obligation that D0019 originally set; D0019's exactness and
+honesty requirements are unchanged and still binding.
 
-- every application, driver, option, graph shape, and configured plugin in an
-  equivalently built upstream PDAL remains functional throughout development;
-- every stage with meaningful data-parallel work must gain a composable native
-  CUDA path, including every compatible option envelope, before the product is
-  described as fully GPU-accelerated;
-- inherently external, serial, or GPU-negative work must use an optimized host
-  or bridge backend while adjacent GPU regions stay resident; a temporary
-  upstream fallback is functional scaffolding and does not count as completed
-  native coverage;
-- default backend selection must preserve exact artifacts and choose CUDA only
-  above a measured break-even point. Release performance gates cover complete
-  representative pipelines and reject material regressions, so accelerating a
-  cherry-picked benchmark cannot satisfy a phase or release exit.
+What the product must deliver:
 
-The coverage matrix reports functionally supported, GPU-native,
-performance-qualified, and automatically selected envelopes separately until
-the remaining native count is zero. None of those categories implies another.
+- **Exact compatibility, catalog-wide.** Every application, driver, option,
+  graph shape, and configured plugin in an equivalently built upstream PDAL
+  stays functional, and default output stays byte-identical to the pinned
+  oracle. This is unchanged and non-negotiable.
+- **Measured speed on the reference pipelines.** The release criterion is
+  wall-clock time on the end-to-end workflows in `bench/pipelines/reference/`
+  versus the pinned oracle on identical hardware. A stage matters to the extent
+  it appears in those pipelines and costs time there.
+- **Speed by any means.** Host threading and algorithms, parallel and streaming
+  I/O, decode and encode, removed stage boundaries, device residency, and CUDA
+  kernels are all equally legitimate. A host-side win is a win. There is no
+  requirement that an optimization involve the GPU, and no credit for one that
+  does but does not help.
+- **Acceleration only where it is faster.** A CUDA path is built or kept only
+  where it is measured faster end-to-end on a reference pipeline or a real
+  workload. An exact-but-slower CUDA lane remains in-tree, host-selected, and
+  labeled catalog coverage; it is never presented as an acceleration and never
+  automatically selected. Existing negative lanes — SMRF 0.599x, PMF 0.583x,
+  CSF 0.289x, ELM 0.866x, transformation, IQR, MAD, colorinterp — are retained
+  in that state rather than removed, since they are exact and may win on other
+  hardware or frame sizes, but no further investment is scheduled against them.
+- **Honest separate reporting.** Functionally supported, GPU-native,
+  performance-qualified, and automatically selected remain four independent
+  labels, and `docs/stage-coverage.md` additionally marks whether an entry is
+  on the measured fast path or exists for catalog coverage (D0204).
 
-## Active performance-first work order (D0099)
+What is explicitly **no longer** required:
+
+- catalog-wide native CUDA coverage as a release criterion;
+- "zero temporary upstream fallbacks at the full-product milestone" — a host
+  path that is exact and fast is a finished answer, not scaffolding;
+- a CUDA port for any stage merely because it is data-parallel.
+
+The remaining native count is therefore no longer tracked as a completion
+metric. Reference-pipeline wall clock is.
+
+## Reference pipelines
+
+These are the speed target. They are end-to-end workflows, not single stages,
+and each is measured as a complete process against the pinned oracle. The
+existing 53 single-stage bench pipelines remain useful for attribution but are
+not the goal.
+
+| Id | Workflow | Why it is representative |
+| --- | --- | --- |
+| `r1-translate` | LAZ -> reproject -> crop -> LAZ | The most common PDAL operation of all; dominated by decode/encode and a cheap transform |
+| `r2-ground-normalize` | LAZ -> SMRF -> HAG -> LAZ | The standard lidar normalization workflow; note CUDA currently *loses* on SMRF, so this is a host-optimization target |
+| `r3-dtm` | LAZ -> SMRF -> ground filter -> `writers.gdal` DTM | DEM/DSM production; exercises raster assembly, which has no acceleration today |
+| `r4-denoise-thin` | LAZ -> outlier -> sample -> LAZ | Cleanup and reduction; exercises an already-fast neighborhood path plus I/O |
+| `r5-copc-query` | COPC bounds/resolution query -> stats | Modern cloud-native access; exercises range reads and pushdown |
+| `r6-features` | LAZ -> normal + eigen/covariance features -> LAZ extra dims | ML feature extraction; the shape where the shared kNN gather already pays |
+
+Together they cover I/O-bound, terrain, neighborhood, raster, and query-shaped
+work, and they deliberately include workflows where the current GPU answer is
+worse than the host answer.
+
+## Active speed-first work order (D0099, D0204, D0208)
 
 New stage ports are paused after D0098. Catalog-wide native coverage remains
 the final scope, but stage count no longer chooses the next slice. Every
@@ -92,9 +133,10 @@ Work in this order:
    35.541759% of endpoint wall in B0052 and another 34.483% in B0111. Every
    current benchmark reads uncompressed LAS, while real corpora are
    predominantly LAZ/COPC, so today's records plausibly *understate* the I/O
-   share for real users. State that plainly as an extrapolation: no LAZ or COPC
-   measurement exists in this repository yet, so the first P4 slice must be a
-   measurement, not an implementation.
+   share for real users. That was an extrapolation when D0204 recorded it, but
+   it no longer has to be: the pinned oracle reads and writes both LAZ and COPC,
+   so the differential is available immediately and B0146's reference baseline
+   converts the ranking into measurement.
 2. **Cross-stage residency and planner-owned product reuse.** Every win of this
    shape has paid — see the B0052/B0060/B0062/B0111 series above — and it is
    the one category that compounds across stages instead of helping one.
@@ -106,13 +148,19 @@ Work in this order:
 4. **Automatic selection of already-qualified routes.** Coverage nobody selects
    by default delivers zero real-world speed. D0204 identifies the specific
    candidates and, importantly, the single shared blocker; see the list below.
-5. **Remaining per-stage kernels — catalog-coverage obligation, not
-   performance work.** D0019 still requires catalog-wide native coverage, and
-   nothing here retires a stage or route. But these slices are scheduled as
-   coverage, are labeled as coverage in `docs/stage-coverage.md`, and may not be
-   presented as speedups. They are subject to the admission rule in D0204: no
-   new standalone per-stage kernel is scheduled without a same-machine profile
-   showing that stage dominating a real end-to-end pipeline.
+5. **Remaining per-stage kernels — no longer required at all.** D0208 withdraws
+   catalog-wide CUDA coverage as a release criterion, so these are scheduled
+   only when a reference pipeline shows the stage dominating its wall clock and
+   a CUDA path is the measured best answer for it. Nothing is retired: existing
+   exact-but-slower lanes stay in-tree, host-selected, and labeled catalog
+   coverage. D0204's admission rule still governs any that are proposed.
+
+**Host optimization is not a separate priority — it runs through all five.**
+Under D0208 the question at every step is "what is the fastest correct way to
+do this", not "how do we move this to the device". For `r2` and `r3`, whose
+SMRF stage measures 0.599x on CUDA, the answer is very likely host threading
+and algorithmic work, and that is now legitimate first-class effort rather
+than scaffolding.
 
 **Automatic-selection candidates (priority 4).** Ten routes are GPU-native and
 carry a positive-sounding qualification while remaining unselected, but four of
@@ -2313,11 +2361,14 @@ overlap, COPC spatial/resolution queries match, and gates are recorded.
   test the same dataset under multiple tile/budget configurations.
 - Decide G3 and G4 only against the stated criteria.
 
-Exit: every extant stage in the equivalently configured upstream build is
-either GPU-native for all meaningful data-parallel work or has an accepted
-GPU-inapplicability record and an optimized composable host/bridge backend;
-temporary upstream fallback count is zero, optional-plugin configurations are
-covered, and default outputs remain oracle-identical.
+Exit (revised by D0208): every extant stage in the equivalently configured
+upstream build is functionally supported with oracle-identical default output,
+optional-plugin configurations are covered, and every stage appearing in a
+reference pipeline runs by the fastest correct backend measured for it —
+CUDA, optimized host, or bridge. A nonzero upstream-fallback count is no longer
+a defect: an exact host path that is fast is a finished answer. GPU-native
+coverage of stages absent from the reference pipelines is optional and is
+recorded as catalog coverage, not as a release blocker.
 
 ## P6 — APIs, packaging, conformance, and release
 

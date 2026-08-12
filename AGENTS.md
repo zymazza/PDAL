@@ -22,14 +22,19 @@ selection, fallback, or public coverage claims.
 5. Preserve upstream licensing and attribution. Never introduce LASzip or
    other incompatible code.
 6. The PDAL fork is the product. Preserve every configured PDAL command and
-   stage while native CUDA coverage grows inside it. Report functional and
-   GPU-native coverage separately; never call a host fallback GPU-native.
-7. The final scope is catalog-wide. A temporary upstream fallback preserves
-   usability during development but does not complete a stage. Before claiming
-   a fully GPU-accelerated product, every extant data-parallel stage in an
-   equivalently configured upstream build must have a composable native CUDA
-   path; genuinely GPU-inapplicable bridges require an explicit evidence-backed
-   decision and optimized residency boundaries. See D0019.
+   stage. Report functional and GPU-native coverage separately; never call a
+   host fallback GPU-native.
+7. **The goal is speed, not GPU.** CUDA is one means among several. Success is
+   measured wall-clock time on the reference pipelines in
+   `bench/pipelines/reference/` against the pinned oracle on identical
+   hardware — not by how many stages have a CUDA path. Host-side work
+   (threading, algorithms, I/O, allocation) is first-class and counts as a win
+   even when no GPU is involved. A CUDA path is built or kept only where it is
+   measured faster end-to-end; an exact-but-slower CUDA lane stays host-selected
+   and is never presented as an acceleration. Functional coverage remains
+   catalog-wide and the exact-output contract is unchanged; catalog-wide *CUDA*
+   coverage is no longer a release criterion. See D0208, which supersedes the
+   corresponding parts of D0019.
 
 The exact-output requirement supersedes the looser order-insensitive and
 numeric-tolerance language in `spec.md`. See decision D0002.

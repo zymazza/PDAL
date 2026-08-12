@@ -9,8 +9,12 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0145/D0207 shared-gather profiling
-  checkpoint. D0098 is still the last new stage
+- Branch: `p3-skewness-resident`, D0208 goal-restatement checkpoint. **Read
+  D0208 first: the goal is now speed on the reference pipelines in
+  `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
+  optimization is first-class; a CUDA path is built or kept only where it is
+  measured faster. Catalog-wide functional coverage and byte-exact output are
+  unchanged. D0098 is still the last new stage
   port; B0050 through B0145 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
@@ -1633,22 +1637,21 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0146: prototype the occupancy change that D0207
-identifies — reduce register pressure on `bvhKnnGatherKernel` via
-`__launch_bounds__` or a launch-shape change — behind the usual cheap gate.
-Retain it only for an exact same-binary 5--10% complete-process improvement on
-at least one shared-index consumer. B0053's rejection of launch-shape variants
-was measured on the uniform-grid `knnGatherKernel` and must be re-measured
-here, not assumed to transfer. Because the kernel is shared by nndistance, LOF,
-statistical outlier, approximatecoplanar, normal, the eigen family,
-neighborclassifier, and the HAG family, validate against the whole neighborhood
-matrix and all four Compute Sanitizer tools: a change that improves HAG-NN
-while perturbing another consumer's repair predicate is a regression even if
-its own gate passes. Backend selection and shared-memory staging are already
-rejected by measurement.
+The single next task is B0146: build the reference-pipeline harness and
+fixtures, then record the first complete baseline of all six workflows against
+the pinned oracle. That baseline replaces stage count as the progress metric.
+All six were already validated end-to-end on a 25,000-point LAZ/COPC fixture,
+so the shapes are known good; B0146 needs the fixture ladder, the bounds
+substitution, and cold- and warm-cache complete-process timing. It also
+converts D0204's LAZ/COPC ranking from extrapolation into measurement, since
+the pinned oracle reads and writes both.
 
-After that, the D0204 order begins with a LAZ/COPC decode *measurement*, since
-that ranking is still an extrapolation.
+The previously queued B0146 — prototyping the `bvhKnnGatherKernel` occupancy
+change from D0207 — is not cancelled but is re-numbered behind the baseline,
+because under D0208 an optimization is scheduled against a reference pipeline's
+measured cost rather than against an isolated endpoint. `r6-features` is the
+workflow that exercises that gather, so the baseline will say directly whether
+it is worth the slice.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

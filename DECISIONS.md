@@ -9196,3 +9196,68 @@ their historical text.
   retaining it only for an exact same-binary 5--10% complete-process
   improvement on at least one shared-index consumer, with the full
   neighborhood matrix and all four Compute Sanitizer tools clean.
+
+## D0208 — The goal is speed on real pipelines, not catalog-wide CUDA coverage
+
+- Date: 2026-08-12.
+- Status: accepted a goal restatement. Supersedes the catalog-wide *CUDA
+  coverage* obligation in D0019 and the corresponding language in `AGENTS.md`
+  priority 7 and `spec.md`'s mission. D0019's exactness, honesty, and
+  separate-reporting requirements are unchanged and still binding, as is
+  D0002's exact-output contract.
+- Restated goal: make the fork as fast as possible on the pipelines people
+  actually run. CUDA is one means among several, not the objective. Success is
+  wall-clock time on the reference pipelines against the pinned oracle on
+  identical hardware, not the number of stages carrying a CUDA path.
+- What changes:
+  - **Host work becomes first-class.** Threading, algorithms, I/O, decode and
+    encode, allocation, and boundary removal count as wins even when no GPU is
+    involved. A host path that is exact and fast is a finished answer, not
+    scaffolding. This is the largest practical change, because several of the
+    most common stages are host-bound and CUDA measured *worse* on them.
+  - **CUDA only where it wins.** A CUDA path is built or kept only where it is
+    measured faster end-to-end. Exact-but-slower lanes stay in-tree,
+    host-selected, and labeled catalog coverage.
+  - **Catalog-wide CUDA coverage is no longer a release criterion**, and the
+    "zero temporary upstream fallbacks at the full-product milestone"
+    requirement is withdrawn. The remaining native count is no longer tracked
+    as a completion metric.
+- What does not change: catalog-wide *functional* coverage, byte-exact default
+  output against the pinned oracle, the four independent coverage labels, the
+  planner-owned shared-index rule, benchmark evidence standards, and the
+  prohibition on presenting a host fallback as GPU-native.
+- Retention rather than removal: the measured-negative lanes — SMRF 0.599x,
+  PMF 0.583x, CSF 0.289x, ELM 0.866x, transformation, IQR, MAD, colorinterp —
+  are kept in-tree, exact and host-selected. They may win on other hardware or
+  frame sizes and their proofs are already paid for. No further investment is
+  scheduled against them, and they are labeled catalog coverage per D0204.
+- Reference pipelines: six end-to-end workflows now define the target and live
+  in `bench/pipelines/reference/` — `r1-translate` (LAZ, crop, reproject),
+  `r2-ground-normalize` (SMRF, HAG), `r3-dtm` (SMRF, ground, GDAL raster),
+  `r4-denoise-thin` (outlier, range, sample), `r5-copc-query` (COPC bounds and
+  resolution query, stats), and `r6-features` (normal, covariance features).
+  All six were executed against the pinned oracle on a 25,000-point LAZ/COPC
+  fixture before being adopted, so the target set is validated rather than
+  assumed. Two corrections came out of that validation: `r1` needs an explicit
+  `in_srs` because the retained bench data is deliberately SRS-stripped, and
+  its crop belongs before the reprojection so the bounds are expressed in the
+  source CRS.
+- Deliberate composition: the set includes workflows where the current GPU
+  answer is worse than the host answer — `r2` and `r3` both run SMRF, measured
+  at 0.599x. Under the previous contract that was an embarrassment to be fixed
+  by more CUDA. Under this one it is simply a host-optimization target, which
+  is the point of the restatement.
+- Evidence that the reframe is warranted: the existing bench corpus contains 53
+  pipelines, essentially all single-stage, and no end-to-end workflow
+  benchmark at all. The product has therefore been steering by stage coverage
+  because that is what it measured. D0204 already found kernels at
+  1.277263%--2.460417% of wall on qualified endpoints while boundary and I/O
+  work delivered -35.541759%, -34.483%, -8.02744%, and -5.693104%.
+- Naming: the product's identity moves from "PDAL-GPU" toward "fast PDAL". The
+  working CLI and namespace `pdg` are unchanged for now; P6's public naming
+  gate is the place to resolve this and should be decided before publication.
+- Next: B0146 builds the reference-pipeline harness and fixtures and records
+  the first complete baseline of all six against the pinned oracle. That
+  baseline replaces stage count as the progress metric, and it also converts
+  D0204's LAZ/COPC ranking from extrapolation into measurement — the pinned
+  oracle reads and writes both, so the differential is available immediately.

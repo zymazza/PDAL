@@ -71,7 +71,14 @@ with outlier.
 Other planner-resident force/experimental execution
 and the production-default-off P1.5 placement model do not add to that count.
 
-## Reading this table: coverage work versus fast-path work (D0204)
+## Reading this table: coverage work versus fast-path work (D0204, D0208)
+
+D0208 restates the goal: speed on the reference pipelines in
+`bench/pipelines/reference/`, not catalog-wide CUDA coverage. A row in this
+table matters to the extent its stage appears in one of those workflows and
+costs time there. Catalog-wide *functional* coverage and byte-exact output are
+unchanged; catalog-wide *CUDA* coverage is no longer a release criterion, and
+the remaining native count is no longer tracked as a completion metric.
 
 The four columns are independent and none implies another. D0204 adds one more
 distinction that this table must make obvious, because conflating the two has

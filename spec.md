@@ -23,13 +23,18 @@
 
 ## 1. Mission
 
-Accelerate the forked PDAL point-cloud processing library as a catalog-wide
-GPU-native engine: preserve its applications, readers, filters, writers,
-plugins, and pipeline model while moving meaningful data-parallel regions to
-CUDA, retaining device-resident columnar data across stages, and sharing one
-spatial index. Success requires complete exact functional parity, zero
-temporary upstream fallbacks at the full-product milestone, and measured
-end-to-end speedups over the pinned PDAL oracle on identical hardware.
+Make the forked PDAL point-cloud processing library as fast as possible on the
+pipelines people actually run, while preserving its applications, readers,
+filters, writers, plugins, and pipeline model exactly. CUDA is the primary
+tool where it wins — moving data-parallel regions to the device, retaining
+device-resident columnar data across stages, and sharing one spatial index —
+but it is a means, not the goal. Optimized host execution, parallel and
+streaming I/O, and removed stage boundaries count equally. Success requires
+complete exact functional parity and measured end-to-end speedups over the
+pinned PDAL oracle on identical hardware for the reference pipelines in
+`bench/pipelines/reference/`. Catalog-wide *CUDA* coverage is explicitly not a
+release criterion; see D0208, which supersedes the corresponding parts of
+D0019 and the catalog-wide language below.
 
 Principles, in priority order:
 
@@ -526,7 +531,7 @@ adding DRAM traffic to otherwise-free fused ops.
 - **P2 — Spatial engine + feature family.** Grid + LBVH, query API, §7.5 features, outlier, sample, neighborclassifier, radiusassign, label_duplicates, separatescanline, voxel filters, reprojection. *Exit:* `normal` meets target on 100 M pts; gate **G1** decided; gate **G6** (fp32-local audit) passed.
 - **P3 — Terrain & grid.** smrf, pmf, csf, elm, skewnessbalancing, dem, hag family, griddecimation, cluster/dbscan, crop-polygon/overlay/geomdistance, faceraster, hexbin, writers.gdal DTM path, `ground`/`density` verbs. *Exit:* `dtm.json` E2E ≤ 30 s; exact gates and supplemental Tier-S health thresholds met.
 - **P4 — I/O acceleration.** Chunk-parallel CPU LAZ, COPC read/write, EPT, PLY/PCD/text, libpdal bridge, cuFile gate **G5**, GPU-LAZ experiment gate **G2**. *Exit:* LAZ decode saturates all cores with overlapped upload; COPC pushdown correct; gates decided.
-- **P5 — Heavy, global, and catalog closure.** icp, cpd, fps, lloydkmeans, m3c2, relaxationdartthrowing, sparsesurface, chipper, hausdorff/chamfer/delta/eval, straighten, georeference, gpstimeconvert, h3, mongo, delaunay (+gate **G4**), poisson, greedyprojection, litree, supervoxel, trajectory, teaser plugin, and every remaining configured driver. *Exit:* temporary upstream fallback count is zero; every meaningful data-parallel operation is CUDA-native and composable, while any GPU-inapplicable external/serial operation has an accepted evidence record and an optimized exact host/bridge path; optional-plugin configurations and exact default outputs are covered.
+- **P5 — Heavy, global, and catalog closure.** icp, cpd, fps, lloydkmeans, m3c2, relaxationdartthrowing, sparsesurface, chipper, hausdorff/chamfer/delta/eval, straighten, georeference, gpstimeconvert, h3, mongo, delaunay (+gate **G4**), poisson, greedyprojection, litree, supervoxel, trajectory, teaser plugin, and every remaining configured driver. *Exit (revised by D0208):* every stage is functionally supported with exact default output and optional-plugin configurations covered, and every stage appearing in a reference pipeline runs by its measured-fastest correct backend. A nonzero upstream-fallback count is no longer a defect; CUDA coverage of stages absent from the reference pipelines is optional catalog coverage rather than a release blocker.
 - **P6 — Release.** Python package + zero-copy interop, docs site with per-stage parity notes, conformance report vs PDAL, packaging (pip wheels with CUDA constraints; conda later), README with headline benchmark table, `v0.1.0`.
 
 Cross-phase resequencing requires a `DECISIONS.md` entry.
