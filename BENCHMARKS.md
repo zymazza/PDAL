@@ -10403,3 +10403,59 @@ code, coverage, model, or selection changes.
 
 Four-category record: unchanged. Diagnostic telemetry only, off by default; no
 stage behavior, coverage, model, or selection changes.
+
+## B0173 — The outlier step is the host KD3 rebuild, and it is B0089's cliff
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `0ce0f7f96`. Extends B0172's
+  telemetry through the gather, status scan, repair and finale.
+- **The step is fully explained.** Phase timings for the hybrid statistical
+  outlier lane:
+
+| Phase | 2M | 4M |
+| --- | ---: | ---: |
+| `pinned_resource` | 0.000001 | 0.000001 |
+| `host_gather` | 0.153066 | 0.205050 |
+| `device_resource` | 0.025796 | 0.050439 |
+| `gather_submit` | 0.041002 | 0.147806 |
+| `gather_wait` | 0.000075 | 0.000784 |
+| `status_scan` | *branch not taken* | 0.000362 |
+| **`kd3_build`** | ***branch not taken*** | **1.622082** |
+| `repair_and_finale` | 0.000188 | 0.001138 |
+
+  At 2M the repair branch never executes at all — there are no incomplete rows,
+  so `kd3_build` produces no mark. At 4M incomplete rows appear and the lane
+  builds a full host `KD3Index` over four million points, costing 1.622082
+  seconds. Against a process step of 2.248678 seconds that is **72%**, and with
+  device kernels at 4.6% (B0169) the attribution is now closed.
+- **This is B0089's cliff, on the path B0090/B0091 did not fix.** The record
+  already documents a 4M incomplete-mean host-repair cliff; B0090 repaired
+  NNDistance rows in parallel from resident coordinates and B0091 made that the
+  default, qualifying the 4M route at 48.758796x. The statistical outlier
+  lane's *hybrid* implementation was never given that treatment and still falls
+  back to a full KD3 rebuild.
+- It also explains B0170 exactly. Raising `PDG_KNN_DEVICE_SHELL_BUDGET` from 32
+  to 256 cut 4M by 16.2% because a deeper device walk leaves fewer incomplete
+  rows, but some remain, and one remaining row is enough to pay the entire KD3
+  build. That is why the saving was real but partial, and why the step did not
+  vanish.
+- Recorded honestly: B0167's original hypothesis — that exact host repair
+  explained the cliff — was right. It took B0168 through B0172 to measure it,
+  because the counters that would have shown it belong to a different
+  implementation (B0171), and four intervening hypotheses of mine were wrong.
+  The conclusion is the same one guessed at the start; the difference is that it
+  is now measured, quantified at 72%, and attached to a named line of code.
+- Consequences, in order of value:
+  1. The standalone `outlier` ladder in B0167 has a **repair cliff, not a
+     scaling curve**, above 2M. A model fitted across it would encode a host
+     KD3 rebuild as if it were device cost.
+  2. The fix is known and precedented: apply B0090/B0091's bounded parallel
+     repair from resident coordinates to the statistical outlier lane. That is
+     a real implementation slice with an existing pattern to follow.
+  3. Only after that should the ladder be re-collected — and against the
+     *resident* implementation, which is the one a calibration model governs
+     (B0171).
+- Gates: CUDA Release 583 tests and host ASan/UBSan 392, both plus the two
+  optional corpus skips.
+
+Four-category record: unchanged. Diagnostic telemetry only, off by default.

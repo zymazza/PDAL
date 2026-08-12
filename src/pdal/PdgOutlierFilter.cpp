@@ -315,7 +315,9 @@ private:
             PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), deviceStatus->data(),
                                            host.size(), cudaMemcpyDeviceToHost,
                                            stream));
+            mark("gather_submit");
             PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+            mark("gather_wait");
             // Incomplete rows are repaired from the compatibility index in
             // upstream's exact operation order; the mean distance has no
             // cross-row dependency, so the repair is per-row.
@@ -325,7 +327,9 @@ private:
                     (pointStatus & pdg::KnnSearchIncomplete) != 0U);
             if (incompleteRows != 0U)
             {
+                mark("status_scan");
                 KD3Index& kdIndex = view.build3dIndex();
+                mark("kd3_build");
                 const point_count_t count =
                     static_cast<point_count_t>(neighbors);
                 for (PointId point = 0; point < view.size(); ++point)
@@ -347,6 +351,7 @@ private:
                     }
                 }
             }
+            mark("repair_and_finale");
             return true;
         }
         catch (const pdg::CudaError&)

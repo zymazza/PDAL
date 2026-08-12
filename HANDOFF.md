@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0172 hybrid-outlier-telemetry checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0173 outlier-step-explained checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1898,12 +1898,28 @@ Running attribution, all measured: device kernels 4.6% (B0169), exact host
 repair ~16% at 4M (B0170), allocation and host gather 2.6% (B0172). Roughly
 three quarters remains unattributed and is downstream of the current marks.
 
-The single next task is B0173: extend the marks past `device_resource` through
-the gather call, the status scan and repair, and the mean/stddev finale. Three
-quarters of a well-bounded step is a small target now that timing is inside the
-function rather than around it. Then re-collect the ladder against the
-*resident* implementation — the one a calibration model actually governs
-(B0171) — before fitting anything.
+**B0173 closed the attribution: the step is a host KD3 rebuild.** Extending
+the telemetry through gather, status scan, repair and finale shows that at 2M
+the repair branch never executes — no incomplete rows, so `kd3_build` produces
+no mark at all — while at 4M incomplete rows appear and the lane builds a full
+host `KD3Index` over four million points at **1.622082 s**. Against a
+2.248678-second step that is **72%**; with device kernels at 4.6% the
+attribution is closed.
+
+**This is B0089's 4M incomplete-mean repair cliff on the path B0090/B0091 did
+not fix.** Those slices gave NNDistance a bounded parallel repair from resident
+coordinates and qualified 4M at 48.758796x; the statistical outlier hybrid lane
+never received it. It also explains B0170 exactly: a deeper shell budget leaves
+fewer incomplete rows, but one remaining row still pays the whole KD3 build,
+so the saving was real but partial.
+
+The single next task is B0174: apply B0090/B0091's bounded parallel repair
+pattern to the statistical outlier lane. It is a real implementation slice with
+an existing precedent to follow, and it removes a 72% cliff rather than tuning
+around it. **Do not fit the B0167 ladder first** — above 2M it is a repair
+cliff, not a scaling curve, and a model fitted across it would encode a host
+KD3 rebuild as device cost. After the repair fix, re-collect the ladder against
+the *resident* implementation, which is what a model governs (B0171).
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
