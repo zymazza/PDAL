@@ -12163,3 +12163,54 @@ Four-category record: an empty-model device stage now refuses from the compiled
 plan, returning ~246 ms to LAS-to-LAS SMRF pipelines byte-exactly; the direct
 composition stage types defer to the facts-gated path; 775/775 and 486/486
 tests pass.
+
+## B0207 — The experimental CUDA SMRF path is not byte-exact
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `53e4ea526`; **no product code changed**.
+- Taken while sizing the `filters.hag_nn` opportunity B0203 identified. Forcing
+  the CUDA hybrid routes on r2's `smrf` + `hag_nn` shape turned up something
+  more important than a speedup.
+- **`PDG_EXPERIMENTAL_CUDA_HYBRID=1` produces different output and exits 0.**
+  Against the pinned oracle on the 1M LAZ fixture with uncompressed sinks, so
+  the codec cannot be involved:
+
+| Route | Result |
+| --- | --- |
+| `smrf` only, default | byte-exact |
+| `smrf` only, `PDG_EXPERIMENTAL_CUDA_HYBRID=1` | **not exact** |
+| `hag_nn` only, either | byte-exact |
+| `smrf` + `hag_nn`, `PDG_EXPERIMENTAL_CUDA_HYBRID=1` | **not exact** |
+
+- Characterised exactly: both files are 36,000,375 bytes; **99 points of
+  1,000,000 differ (0.0099%)**, and every differing byte is at offset **16**
+  within the 36-byte LAS 1.4 format-7 record — `Classification`, the single
+  field SMRF exists to set. So the CUDA ground classifier disagrees with
+  upstream on 99 points and reports success.
+- **Shipped behaviour is unaffected**, which is why this has gone unnoticed:
+  the default route is byte-exact, SMRF is host-selected, and
+  `PDG_REQUIRE_CUDA_HYBRID=1` fails closed with `filters.smrf: required exact
+  CUDA hybrid smrf path was not used` (exit 1). The defect is reachable only by
+  opting in.
+- **But it matters, and more than a normal opt-in bug.** The experimental flags
+  are how this project forces a route in order to qualify it. A route that
+  produces wrong bytes under the flag used to measure it means any speed number
+  taken that way describes an implementation that does not reproduce the
+  oracle. `IMPLEMENTATION_PLAN.md` item 6 records SMRF "measured at 0.599x on
+  CUDA and correctly host-selected" — that figure was measured on this path.
+  The host-selection decision stands, and is in fact better supported than
+  recorded: the CUDA path is not merely slower, it is inexact.
+- Not investigated here: which part of the CUDA SMRF disagrees. 99 points out
+  of a million, all in `Classification`, is the signature of a boundary or tie
+  case in the morphological opening rather than a broad numerical drift, but
+  that is a hypothesis and the next slice should instrument rather than assume
+  it — the pattern B0195/B0196 and B0203/B0204 both paid for this session.
+- Priority note: this is a correctness defect on an opt-in path, so it ranks
+  below the shipped regressions closed in B0206 but above any remaining
+  performance work on SMRF. Qualifying a CUDA SMRF for speed cannot begin until
+  it reproduces the oracle.
+
+Four-category record: `PDG_EXPERIMENTAL_CUDA_HYBRID=1` makes `filters.smrf`
+disagree with the pinned oracle on 99 of 1,000,000 points, all in
+`Classification`, while exiting 0; default behaviour and the `REQUIRE` variant
+are unaffected; no code changed.

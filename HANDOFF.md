@@ -43,6 +43,18 @@ confidence the harness supports.
    reach 463 ms on r6; a median-of-3 pass produced a clean-looking story that
    was entirely noise (B0199/B0200/B0201).
 
+**Correctness defect found B0207, ranks above the performance threads below.**
+`PDG_EXPERIMENTAL_CUDA_HYBRID=1` makes `filters.smrf` disagree with the pinned
+oracle on **99 of 1,000,000 points**, every difference at record offset 16 —
+`Classification`, the field SMRF exists to set — while exiting 0. Default
+behaviour is byte-exact and `PDG_REQUIRE_CUDA_HYBRID=1` fails closed, so the
+defect is opt-in only. It still matters: the experimental flags are how routes
+are forced for qualification, so item 6's "SMRF measured at 0.599x on CUDA"
+describes a path that does not reproduce the oracle. Host selection stands and
+is better supported than recorded. **Do not qualify a CUDA SMRF for speed until
+it is exact**, and instrument the disagreement rather than assuming it is a tie
+case.
+
 **Live threads, each with a measured payoff:**
 
 - **`extra_dims` sink admission** — worth **6.227x byte-exact** on the features
@@ -67,7 +79,7 @@ confidence the harness supports.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0206 smrf-fixed checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0207 cuda-smrf-inexact checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
