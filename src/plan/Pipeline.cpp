@@ -3619,7 +3619,7 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 hasOnlyOptions(node, {"type", "tag", "inputs", "count",
                                       "max_distance", "allow_extrapolation",
                                       "class"}) &&
-                optionTypes && count >= 1U && count <= 6U &&
+                optionTypes && count >= 1U && count <= 7U &&
                 groundClass <= 255U && maximumDistanceValid;
             if (supportedOptions)
             {

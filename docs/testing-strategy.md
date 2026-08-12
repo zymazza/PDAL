@@ -2113,6 +2113,22 @@ direct-source/publication, atomic rejection, sanitizer, and option-free
 fallback proofs before widening the explicit envelope. Automatic selection
 remains out of scope.
 
+B0140 satisfies that proof contract with 128-case host and 120-case CUDA
+matrices, focused planner/rewrite/lifecycle/bridge tests, the strict direct
+process gate, the complete 573-pass Release unit binary, focused host
+ASan/UBSan, and all four Compute Sanitizer tools. A count-seven fixture must
+be proved tie-free in binary64 before it may require the native path: the
+exactness guard correctly declined one candidate arithmetic ground whose
+squared distance was bit-identical to another ground's, and that fixture was
+replaced rather than the guard relaxed. The dirty-snapshot one-pair result is
+exact at 2.886489x pinned PDAL and proves the mapped source, record summary,
+no host XYZ mirror, one planner-owned index, direct one-binary64 publication,
+matching boundary accounting, one 25,000,050-byte upload, and zero
+spill/fallback boundaries. It may retain the bounded implementation but may
+not qualify performance. B0141 requires a clean implementation commit, five
+alternating exact pairs, and a fresh output-bound profile before any
+count-seven performance claim or stopping decision.
+
 ## NVIDIA architecture qualification
 
 Release configuration generates real code for every architecture supported by

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact process matrix for bounded filters.hag_nn count-one through six lanes."""
+"""Exact process matrix for bounded filters.hag_nn count-one through seven lanes."""
 
 from __future__ import annotations
 
@@ -352,6 +352,69 @@ CASES = (
     Case("count-six-incomplete-grid", "count-six-incomplete", {
         "type": "filters.hag_nn", "count": 6,
     }, backend="grid", cuda_required=False, proof="incomplete"),
+    Case("count-seven-uniform-grid-unique", "count-seven-unique", {
+        "type": "filters.hag_nn", "count": 7,
+    }, backend="grid", cuda_required=True),
+    Case("count-seven-bvh-unique", "count-seven-unique", {
+        "type": "filters.hag_nn", "count": 7,
+    }, backend="bvh", cuda_required=True),
+    Case("count-seven-interpolation", "count-seven-interpolation", {
+        "type": "filters.hag_nn", "count": 7, "max_distance": 100.0,
+        "allow_extrapolation": True,
+    }),
+    Case("count-seven-max-distance-equality", "count-seven-boundary", {
+        "type": "filters.hag_nn", "count": 7,
+        "max_distance": 7.0,
+    }),
+    Case("count-seven-max-distance-partial-cutoff", "count-seven-boundary", {
+        "type": "filters.hag_nn", "count": 7,
+        "max_distance": 3.0,
+    }),
+    Case("count-seven-negative-max-distance", "count-seven-boundary", {
+        "type": "filters.hag_nn", "count": 7,
+        "max_distance": -7.0,
+    }),
+    Case("count-seven-no-extrapolation", "count-seven-outside", {
+        "type": "filters.hag_nn", "count": 7,
+        "allow_extrapolation": False,
+    }),
+    Case("count-seven-large-finite-coordinates", "count-seven-large-finite", {
+        "type": "filters.hag_nn", "count": 7,
+    }),
+    Case("count-seven-underflow", "count-seven-underflow", {
+        "type": "filters.hag_nn", "count": 7,
+    }),
+    Case("count-seven-signed-zero", "count-seven-signed-zero", {
+        "type": "filters.hag_nn", "count": 7,
+    }),
+    Case("count-seven-inclusive-ground-bounds", "count-seven-bounds-edge", {
+        "type": "filters.hag_nn", "count": 7,
+        "allow_extrapolation": False,
+    }),
+    Case("count-seven-insufficient-one-ground", "one-ground", {
+        "type": "filters.hag_nn", "count": 7,
+    }, cuda_required=False, proof="insufficient"),
+    Case("count-seven-nonfinite-z-host-repair", "count-seven-nonfinite-z", {
+        "type": "filters.hag_nn", "count": 7,
+    }, cuda_required=False, proof="nonfinite-z"),
+    Case("count-seven-nonfinite-xy-fallback", "count-seven-nonfinite-xy", {
+        "type": "filters.hag_nn", "count": 7,
+    }, cuda_required=False),
+    Case("count-seven-seventh-eighth-boundary-tie-uniform-grid",
+         "seventh-eighth-boundary-tie", {
+             "type": "filters.hag_nn", "count": 7,
+         }, backend="grid", cuda_required=False, proof="tie"),
+    Case("count-seven-seventh-eighth-boundary-tie-morton-bvh",
+         "seventh-eighth-boundary-tie", {
+             "type": "filters.hag_nn", "count": 7,
+         }, backend="bvh", cuda_required=False, proof="tie"),
+    Case("count-seven-distance-overflow-uniform-grid",
+         "count-seven-distance-overflow", {
+             "type": "filters.hag_nn", "count": 7,
+         }, backend="grid", cuda_required=False, proof="tie"),
+    Case("count-seven-incomplete-grid", "count-seven-incomplete", {
+        "type": "filters.hag_nn", "count": 7,
+    }, backend="grid", cuda_required=False, proof="incomplete"),
     Case("count-two-boundary-tie-uniform-grid", "boundary-tie", {
         "type": "filters.hag_nn", "count": 2,
     }, backend="grid", cuda_required=False, proof="tie"),
@@ -367,8 +430,8 @@ CASES = (
     Case("count-four-incomplete-grid", "count-four-incomplete", {
         "type": "filters.hag_nn", "count": 4,
     }, backend="grid", cuda_required=False, proof="incomplete"),
-    Case("count-seven-host-fallback", "count-seven-interpolation", {
-        "type": "filters.hag_nn", "count": 7,
+    Case("count-eight-host-fallback", "count-eight-interpolation", {
+        "type": "filters.hag_nn", "count": 8,
     }, hybrid=False, cuda=False),
     Case("where-fallback", "unique", {
         "type": "filters.hag_nn", "where": "Classification != 2",
@@ -447,6 +510,12 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (3.0, 0.0, 14.0, 2), (7.0, 0.0, 22.0, 2),
                 (11.0, 0.0, 26.0, 2), (15.0, 0.0, 28.0, 2),
                 (19.0, 0.0, 30.0, 2), (1.4, 0.0, 34.0, 1)]
+    if kind == "count-seven-unique":
+        return [(0.0, 0.0, 10.0, 2), (1.0, 0.0, 18.0, 2),
+                (3.0, 0.0, 14.0, 2), (7.0, 0.0, 22.0, 2),
+                (11.0, 0.0, 26.0, 2), (15.0, 0.0, 28.0, 2),
+                (19.0, 0.0, 30.0, 2), (23.0, 0.0, 32.0, 2),
+                (1.4, 0.0, 36.0, 1)]
     if kind == "count-four-interpolation":
         return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
                 (8.0, 0.0, 14.0, 2), (12.0, 0.0, 22.0, 2),
@@ -460,6 +529,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (8.0, 0.0, 14.0, 2), (12.0, 0.0, 22.0, 2),
                 (16.0, 0.0, 24.0, 2), (20.0, 0.0, 26.0, 2),
                 (3.0, 0.0, 100.0, 1)]
+    if kind == "count-seven-interpolation":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
+                (8.0, 0.0, 14.0, 2), (12.0, 0.0, 22.0, 2),
+                (16.0, 0.0, 24.0, 2), (20.0, 0.0, 26.0, 2),
+                (24.0, 0.0, 28.0, 2), (3.0, 0.0, 100.0, 1)]
     if kind == "count-three-boundary":
         return [(1.0, 0.0, 10.0, 2), (2.0, 0.0, 18.0, 2),
                 (3.0, 0.0, 14.0, 2), (0.0, 0.0, 30.0, 1)]
@@ -476,6 +550,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (3.0, 0.0, 14.0, 2), (4.0, 0.0, 22.0, 2),
                 (5.0, 0.0, 26.0, 2), (6.0, 0.0, 30.0, 2),
                 (0.0, 0.0, 34.0, 1)]
+    if kind == "count-seven-boundary":
+        return [(1.0, 0.0, 10.0, 2), (2.0, 0.0, 18.0, 2),
+                (3.0, 0.0, 14.0, 2), (4.0, 0.0, 22.0, 2),
+                (5.0, 0.0, 26.0, 2), (6.0, 0.0, 30.0, 2),
+                (7.0, 0.0, 32.0, 2), (0.0, 0.0, 36.0, 1)]
     if kind == "count-three-bounds-edge":
         return [(0.0, 0.0, 10.0, 2), (5.0, 4.0, 30.0, 2),
                 (0.0, 2.0, 100.0, 1), (2.0, 0.0, 20.0, 2)]
@@ -492,6 +571,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (0.0, 4.0, 18.0, 2), (2.0, 0.0, 20.0, 2),
                 (6.0, 1.0, 24.0, 2), (8.0, 0.0, 28.0, 2),
                 (0.0, 1.0, 100.0, 1)]
+    if kind == "count-seven-bounds-edge":
+        return [(0.0, 0.0, 10.0, 2), (5.0, 4.0, 30.0, 2),
+                (0.0, 4.0, 18.0, 2), (2.0, 0.0, 20.0, 2),
+                (6.0, 1.0, 24.0, 2), (8.0, 0.0, 28.0, 2),
+                (4.0, 3.0, 26.0, 2), (0.0, 1.0, 100.0, 1)]
     if kind == "count-three-outside":
         return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
                 (8.0, 0.0, 14.0, 2), (100.0, 0.0, 120.0, 1)]
@@ -508,6 +592,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (8.0, 0.0, 14.0, 2), (12.0, 0.0, 22.0, 2),
                 (16.0, 0.0, 24.0, 2), (20.0, 0.0, 26.0, 2),
                 (100.0, 0.0, 120.0, 1)]
+    if kind == "count-seven-outside":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 18.0, 2),
+                (8.0, 0.0, 14.0, 2), (12.0, 0.0, 22.0, 2),
+                (16.0, 0.0, 24.0, 2), (20.0, 0.0, 26.0, 2),
+                (24.0, 0.0, 28.0, 2), (100.0, 0.0, 120.0, 1)]
     if kind == "count-three-nonfinite-z":
         return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
                 (8.0, 0.0, float("nan"), 2), (6.0, 0.0, 30.0, 1)]
@@ -525,6 +614,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (8.0, 0.0, 18.0, 2), (12.0, 0.0, 22.0, 2),
                 (16.0, 0.0, 26.0, 2), (20.0, 0.0, float("nan"), 2),
                 (6.0, 0.0, 30.0, 1)]
+    if kind == "count-seven-nonfinite-z":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
+                (8.0, 0.0, 18.0, 2), (12.0, 0.0, 22.0, 2),
+                (16.0, 0.0, 26.0, 2), (20.0, 0.0, 28.0, 2),
+                (24.0, 0.0, float("nan"), 2), (6.0, 0.0, 30.0, 1)]
     if kind == "third-fourth-boundary-tie":
         return [(1.0, 0.0, 10.0, 2), (0.0, 1.0, 14.0, 2),
                 (-1.0, 0.0, 18.0, 2), (0.0, -1.0, 22.0, 2),
@@ -543,6 +637,12 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (3.0, 0.0, 18.0, 2), (4.0, 0.0, 22.0, 2),
                 (5.0, 0.0, 26.0, 2), (6.0, 0.0, 30.0, 2),
                 (-6.0, 0.0, 32.0, 2), (0.0, 0.0, 34.0, 1)]
+    if kind == "seventh-eighth-boundary-tie":
+        return [(1.0, 0.0, 10.0, 2), (2.0, 0.0, 14.0, 2),
+                (3.0, 0.0, 18.0, 2), (4.0, 0.0, 22.0, 2),
+                (5.0, 0.0, 26.0, 2), (6.0, 0.0, 30.0, 2),
+                (7.0, 0.0, 32.0, 2), (-7.0, 0.0, 34.0, 2),
+                (0.0, 0.0, 36.0, 1)]
     if kind == "tie":
         return [(0.0, 0.0, 10.0, 2), (2.0, 0.0, 20.0, 2),
                 (1.0, 0.0, 100.0, 1)]
@@ -568,6 +668,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (5002.0, 0.0, 11.0, 2), (5003.0, 0.0, 12.0, 2),
                 (5004.0, 0.0, 13.0, 2), (5005.0, 0.0, 14.0, 2),
                 (5006.0, 0.0, 15.0, 2)]
+    if kind == "count-seven-incomplete":
+        return [(0.0, 0.0, 20.0, 1), (5001.0, 0.0, 10.0, 2),
+                (5002.0, 0.0, 11.0, 2), (5003.0, 0.0, 12.0, 2),
+                (5004.0, 0.0, 13.0, 2), (5005.0, 0.0, 14.0, 2),
+                (5006.0, 0.0, 15.0, 2), (5007.0, 0.0, 16.0, 2)]
     if kind == "count-three-large-finite":
         return [(8.0e153, 8.0e153, 10.0, 2), (1.0e154, 8.0e153, 14.0, 2),
                 (8.0e153, 1.0e154, 18.0, 2),
@@ -593,6 +698,15 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (1.1e154, 1.2e154, 26.0, 2),
                 (1.15e154, 1.3e154, 28.0, 2),
                 (8.4e153, 8.6e153, 34.0, 1)]
+    if kind == "count-seven-large-finite":
+        return [(8.0e153, 8.0e153, 10.0, 2),
+                (1.0e154, 8.0e153, 14.0, 2),
+                (8.0e153, 1.0e154, 18.0, 2),
+                (1.0e154, 1.0e154, 22.0, 2),
+                (1.1e154, 1.2e154, 26.0, 2),
+                (1.15e154, 1.3e154, 28.0, 2),
+                (1.2e154, 1.35e154, 30.0, 2),
+                (8.4e153, 8.6e153, 36.0, 1)]
     if kind == "distance-overflow":
         return [(1.4e154, 0.0, 10.0, 2), (1.5e154, 0.0, 14.0, 2),
                 (1.6e154, 0.0, 18.0, 2), (1.7e154, 0.0, 22.0, 2),
@@ -611,6 +725,12 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (1.6e154, 0.0, 18.0, 2), (1.7e154, 0.0, 22.0, 2),
                 (1.8e154, 0.0, 26.0, 2), (1.9e154, 0.0, 28.0, 2),
                 (2.0e154, 0.0, 32.0, 2), (0.0, 0.0, 34.0, 1)]
+    if kind == "count-seven-distance-overflow":
+        return [(1.4e154, 0.0, 10.0, 2), (1.5e154, 0.0, 14.0, 2),
+                (1.6e154, 0.0, 18.0, 2), (1.7e154, 0.0, 22.0, 2),
+                (1.8e154, 0.0, 26.0, 2), (1.9e154, 0.0, 28.0, 2),
+                (2.0e154, 0.0, 32.0, 2), (2.1e154, 0.0, 34.0, 2),
+                (0.0, 0.0, 36.0, 1)]
     if kind == "count-three-underflow":
         return [(1.0e-160, 0.0, 10.0, 2), (2.0e-160, 0.0, 14.0, 2),
                 (4.0e-160, 0.0, 18.0, 2), (0.0, 0.0, 30.0, 1)]
@@ -627,6 +747,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (4.0e-160, 0.0, 18.0, 2), (8.0e-160, 0.0, 22.0, 2),
                 (1.6e-159, 0.0, 26.0, 2), (3.2e-159, 0.0, 30.0, 2),
                 (0.0, 0.0, 34.0, 1)]
+    if kind == "count-seven-underflow":
+        return [(1.0e-160, 0.0, 10.0, 2), (2.0e-160, 0.0, 14.0, 2),
+                (4.0e-160, 0.0, 18.0, 2), (8.0e-160, 0.0, 22.0, 2),
+                (1.6e-159, 0.0, 26.0, 2), (3.2e-159, 0.0, 30.0, 2),
+                (6.4e-159, 0.0, 32.0, 2), (0.0, 0.0, 36.0, 1)]
     if kind == "count-three-signed-zero":
         return [(-0.0, 0.0, 10.0, 2), (5.0, -0.0, 14.0, 2),
                 (0.0, 3.0, 18.0, 2), (1.0, 0.5, 30.0, 1)]
@@ -643,6 +768,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (0.0, 3.0, 18.0, 2), (7.0, 2.0, 22.0, 2),
                 (9.0, 0.0, 26.0, 2), (11.0, -0.0, 30.0, 2),
                 (1.0, 0.5, 34.0, 1)]
+    if kind == "count-seven-signed-zero":
+        return [(-0.0, 0.0, 10.0, 2), (5.0, -0.0, 14.0, 2),
+                (0.0, 3.0, 18.0, 2), (7.0, 2.0, 22.0, 2),
+                (9.0, 0.0, 26.0, 2), (11.0, -0.0, 30.0, 2),
+                (13.0, -0.0, 32.0, 2), (1.0, 0.5, 36.0, 1)]
     if kind == "max-boundary":
         return [(0.0, 0.0, 10.0, 2), (5.0, 0.0, 30.0, 2),
                 (2.0, 0.0, 100.0, 1)]
@@ -657,6 +787,11 @@ def rows(kind: str) -> list[tuple[float, float, float, int]]:
                 (8.0, 0.0, 18.0, 2), (12.0, 0.0, 22.0, 2),
                 (16.0, 0.0, 26.0, 2), (float("nan"), 0.0, 30.0, 2),
                 (1.0, 0.0, 34.0, 1)]
+    if kind == "count-seven-nonfinite-xy":
+        return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
+                (8.0, 0.0, 18.0, 2), (12.0, 0.0, 22.0, 2),
+                (16.0, 0.0, 26.0, 2), (20.0, 0.0, 30.0, 2),
+                (float("nan"), 0.0, 32.0, 2), (1.0, 0.0, 36.0, 1)]
     if kind == "count-five-nonfinite-xy":
         return [(0.0, 0.0, 10.0, 2), (4.0, 0.0, 14.0, 2),
                 (8.0, 0.0, 18.0, 2), (12.0, 0.0, 22.0, 2),

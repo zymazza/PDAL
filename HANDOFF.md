@@ -9,9 +9,9 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0139/D0200 HAG-NN count-seven
-  measurement checkpoint. D0098 is still the last new stage
-  port; B0050 through B0139 are
+- Branch: `p3-skewness-resident`, B0140/D0201 HAG-NN count-seven
+  implementation-retention checkpoint. D0098 is still the last new stage
+  port; B0050 through B0140 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -150,6 +150,21 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   `build/benchmarks/b0139-hag-nn-count7-measurement-profile-manifest.json`
   (9,513 bytes/SHA-256
   `846a142bafe25921232dfff03766cad82ffdd2572249766b4591a7d70516227d`).
+- B0140 extends only the strict explicit HAG-NN envelope to count seven using
+  the existing mapped source, planner-owned masked 2D query, ordered
+  projection, exact repair, resident bridge, and one-binary64 publisher. The
+  device projection was already count-generic, so this raises seven bounds and
+  adds proofs rather than a kernel family. The 128-case host/120-case CUDA
+  matrices, full 573-pass Release unit binary plus two optional corpus skips,
+  strict direct process gate, focused host ASan/UBSan, and all four Compute
+  Sanitizer tools pass. Every native-required count-seven fixture was verified
+  tie-free in binary64 first; one arithmetic ground was replaced after the
+  exactness guard correctly declined its bit-identical squared distance. One
+  exact dirty-snapshot pair is 1.044514334 seconds pinned PDAL versus
+  0.361863314 seconds direct, or 2.886489x, with one index, one
+  25,000,050-byte upload, and zero spill/fallback boundaries. This retains the
+  implementation direction but is not a performance qualification; no
+  selector/model is added.
 - B0106's exact ordinary planner-resident prototype is fully reverted after
   measuring 0.675 seconds versus its 0.657-second same-binary hybrid control.
 - B0107's strict one-binary64 direct publisher passes focused CUDA/host tests,
@@ -1528,18 +1543,16 @@ count seven is 1.050776026 seconds, the fresh control 0.292334145 seconds, the
 stock stage surface 0.758441881 seconds/72.179214%, and the profiled
 post-index query/projection tail 88.392121% of filter time.
 
-The single next task is B0140: write the count-seven proof matrix first, then
-cheaply extend only the strict explicit HAG-NN envelope — the existing mapped
-source, planner-owned masked 2D query, ordered projection, exact repair
-semantics, resident bridge, and one-binary64 publisher — to count seven. The
-matrix must cover native count-seven results, a distinct eighth candidate on
-both index backends, cutoff/bounds arithmetic, tie/incomplete/insufficient/
-nonfinite-Z repair, nonfinite-XY fallback, count-eight fallback, lifecycle,
-direct source/publication, atomic rejection, sanitizers, and option-free
-fallback. Do not add a private index, new kernel family, calibration ladder,
-model, or automatic selector. Retain the prototype only after an exact
-same-binary 5--10% complete-process gate, and qualify it only from a clean
-implementation commit with five alternating exact pairs and a fresh profile.
+B0140 completed that extension and its proof matrix; the retained
+dirty-snapshot direction is 2.886489x.
+
+The single next task is B0141: qualify the explicit count-seven direct route
+from a clean implementation commit. Run five alternating exact current-binary
+pairs against pinned PDAL plus one fresh exact-output profile, then apply the
+endpoint stopping rule — publish a qualification only for the named fixture,
+and stop tuning unless the profile identifies an independent reusable
+component worth 5--10% of complete wall. Do not add a calibration ladder,
+placement model, or automatic selector.
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
 `filters.hag_nn,count>=7`) and the raster/overlay catalog remain goals, but

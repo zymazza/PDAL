@@ -1259,15 +1259,33 @@ reproduces the paired hash and measures 0.801285042 seconds inside the filter:
 ordered projection. The stock surface is therefore material and the dominant
 cost is again the query/projection tail, not index construction.
 
-The single next smallest high-value task is B0140: write the count-seven proof
-matrix first, then cheaply extend only the strict explicit HAG-NN envelope to
-count seven, reusing the same mapped source, planner-owned masked 2D query,
-ordered projection, exact repair semantics, resident bridge, and one-binary64
-publisher. Proceed only if a cheap exact current-binary prototype clears
-5--10% complete-process; add no private index, new kernel family, calibration
-ladder, model, or automatic selector before that evidence, and qualify only
-from a clean implementation commit with five alternating exact pairs and a
-fresh profile.
+B0140 extends only that strict explicit envelope to count seven, writing the
+proof matrix first. The device projection was already count-generic — it
+accumulates over `min(groundCount, neighbors)` with no fixed-width state — so
+the slice raises seven bounds and adds proofs rather than a kernel family. The
+128-case host and 120-case CUDA matrices, full 573-pass Release unit binary
+plus two optional corpus skips, strict direct process gate, focused host
+ASan/UBSan, and all four Compute Sanitizer tools pass. Every native-required
+count-seven fixture was verified tie-free in binary64 before acceptance; one
+candidate arithmetic ground was replaced after the exactness guard correctly
+declined its bit-identical squared distance. One exact dirty-snapshot pair
+measures 1.044514334 seconds pinned PDAL versus 0.361863314 seconds direct, or
+2.886489x, proving the mapped source, record summary, no host XYZ mirror, one
+planner-owned index, direct binary64 publication, one 25,000,050-byte upload,
+and zero spill/fallback boundaries. This clears the retention gate but is not
+performance qualification evidence.
+
+The single next smallest high-value task is B0141: qualify that explicit
+count-seven endpoint from a clean implementation commit with five alternating
+exact current-binary pairs and one fresh exact-output profile, then apply the
+endpoint stopping rule. Add no calibration ladder, placement model, or
+automatic selector.
+
+Because the lane is already count-generic, a later slice may reasonably ask
+whether the remaining `count >= 8` range should be closed as one parameterized
+proof envelope up to the shared index's neighbor cap rather than one count per
+slice; that is a scoping decision for the queue, not a licence to widen the
+bound without proofs.
 
 ## Execution status — 2026-08-09
 

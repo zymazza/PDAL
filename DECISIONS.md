@@ -8829,3 +8829,52 @@ their historical text.
   `0a40b23ca920e76230b386e4ec4dafa55d025de8aea116ba3e9fbf0f07ffe36c`;
   complete manifest 9,513 bytes/
   `846a142bafe25921232dfff03766cad82ffdd2572249766b4591a7d70516227d`.
+
+## D0201 — Extend only the explicit exact HAG-NN envelope to count seven
+
+- Date: 2026-08-12.
+- Status: accepted the bounded count-seven implementation after its tests-first
+  exactness and cheap complete-process gates; added no model or automatic
+  selector.
+- Path: the existing generic masked 2D query, ordered projection, exact host
+  repair, resident bridge, mapped LAS source, and one-binary64 publisher now
+  admit count seven. The device projection was already count-generic — it
+  accumulates over `min(groundCount, neighbors)` with no fixed-width state —
+  so this raises seven bounds and adds proofs rather than a kernel family.
+  No private index is introduced. Count eight and wider, option/layout/source
+  drift, and ordinary unforced execution remain host-owned.
+- Exactness: the expanded 128-case host and 120-case physical-CUDA matrices
+  cover a unique seventh retained candidate on Grid and Morton BVH,
+  interpolation, strict/equal/negative cutoffs, inclusive bounds,
+  large/underflow/signed-zero arithmetic, insufficient/nonfinite-Z repair,
+  nonfinite-XY exact fallback, the seventh/eighth tie boundary, Grid
+  overflow/incompleteness, and count-eight fallback. Every native-required
+  count-seven fixture was verified tie-free in binary64 before acceptance;
+  one candidate arithmetic ground was rejected and replaced because its
+  squared distance was bit-identical to another ground's, which the exactness
+  guard correctly declined. Focused planner, rewrite, lifecycle, downstream
+  bridge, direct-source/publication, and atomic rejection proofs pass. The
+  complete Release unit binary passes 573 tests with only two optional
+  local-corpus skips.
+- Safety: focused host ASan/UBSan passes 386 tests with two optional corpus
+  skips and leak detection disabled because LeakSanitizer is unavailable under
+  ptrace. Compute Sanitizer memcheck, initcheck, and synccheck report zero
+  errors; racecheck reports zero hazards across the bounded nine-test
+  count-seven lane.
+- Cheap retention direction: one exact dirty-snapshot pair measures
+  1.044514334 seconds pinned PDAL and 0.361863314 seconds direct, or
+  2.886489x. Both emit the same 48,000,909-byte LAS at SHA-256
+  `98fb53141a3da0e8d0d3bf94384f7dba21d8468b9448189a881f079b34df3536`;
+  the candidate proves the strict direct executor, mapped source and record
+  summary, no host XYZ mirror, one predicted/observed planner-owned index,
+  direct binary64 output, matching boundary accounting, and terminal-spill
+  elision. A separate stats execution reproduces the same hash with one
+  25,000,050-byte upload boundary, zero spill boundaries, and zero fallback
+  boundaries. This clears the 5--10% prototype gate but is not performance
+  qualification evidence.
+- Coverage: functionally supported yes; GPU-native only inside the bounded
+  explicit count-seven query/projection envelope with exact host repair;
+  performance-qualified no pending B0141; automatically selected no.
+- Next: B0141 commits this implementation cleanly, runs five alternating exact
+  current-binary pairs plus one fresh exact-output profile, and applies the
+  endpoint stopping rule. No calibration ladder, model, or selector follows.

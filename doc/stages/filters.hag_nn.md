@@ -110,26 +110,27 @@ or {ref}`filters.smrf` to label ground returns, as shown
 ## PDG compatibility and acceleration
 
 PDG preserves the pinned PDAL behavior and diagnostics for every option form.
-Exact CUDA paths are available for whole-view counts one through six with
+Exact CUDA paths are available for whole-view counts one through seven with
 finite binary64 coordinates, an unsigned-byte
 `Classification` column, enough ground references, and a provably ordered
 nearest-ground result. They query the planner-owned two-dimensional spatial
 index; they do not build a private index. Ground points retain exact positive
 zero. Count one uses precise binary64 subtraction in the same order as PDAL;
-counts two through six preserve the pinned ordered inverse-squared-distance
+counts two through seven preserve the pinned ordered inverse-squared-distance
 interpolation, strict `max_distance` cutoff, and inclusive ground bounds used
 when extrapolation is disabled.
 
 Equal-distance candidate-boundary ties, an incomplete bounded grid query,
-nonfinite XY, no ground points, count-two-through-six nonfinite Z or too few
-ground references, `count >= 7`, unsupported options, and an unavailable CUDA
+nonfinite XY, no ground points, count-two-through-seven nonfinite Z or too few
+ground references, `count >= 8`, unsupported options, and an unavailable CUDA
 device retain the original host behavior. For a planner-selected resident
 pipeline, a repaired host HAG column can be republished for an adjacent
 point-program bridge. A following three-dimensional neighborhood stage rebuilds
 the shared index instead of reusing the HAG two-dimensional index.
 
-These GPU-native lanes remain host-selected by default. Counts five and six
-also have strict opt-in mapped-source/direct-one-binary64-output compositions;
+These GPU-native lanes remain host-selected by default. Counts five, six, and
+seven also have strict opt-in mapped-source/direct-one-binary64-output
+compositions;
 they have no placement model or automatic selector. Current-clean
 complete-process evidence
 qualifies only named 1,000,002-point fixtures: B0123 records 2.518270x pinned
@@ -143,9 +144,11 @@ at 2.968895x. Its fresh profile identifies no reusable 5--10% endpoint surface,
 so count six is sufficiently optimized for now. These explicit proofs do not
 establish automatic selection or complete the broader HAG family.
 
-B0139 measures count seven before implementation: it remains exact through the
-pinned host fallback and is not GPU-native, performance-qualified, or
-automatically selected.
+B0139 measured count seven before implementation. B0140 then extends the same
+exact envelope to count seven: it is GPU-native inside the proved
+masked-2D-index envelope with exact host repair, and its dirty-snapshot
+2.886489x pair is directional only. Count seven is not performance-qualified
+or automatically selected; `count >= 8` remains pinned-host owned.
 
 ## Options
 
