@@ -9637,3 +9637,48 @@ model accounts for, so writers are excluded until a model measures it.
   option such as `count` makes the header-derived placement facts wrong. That
   rule predates this decision and is untouched.
 - Admitting `.laz` writers requires first fitting the encode cost, per D0216.
+
+## D0218 — Derived facts beat hardcoded ones, and pdg's own tables beat upstream's private ones
+
+`runtimeFacts->outputRecordBytes` was assigned from one of two compile-time
+constants, 36 or 48. B0189 measured an `extra_dims=all` sink emitting 100 bytes
+per point, so any pipeline with such a sink would have been placed against a
+64 B/point understatement of its terminal spill boundary — roughly 64 MB at 1M
+points.
+
+**Decision.** A placement fact that varies with the pipeline is derived from the
+pipeline, not selected from constants. `outputRecordBytes` is computed from the
+writer's actual layout, and `--stats` reports it alongside `input_record_bytes`
+so the derivation is readable rather than inferred from source (D0215).
+
+**Decision.** When the engine needs knowledge upstream also encodes, prefer
+pdg's own table if it already exists, and upstream's symbol if it does not.
+Never copy upstream's table into pdg. B0190 found `las::pdrfDims` unlinkable
+under `-fvisibility=hidden` and escalated a choice between patching upstream's
+build surface and compiling its private LAS subsystem into the engine. Both
+were unnecessary: `formatCarriesField`, the per-format LAS field predicate
+`LasFerry` had used privately since the ferry was written, answers exactly that
+question. It was exported rather than reinvented.
+
+**Rationale.** Duplicating upstream's dimension table would let the two drift,
+and drift in a record layout is a byte-exactness failure against a pinned
+oracle — the one invariant the fork cannot trade. Patching upstream's
+visibility to reach a table pdg already had would have been a real cost paid
+for nothing.
+
+**Consequences.**
+
+- Before escalating a blocker that needs a design decision from the user, check
+  whether the fork already solves it internally. B0190's escalation was
+  premature and is withdrawn in B0191.
+- Admitting an `extra_dims=all` sink is a **separate** obligation and is not
+  granted by this entry. It was measured at 6.227x byte-exact with
+  `output_record_bytes` correctly derived as 100, and reverted because
+  `pdg_resident_pipeline_process` and `pdg_resident_sort_direct_gpu` fail with
+  `direct resident LAS boundary has no logical transfer`: a native writer
+  declares a fusion anchor whose pack/summarize machinery changes the plan's
+  residency boundaries, and the direct routes' boundary facts do not survive
+  it. Per B0157 the change goes back rather than the gate being edited.
+- A derived fact must be verified against a measurement, not an expectation.
+  The 100 was confirmed against the file B0189 measured, not against a
+  recomputation of the same rule.
