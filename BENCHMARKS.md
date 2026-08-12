@@ -12214,3 +12214,50 @@ Four-category record: `PDG_EXPERIMENTAL_CUDA_HYBRID=1` makes `filters.smrf`
 disagree with the pinned oracle on 99 of 1,000,000 points, all in
 `Classification`, while exiting 0; default behaviour and the `REQUIRE` variant
 are unaffected; no code changed.
+
+## B0208 — The CUDA SMRF disagreement is a decision-surface difference, not a grid artifact
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `0bfe36aa8`; **no product code changed**.
+- B0207 found `PDG_EXPERIMENTAL_CUDA_HYBRID=1` making `filters.smrf` disagree
+  with the pinned oracle on 99 of 1,000,000 points, all in `Classification`,
+  and recorded that the next slice should instrument rather than assume the
+  cause. Three measurements narrow it.
+- **The disagreement is bidirectional.** Of the 99 points, **59 go 1→2**
+  (unclassified to ground) and **40 go 2→1**. A systematic bias — a shifted
+  surface, a wrong sign, an off-by-one window — would move points one way.
+  This does not.
+- **It is not spatially clustered.** Differing indices span 121 to 951,854
+  across a 1,000,000-point file, and their Z range (368.170–478.430) covers
+  nearly the file's own (370.510–495.120). So it is not a tile edge, a chunk
+  boundary, or an ordering artifact.
+- **It is not the SMRF grid.** Measuring each point's distance to the nearest
+  cell edge of the default 1.0 m grid anchored at the data minimum:
+
+| Set | mean | median | within 0.05 of an edge |
+| --- | ---: | ---: | ---: |
+| the 99 differing points | 0.1623 | 0.1600 | 13.1% |
+| ordinary points (sampled) | 0.1563 | 0.1400 | 21.8% |
+
+  Indistinguishable, and if anything the differing points are *less* likely to
+  sit near an edge. Cell-boundary handling is ruled out.
+- **What that leaves** is a decision-surface disagreement: points whose height
+  above the interpolated ground surface falls within floating-point distance of
+  SMRF's threshold, classified differently because the two implementations
+  round differently — an fp32-versus-fp64 surface interpolation or a different
+  order of operations in the comparison. 99 in a million is the right order of
+  magnitude for that and the wrong one for an algorithmic divergence.
+- **This is a narrowing, not a proof, and is recorded as one.** The definitive
+  test compares the computed height-above-surface values on both paths for the
+  99 points, which needs instrumentation inside the filter rather than
+  inference from output. B0207's own guess — "a boundary or tie case in the
+  morphological opening" — is now the weaker reading: the opening operates on
+  the grid, and the grid is ruled out.
+- Practical consequence for whoever fixes it: look first at the precision of
+  the surface interpolation and the threshold comparison, not at the window
+  progression or the cell rasterisation.
+
+Four-category record: the CUDA SMRF disagreement is bidirectional (59 up, 40
+down), spatially unclustered, and independent of the grid cell geometry,
+pointing at threshold-adjacent rounding rather than an algorithmic divergence;
+mechanism narrowed but not proved; no code changed.

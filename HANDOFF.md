@@ -52,8 +52,20 @@ defect is opt-in only. It still matters: the experimental flags are how routes
 are forced for qualification, so item 6's "SMRF measured at 0.599x on CUDA"
 describes a path that does not reproduce the oracle. Host selection stands and
 is better supported than recorded. **Do not qualify a CUDA SMRF for speed until
-it is exact**, and instrument the disagreement rather than assuming it is a tie
-case.
+it is exact.**
+
+B0208 narrowed the cause by measurement. The disagreement is **bidirectional**
+(59 points 1→2, 40 points 2→1), so it is not a systematic bias; **spatially
+unclustered** (indices 121 to 951,854, Z spanning nearly the whole file), so it
+is not a tile or chunk edge; and **independent of the SMRF grid** — differing
+points sit no nearer a 1.0 m cell edge than ordinary ones (13.1% vs 21.8%
+within 0.05), so cell-boundary handling is ruled out. What remains is
+threshold-adjacent rounding: points whose height above the interpolated surface
+falls within floating-point distance of the decision threshold. **Look at the
+precision of the surface interpolation and the threshold comparison, not the
+window progression or the rasterisation.** The definitive test compares
+computed height-above-surface for the 99 points on both paths and needs
+instrumentation inside the filter.
 
 **Live threads, each with a measured payoff:**
 
@@ -79,7 +91,7 @@ case.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0207 cuda-smrf-inexact checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0208 cuda-smrf-narrowed checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
