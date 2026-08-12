@@ -12577,3 +12577,54 @@ values exactly and shows disagreement with upstream occurring in exactly those
 cells where a distance tie at the eighth neighbour must be broken, 7 of 7 with
 no counterexample; the Welford ordering is excluded; the fix is to match
 upstream's tie resolution; no code changed.
+
+## B0215 — The fix is not one convention: upstream's order is its KD-tree's traversal
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `94674ff7a`; **no product code changed**.
+- B0214 proved the divergence is tie-breaking at the eighth neighbour and
+  concluded "the fix is one ordering convention". **That conclusion is too
+  optimistic**, and recovering upstream's actual choices shows why.
+- Because the tie sets are tiny, upstream's selection can be recovered by
+  search: enumerate every subset of the tied candidates, compute the Welford
+  mean, and keep those reproducing upstream's filled value to within the
+  Float32 dump ulp. Each cell yields a unique answer:
+
+| void cell | tied candidates (col,row) | upstream picks | pdg picks |
+| --- | --- | --- | --- |
+| 307 (30,7) | (28,7) (30,5) (32,7) | **(30,5)** | (28,7) |
+| 308 (30,8) | (28,8) (30,6) (32,8) | **(30,6) (32,8)** | (28,8) (30,6) |
+| 309 (30,9) | (28,8) (29,7) (31,7) (32,8) | **(31,7) (32,8)** | (28,8) (29,7) |
+
+- pdg's rule is simple and consistent: lowest cell index, which for
+  `cell = column * rows + row` means lowest column. Upstream's is **not**
+  reducible to a comparable rule. At 307 it takes the same-column candidate
+  (30,5) over both the lower (28,7) and the higher (32,7) column; at 309 it
+  takes the two highest columns. "Prefer higher column" fits 308 and 309 and
+  fails 307; "prefer same column" fits 307 and fails 309.
+- That is what a KD-tree traversal looks like from the outside. Upstream builds
+  a nanoflann index over cell centres and takes whatever `kdi.neighbors(x, y, 8)`
+  returns; the tie order falls out of the tree's split structure and insertion,
+  not from a convention anyone chose. **There is no short rule to copy.**
+- So the fix is one of:
+  1. Build an equivalent index in pdg and query it the same way — exact by
+     construction, but it puts a KD-tree with upstream's split behaviour inside
+     `src/stages/Smrf.cpp`, which today has no such dependency.
+  2. Reproduce nanoflann's traversal empirically — brittle, and a silent
+     mismatch reintroduces the same class of defect.
+  3. Ask whether the fill needs a *k*-nearest rule at all: a tie-free
+     formulation (all candidates within the cutoff distance, or a
+     distance-weighted mean) would be order-independent, but it would no longer
+     be byte-exact against the pinned oracle, so it is only available if the
+     oracle moves.
+- Recommended: option 1, and expect it to be a real slice rather than a patch.
+  B0214's "one ordering convention" is withdrawn.
+- The measurement stands unchanged: 3 contested cells of 1,880, largest
+  elevation effect 2.374e-02, 99 of 1,000,000 points misclassified at
+  `cell=1.0`.
+
+Four-category record: upstream's tie choices are recovered exactly and fit no
+short rule — same-column at one cell, highest-column at another — identifying
+them as nanoflann traversal order; B0214's claim that the fix is one convention
+is withdrawn; the realistic fix is an equivalent index inside the port; no code
+changed.
