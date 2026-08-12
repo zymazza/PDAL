@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0185 all-envelopes-reachable checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0186 reference-baseline checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2068,44 +2068,50 @@ about adding models, since `eigen-family-compose` and `rank-optimal-compose`
 already exist and are measured. It is that the **matchers** are keyed so tightly
 the models are unreachable.
 
-**B0185 closes the reachability investigation: all six compose envelopes reach,
-byte-exact** — 10.021x (eigen family), 7.821x (rank-optimal), 4.153x
-(approximate-coplanar + ferry), 2.728x (radiusassign), 23.785x (outlier +
-nndistance), 17.846x (radius outlier + radialdensity, above its recorded
-15.897x). **No envelope in this family was ever unreachable.** B0177's "three of
-seven" and B0184's "four of six" are both superseded, and D0215 records the
-whole chain.
+**B0185 closed reachability: all six compose envelopes reach**, byte-exact, at
+10.021x, 7.821x, 4.153x, 2.728x, 23.785x and 17.846x. None was ever
+unreachable; the whole defect was that envelopes match on exact JSON document
+text and the calibration file recorded every calibrated pipeline verbatim all
+along. D0215 records the chain and the rule that a refusing gate must say why.
+`--stats` now carries an unconditional `plan` section. **Two standing rules:**
+copy calibrated pipelines out of `test/data/pdg/placement-calibration-sm89.json`
+verbatim rather than retyping them, and never read `--stats` from `pdg
+resident` to explain a `pdg pipeline` timing — `runResidentPipelineImpl`'s
+`automaticAdmission` parameter differs between them and gates real envelopes.
 
-B0184's two remaining refusals were my own errors, found within minutes of
-building the instrument B0184 said was missing:
+**B0186 then baselined D0208's actual criterion, and the result is stark.** All
+six reference pipelines are byte-exact and all six are at or below parity: r6
+features 1.003x, r4 0.993x, r2 0.996x, r3 0.973x, r1 0.915x, r5 0.917x. The
+fork is fast on calibrated shapes and worth nothing on the workflows it was
+reprioritized to serve.
 
-- `runResidentPipelineImpl` takes an `automaticAdmission` parameter, **false**
-  for explicit `pdg resident` and **true** when routed from `pdg pipeline`. Two
-  envelopes are gated behind facts set only under automatic admission, so
-  reading `--stats` from `pdg resident` to explain a `pdg pipeline` timing
-  disables the route being measured. **Never mix the two.**
-- Radius-outlier + radialdensity failed only because `assign.value` was a
-  one-element array; the envelope tests `is_string()`.
+Two mechanisms, both measured:
 
-`--stats` now carries an unconditional `plan` section (per-stage `native`,
-`preferred_residency`, `resident_region`, `device_knn_gather_neighbors`,
-`device_query_bytes_per_point`, `device_index_build_bytes_per_point`,
-`device_to_host_bytes_per_input_point`, plus `resident_regions`,
-`index_builds`, `grid_builds`, residency boundaries). Diagnostics only; no
-placement decision changed; 772/772 tests pass.
+1. **A fixed admission tax.** A 10,000-point translate costs pinned PDAL
+   23.9 ms and `pdg` 40.7 ms, while `--version` is 15.8 ms vs **14.0 ms** — so
+   it is not startup. It splits into ~7 ms CUDA discovery and ~10 ms non-CUDA,
+   paid per pipeline whether or not anything is placed. `PDG_ENABLE_CUDA=0`
+   recovers r1 to 0.940x and r5 to 0.930x but leaves r3 unchanged, so closing
+   it entirely still would not reach parity.
+2. **A policy, not a missing kernel.** r6 carries 9.1 s of neighborhood work
+   (`normal(knn=8)` then `covariancefeatures(knn=8)`) and gets 1.003x while the
+   eigen family gets 10.021x on the same hardware. Controls rule out LAZ
+   (0.981x uncompressed) and knn (0.973x at knn=12); both refuse with
+   `mixed_calibration_models`. The new `plan` section shows **both stages are
+   already marked `preferred_residency: device`** — the planner wants them on
+   the GPU and an admission rule declines, because `normal` and
+   `covariancefeatures` carry separate per-stage models and no composition
+   covers the pair.
 
-**Standing rule:** reconstruct envelopes by copying the calibrated pipeline out
-of `test/data/pdg/placement-calibration-sm89.json` verbatim. Matching is on
-exact JSON document text — key counts, scalar-versus-array shape, and options
-whose defaults are the opposite of what is required.
-
-The single next task is to return to the work order proper. Reachability is now
-closed as a defect class, so the open question is D0208's release criterion:
-the six reference pipelines r1--r6 in `bench/pipelines/reference/`, measured
-with `scripts/pdg/benchmark_reference.py`. Those are real workflows rather than
-calibrated shapes, and none of the six envelopes above will match their JSON
-text. Re-measure r1--r6 against the pinned oracle to get a current baseline,
-then pick the slowest with a plausible mechanism.
+The single next task is to fit a composition model for the adjacent
+`normal` + `covariancefeatures` pair the way D0077 requires — a calibration
+ladder against the planner-selected resident executor, not a policy edit. r6 is
+the largest reference pipeline at 9.1 s and its refusal is now traced to one
+missing model, so this is the highest-value slice available and it is
+measurable against the 0.981x uncompressed control. **Do not relax the
+mixed-models rule to make this pass:** D0077 exists because separately-fitted
+models compose unsoundly, and B0157 records what editing a calibration gate to
+admit a prototype costs.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
