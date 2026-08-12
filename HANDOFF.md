@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0148/D0211 selection-gap checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0149/D0212 LAZ-first checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -44,7 +44,18 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
   automatic selection matches a whitelist of exact graph shapes while
   `pdg resident` runs anything placement can prove. An `a_srs` admission
   prototype confirmed B0147's mechanism but produced no user-visible speedup
-  (0.9936x/0.9917x/1.0014x at 250K/1M/4M) and was fully reverted. D0098 is still the last new stage
+  (0.9936x/0.9917x/1.0014x at 250K/1M/4M) and was fully reverted.
+- **B0149 prototyped generalized selection and reverted it.** Relaxing all
+  three automatic-admission gates
+  (`src/cli/ResidentPipeline.cpp:2691`, `:2747`, `:3232`) made the public
+  `pdg pipeline` **3.62x** pinned PDAL on an option-free uncompressed LAS
+  `filters.normal` pipeline (1.218549 s versus 4.410862 s), byte-exact, with
+  the full unit binary and both selection process gates passing. But on the six
+  reference workflows it moved only one to three percent and still won nothing,
+  because every reference workflow is LAZ and B0147 showed LAZ blocks
+  `lasHeaderFacts` outright. It was reverted: it does not clear D0208's
+  reference-baseline gate, and retaining it would extend automatic selection
+  far beyond what the exactness matrices prove. D0098 is still the last new stage
   port; B0050 through B0146 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
@@ -1667,24 +1678,23 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0149: generalize automatic selection so the public
-`pdg pipeline` admits any pipeline runtime placement already proves, instead of
-a whitelist of exact graph shapes. Reuse D0106's fail-closed machinery —
-separate refusal from committed execution, decline before any side effect,
-never retry after commitment — and keep it fail-closed, so a shape placement
-cannot prove still runs stock. This is the highest-value change available:
-roughly 3.7x is already built, exact and sanitizer-clean, and is unreachable
-from the command users actually run. Gate it on the reference baseline and the
-existing exactness matrices.
+The single next task is B0150: implement the LAZ chunk decoder. D0212 puts it
+first because it is the only queued item that unblocks the reference workflows
+at all — every other item is worth measurably more once it exists and little
+before. `src/io/las/Las.cpp:322` already names the missing piece ("compressed
+LAZ records require the chunk decoder"). Chunk-parallel decode is the design
+target and lazperf is the licensed route named in P4; `AGENTS.md` priority 5
+still forbids LASzip. Decode first, then encode. Measure on the reference
+baseline.
 
-Then B0150 widens writer-option admission, B0151 generalizes the publisher to
-`extra_dims`, B0152 builds the LAZ chunk codec, and B0153 addresses
-`mixed_calibration_models`. The D0207 gather work stays behind all of them.
+Then B0151 re-lands generalized selection and re-measures its 3.62x on
+workflows that can reach it, followed by writer-option admission, `extra_dims`
+publication, and `mixed_calibration_models`. The D0207 gather work stays last.
 
-Standing caution: three attributions in one session were corrected by
-single-variable measurement (B0146 by B0147, B0147 by B0148). Admission and
-selection are separate mechanisms; a change to one proves nothing about the
-other. Measure the specific thing.
+Standing caution: four attributions were corrected by measurement this session
+(B0146 by B0147, B0147 by B0148, D0211's ordering by D0212), and three
+prototypes were built and reverted to produce those measurements. Measure the
+specific mechanism; do not reason about the code and act.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

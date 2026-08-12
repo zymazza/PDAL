@@ -125,8 +125,12 @@ Do not reopen it without new evidence.
 
 Work in this order:
 
-1. **Native I/O (P4): chunk-parallel LAZ/COPC decode and encode.** B0146/B0147
-   converted this from extrapolation to measurement: the reference workflows
+1. **Native I/O (P4): chunk-parallel LAZ/COPC decode and encode.** D0212 makes
+   this the immediate next implementation, not a later phase: B0149 measured
+   that generalized selection is worth 3.62x on uncompressed LAS but moves the
+   reference workflows only one to three percent, because they are all LAZ and
+   the engine has no codec. Every other queued item is gated behind this one.
+   B0146/B0147 converted this from extrapolation to measurement: the reference workflows
    read and write LAZ, `src/io/las/Las.cpp:322` shows the engine has no codec
    at all, and every reference workflow therefore runs unaccelerated. Before
    the codec, B0148 widens the writer option envelope, which is cheaper and

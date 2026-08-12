@@ -9399,3 +9399,45 @@ their historical text.
   from a single-variable measurement rather than from reasoning about the code.
   Admission and selection are separate mechanisms and must be measured
   separately; a change to one proves nothing about the other.
+
+## D0212 — LAZ before selection: the codec gates everything else
+
+- Date: 2026-08-12.
+- Status: accepted a measured reordering; reverted a prototype. Changed no
+  product code.
+- Measure: relaxing all three automatic-admission gates makes the public
+  `pdg pipeline` 3.62x pinned PDAL on an option-free uncompressed LAS
+  `filters.normal` pipeline (1.218549 versus 4.410862 seconds), byte-exact,
+  with the full unit binary and the selection-relevant process gates passing.
+  On the six reference workflows the same prototype moves 0.903899x/0.980306x/
+  0.970380x/1.004472x/0.917378x/0.999277x to 0.935046x/0.993491x/0.977403x/
+  0.993697x/0.926887x/0.996922x — one to three percent, and still no win.
+- Explanation: every reference workflow reads and writes LAZ. B0147 established
+  that LAZ prevents `lasHeaderFacts` from producing runtime facts, so placement
+  is unavailable and a relaxed selection gate has nothing to select.
+  Generalized selection unlocks only the uncompressed option-free LAS subset.
+- Reordering, which reverses D0211: the LAZ chunk codec moves to the front. It
+  is the only item that unblocks the reference workflows at all, and every
+  other queued item — generalized selection, writer-option admission,
+  `extra_dims` publication — is worth measurably more once it exists and
+  worth little before. D0204 ranked native I/O first on extrapolation, D0210
+  made that measured, and this entry makes it the immediate next
+  implementation rather than a later phase.
+- Revised queue: **B0150 the LAZ chunk decoder**, then encode, with
+  chunk-parallel decode as the design target and lazperf as the licensed
+  implementation route already named in P4; then B0151 generalized selection,
+  re-measuring this prototype's 3.62x on workflows that can reach it; then
+  writer-option admission; then `extra_dims` publication; then
+  `mixed_calibration_models`. The D0207 gather work remains last.
+- Prototype disposition: reverted. It does not clear D0208's reference-baseline
+  gate, and retaining it would extend automatic selection across a far larger
+  surface of graph shapes than the exactness matrices prove. D0106 restricted
+  automatic admission to exact named shapes precisely because broad selection
+  requires broad proof; discharging that burden is its own slice and should be
+  done when it can be measured against workflows that benefit.
+- Session note: four attributions were corrected by measurement in sequence —
+  B0146 by B0147, B0147 by B0148, and D0211's ordering by this entry. Every
+  correction came from measuring the specific mechanism rather than reasoning
+  about the code, and three prototypes were built and reverted to produce those
+  measurements. That is the intended cost of the measure-first rule, not a
+  failure of it.

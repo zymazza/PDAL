@@ -9210,3 +9210,64 @@ command users run.
 
 Four-category record: unchanged. No product code, coverage, model, or selection
 changes; the prototype was reverted.
+
+## B0149 — Generalizing selection is worth 3.62x, but not on any reference workflow
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `65fe7b5f9`; the prototype described here is fully
+  reverted and no product code change is retained.
+- Prototype: automatic admission in `pdg pipeline` currently requires one of a
+  handful of exact graph shapes at three separate gates —
+  `src/cli/ResidentPipeline.cpp:2691` before planning, `:2747` after planning,
+  and `:3232` after rewrite. The prototype relaxed all three so that any
+  pipeline runtime placement can prove is admitted, leaving every fail-closed
+  mechanism untouched: placement unavailability, preflight refusal, and the
+  pre-commitment exception handler all still return to the unchanged public
+  selector.
+- Direct effect, measured on 1M points with an option-free uncompressed LAS
+  `readers.las -> filters.normal(knn=8) -> writers.las`:
+
+| Command | Before, s | After, s |
+| --- | ---: | ---: |
+| pinned `pdal pipeline` | 4.372143 | 4.410862 |
+| `pdg pipeline` | 4.407116 | **1.218549** |
+
+  That is **3.62x pinned PDAL through the public command**, byte-exact at
+  `69f25352c7cd2652`. The full Release unit binary passes 577 tests with two
+  optional corpus skips, and the dispatcher-boundary and resident-pipeline
+  process gates pass.
+
+- Effect on the reference pipelines, which is the D0208 release criterion:
+
+| Workflow | B0146 baseline | With prototype |
+| --- | ---: | ---: |
+| `r1-translate` | 0.903899x | 0.935046x |
+| `r2-ground-normalize` | 0.980306x | 0.993491x |
+| `r3-dtm` | 0.970380x | 0.977403x |
+| `r4-denoise-thin` | 1.004472x | 0.993697x |
+| `r5-copc-query` | 0.917378x | 0.926887x |
+| `r6-features` | 0.999277x | 0.996922x |
+
+  All still exact, all still at or below parity. The prototype moves the
+  reference set by one to three percent and wins nothing.
+
+- Why the two results differ: every reference workflow reads and writes LAZ,
+  and B0147 established that LAZ prevents `lasHeaderFacts` from producing
+  runtime facts at all, so placement is unavailable and there is nothing for a
+  relaxed selection gate to select. Generalized selection unlocks the
+  *uncompressed option-free LAS* subset and only that subset.
+- Disposition: **reverted.** It does not clear the reference-baseline gate that
+  D0208 made the release criterion, and retaining it would broaden automatic
+  selection to a far larger surface of graph shapes than the exactness matrices
+  currently prove. D0106 restricted automatic admission to exact named shapes
+  precisely because broad selection needs broad proof, and discharging that
+  proof burden is a slice of its own. The measurement is the deliverable, per
+  the B0056/B0061/B0108/B0148 precedent.
+- Consequence for the queue: this reverses D0211's ordering. Generalized
+  selection cannot help any reference workflow until LAZ is admissible, so the
+  LAZ chunk codec must come first. Once it exists, this prototype becomes
+  immediately valuable and its 3.62x should be re-measured on workflows that
+  can actually reach it.
+
+Four-category record: unchanged. Prototype reverted; no product code, coverage,
+model, or selection changes.
