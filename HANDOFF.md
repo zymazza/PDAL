@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0168 outlier-cliff-narrowed checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0169 outlier-step-is-host-side checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1839,13 +1839,30 @@ the same ordering at 2M); the step reproduces under forced grid alone
 every size from 250K is multi-tile; and host cost per point is flat at
 3896--4046 ns across the whole 160x range, so it is device-only.
 
-The single next task is B0169: capture Nsight Compute at 2M and 4M and compare
-the shared kNN gather's occupancy, spills, and launch count. At 4M the
-candidate arrays alone are ~144 MB at D0073's 36 bytes per point, so a
-device-memory or work-partition threshold is the leading hypothesis — but that
-is a profile to run, not another guess. **Whatever the cause, a standalone
-`outlier` model must be fitted per regime or bounded below 4M**, and the ladder
-now has the rows for either.
+**B0169 profiled the step and the leading hypothesis was wrong.** Nsight
+Compute at 2M and 4M shows an identical 17 launches, so there is no
+work-partition change. The gather kernel *is* superlinear — 30.851 ms to
+133.582 ms, 4.33x for 2x the points — but that is not what steps the ladder.
+The process grew 2.248678 s while all kernels grew 0.103291 s: **kernels are
+4.6% of the regression**, and at 4M all kernels together are 4.2% of wall. The
+other 95.4% is host-side work in the hybrid wrapper.
+
+That returns the investigation to exact host repair, where B0167 first pointed.
+The family has form: B0089 found a 4M incomplete-mean host-repair cliff and
+B0090/B0091 fixed the NNDistance side, leaving the standalone statistical path
+unaddressed.
+
+The single next task is B0170, stated so it does not repeat B0168's mistake:
+the repair counters exist only on the resident executor, which will not run
+this shape until it has a calibration model — the thing the ladder was
+measuring for. So do **not** attempt another stats read. Either instrument the
+hybrid wrapper's repair path directly, or drive the standalone outlier route
+through `pdg resident` with placement forced rather than calibrated, which the
+existing `PDG_REQUIRE_*` proof switches already support for other families.
+
+Unchanged consequence: a standalone `outlier` model must be fitted per regime
+or bounded below 4M, and since the regime boundary is host-side, a model that
+ignores it would misattribute host cost to the device.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

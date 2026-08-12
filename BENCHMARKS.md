@@ -10215,3 +10215,54 @@ or selection changes.
   ladder now has the rows to do either.
 
 Four-category record: unchanged. Measurement only.
+
+## B0169 — The outlier step is host-side; device kernels are 4.6% of it
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `569d28925`; no product code changes.
+- B0168 excluded the index backend, tiling, and host-side density as causes of
+  the 2M-to-4M step, and named a device-memory or work-partition threshold as
+  the leading hypothesis, to be settled by a profile rather than a guess. This
+  is the profile: Nsight Compute captures of the forced-CUDA hybrid outlier
+  pipeline at both sizes.
+
+| | 2M | 4M | Ratio |
+| --- | ---: | ---: | ---: |
+| Launches | 17 | 17 | 1.00x |
+| All kernels | 31.383 ms | 134.674 ms | 4.29x |
+| `knnGatherKernel` | 30.851 ms | 133.582 ms | **4.33x** |
+| Complete process | 0.944761 s | 3.193439 s | 3.38x |
+
+- **The leading hypothesis was wrong, and the profile says so plainly.** Launch
+  count is identical at 17, so there is no work-partition change and no extra
+  pass. The gather kernel *is* superlinear — 4.33x the time for 2x the points,
+  15.4 to 33.4 nanoseconds per point — which is a real finding about the
+  bounded shell walk under higher candidate density. But it is not what makes
+  the ladder step.
+- **Arithmetic that settles it:** the process grew 2.248678 seconds between 2M
+  and 4M while all device kernels together grew 0.103291 seconds. Kernels
+  account for **4.6%** of the regression. At 4M every kernel in the pipeline is
+  134.674 milliseconds of a 3.193439-second process — 4.2% of wall. The other
+  95.4% of the step is host-side work inside the hybrid wrapper.
+- That returns the investigation to where B0167 first pointed and B0168 could
+  not check: exact host repair. The outlier family has documented form here —
+  B0089 found a 4M incomplete-mean host-repair cliff and B0090/B0091 fixed the
+  NNDistance side of it, leaving the standalone statistical path unaddressed.
+  A step that switches on between 2M and 4M and then holds flat per point is
+  consistent with repair engaging for a size-dependent but then saturating
+  fraction of rows.
+- What B0170 needs, stated so the next attempt does not repeat B0168's mistake:
+  the repair counters exist only on the resident executor, which will not run
+  this shape until it has a calibration model — the very thing this ladder was
+  measuring for. The way out is not another stats read. It is either to
+  instrument the hybrid wrapper's repair path directly, or to measure the
+  standalone outlier route through `pdg resident` with placement forced rather
+  than calibrated, which the existing `PDG_REQUIRE_*` proof switches already
+  support for other families.
+- Unchanged practical consequence: a standalone `outlier` model must be fitted
+  per regime or bounded below 4M. The cause of the regime boundary is now known
+  to be host-side, which means a model that ignores it would misattribute
+  host cost to the device.
+
+Four-category record: unchanged. Profile only; no product code, coverage,
+model, or selection changes.
