@@ -11820,3 +11820,55 @@ Four-category record: hybrid substitution is gated on structure with no cost
 model; on r1 it costs 18.6 ms median across 15 of 15 paired runs, byte-exact;
 r2/r4/r6 are unresolved and a three-sample pass over them is withdrawn as noise;
 no code changed.
+
+## B0200 — The release criterion could not tell its own numbers from noise
+
+- Recorded: 2026-08-12.
+- Source state: `5958bdbe5` plus a reporting-only change to
+  `scripts/pdg/benchmark_reference.py`.
+- B0199 found that median-of-three deltas on reference pipelines were noise.
+  This asks the obvious follow-up — whether the harness that defines D0208's
+  release criterion can resolve the differences it reports — and the answer is
+  mostly no.
+- **Five identical invocations of the harness at `--runs 3`** reported r1 at
+  0.9342x, 0.9279x, 0.9492x, 0.9313x and 0.9248x: a **2.4 point range** on a
+  pipeline whose entire deficit is about 7 points, from a script that prints one
+  median and nothing about its stability.
+- The runs already alternate, so each iteration is a matched pair. The harness
+  now reports the paired speedups, their spread, how many pairs the candidate
+  won, and a `resolvable` flag that is false when the spread exceeds the
+  distance from parity. Reporting only: exactness and the median speedup are
+  unchanged.
+- **End-of-session baseline at `--runs 5`, and it is humbling:**
+
+| Pipeline | Median speedup | Paired spread | Resolvable? |
+| --- | ---: | ---: | :-: |
+| r1 translate | 0.9256x | 0.0267 | **yes** |
+| r2 ground normalize | 0.9909x | 0.0526 | no |
+| r3 DTM | 0.9760x | 0.0385 | no |
+| r4 denoise + thin | 0.9957x | 0.0243 | no |
+| r5 COPC query | 0.9419x | 0.0687 | no |
+| r6 features | 1.0016x | 0.0127 | no |
+
+- **Corrections this forces to my own record.**
+  - B0186 reported the six as 1.003x, 0.993x, 0.996x, 0.973x, 0.915x and
+    0.917x. Those medians were real but **over-precise**: only r1's distance
+    from parity exceeds its own spread. The survivable claim is the weaker one
+    that also happens to be the important one — *none of the six is faster* —
+    not the per-pipeline figures.
+  - B0198 attributed r5's deficit entirely to the engine image load, from a
+    +17.3 ms deficit against +17.5 ms for `pdg-engine` alone. r5's paired
+    spread is 0.0687, about 17 ms on a 248 ms pipeline, so **that attribution
+    is withdrawn** — it is the same size as the noise. B0198's r1 attribution
+    stands: a 35 ms deficit against a 12 ms spread.
+  - B0188 and B0197 both said reference movement at their scale was noise and
+    declined to claim it. That hedging was correct and is now quantified.
+- The harness keeps its `--runs` default rather than raising it. The right
+  sample size depends on the pipeline — r5 needs far more than r6 — and the
+  `resolvable` flag is what tells a reader when to add runs, which a larger
+  fixed default would only hide.
+
+Four-category record: the D0208 harness now reports paired spread and a
+resolvability flag; five of six reference pipelines are indistinguishable from
+parity at `--runs 5`; B0186's per-pipeline precision and B0198's r5 attribution
+are withdrawn; 775/775 tests pass.

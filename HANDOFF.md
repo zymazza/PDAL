@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0199 ungated-hybrid checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0200 harness-resolution checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2185,6 +2185,32 @@ direct output machinery publishes, not a set of SoA columns. The plan cannot
 describe "the same columns, in a new order," so the sink has nothing to name;
 and forcing a fallback fails because the direct sort route wants its own
 publication path, not a full-record pack.
+
+**B0200 checked whether D0208's own harness can resolve what it reports, and
+mostly it cannot.** Five identical invocations at `--runs 3` gave r1 as
+0.9342/0.9279/0.9492/0.9313/0.9248x — a 2.4 point range on a ~7 point deficit,
+from a script printing one median. The harness now reports paired speedups,
+their spread, pairs won, and a `resolvable` flag (false when the spread exceeds
+the distance from parity). Reporting only; exactness and the median are
+unchanged.
+
+End-of-session baseline at `--runs 5`: r1 **0.9256x** (spread 0.0267,
+*resolvable*), r2 0.9909x (0.0526), r3 0.9760x (0.0385), r4 0.9957x (0.0243),
+r5 0.9419x (0.0687), r6 1.0016x (0.0127) — **five of six are not
+distinguishable from parity.**
+
+Corrections to the record: B0186's six figures were over-precise, and only the
+weaker claim survives — *none of the six is faster*. **B0198's attribution of
+r5's deficit to the engine load is withdrawn**, being the same size as r5's own
+noise; B0198's r1 attribution stands (35 ms deficit against a 12 ms spread).
+B0188 and B0197 declined to claim reference movement at their scale, which was
+correct and is now quantified.
+
+**Read the `resolvable` flag before quoting any reference speedup**, and add
+runs when it is false rather than trusting the median. The default was left
+alone deliberately: the right sample size differs per pipeline (r5 needs far
+more than r6), and a larger fixed default would hide that rather than expose
+it.
 
 **B0199 found a second mechanism behind the reference deficits.**
 `tryHybridPipeline` substitutes pdg filters on **structural grounds alone**

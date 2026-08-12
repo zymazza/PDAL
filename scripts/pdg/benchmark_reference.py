@@ -199,6 +199,33 @@ def main() -> int:
         speedup = (summary["oracle"]["median_seconds"]
                    / summary["candidate"]["median_seconds"])
 
+    # B0200: report whether the measured difference is resolvable at all.
+    #
+    # The runs already alternate, so each iteration is a matched pair. Five
+    # identical invocations of this harness at --runs 3 reported r1 anywhere
+    # from 0.9248x to 0.9492x -- a 2.4 point range on a pipeline whose whole
+    # deficit is ~7 points. A bare median hides that, and D0208 makes these
+    # numbers the release criterion, so a reader needs to see the spread beside
+    # the headline rather than infer it.
+    paired = []
+    oracle_runs = measured("oracle")
+    candidate_runs = measured("candidate")
+    for left, right in zip(oracle_runs, candidate_runs):
+        if right["seconds"]:
+            paired.append(left["seconds"] / right["seconds"])
+    resolution = {
+        "paired_speedups": paired,
+        "paired_spread": (max(paired) - min(paired)) if len(paired) > 1 else None,
+        "candidate_faster_in": sum(1 for value in paired if value > 1.0),
+        "pairs": len(paired),
+    }
+    # A difference smaller than the spread between this run's own pairs is not
+    # evidence. This is advisory: it never changes exactness or the reported
+    # speedup, only how much weight the number can bear.
+    if speedup is not None and resolution["paired_spread"] is not None:
+        resolution["resolvable"] = (abs(speedup - 1.0)
+                                    > resolution["paired_spread"])
+
     report = {
         "schema": "pdg-reference-pipeline-baseline-v1",
         "label": args.label,
@@ -234,6 +261,7 @@ def main() -> int:
         "comparison": {
             "exact_outputs": exact,
             "median_speedup": speedup,
+            "resolution": resolution,
             "artifact_names": [a["name"] for a in
                                (measured("oracle")[0]["artifacts"] if measured("oracle") else [])],
             "oracle_artifact_sha256": list(oracle_hashes[0]) if oracle_hashes else [],
@@ -248,7 +276,14 @@ def main() -> int:
 
     status = "exact" if exact else ("FAILED" if failures else "NOT EXACT")
     speed = f"{speedup:.6f}x" if speedup else "n/a"
-    print(f"{args.label}: {status}; median speedup {speed}; report {args.report}")
+    spread = resolution.get("paired_spread")
+    note = ""
+    if spread is not None:
+        note = f"; paired spread {spread:.4f}"
+        if resolution.get("resolvable") is False:
+            note += " (NOT RESOLVABLE: spread exceeds the difference from 1.0)"
+    print(f"{args.label}: {status}; median speedup {speed}{note}; "
+          f"report {args.report}")
     if failures:
         print(f"  {len(failures)} failing run(s); first: "
               f"{failures[0]['label']} rc={failures[0]['returncode']} "
