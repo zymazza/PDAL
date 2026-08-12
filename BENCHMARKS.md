@@ -12523,3 +12523,57 @@ dumps localises the divergence to the provisional surface's void fill at
 1.624e-02 against a Float32 dump ulp of 3.05e-05, with all earlier stages
 agreeing below dump precision and identical void counts throughout; B0211's
 mechanism is confirmed at the site B0212 identified; 775/775 tests pass.
+
+## B0214 — Proved: tie-breaking at the eighth neighbour, not Welford ordering
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `28b7fabca`; **no product code changed**.
+- B0213 confirmed the divergence originates in the provisional surface's void
+  fill and left one question: whether the neighbour **set** (integer-metric
+  ties) or the neighbour **order** (order-sensitive Welford mean) carries it.
+  It is the set, and the evidence is exact.
+- Working entirely offline from the dumped rasters — the pre-fill provisional
+  agrees between implementations, so both fills can be reproduced from it — a
+  Python model of pdg's rule (integer squared cell distance, ties resolved by
+  lowest cell index, exactly as `insertNeighbor` does) **reproduces pdg's own
+  filled values bit for bit** on all 7 void cells. The model is therefore
+  faithful, and can be used to interrogate the rule.
+- Of those 7 cells, 3 disagree with upstream and 4 agree within the Float32
+  dump ulp. The split is not arbitrary:
+
+| cell | (col,row) | tied at the 8th distance | slots it fills | agrees? |
+| ---: | --- | ---: | ---: | --- |
+| 307 | (30, 7) | 3 | 1 | **no** |
+| 308 | (30, 8) | 3 | 2 | **no** |
+| 309 | (30, 9) | 4 | 2 | **no** |
+| 1039 | (103, 9) | 3 | 3 | yes |
+| 1345 | (134, 5) | 4 | 4 | yes |
+| 1486 | (148, 6) | 4 | 4 | yes |
+| 1873 | (187, 3) | 3 | 3 | yes |
+
+  **Every** disagreeing cell has more candidates tied at the eighth-nearest
+  distance than remaining slots, so a choice must be made. **Every** agreeing
+  cell has exactly as many tied candidates as slots, so no choice arises. 7 of
+  7, with no counterexample.
+- **This settles the open question and narrows B0211's mechanism.** Had the
+  order-sensitive Welford mean been responsible, all seven cells would differ by
+  low-order bits, since the two implementations enumerate neighbours in
+  different orders regardless of ties. Four agree exactly. The mean is
+  order-sensitive in principle and irrelevant in practice here; what carries
+  the divergence is **which cells are selected when the eighth slot is
+  contested**. pdg breaks the tie by lowest cell index; upstream's KD-tree
+  breaks it by its own traversal.
+- The fix is correspondingly narrow: reproduce upstream's tie resolution at the
+  neighbour cutoff. It is not a precision problem, not the mean, not the metric
+  — the two metrics are proportional for square cells and order identically
+  apart from ties.
+- Worth stating plainly: the largest disagreement among the filled cells is
+  2.374e-02 in elevation, on 3 cells of 1,880, and that is sufficient to move a
+  point across the ground threshold. The defect's blast radius is small and its
+  cause is a single ordering convention.
+
+Four-category record: a faithful offline model of pdg's fill reproduces its
+values exactly and shows disagreement with upstream occurring in exactly those
+cells where a distance tie at the eighth neighbour must be broken, 7 of 7 with
+no counterexample; the Welford ordering is excluded; the fix is to match
+upstream's tie resolution; no code changed.

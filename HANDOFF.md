@@ -94,11 +94,23 @@ throughout (228/228, then 7/7) — both see the same voids and fill them
 differently. At `cell=8.0`, **seven** filled cells shift the surface 1.6e-2 and
 flip one classification.
 
-Remaining, and now bounded: determine whether the neighbour *set*
-(integer-metric ties) or the neighbour *order* (order-sensitive Welford) carries
-it, then make pdg's fill reproduce upstream's KD-tree order including tie
-behaviour. Both dumps are byte-comparable, so this is an experiment rather than
-an argument.
+**B0214 settled it: the set, via tie-breaking.** An offline model of pdg's rule
+(integer squared cell distance, ties by lowest cell index, as `insertNeighbor`
+does) reproduces pdg's filled values bit for bit, and shows that of 7 void
+cells the 3 disagreeing with upstream are **exactly** those where more
+candidates tie at the eighth-nearest distance than there are slots left
+(3-tied/1-slot, 3/2, 4/2), while the 4 agreeing ones have tied==slots (3/3,
+4/4, 4/4, 3/3). 7 of 7, no counterexample.
+
+Order-sensitivity of the Welford mean is **excluded**: the two implementations
+enumerate in different orders regardless of ties, so it would have perturbed
+all seven cells; four agree exactly.
+
+**The fix is one ordering convention** — reproduce upstream's tie resolution at
+the neighbour cutoff in `insertNeighbor` (`src/stages/Smrf.cpp`). Not the
+metric (proportional for square cells), not the mean, not precision. Largest
+elevation effect is 2.374e-02 on 3 cells of 1,880, which is enough to move a
+point across the ground threshold.
 
 **Located, not proved.** Two confirmation routes were tried and neither
 landed, so budget for this. Upstream's `dir` option already dumps
@@ -145,7 +157,7 @@ produces different ground classifications.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0213 smrf-divergence-confirmed checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0214 smrf-root-cause-proved checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
