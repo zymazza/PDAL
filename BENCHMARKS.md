@@ -9558,3 +9558,48 @@ changes.
 
 Four-category record: unchanged. No stage behavior, coverage, model, or
 selection changes.
+
+## B0156 — Cost-ordered admission: unplaceable pipelines decline for free
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `3c8c7c9ab`.
+- Change: the refusals `buildRuntimePlacement` can decide from the compiled
+  plan alone — `unsupported_topology` and `non_cardinality_preserving_stage` —
+  are extracted into `planStructureRefusal(plan)` and evaluated *before* CUDA
+  device and profile discovery. `buildRuntimePlacement` calls the same function
+  rather than keeping a second copy, so the two cannot drift and the reported
+  reason is identical.
+- Result on `r1-translate`, whose crop filter changes point count and which can
+  therefore never be placed:
+
+| Phase | Before | After |
+| --- | ---: | ---: |
+| `runtime_device_and_profile` | 0.079376 | **0.000010** |
+| `validation_placement_preflight` total | 0.174804 | **0.007508** |
+
+  **167 milliseconds** returned to a pipeline that was always going to run on
+  the host, with the refusal reason unchanged at
+  `non_cardinality_preserving_stage`.
+- It also removes the barrier D0214 identified. Re-enabling B0153's generalized
+  automatic selection *on top of* this change no longer regresses anything:
+  `r1-translate` moves from the 0.660230x that generalization cost without
+  cost-ordering back to 0.928829x, statistically indistinguishable from the
+  0.927326x it measures with the whitelist intact. That confirms D0214's
+  diagnosis exactly — the regression was startup paid before declining, not
+  the resident executor being chosen badly.
+- Generalized selection nevertheless remains **out**, and now for one reason
+  instead of two. It is no longer harmful, but it still produces no measured
+  gain on the reference baseline (0.928829x/0.991725x/0.969085x/0.994530x/
+  0.936196x/0.994217x, within noise of the whitelisted build), while extending
+  automatic selection across far more graph shapes than the exactness matrices
+  prove. Cost was the blocking objection; proof burden is the remaining one,
+  and it should be discharged deliberately rather than as a side effect.
+- Gates: CUDA Release 580 tests and host ASan/UBSan 389, both plus the two
+  optional corpus skips; dispatcher-boundary, resident-pipeline,
+  radialdensity-direct, extra-double-direct, and fused assign/ferry process
+  gates pass. The saving survives the generalization revert, measured again at
+  0.000010 seconds of device discovery.
+
+Four-category record: unchanged. Refusal reasons, selection, coverage, and
+stage behavior are all identical; only the order in which refusals are
+evaluated changed.

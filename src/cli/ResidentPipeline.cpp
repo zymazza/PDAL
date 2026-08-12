@@ -2832,9 +2832,19 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         const std::optional<LasHeaderFacts> las = lasHeaderFacts(
             plan, experimentalDirectExtraDoubleOutput ||
                       experimentalDirectSkewness || experimentalDirectSort);
+        // B0156/D0214: refuse on plan structure before any device work. A
+        // pipeline whose topology or cardinality can never be placed used to
+        // pay full CUDA device and profile discovery, ~0.175 s, only to
+        // decline afterwards. The reason reported is identical to the one
+        // `buildRuntimePlacement` would have produced.
+        const RuntimePlacementUnavailableReason structuralRefusal =
+            planStructureRefusal(plan);
         if (!las)
             runtime.unavailableReason =
                 RuntimePlacementUnavailableReason::InvalidRuntimeFacts;
+        else if (structuralRefusal !=
+                 RuntimePlacementUnavailableReason::None)
+            runtime.unavailableReason = structuralRefusal;
         else
         {
             try

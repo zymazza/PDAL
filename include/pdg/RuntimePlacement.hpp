@@ -106,4 +106,14 @@ struct RuntimePlacementResult
 buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
                       const PlacementCalibrationProfile& profile);
 
+// B0156/D0214: the subset of `buildRuntimePlacement`'s refusals that depend on
+// the compiled plan alone — topology and cardinality — decided without touching
+// CUDA. Callers run this before device and profile discovery so a pipeline that
+// can never be placed declines for free instead of paying ~0.175 s of runtime
+// initialisation first. Returns `None` when the plan is structurally
+// admissible; a non-`None` reason is exactly what `buildRuntimePlacement`
+// would have returned for the same plan.
+[[nodiscard]] RuntimePlacementUnavailableReason
+planStructureRefusal(const Plan& plan) noexcept;
+
 } // namespace pdg

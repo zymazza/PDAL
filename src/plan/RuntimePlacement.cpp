@@ -490,18 +490,11 @@ measuredDirectApproximateCoplanarRegion(const Plan& plan)
 
 } // unnamed namespace
 
-RuntimePlacementResult
-buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
-                      const PlacementCalibrationProfile& profile)
+RuntimePlacementUnavailableReason
+planStructureRefusal(const Plan& plan) noexcept
 {
-    if (!isExactProfile(profile))
-        return unavailable(RuntimePlacementUnavailableReason::ProfileNotExact);
-    if (!validFacts(plan, facts))
-        return unavailable(
-            RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
     if (!isLinearSingleReaderSingleWriter(plan))
-        return unavailable(
-            RuntimePlacementUnavailableReason::UnsupportedTopology);
+        return RuntimePlacementUnavailableReason::UnsupportedTopology;
 
     const std::vector<PlannedStage>& stages = plan.stages();
     for (std::size_t index = 1U; index + 1U < stages.size(); ++index)
@@ -522,9 +515,27 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
             !stage.descriptor.fusion.hasWhere &&
             stage.descriptor.fusion.whereMerge == WhereMergeMode::NotApplicable;
         if (!declaredPredicate)
-            return unavailable(RuntimePlacementUnavailableReason::
-                                   NonCardinalityPreservingStage);
+            return RuntimePlacementUnavailableReason::
+                NonCardinalityPreservingStage;
     }
+    return RuntimePlacementUnavailableReason::None;
+}
+
+RuntimePlacementResult
+buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
+                      const PlacementCalibrationProfile& profile)
+{
+    if (!isExactProfile(profile))
+        return unavailable(RuntimePlacementUnavailableReason::ProfileNotExact);
+    if (!validFacts(plan, facts))
+        return unavailable(
+            RuntimePlacementUnavailableReason::InvalidRuntimeFacts);
+    if (const RuntimePlacementUnavailableReason structural =
+            planStructureRefusal(plan);
+        structural != RuntimePlacementUnavailableReason::None)
+        return unavailable(structural);
+
+    const std::vector<PlannedStage>& stages = plan.stages();
 
     const std::optional<std::size_t> eigenFamilyRegion =
         measuredEigenFamilyRegion(plan);

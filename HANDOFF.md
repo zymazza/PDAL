@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0155 lazy-NVRTC checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0156 cost-ordered-admission checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1723,19 +1723,32 @@ against 0.24--9 s workloads; none became a win. The fused JIT still compiles a
 specialization for every admitted format (310 ms of real compilation), so it is
 exercised through the shim rather than skipped.
 
-The single next task is B0156: hoist the plan-decidable placement preconditions
-ahead of CUDA device and profile discovery (D0214).
-`non_cardinality_preserving_stage`, `unsupported_topology`, and the
-LAS-family/option-free endpoint facts are all decidable from the compiled plan
-alone, and evaluating them first makes declining free for whitelisted-but-
-unprovable shapes. Measure on the reference baseline.
+**B0156 made declining free.** `planStructureRefusal(plan)` extracts the
+refusals decidable from the compiled plan alone — `unsupported_topology` and
+`non_cardinality_preserving_stage` — and runs them before CUDA device and
+profile discovery; `buildRuntimePlacement` calls the same function so the two
+cannot drift. On `r1-translate`, which can never be placed, device discovery
+falls from 0.079376 s to **0.000010 s** and the whole validation/placement
+phase from 0.174804 s to **0.007508 s** — 167 ms returned, refusal reason
+unchanged.
 
-Then: `extra_dims` publication, COPC/EPT readers, `mixed_calibration_models`,
-and only then a second attempt at selection generalization — which D0214 showed
-must be preceded by cost-ordered admission, not substituted for it. The D0207
-gather work stays last. The LAZ decode is still sequential; about 13 ms of
-engine startup remains, attributed to the binary and its PDAL linkage rather
-than CUDA.
+It also confirms D0214's diagnosis: re-enabling generalized selection *on top*
+of cost-ordering no longer regresses anything (`r1` 0.660230x -> 0.928829x,
+indistinguishable from the whitelisted 0.927326x). Generalization stays out,
+but now for one reason instead of two — it is harmless yet still produces no
+measured reference gain, while extending selection past what the exactness
+matrices prove. Cost was the blocking objection; proof burden is what remains.
+
+The single next task is B0157: `extra_dims` publication — generalize B0107's
+one-binary64 direct publisher to arbitrary declared extra dimensions, so a
+feature pipeline can write its features and `r6-features` becomes admissible at
+all. Measure on the reference baseline.
+
+Then COPC/EPT readers (`r5` is blocked by `readers.copc` being unadmitted),
+`mixed_calibration_models` (blocks `r6`'s two neighborhood consumers), and a
+deliberate discharge of the selection proof burden. The D0207 gather work stays
+last. The LAZ decode is still sequential; ~13 ms of engine startup remains,
+attributed to the binary and its PDAL linkage rather than CUDA.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
