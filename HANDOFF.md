@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0170 outlier-step-partly-repair checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0171 two-outlier-implementations checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1865,15 +1865,33 @@ host repair roughly 16% at 4M, and the remaining majority unattributed and
 host-side. Excluded so far: index backend, tiling, input density, launch-count
 or work-partition change, and repair as a sufficient cause.
 
-The single next task is B0171: add stats-only telemetry to the hybrid wrapper —
-transfers, PointView marshalling, column materialization — following the
-additive pattern of B0046, B0049 and B0095. Four slices of ablation moved the
-unexplained share from 100% to roughly 80%; instrumenting is now cheaper than
-narrowing further. Note the trap B0168 hit: the existing repair counters are
-resident-executor only and will not populate for this shape.
+**B0171 found that the hybrid and resident outlier lanes are different
+implementations.** Instrumentation added to `tryCudaStatisticalOutlier`
+produced no output, because that function has one call site
+(`PdgOutlierFilter.cpp:370`) inside the `requireResidentExecutionContext()`
+branch. The hybrid path calls `tryStatisticalCuda`, a private member at
+`PdgOutlierFilter.cpp:241`. The instrumentation is reverted.
 
-Unchanged consequence: a standalone `outlier` model must be fitted per regime
-or bounded below 4M, and the ladder already has the rows for either.
+This invalidates an assumption under B0167: that ladder used
+`--candidate-mode hybrid-cuda`, so it measured `tryStatisticalCuda`, while a
+placement model governs selection of the *resident* executor, which runs
+`tryCudaStatisticalOutlier`. **The ladder measures a different implementation
+from the one a model built on it would govern**, and whether their cost curves
+match was never checked. It also explains B0168's dead end: the repair counters
+are resident-only because the repair code carrying them lives in the resident
+implementation.
+
+A concrete cause for the remaining step is now visible:
+`tryStatisticalCuda` allocates a fresh pinned host resource and a fresh device
+resource **per call** (`PdgOutlierFilter.cpp:255-262`), where the resident lane
+reuses planner-owned allocations. Page-pinning cost scales non-linearly with
+size, which fits a host-side step that switches on and holds flat per point.
+
+The single next task is B0172, in order: (1) time
+`makeCudaPinnedMemoryResource` and the batch gather at 2M and 4M, with the
+telemetry in `tryStatisticalCuda` this time; (2) re-collect the ladder against
+the *resident* implementation with placement forced rather than calibrated,
+since that is what a model governs; (3) only then fit.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

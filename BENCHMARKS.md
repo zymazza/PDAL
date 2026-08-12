@@ -10311,3 +10311,49 @@ model, or selection changes.
 
 Four-category record: unchanged. Measurement only; no product code, coverage,
 model, or selection changes.
+
+## B0171 — The hybrid and resident outlier paths are different implementations
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `6fc07a12e`; the instrumentation attempted here is
+  fully reverted, because it was added to the wrong function.
+- Intent: add stats-only phase timing to the hybrid statistical-outlier wrapper
+  to attribute the ~80% of the 2M-to-4M step that B0168--B0170 left
+  unexplained. The telemetry was written into
+  `tryCudaStatisticalOutlier` in `src/pdal/PdgNeighborhood.cpp` and produced no
+  output at either size.
+- **The reason is the finding.** `tryCudaStatisticalOutlier` has exactly one
+  call site — `src/pdal/PdgOutlierFilter.cpp:370` — and it sits inside the
+  branch guarded by `requireResidentExecutionContext()`. The hybrid path calls
+  something else entirely: `tryStatisticalCuda`, a private member of the filter
+  at `src/pdal/PdgOutlierFilter.cpp:241`. **The hybrid and resident statistical
+  outlier lanes are separate implementations, not one implementation reached
+  two ways.**
+- This invalidates an assumption underneath B0167. That ladder was collected
+  with `--candidate-mode hybrid-cuda`, so it measured `tryStatisticalCuda`. A
+  placement calibration model governs whether the *resident* executor is
+  selected, and the resident executor runs `tryCudaStatisticalOutlier`. **The
+  ladder measures a different implementation from the one a model built on it
+  would govern.** Whether the two have similar cost curves is unknown and was
+  never checked; B0167 implicitly assumed one implementation.
+- It also explains B0168's dead end cleanly: the repair counters really are
+  resident-only, because the repair code carrying them lives in the resident
+  implementation. The hybrid implementation has its own repair path and its own
+  absence of telemetry.
+- A concrete, testable cause for the remaining step is now visible in the
+  hybrid implementation. `tryStatisticalCuda` allocates a fresh pinned host
+  memory resource and a fresh device memory resource **per call**
+  (`PdgOutlierFilter.cpp:255-262`), where the resident lane reuses
+  planner-owned allocations. Page-pinning cost scales with size and is not
+  linear, which fits a host-side step that switches on and then holds flat per
+  point. That is a hypothesis with a named mechanism and a named line, not
+  another guess at a category.
+- Next, in order: (1) confirm the allocation hypothesis by timing
+  `makeCudaPinnedMemoryResource` and the batch gather at 2M and 4M — the
+  telemetry belongs in `tryStatisticalCuda`, not the resident function; (2)
+  re-collect the ladder against the resident implementation, with placement
+  forced rather than calibrated, since that is the implementation a model
+  governs; (3) only then fit.
+
+Four-category record: unchanged. The instrumentation is reverted; no product
+code, coverage, model, or selection changes.
