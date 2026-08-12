@@ -9261,3 +9261,46 @@ their historical text.
   baseline replaces stage count as the progress metric, and it also converts
   D0204's LAZ/COPC ranking from extrapolation into measurement — the pinned
   oracle reads and writes both, so the differential is available immediately.
+
+## D0209 — Admission policy, not kernels, is what blocks real pipelines
+
+- Date: 2026-08-12.
+- Status: accepted a measured baseline and a re-pointed queue. Changed no stage
+  behavior; added the reference harness and fixtures only.
+- Baseline: on the six D0208 reference workflows at 1M points, `pdg` measures
+  0.903899x, 0.980306x, 0.970380x, 1.004472x, 0.917378x, and 0.999277x against
+  pinned PDAL. Output is byte-exact on all six. **The product is slower than
+  stock on five of six workflows people actually run and never meaningfully
+  faster.** Overhead is roughly constant at +0.02 to +0.05 seconds, so it hurts
+  most on the shortest and most common workflow.
+- Diagnosis: not one qualified route fires. Every workflow runs
+  `pdal_standard_host`. Single-variable probing identifies three independent
+  admission blockers, all engine policy rather than algorithmic limits:
+  any `extra_dims` on the writer, named or `all`, yields
+  `invalid_runtime_facts`; `compression=true` LAZ output yields
+  `invalid_runtime_facts`; and two neighborhood consumers in one graph yield
+  `mixed_calibration_models`. Each alone is fatal. Writing computed dimensions
+  is the entire purpose of a feature filter and LAZ is the standard interchange
+  format, so these are ordinary shapes, not exotic ones.
+- This reframes the whole optimization queue. D0204 already demoted per-stage
+  kernels and D0207 found a genuine 17.576763%-of-wall shared-gather target,
+  but none of that reaches a user while admission refuses every real graph. The
+  cheapest available speed is not a faster kernel; it is letting the kernels we
+  already have run at all.
+- Honest correction retained: an intermediate probe concluded LAZ was not a
+  blocker by comparing `r6` under LAZ and LAS. That was wrong — `r6` was
+  already blocked twice over, masking the LAZ effect. Single-variable probes
+  supersede multi-variable comparisons for admission questions.
+- Upstream property recorded: the pinned `readers.copc` is multi-threaded and
+  its point order varies run to run, so any exact contract over COPC input must
+  pin `requests=1` or impose an explicit ordering. This is upstream behavior,
+  not a `pdg` defect, and it is now encoded in `r5-copc-query`.
+- Next, in order: B0147 admits `extra_dims` writers, since a feature pipeline
+  that cannot write its features is useless and this blocks `r6` and most real
+  feature work. B0148 admits LAZ output. B0149 addresses multi-consumer
+  neighborhood graphs, which is the `mixed_calibration_models` rule from D0077
+  and needs a calibration answer rather than a policy relaxation. Each must
+  hold the exact-output contract and be measured on the reference baseline
+  rather than an isolated endpoint.
+- The D0207 gather optimization is not cancelled but is queued behind these,
+  because a 17% improvement to a kernel that never runs is worth nothing.

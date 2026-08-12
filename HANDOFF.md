@@ -9,13 +9,21 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, D0208 goal-restatement checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0146/D0209 reference-baseline checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
   measured faster. Catalog-wide functional coverage and byte-exact output are
-  unchanged. D0098 is still the last new stage
-  port; B0050 through B0145 are
+  unchanged.
+- **B0146 measured that baseline and it is bad: `pdg` is slower than stock PDAL
+  on five of six reference workflows (0.903899x--1.004472x) and never
+  meaningfully faster, with byte-exact output throughout.** Not one qualified
+  route fires; every workflow runs `pdal_standard_host`. D0209 identifies three
+  independent admission blockers, all engine policy: any writer `extra_dims`,
+  LAZ output, and two neighborhood consumers in one graph. The next slices
+  (B0147--B0149) remove those, because a faster kernel that never runs is worth
+  nothing. D0098 is still the last new stage
+  port; B0050 through B0146 are
   measured optimizations, calibration, composition, admission, or
   stopping work on already-implemented paths. Nothing from this branch has been merged.
   This documentation checkpoint is the intended clean stopping point; verify
@@ -1637,21 +1645,16 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0146: build the reference-pipeline harness and
-fixtures, then record the first complete baseline of all six workflows against
-the pinned oracle. That baseline replaces stage count as the progress metric.
-All six were already validated end-to-end on a 25,000-point LAZ/COPC fixture,
-so the shapes are known good; B0146 needs the fixture ladder, the bounds
-substitution, and cold- and warm-cache complete-process timing. It also
-converts D0204's LAZ/COPC ranking from extrapolation into measurement, since
-the pinned oracle reads and writes both.
+The single next task is B0147: admit writer `extra_dims` to the accelerated
+path. A feature pipeline that cannot write its computed dimensions is useless,
+and this single rule blocks `r6-features` and essentially all real feature
+work. Measure the result on the reference baseline, not an isolated endpoint,
+and hold the exact-output contract. B0148 then admits LAZ output and B0149
+tackles `mixed_calibration_models` for multi-consumer neighborhood graphs,
+which needs a calibration answer rather than a policy relaxation.
 
-The previously queued B0146 — prototyping the `bvhKnnGatherKernel` occupancy
-change from D0207 — is not cancelled but is re-numbered behind the baseline,
-because under D0208 an optimization is scheduled against a reference pipeline's
-measured cost rather than against an isolated endpoint. `r6-features` is the
-workflow that exercises that gather, so the baseline will say directly whether
-it is worth the slice.
+The D0207 shared-gather occupancy work stays queued behind these: a 17%
+improvement to a kernel that never runs is worth nothing.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

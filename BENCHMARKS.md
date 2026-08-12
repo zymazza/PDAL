@@ -9017,3 +9017,88 @@ family — not just HAG-NN.
 Four-category record: unchanged by this slice. No product code, coverage,
 model, or automatic selection changes; this is a profiling record that names a
 limiter and rejects two candidate directions by measurement.
+
+## B0146 — First reference-pipeline baseline: pdg is slower than stock on real workflows
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `5b230555a`; the only product-adjacent change in
+  this slice is the new harness `scripts/pdg/benchmark_reference.py`. Pinned
+  upstream remains `f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`.
+- Machine/build: Ryzen 9 7900, RTX 4090 SM89, driver 610.43.03, CUDA 13.3.73,
+  Linux 7.1.3, NVMe/ext4, `powersave`, Release `-O3 -DNDEBUG`.
+- Workload: 1,000,000 points from the retained AHN bench data, recompressed by
+  the pinned oracle into `build/bench-data/reference/ref-1m.laz` (6,747,641
+  bytes) and `ref-1m.copc.laz` (6,999,294 bytes). No new source data is
+  introduced; LAS 36,000,375 bytes compresses 5.3x.
+- Protocol: warm cache, one untimed warmup and three alternating measured pairs
+  per workflow, complete-process wall clock, outputs removed before every run,
+  every artifact compared byte-for-byte. Cold-cache measurement is **not**
+  covered and remains open.
+
+This is the first measurement against D0208's actual release criterion.
+
+| Workflow | Pinned PDAL, s | `pdg` default, s | Speedup | Delta, s | Exact |
+| --- | ---: | ---: | ---: | ---: | :---: |
+| `r1-translate` | 0.485255 | 0.536847 | **0.903899x** | +0.051592 | yes |
+| `r2-ground-normalize` | 1.571233 | 1.602798 | 0.980306x | +0.031565 | yes |
+| `r3-dtm` | 0.668329 | 0.688729 | 0.970380x | +0.020400 | yes |
+| `r4-denoise-thin` | 4.624976 | 4.604383 | 1.004472x | -0.020593 | yes |
+| `r5-copc-query` | 0.243936 | 0.265905 | 0.917378x | +0.021970 | yes |
+| `r6-features` | 9.019737 | 9.026260 | 0.999277x | +0.006523 | yes |
+
+**`pdg` is slower than stock PDAL on five of six reference workflows and never
+meaningfully faster.** Output is byte-exact everywhere, so this is purely a
+speed result. The overhead is roughly constant at +0.02 to +0.05 seconds, which
+is why it is worst on the shortest and most common workflow: `r1-translate`
+loses 10.6% and `r5-copc-query` 9.0%, while the 9-second `r6-features` loses
+only 0.07%.
+
+None of the qualified 2.5x--48x routes in this repository fires in any of these
+six workflows. Placement stats show every one running `pdal_standard_host`.
+
+**Why: three independent admission blockers, all engine policy rather than
+algorithmic limits.** Probing a `filters.normal` pipeline on 250K points and
+varying one thing at a time:
+
+| Variation | Executor | Reason |
+| --- | --- | --- |
+| plain `writers.las` | `planner_resident_shared_index` | none — accelerates |
+| `extra_dims="NormalZ=float"` | `pdal_standard_host` | `invalid_runtime_facts` |
+| `extra_dims="all"` | `pdal_standard_host` | `invalid_runtime_facts` |
+| `compression=true` (LAZ output) | `pdal_standard_host` | `invalid_runtime_facts` |
+| `normal` + `covariancefeatures` | `pdal_standard_host` | `mixed_calibration_models` |
+
+So: writing any computed dimension blocks acceleration; writing LAZ blocks
+acceleration; and chaining two neighborhood consumers blocks acceleration. Each
+alone is fatal, and every realistic feature-extraction pipeline hits at least
+two. `r6-features` hits all three. Writing computed dimensions is the entire
+point of running a feature filter, and LAZ is the standard interchange format,
+so these are not exotic shapes.
+
+A correction to an intermediate hypothesis recorded here for honesty: an
+earlier probe compared `r6` with LAZ against `r6` with uncompressed LAS, saw
+0.999277x versus 0.995857x, and concluded LAZ was not a blocker. That
+conclusion was wrong. LAZ output *is* a blocker; the comparison could not see
+it because `r6` was already blocked twice over by `extra_dims` and mixed
+calibration models. The single-variable probe above is the reliable evidence.
+
+Two harness defects were found and fixed while producing this baseline, both
+worth recording because either could have manufactured a false result:
+
+- `readers.copc` in the pinned oracle is multi-threaded and its point order
+  varies between runs — three oracle runs of `r5` produced three different
+  output hashes. This is upstream non-determinism, not a `pdg` defect. The
+  workflow now pins `requests=1` so it has a deterministic exact contract.
+- The harness initially reported "exact" for a workflow whose runs all failed,
+  because a missing artifact compared `None` to `None`. It now requires that
+  artifacts actually exist and that no run returned nonzero before it will call
+  a comparison exact.
+
+Retained evidence: per-workflow reports
+`build/benchmarks/b0146-r{1..6}-*-baseline-1m.json`, the single-variable
+admission probe recorded in this entry, and the harness itself at
+`scripts/pdg/benchmark_reference.py`.
+
+Four-category record: unchanged. This slice changes no stage behavior. It
+establishes the baseline that D0208 made the progress metric and identifies the
+first three concrete targets.
