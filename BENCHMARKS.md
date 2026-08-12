@@ -11331,3 +11331,53 @@ mapping path is untouched and still compressed-free.
 Four-category record: `extra_dims=all` output is measured at 100 B/point
 against the facts' hardcoded 36 B; no code changed; r6's remaining two writer
 blockers both require a cost term that does not yet exist.
+
+## B0190 — The record-size derivation is blocked on upstream symbol visibility
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `65bd9170a`; the attempted change was **reverted**
+  and no product code is modified.
+- B0189 established the next slice: derive `outputRecordBytes` from the
+  writer's real layout instead of the hardcoded 36, because an
+  `extra_dims=all` sink emits 100 B/point. This attempted that derivation and
+  reports what stops it.
+- **The rule itself is settled and needs no invention.** `LasWriter::prepared`
+  (`io/LasWriter.cpp:230-243`) takes every layout dimension absent from
+  `las::pdrfDims(pointFormat)`, sums `Dimension::size` over them, and sets
+  `pointSize = baseCount() + extraByteLen`. The engine can call the same
+  function against `validation.pointTable().layout()`, which it already holds.
+  A working implementation was written and compiles.
+- **It does not link.** `pdal::las::pdrfDims(int)` is compiled into
+  `libpdalcpp` as a *local* symbol — `nm -C` reports it as `t`, not `T` —
+  because the build sets `-fvisibility=hidden`
+  (`cmake/unix_compiler_options.cmake:59`). It cannot be called from outside
+  the library.
+- Compiling upstream's own `io/private/las/Utils.cpp` into `pdg_engine` was
+  tried next and fails the same way one level down: it needs
+  `las::Header::setPointCount`, `las::Summary::getReturnCount`,
+  `las::Header::setPointsByReturn`, `las::Summary::getBounds` and
+  `las::Srs::geotiffString`, all equally hidden. Pulling the private LAS
+  subsystem into the engine is a much larger coupling change than deriving one
+  integer justifies, so it was reverted rather than pursued.
+- **Three routes remain, and the choice is a real decision rather than a
+  detail.**
+  1. Export the handful of `las::` symbols from PDAL. Smallest code change,
+     but it modifies the upstream build surface, which AGENTS.md treats as
+     requiring a decision entry.
+  2. Compile the private LAS subsystem into `pdg_engine`. No upstream edit,
+     but it duplicates a subsystem into a second translation unit set and
+     couples the engine to upstream internals wholesale.
+  3. Derive the baseline from a reader-only prepare of the same file. Public
+     API only, and tempting — but it is **wrong for a source that already
+     carries extra dimensions**, because those appear in the reader's layout
+     and are also written by `extra_dims=all`, so the baseline would absorb
+     them and under-count. Recorded here so it is not rediscovered and
+     adopted.
+- What is *not* in doubt: the headroom (pinned PDAL 8.404 s against
+  neighborhood work already proven at 1.291 s), the rule to implement, or the
+  reason the current constant is wrong. Only the linkage route is open.
+
+Four-category record: the `extra_dims` record-size derivation is implementable
+and its rule is upstream's own, but `las::pdrfDims` and its dependencies are
+hidden by `-fvisibility=hidden`; the attempt was reverted; 774/774 tests pass
+on the unchanged tree.

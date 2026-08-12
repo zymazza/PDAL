@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0189 writer-record-size checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0190 record-size-blocked checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2113,16 +2113,36 @@ understate the terminal spill boundary by 64 B/point, about 64 MB at 1M points.
 So **both** r6 writer blockers carry an unmodelled term, not one. No code was
 changed for B0189.
 
-The single next task is therefore to derive `outputRecordBytes` from the
-writer's actual layout, as its own slice, before admitting either writer. Both
-assignment sites are in `src/cli/ResidentPipeline.cpp` near the
-`runtimeFacts.emplace()` calls, and `validation.pointTable().layout()` is
-already in scope there (it currently supplies `fallbackRecordBytes`) — but note
-that is the in-memory layout size, not the LAS record size, so the derivation
-needs the writer's extra-dimension sizing rather than that value directly. Only
-after that: admit `extra_dims=all`, measure, then fit the encode cost and admit
-`.laz` sinks (D0216). The headroom is worth it — pinned PDAL takes 8.404 s on
-the shape whose neighborhood work is already proven at 1.291 s.
+**B0190 attempted that derivation and it is blocked on symbol visibility.**
+The rule needs no invention — `LasWriter::prepared` (`io/LasWriter.cpp:230-243`)
+sums `Dimension::size` over every layout dimension absent from
+`las::pdrfDims(pointFormat)` — and the engine already holds
+`validation.pointTable().layout()`. An implementation was written and compiles.
+It does not **link**: `pdal::las::pdrfDims(int)` is a *local* symbol in
+`libpdalcpp` (`nm -C` shows `t`, not `T`) because the build sets
+`-fvisibility=hidden` (`cmake/unix_compiler_options.cmake:59`). Compiling
+upstream's `io/private/las/Utils.cpp` into `pdg_engine` fails one level down on
+`las::Header::setPointCount`, `las::Summary::getReturnCount`,
+`las::Header::setPointsByReturn`, `las::Summary::getBounds` and
+`las::Srs::geotiffString`. The attempt was **reverted**; the tree is clean and
+774/774 tests pass.
+
+**This needs a direction call, which is why the slice stopped here.** Three
+routes, none obviously right:
+
+1. Export the few `las::` symbols from PDAL — smallest change, but it edits the
+   upstream build surface, which AGENTS.md treats as needing a decision entry.
+2. Compile the private LAS subsystem into `pdg_engine` — no upstream edit, but
+   couples the engine to upstream internals wholesale.
+3. Derive the baseline from a reader-only prepare — public API only, and
+   **wrong**: a source that already carries extra dimensions has them in the
+   reader's layout *and* written by `extra_dims=all`, so the baseline absorbs
+   them and under-counts. Recorded so it is not rediscovered and adopted.
+
+Route 1 is the recommendation if a decision entry is acceptable. Nothing else
+is in doubt: the headroom is pinned PDAL 8.404 s against neighborhood work
+already proven at 1.291 s, and the reason the current hardcoded 36 is wrong is
+measured (B0189: the sink emits 100 B/point).
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
