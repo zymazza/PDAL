@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0171 two-outlier-implementations checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0172 hybrid-outlier-telemetry checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1887,11 +1887,23 @@ resource **per call** (`PdgOutlierFilter.cpp:255-262`), where the resident lane
 reuses planner-owned allocations. Page-pinning cost scales non-linearly with
 size, which fits a host-side step that switches on and holds flat per point.
 
-The single next task is B0172, in order: (1) time
-`makeCudaPinnedMemoryResource` and the batch gather at 2M and 4M, with the
-telemetry in `tryStatisticalCuda` this time; (2) re-collect the ladder against
-the *resident* implementation with placement forced rather than calibrated,
-since that is what a model governs; (3) only then fit.
+**B0172 added the missing telemetry and disproved B0171's hypothesis.**
+`PDG_DEBUG_HYBRID_OUTLIER_PHASES` now times `tryStatisticalCuda`, stats-only
+and off by default, following `PDG_DEBUG_FUSED_JIT`. The per-call pinned
+resource costs 1 microsecond at both 2M and 4M because it allocates nothing
+until used; `host_gather` grows 0.034 s and `device_resource` 0.024 s, so the
+three phases together are **2.6%** of the 2.248678-second step.
+
+Running attribution, all measured: device kernels 4.6% (B0169), exact host
+repair ~16% at 4M (B0170), allocation and host gather 2.6% (B0172). Roughly
+three quarters remains unattributed and is downstream of the current marks.
+
+The single next task is B0173: extend the marks past `device_resource` through
+the gather call, the status scan and repair, and the mean/stddev finale. Three
+quarters of a well-bounded step is a small target now that timing is inside the
+function rather than around it. Then re-collect the ladder against the
+*resident* implementation — the one a calibration model actually governs
+(B0171) — before fitting anything.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

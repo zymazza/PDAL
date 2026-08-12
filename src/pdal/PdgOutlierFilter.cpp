@@ -17,6 +17,8 @@
 #include <cuda_runtime_api.h>
 #endif
 
+#include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -252,14 +254,38 @@ private:
         {
             if (pdg::cudaDevices().empty())
                 return false;
+            // B0172: coarse phase timing for this hybrid lane. It is
+            // stats-only, off unless the variable is set, and printed to
+            // stderr so it can never contaminate a byte-compared artifact --
+            // the same additive pattern as PDG_DEBUG_FUSED_JIT. B0171 found
+            // this lane is a separate implementation from the resident one and
+            // carries no telemetry of its own, which is why B0168-B0170 could
+            // only narrow the 2M-to-4M cost step by ablation.
+            const bool debugPhases =
+                std::getenv("PDG_DEBUG_HYBRID_OUTLIER_PHASES") != nullptr;
+            using DebugClock = std::chrono::steady_clock;
+            auto marked = DebugClock::now();
+            const auto mark = [&](const char* label)
+            {
+                if (!debugPhases)
+                    return;
+                const auto now = DebugClock::now();
+                std::fprintf(
+                    stderr, "PDG_HYBRID_OUTLIER %-16s %.6f\n", label,
+                    std::chrono::duration<double>(now - marked).count());
+                marked = now;
+            };
             std::unique_ptr<pdg::MemoryResource> pinnedMemory =
                 pdg::makeCudaPinnedMemoryResource();
+            mark("pinned_resource");
             pdg::PointBatch host = gather(view, *pinnedMemory);
+            mark("host_gather");
             const pdg::UniformGridConfig config =
                 pdg_detail::selectCudaKnnConfig(host, 3, neighbors);
 
             std::unique_ptr<pdg::MemoryResource> deviceMemory =
                 pdg::makeCudaMemoryResource();
+            mark("device_resource");
             pdg::PointBatch device(host.size(), host.coordinateEncoding(),
                                    *m_dimensions, *deviceMemory);
             for (pdg::DimensionId dimension : {X, Y, Z})

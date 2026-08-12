@@ -10357,3 +10357,49 @@ model, or selection changes.
 
 Four-category record: unchanged. The instrumentation is reverted; no product
 code, coverage, model, or selection changes.
+
+## B0172 — Allocation is not the cause either; the hybrid lane now has telemetry
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `7f9e9f87e`.
+- Change: stats-only phase timing in `tryStatisticalCuda`
+  (`src/pdal/PdgOutlierFilter.cpp`), gated on
+  `PDG_DEBUG_HYBRID_OUTLIER_PHASES`, printed to stderr so it cannot contaminate
+  a byte-compared artifact. This is the additive pattern of
+  `PDG_DEBUG_FUSED_JIT`. B0171 established that this lane is a separate
+  implementation from the resident one and carries no telemetry of its own,
+  which is why B0168--B0170 could only narrow the cost step by ablation.
+- **B0171's hypothesis is disproved.** It proposed that the per-call fresh
+  pinned and device memory resources explained the host-side step, since
+  page-pinning scales non-linearly:
+
+| Phase | 2M | 4M | Growth |
+| --- | ---: | ---: | ---: |
+| `pinned_resource` | 0.000001 s | 0.000001 s | none — the resource is lazy |
+| `host_gather` | 0.165698 s | 0.199745 s | +0.034047 s |
+| `device_resource` | 0.026391 s | 0.050425 s | +0.024034 s |
+| **instrumented total** | 0.192090 s | 0.250171 s | **+0.058081 s** |
+
+  Creating the pinned resource costs a microsecond at both sizes because it
+  allocates nothing until used. The three phases together grow by 58
+  milliseconds against a process step of 2.248678 seconds — **2.6%**. The
+  mechanism was named and specific, which made it testable, and it is wrong.
+- Running attribution of the 2M-to-4M step, all measured: device kernels 4.6%
+  (B0169), exact host repair roughly 16% at 4M (B0170), allocation and host
+  gather 2.6% (this slice). Roughly three quarters remains unattributed, and it
+  is downstream of the marks placed here — in the gather call, the status scan
+  and repair, or the mean/stddev finale.
+- The telemetry is **retained** rather than reverted. Unlike B0171's attempt it
+  is in the correct function, it is the instrumentation B0171 identified as
+  missing, and the next attribution step needs more marks in the same place
+  rather than a different technique. Both build configurations pass with it
+  present: CUDA Release 583 tests, host ASan/UBSan 392, plus the two optional
+  corpus skips, and the outlier direct process gate passes.
+- Next: extend the marks past `device_resource` through the gather call, the
+  status scan and repair, and the finale. Three quarters of a well-bounded step
+  is a small target once the timing is inside the function rather than around
+  it. Then re-collect the ladder against the *resident* implementation, which
+  is the one a calibration model governs (B0171), before fitting anything.
+
+Four-category record: unchanged. Diagnostic telemetry only, off by default; no
+stage behavior, coverage, model, or selection changes.
