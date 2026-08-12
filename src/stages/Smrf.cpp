@@ -288,6 +288,18 @@ void fillRaster(std::vector<double>& values, const RasterFrame& frame)
     reportFill(filled, values.size());
 }
 
+// B0216: use the caller's neighbour selection when it supplied one.
+void applyVoidFill(std::vector<double>& values, const RasterFrame& frame,
+                   double cell, const RasterVoidFill& fill)
+{
+    if (fill)
+        fill(values, frame.rows, frame.columns, frame.minimumX, frame.minimumY,
+             cell);
+    else
+        fillRaster(values, frame);
+}
+
+
 std::vector<int> progressiveFilter(const std::vector<double>& input,
                                    const RasterFrame& frame, double cell,
                                    double slope, double maximumWindow)
@@ -352,7 +364,8 @@ std::vector<double> gradientY(const std::vector<double>& values,
     return output;
 }
 
-SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program)
+SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program,
+                        const RasterVoidFill& fill)
 {
     const RasterFrame frame = frameFor(batch, program);
     if (frame.rows < 2U || frame.columns < 2U)
@@ -373,7 +386,7 @@ SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program)
             minimum[cell] = z[point];
     }
     dumpRaster("minimum", minimum);
-    fillRaster(minimum, frame);
+    applyVoidFill(minimum, frame, program.cell, fill);
     dumpRaster("minimum_fill", minimum);
 
     std::vector<double> negativeMinimum(minimum.size());
@@ -413,7 +426,7 @@ SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program)
         if (objects[cell] == 1 || low[cell] == 1 || net[cell] == 1)
             provisional[cell] = std::numeric_limits<double>::quiet_NaN();
     dumpRaster("provisional", provisional);
-    fillRaster(provisional, frame);
+    applyVoidFill(provisional, frame, program.cell, fill);
     dumpRaster("provisional_fill", provisional);
 
     std::vector<double> scaled(provisional.size());
@@ -427,7 +440,7 @@ SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program)
         surfaceGradient[cell] =
             std::sqrt(gx[cell] * gx[cell] + gy[cell] * gy[cell]);
     dumpRaster("gradient", surfaceGradient);
-    fillRaster(surfaceGradient, frame);
+    applyVoidFill(surfaceGradient, frame, program.cell, fill);
     dumpRaster("gradient_fill", surfaceGradient);
 
     SmrfResult result{frame.rows, frame.columns, 0U, 0U};
@@ -505,7 +518,8 @@ bool smrfSupportsExactDevice(const PointBatch& hostBatch,
     }
 }
 
-SmrfResult classifySmrf(PointBatch& batch, const SmrfProgram& program)
+SmrfResult classifySmrf(PointBatch& batch, const SmrfProgram& program,
+                        const RasterVoidFill& fill)
 {
     if (!programValid(program))
         throw std::invalid_argument("invalid SMRF program");
@@ -525,7 +539,7 @@ SmrfResult classifySmrf(PointBatch& batch, const SmrfProgram& program)
     if (batch.memoryKind() != MemoryKind::Host &&
         batch.memoryKind() != MemoryKind::PinnedHost)
         throw std::invalid_argument("unsupported SMRF memory kind");
-    return classifyHost(batch, program);
+    return classifyHost(batch, program, fill);
 }
 
 } // namespace pdg

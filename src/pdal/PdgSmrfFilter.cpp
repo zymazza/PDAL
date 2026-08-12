@@ -7,6 +7,7 @@
 #include "PdgResidentContext.hpp"
 
 #include <pdal/Filter.hpp>
+#include <pdal/KDIndex.hpp>
 #include <pdal/PointView.hpp>
 #include <pdal/StageFactory.hpp>
 #include <pdal/util/ProgramArgs.hpp>
@@ -193,6 +194,74 @@ private:
                 << (columns * rows) << ").  Consider changing cell size.\n";
     }
 
+    // B0216: fill raster voids exactly as the pinned oracle does.
+    //
+    // Upstream's `knnfill` builds a 2D KD-tree over the non-void cell centres
+    // in world coordinates and averages the eight nearest with a Welford
+    // recurrence. pdg's own fill picks neighbours by integer cell distance and
+    // breaks ties by lowest cell index, which B0214 proved disagrees with the
+    // oracle in exactly the cells where a tie at the eighth neighbour has to
+    // be broken -- 3 cells of 1,880 at `cell=8`, enough to misclassify 99 of
+    // 1,000,000 points at `cell=1`.
+    //
+    // B0215 established that upstream's resolution is its KD-tree's traversal
+    // order and reduces to no short rule. So this does not reimplement the
+    // choice: it builds the same index over the same points in the same order
+    // and asks it the same question, which is exact by construction and cannot
+    // drift as long as both call the same PDAL index.
+    void fillRasterLikeOracle(PointView& view, std::vector<double>& values,
+                              std::size_t rows, std::size_t columns,
+                              double minimumX, double minimumY,
+                              double cell) const
+    {
+        PointViewPtr temp = view.makeNew();
+        PointId next(0);
+        for (std::size_t column = 0U; column < columns; ++column)
+            for (std::size_t row = 0U; row < rows; ++row)
+            {
+                const double value = values[column * rows + row];
+                if (std::isnan(value))
+                    continue;
+                PointRef point = temp->point(next++);
+                point.setField(Dimension::Id::X,
+                               minimumX + (static_cast<double>(column) + 0.5) *
+                                              cell);
+                point.setField(Dimension::Id::Y,
+                               minimumY +
+                                   (static_cast<double>(row) + 0.5) * cell);
+                point.setField(Dimension::Id::Z, value);
+            }
+        // Upstream returns early on an all-void raster rather than dividing by
+        // zero; preserve that instead of leaving NaNs behind differently.
+        if (!temp->size())
+            return;
+
+        const KD2Index& index = temp->build2dIndex();
+        for (std::size_t column = 0U; column < columns; ++column)
+            for (std::size_t row = 0U; row < rows; ++row)
+            {
+                const std::size_t id = column * rows + row;
+                if (!std::isnan(values[id]))
+                    continue;
+                const double x =
+                    minimumX + (static_cast<double>(column) + 0.5) * cell;
+                const double y =
+                    minimumY + (static_cast<double>(row) + 0.5) * cell;
+                const PointIdList neighbors = index.neighbors(x, y, 8);
+                double mean(0.0);
+                std::size_t seen(0);
+                for (const PointId neighbor : neighbors)
+                {
+                    ++seen;
+                    const double delta =
+                        temp->getFieldAs<double>(Dimension::Id::Z, neighbor) -
+                        mean;
+                    mean += delta / static_cast<double>(seen);
+                }
+                values[id] = mean;
+            }
+    }
+
     void filter(PointView& view) override
     {
         std::vector<PointId> selected = selectedPoints(view);
@@ -303,7 +372,15 @@ private:
                            : "required exact CUDA hybrid smrf path was not "
                              "used");
         if (!usedCuda)
-            result = pdg::classifySmrf(batch, m_program);
+            result = pdg::classifySmrf(
+                batch, m_program,
+                [this, &view](std::vector<double>& values, std::size_t rows,
+                              std::size_t columns, double minimumX,
+                              double minimumY, double cell)
+                {
+                    fillRasterLikeOracle(view, values, rows, columns, minimumX,
+                                         minimumY, cell);
+                });
         for (std::size_t index = 0U; index < selected.size(); ++index)
             view.setField(Dimension::Id::Classification, selected[index],
                           classification[index]);

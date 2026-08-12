@@ -12628,3 +12628,57 @@ short rule — same-column at one cell, highest-column at another — identifyin
 them as nanoflann traversal order; B0214's claim that the fix is one convention
 is withdrawn; the realistic fix is an equivalent index inside the port; no code
 changed.
+
+## B0216 — Fixed: pdg's SMRF reproduces the oracle byte for byte
+
+- Recorded: 2026-08-12.
+- Source state: `90a2ba681` plus the fix.
+- B0207 through B0215 found, characterised, localised, proved and scoped a
+  byte-exactness defect in pdg's SMRF port: it disagreed with pinned PDAL on
+  **99 of 1,000,000 points**, all in `Classification`, because its void fill
+  chose different neighbours when a distance tie at the eighth neighbour had to
+  be broken. This fixes it.
+- **The fix does not reimplement upstream's choice; it asks upstream's index.**
+  B0215 established that the oracle's tie order is its KD-tree's traversal and
+  reduces to no short rule — copying it would have been a guess that matched 2
+  of 3 contested cells. Instead `classifySmrf` gained an optional
+  `RasterVoidFill` hook, and `PdgSmrfFilter` supplies one that builds the same
+  `KD2Index` over the same cell centres in the same order and calls
+  `neighbors(x, y, 8)`. Exact by construction, and it cannot drift while both
+  call the same PDAL index.
+- pdg's own nearest-cell rule remains the default when no hook is supplied, so
+  `pdg_core` keeps its PDAL-free layering and every existing caller is
+  unchanged.
+- **Result — byte-identical output at every cell size tested:**
+
+| `cell` | Differing points before | After |
+| ---: | ---: | ---: |
+| 1.0 | 99 | **0** (byte-exact) |
+| 2.0 | 41 | **0** (byte-exact) |
+| 4.0 | 74 | **0** (byte-exact) |
+| 8.0 | 1 | **0** (byte-exact) |
+
+- **And it is not slower.** Seven alternating pairs against pinned PDAL on the
+  SMRF pipeline: **−13.5 ms ± 14.2, slower in 0 of 7**. The KD-tree fill costs
+  nothing measurable because it runs over raster cells, not points — 51,171 of
+  them at `cell=1.0` against 1,000,000 points.
+- Coverage: **775/775 CUDA and 486/486 sanitizer tests pass.**
+- **A correction to the earlier entries in this thread.** B0207 and B0209
+  labelled the divergent runs "CUDA", and B0210 corrected that to "the port"
+  after finding host and device identical. The reason is now certain:
+  `PDG_REQUIRE_CUDA_HYBRID=1` reports `required exact CUDA hybrid smrf path was
+  not used`, so **the device SMRF path never ran on this fixture at all**.
+  Every measurement in B0207--B0215 was of the host path.
+- **Remaining, and honestly scoped:** `fillRasterKernel`
+  (`src/stages/SmrfKernels.cu`) still implements the integer-metric rule. It is
+  unreachable here, so nothing measured is affected, but a device SMRF that
+  became selectable would reintroduce the defect. The device path cannot host a
+  KD-tree, so the options are to run the fill on host for the device path too
+  (the raster is small enough that this is cheap) or to leave device SMRF
+  unqualified. That is a separate slice and is not claimed here.
+
+Four-category record: pdg's SMRF is byte-identical to pinned PDAL at cell sizes
+1.0, 2.0, 4.0 and 8.0, where it previously disagreed on 99, 41, 74 and 1
+points; the fix injects the oracle's own KD2Index rather than approximating its
+tie order; it measures 13.5 ms faster with 0 of 7 pairs slower; 775/775 and
+486/486 tests pass; the device fill kernel remains unfixed and unreachable.

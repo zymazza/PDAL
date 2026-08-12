@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <cstdint>
 
 namespace pdg
@@ -45,7 +46,27 @@ struct SmrfResult
 
 // Reproduces the pinned SMRF raster phase order. Host execution is the exact
 // reference and device execution uses the same column-major grid contract.
+// B0216: the void fill's neighbour choice must match the pinned oracle's.
+//
+// Upstream fills a raster void with the mean of its eight nearest non-void
+// cells, chosen through a 2D KD-tree over cell centres. B0214 proved the two
+// implementations disagree in exactly the cells where a distance tie at the
+// eighth neighbour must be broken, and B0215 showed upstream's resolution is
+// that tree's traversal order, which reduces to no short rule worth copying.
+//
+// So the selection is supplied by the caller rather than approximated here:
+// the PDAL wrapper builds the same index type the oracle builds and matches by
+// construction. `values` is column-major with `cell = column * rows + row`,
+// NaN marking a void; the callee must fill every NaN and change nothing else.
+// An empty function keeps pdg's own nearest-cell rule, which is exact for
+// every void whose eighth neighbour is uncontested.
+using RasterVoidFill =
+    std::function<void(std::vector<double>& values, std::size_t rows,
+                       std::size_t columns, double minimumX, double minimumY,
+                       double cell)>;
+
 [[nodiscard]] SmrfResult classifySmrf(PointBatch& batch,
-                                      const SmrfProgram& program);
+                                      const SmrfProgram& program,
+                                      const RasterVoidFill& fill = {});
 
 } // namespace pdg
