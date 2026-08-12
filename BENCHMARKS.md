@@ -9271,3 +9271,38 @@ changes; the prototype was reverted.
 
 Four-category record: unchanged. Prototype reverted; no product code, coverage,
 model, or selection changes.
+
+## B0150 — The engine decodes LAZ byte-exactly
+
+- Recorded: 2026-08-12.
+- Source state: implementation on clean commit `4b8609023`.
+- Change: `src/io/las/LasChunkDecoder.{hpp,cpp}` decodes a compressed LAS
+  file's point records into the uncompressed layout the rest of the engine
+  already understands, using the lazperf already vendored at `vendor/lazperf`
+  and already built by the fork. No third-party code enters the tree, and
+  `AGENTS.md` priority 5's LASzip prohibition is satisfied by construction.
+- Proof: `LasChunkDecoder.DecodesLazRecordsExactlyLikeTheUncompressedFile`
+  decodes all 1,000,000 records of `build/bench-data/reference/ref-1m.laz` and
+  compares each against the corresponding record of the uncompressed
+  `download-3101-prefix-1m.las`. Every record matches byte-for-byte, and the
+  decoded buffer length matches the declared point count times record length
+  exactly — a short or long decode is treated as a corrupt read rather than a
+  partial success. `LasChunkDecoder.RejectsAnUncompressedFile` proves the
+  inverse guard.
+- Gates: the CUDA Release unit binary passes 579 tests plus the two optional
+  corpus skips, and the host ASan/UBSan binary passes 388 plus the same two
+  skips with the decoder exercised over the full 1M-point fixture.
+- Build note: lazperf's vendored headers trip the engine's `-Werror -Wshadow
+  -Wpedantic`, so `vendor/` is included as a SYSTEM directory for `pdg_core`.
+  Third-party warnings are suppressed at the include boundary rather than by
+  relaxing the engine's own warning contract.
+- Scope, stated plainly: this slice adds the capability and proves it exact. It
+  is deliberately sequential and copies the mapped view once, and it is **not
+  yet wired into `FileView::pointRecord` or `lasHeaderFacts`**, so no reference
+  workflow is accelerated by it yet and no speed claim is made here. lazperf's
+  `reader::chunk_decompressor` exposes per-chunk decode, which is the route to
+  the chunk-parallel design P4 calls for; that is a separate slice and must be
+  measured rather than assumed.
+
+Four-category record: `readers.las` LAZ input gains an exact engine-side decode
+capability; GPU-native no; performance-qualified no; automatically selected no.

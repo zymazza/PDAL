@@ -16,6 +16,7 @@ add_executable(pdg_unit_tests
     histogram_test.cpp
     information_test.cpp
     label_duplicates_test.cpp
+    las_chunk_decoder_test.cpp
     las_ferry_test.cpp
     las_test.cpp
     locate_test.cpp

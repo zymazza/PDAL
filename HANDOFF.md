@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0149/D0212 LAZ-first checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0150/D0213 LAZ-decode checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1678,32 +1678,29 @@ stopped the endpoint at 2.959118x.
 
 B0142 answered that scoping question with measurement, and D0203 accepted it.
 
-The single next task is B0150: implement the LAZ chunk decoder. **Scope note
-that materially shrinks it: lazperf is already vendored at `vendor/lazperf`,
-already built by the fork's CMake (`cmake/lazperf.cmake`,
-`add_subdirectory(vendor/lazperf)`), and already used by upstream PDAL through
-`pdal/compression/LazPerfVlrCompression.cpp`.** So this is wiring an existing
-licensed codec into `src/io/las/`, not vendoring or writing one, and
-`AGENTS.md` priority 5's LASzip prohibition is satisfied by construction.
-`vendor/lazperf/lazperf.hpp` exposes per-format `point_decompressor_0/1/2/3`
-and `point_decompressor_6/7/8` classes plus matching compressors, which map
-directly onto the formats the engine already admits. D0212 puts it
-first because it is the only queued item that unblocks the reference workflows
-at all — every other item is worth measurably more once it exists and little
-before. `src/io/las/Las.cpp:322` already names the missing piece ("compressed
-LAZ records require the chunk decoder"). Chunk-parallel decode is the design
-target and lazperf is the licensed route named in P4; `AGENTS.md` priority 5
-still forbids LASzip. Decode first, then encode. Measure on the reference
-baseline.
+**B0150 landed exact LAZ decode.** `src/io/las/LasChunkDecoder.{hpp,cpp}`
+decodes compressed point records into the engine's uncompressed layout using
+the already-vendored lazperf; all 1,000,000 records of the paired LAZ/LAS
+fixture match byte-for-byte, the CUDA Release binary passes 579 tests and host
+ASan/UBSan 388, both plus the two optional corpus skips. `vendor/` is included
+as SYSTEM for `pdg_core` because lazperf's headers trip `-Werror -Wshadow
+-Wpedantic`; the engine's own warning contract is unchanged.
 
-Then B0151 re-lands generalized selection and re-measures its 3.62x on
-workflows that can reach it, followed by writer-option admission, `extra_dims`
-publication, and `mixed_calibration_models`. The D0207 gather work stays last.
+The single next task is B0151: wire that decoder into `FileView::pointRecord`
+and `lasHeaderFacts` so LAZ inputs produce valid runtime facts, then re-measure
+the reference baseline. Today the capability exists but nothing uses it —
+`FileView` still throws for compressed files and `lasHeaderFacts` still refuses
+`.laz`, so no reference workflow is accelerated yet and B0150 makes no speed
+claim. Landing a capability and changing admission are separate changes with
+separate risk; keep them separate.
 
-Standing caution: four attributions were corrected by measurement this session
-(B0146 by B0147, B0147 by B0148, D0211's ordering by D0212), and three
-prototypes were built and reverted to produce those measurements. Measure the
-specific mechanism; do not reason about the code and act.
+Then B0152 adds LAZ encode for writers, B0153 re-lands B0149's generalized
+selection and re-measures its 3.62x on workflows that can finally reach it,
+followed by writer-option admission, `extra_dims` publication, and
+`mixed_calibration_models`. The D0207 gather work stays last. The current
+decode is sequential and copies the mapped view once: it is a correctness
+baseline, and whether chunk-parallel decode is worth building must come from
+measuring the wired-in path rather than from assuming parallel wins.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

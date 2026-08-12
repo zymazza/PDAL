@@ -16,6 +16,7 @@ set(PDG_CORE_SOURCES
     index/RasterGrid.cpp
     index/SpatialTile.cpp
     io/las/Las.cpp
+    io/las/LasChunkDecoder.cpp
     io/las/LasFerry.cpp
     io/las/LasPointIo.cpp
     io/las/LasTranslate.cpp
@@ -110,6 +111,14 @@ set_target_properties(pdg_core PROPERTIES
 
 target_compile_features(pdg_core PUBLIC cxx_std_20)
 target_link_libraries(pdg_core PUBLIC Threads::Threads)
+# B0150/D0212: LAZ decode reuses the lazperf already vendored and built by the
+# fork, so no new third-party code enters the tree and AGENTS.md priority 5's
+# LASzip prohibition is satisfied by construction.
+target_link_libraries(pdg_core PRIVATE ${PDAL_LAZPERF_LIB_NAME})
+# SYSTEM: lazperf's vendored headers trip the engine's -Werror -Wshadow
+# -Wpedantic. Their warnings are not ours to fix and must not be relaxed
+# for our own code.
+target_include_directories(pdg_core SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/vendor)
 target_include_directories(pdg_core
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>

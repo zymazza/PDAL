@@ -9441,3 +9441,33 @@ their historical text.
   about the code, and three prototypes were built and reverted to produce those
   measurements. That is the intended cost of the measure-first rule, not a
   failure of it.
+
+## D0213 — Exact LAZ decode lands; wiring and parallelism are separate slices
+
+- Date: 2026-08-12.
+- Status: accepted an exact, tested capability increment. No placement,
+  selection, coverage, or performance claim changes.
+- Change: the engine can decode LAZ point records byte-exactly, via
+  `decodeCompressedPointRecords` in `src/io/las/LasChunkDecoder.cpp`, reusing
+  the already-vendored lazperf. Proved against a paired 1,000,000-point
+  LAZ/LAS fixture record by record, with both build configurations clean
+  including ASan/UBSan.
+- Deliberately not done in this slice, so the boundary is unambiguous:
+  `FileView::pointRecord` still throws for compressed files, `lasHeaderFacts`
+  still refuses `.laz`, and therefore no reference workflow is accelerated yet.
+  Landing the capability and changing admission are separate changes with
+  separate risk, and this session has already recorded four attributions
+  corrected by measurement — conflating them would be exactly the mistake that
+  pattern warns against.
+- Sequencing from here: B0151 wires the decoder into `FileView` and
+  `lasHeaderFacts` so LAZ inputs produce valid runtime facts, then re-measures
+  the reference baseline; B0152 adds LAZ encode for writers; B0153 re-lands
+  B0149's generalized selection and re-measures its 3.62x on workflows that can
+  finally reach it; then writer-option admission, `extra_dims` publication, and
+  `mixed_calibration_models`. The D0207 gather work remains last.
+- Performance note recorded up front so it is not discovered as a surprise: the
+  current decode is sequential and copies the mapped view once. It is a
+  correctness baseline, not a fast path. P4's chunk-parallel target is reachable
+  through lazperf's `reader::chunk_decompressor`, and the decision on whether it
+  is worth building must come from a measurement of the wired-in path, not from
+  the assumption that parallel decode must win.
