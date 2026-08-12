@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0175 reachability checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0176 automatic-envelope-audit checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1946,17 +1946,30 @@ capture, or the envelope is narrower than described. The evidence does not
 separate them, and both point at what B0166 measured: admission is keyed at a
 level of detail prose cannot reliably reproduce.
 
-The single next task is B0176, and it is worth more than finishing the outlier
-thread: **re-run each envelope the coverage table marks "automatically
-selected", reconstructed from its own recorded description, and mark which ones
-actually engage.** If a documented qualified route cannot be re-entered from
-its record, the table overstates what is reachable, and every downstream plan
-built on it inherits that error. This is measurement, not design.
+**B0176 audited four "automatically selected" envelopes through the public
+command.** On the 1M fixture: `lof` **7.901x** (record 9.597x at 4M) and
+`approximatecoplanar` **4.075x** (record 4.231x at 1M) both engage, the latter
+reproducing its recorded figure almost exactly. `nndistance` runs at 0.997x and
+`mortonorder` at 1.029x — neither engages.
 
-The outlier thread itself is blocked on a design decision left deliberately
-open: reaching the resident lane for measurement needs either B0092's exact
-retained artifacts or a measurement-only force switch (the circularity first
-noted in B0169).
+`nndistance` is the informative one: through `pdg resident` it reports
+`planner_resident_shared_index` with placement available, so placement accepts
+the shape while automatic selection does not. Placement availability and
+automatic selection are separate gates and this route passes one and fails the
+other. `mortonorder` fails earlier, at placement, with
+`missing_calibration_model`.
+
+This does not show the two failing routes are broken — B0045 and the Morton
+work were measured on exact shapes whose detail may not survive prose (B0175).
+It shows they are not *reachable* by reconstruction, and reachability is what a
+user gets.
+
+The single next task is B0177: extend the audit to the remaining automatic
+entries — `estimaterank`/`optimalneighborhood`, `radiusassign`,
+`radialdensity`, the eigen family, `expressionstats`, and the point-program
+stages — and annotate `docs/stage-coverage.md` with a **reachability** mark
+distinct from the qualification mark. Under D0208 a route that is qualified but
+unreachable delivers speed to nobody, so the table should say which is which.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

@@ -10553,3 +10553,53 @@ Four-category record: unchanged. Diagnostic telemetry only, off by default.
 Four-category record: unchanged by this slice, but it raises a question about
 the "automatically selected" column that should be answered rather than
 assumed.
+
+## B0176 — Auditing the "automatically selected" column: two of four engage
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `285456f3a`; no product code changes.
+- B0175 found that a reconstruction of B0092's qualified composition ran at
+  parity, raising the question of how much of the "automatically selected"
+  column is reachable in practice. This audits four of those entries by
+  reconstructing each from its recorded description and running it through the
+  **public** `pdg pipeline`, which is what "automatically selected" means.
+- All four on the retained 1,000,000-point fixture:
+
+| Route | Pinned PDAL | `pdg pipeline` | Measured | Recorded claim | Engages |
+| --- | ---: | ---: | ---: | --- | :-: |
+| `lof(minpts=10)` + assign | 8.5257 s | 1.0791 s | **7.901x** | 9.597x at 4M (B0043) | **yes** |
+| `approximatecoplanar(knn=8)` + ferry | 4.1242 s | 1.0120 s | **4.075x** | 4.231x at 1M (B0097) | **yes** |
+| `nndistance(kth,k=10)` + assign | 4.2953 s | 4.3081 s | 0.997x | 5.229x at 4M (B0045) | **no** |
+| `mortonorder` | 0.5744 s | 0.5583 s | 1.029x | listed automatic | **no** |
+
+- **The column is partly accurate and partly not, and now it is known which.**
+  `approximatecoplanar` reproduces its recorded 1M figure almost exactly —
+  4.075x measured against 4.231x recorded — which is a strong confirmation that
+  the envelope, the record, and the reconstruction all agree. `lof` engages at
+  7.901x on 1M against a 9.597x record at 4M; different size, same behaviour,
+  consistent.
+- **`nndistance` is the informative failure.** Driven through `pdg resident` it
+  reports `planner_resident_shared_index` with placement available, so
+  *placement* accepts the shape. Through the public command it runs at parity.
+  Placement availability and automatic selection are therefore separate gates,
+  and this route passes the first and fails the second — the same split B0148
+  measured from the other direction, now observed on a route the coverage table
+  marks automatic.
+- `mortonorder` fails at placement instead, with `missing_calibration_model`,
+  despite also being marked automatic.
+- What this establishes, stated carefully: two documented envelopes are
+  reachable from their records and deliver close to their recorded figures; two
+  are not reachable from their records by reconstruction. It does **not**
+  establish that the latter two are broken — B0045 and the Morton work were
+  measured on exact shapes whose full detail may not survive prose, which is
+  precisely B0175's point. The distinction that matters for planning is
+  *reachability*, not correctness, and reachability is what a user gets.
+- Recommended follow-up: extend this audit to the remaining automatic entries
+  (`estimaterank`/`optimalneighborhood`, `radiusassign`, `radialdensity`, the
+  eigen family, `expressionstats`, the point-program stages), and annotate the
+  coverage table with a reachability mark distinct from the qualification mark.
+  A route that is qualified but unreachable is not delivering speed to anyone,
+  which is exactly what D0208 made the criterion.
+
+Four-category record: unchanged by this slice; it measures the existing
+"automatically selected" column rather than altering it.
