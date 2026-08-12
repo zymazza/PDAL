@@ -60,12 +60,20 @@ unclustered** (indices 121 to 951,854, Z spanning nearly the whole file), so it
 is not a tile or chunk edge; and **independent of the SMRF grid** — differing
 points sit no nearer a 1.0 m cell edge than ordinary ones (13.1% vs 21.8%
 within 0.05), so cell-boundary handling is ruled out. What remains is
-threshold-adjacent rounding: points whose height above the interpolated surface
-falls within floating-point distance of the decision threshold. **Look at the
-precision of the surface interpolation and the threshold comparison, not the
-window progression or the rasterisation.** The definitive test compares
-computed height-above-surface for the 99 points on both paths and needs
-instrumentation inside the filter.
+threshold-adjacent rounding. B0209 added the two discriminating measurements:
+the CUDA path is **deterministic** (5 runs, one hash), and the disagreement
+rate is **constant across scale** — 0.01160% at 250K, 0.00990% at 1M, 0.01035%
+at 4M. A structural fault scales in steps; a per-point decision near a
+threshold scales linearly.
+
+Four independent properties now agree — deterministic, bidirectional,
+grid-independent, linear in N — and each excludes a different structural
+alternative. **Look at the precision of the interpolated surface and of the
+threshold comparison — an fp32 accumulation or a reassociated expression — not
+the window progression, the rasterisation, or the cell geometry.** The
+definitive test compares computed height-above-surface for the differing points
+on both paths and needs instrumentation inside the filter; every structural
+hypothesis testable from the output has been tried and none survives.
 
 **Live threads, each with a measured payoff:**
 
@@ -91,7 +99,7 @@ instrumentation inside the filter.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0208 cuda-smrf-narrowed checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0209 cuda-smrf-diagnosed checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is

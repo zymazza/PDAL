@@ -12261,3 +12261,52 @@ Four-category record: the CUDA SMRF disagreement is bidirectional (59 up, 40
 down), spatially unclustered, and independent of the grid cell geometry,
 pointing at threshold-adjacent rounding rather than an algorithmic divergence;
 mechanism narrowed but not proved; no code changed.
+
+## B0209 — Four properties converge: the CUDA SMRF difference is per-point rounding
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `a5976b1ea`; **no product code changed**.
+- Completes the B0207/B0208 diagnosis with the two measurements that discriminate
+  a per-point precision difference from a structural one.
+- **The CUDA path is deterministic.** Five identical runs produce one hash
+  (`fbd5555295356 39a`, 5/5). So the disagreement is not a race, a
+  nondeterministic reduction, or an unordered atomic — it is reproducible, and
+  therefore fixable by inspection rather than by stress testing.
+- **The disagreement rate is constant across scale:**
+
+| Points | Differing | Rate |
+| ---: | ---: | ---: |
+| 250,000 | 29 | 0.01160% |
+| 1,000,000 | 99 | 0.00990% |
+| 4,000,000 | 414 | 0.01035% |
+
+  A constant *fraction* over a 16x range. A structural fault — a boundary row,
+  a tile seam, a fixed-size buffer, an edge cell — produces a count that scales
+  in steps or sub-linearly, not a flat rate.
+- Taken with B0208, four independent properties now point the same way:
+  **deterministic**, **bidirectional** (59 up, 40 down at 1M), **spatially
+  unclustered and grid-independent**, and **linear in point count**. Every one
+  of those is what a per-point decision taken near a threshold looks like when
+  two implementations round differently, and each rules out a different
+  structural alternative.
+- The diagnosis is therefore: a small, fixed fraction of points sit within
+  floating-point distance of SMRF's ground-membership decision, and the CUDA
+  and host paths fall on opposite sides for those. The place to look is the
+  precision of the interpolated surface and of the threshold comparison — an
+  fp32 accumulation or a reassociated expression — not the window progression,
+  the rasterisation, or the cell geometry.
+- **Still short of proof, and recorded that way.** Confirming it means
+  comparing the computed height-above-surface for the differing points on both
+  paths, which needs instrumentation inside the filter. What has been
+  established is that every structural hypothesis available from the output has
+  been tested and none survives, which is a much narrower starting point than
+  B0207 handed over.
+- Unchanged: shipped behaviour is byte-exact, SMRF is host-selected, and
+  `PDG_REQUIRE_CUDA_HYBRID=1` fails closed. This is an opt-in defect that
+  blocks qualification, not a shipped one.
+
+Four-category record: the CUDA SMRF disagreement is deterministic across 5 runs
+and holds a constant 0.0099--0.0116% rate from 250K to 4M, which with B0208's
+bidirectionality and grid-independence identifies per-point threshold rounding
+and excludes every structural alternative testable from the output; no code
+changed.
