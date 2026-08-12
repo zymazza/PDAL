@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 35> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 36> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -195,6 +195,37 @@ constexpr std::array<PlacementStageCalibration, 35> Sm89StageModels{{
       .deviceNanosecondsPerPoint = 1186.5275421400943,
       .minimumDevicePointCount = 250000U,
       .maximumDevicePointCount = 16000000U,
+      .calibrated = true}},
+    // B0187 exact resident ladder over 50K/250K/1M/2M/4M, every lane
+    // byte-exact with stats-proven `planner_resident_shared_index` execution.
+    // The host term is the complete pinned-PDAL process curve; the device term
+    // is the residual after the planner-owned cold start, upload, spill,
+    // packing, shared-index build, and synchronizations are subtracted, so
+    // evaluating the plan reconstructs the measured absolute curve.
+    //
+    // Both intercepts are fitted through the origin rather than free. The
+    // unconstrained fit produced negative fixed terms (-143.9 ms host,
+    // -31.7 ms device), which are physically meaningless and would understate
+    // device cost near the envelope floor. Constraining them costs at most
+    // 3.63% prediction error and never inverts the choice: host residuals
+    // +1.15/+3.63/+2.20/+0.13/-0.18%, device +2.86/-2.44/+2.58/+2.93/-0.91%.
+    //
+    // The 50K floor is measured, not inherited. The sibling neighborhood
+    // models stop at 250K, but forcing this pair onto device at 50K measures
+    // 0.2857 s against 0.4166 s pinned host — device wins by 1.458x — and the
+    // model predicts that correctly, so declining there would have discarded a
+    // real win. Device is faster at all five rows (1.458x to 7.260x).
+    //
+    // RuntimePlacement admits this residual only for the measured knn=8
+    // normal -> covariancefeatures pair; the individual stage models are
+    // unchanged and every other combination keeps mixed-model rejection.
+    {"normal-covariancefeatures-compose",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 0.0,
+      .hostNanosecondsPerPoint = 8428.236852266,
+      .deviceNanosecondsPerPoint = 1087.699620198,
+      .minimumDevicePointCount = 50000U,
+      .maximumDevicePointCount = 4000000U,
       .calibrated = true}},
     {"neighborclassifier",
      {.hostFixedNanoseconds = 0.0,

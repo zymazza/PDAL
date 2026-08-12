@@ -1068,6 +1068,104 @@ TEST(RuntimePlacement, AnchorsAComposedNeighborhoodRegionOnItsMeasuredModel)
               pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels);
 }
 
+// B0187: the adjacent normal -> covariancefeatures pair a real features
+// pipeline writes. B0186 traced r6-features' 1.003x to this pair being
+// planner-assigned to device and then refused by D0077's mixed-models rule
+// with no composition model covering it.
+constexpr std::string_view NormalCovarianceComposePipeline = R"(["in.las",
+  {"type":"filters.normal","knn":8},
+  {"type":"filters.covariancefeatures","knn":8,"feature_set":"Dimensionality"},
+  "out.las"])";
+
+TEST(RuntimePlacement, UsesOnlyTheMeasuredNormalCovarianceCompositionModel)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan =
+        pdg::compilePipeline(NormalCovarianceComposePipeline, dimensions);
+    ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 1'000'000U), sm89Profile());
+    ASSERT_TRUE(result.available());
+    ASSERT_EQ(result.regionCalibrations.size(), 1U);
+    EXPECT_EQ(result.regionCalibrations[0].model,
+              "normal-covariancefeatures-compose");
+    EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].hostNanosecondsPerPoint,
+                     8428.236852266);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[1].deviceNanosecondsPerPoint,
+                     1087.699620198);
+    EXPECT_TRUE(result.request.stageCosts[2].calibrated);
+    EXPECT_DOUBLE_EQ(result.request.stageCosts[2].hostNanosecondsPerPoint, 0.0);
+
+    // The measured envelope is 50K..4M. B0187 forced the pair onto device at
+    // 50K and measured 1.458x, so the floor admits rather than declines; 8M is
+    // above the top measured row and must fall back.
+    const pdg::RuntimePlacementResult floorRow = pdg::buildRuntimePlacement(
+        plan, factsFor(plan, 50'000U), sm89Profile());
+    ASSERT_TRUE(floorRow.available());
+    EXPECT_EQ(floorRow.estimate.choice, pdg::PlacementChoice::Device);
+    const pdg::RuntimePlacementResult beyondMeasuredMaximum =
+        pdg::buildRuntimePlacement(plan, factsFor(plan, 8'000'000U),
+                                   sm89Profile());
+    ASSERT_TRUE(beyondMeasuredMaximum.available());
+    EXPECT_EQ(beyondMeasuredMaximum.estimate.choice,
+              pdg::PlacementChoice::Host);
+
+    // Every neighbouring shape stays a mixed-model rejection. knn is pinned
+    // because the model carries no neighbour-count term; `mode` and
+    // `feature_set` change the eigensystem work the residual was fitted to.
+    const std::vector<std::string_view> rejected{
+        R"(["in.las",{"type":"filters.normal","knn":9},{"type":"filters.covariancefeatures","knn":9,"feature_set":"Dimensionality"},"out.las"])",
+        R"(["in.las",{"type":"filters.normal","knn":8},{"type":"filters.covariancefeatures","knn":12,"feature_set":"Dimensionality"},"out.las"])",
+        R"(["in.las",{"type":"filters.normal","knn":8},{"type":"filters.covariancefeatures","knn":8,"mode":"raw","feature_set":"Dimensionality"},"out.las"])"};
+    for (std::string_view text : rejected)
+    {
+        pdg::DimensionRegistry other;
+        const pdg::Plan rejectedPlan = pdg::compilePipeline(text, other);
+        const pdg::RuntimePlacementResult refused = pdg::buildRuntimePlacement(
+            rejectedPlan, factsFor(rejectedPlan, 1'000'000U), sm89Profile());
+        EXPECT_FALSE(refused.available()) << text;
+        EXPECT_EQ(refused.unavailableReason,
+                  pdg::RuntimePlacementUnavailableReason::
+                      MixedCalibrationModels)
+            << text;
+    }
+
+    // A different feature set also refuses, but earlier and for its own
+    // reason, so this pins only that it is refused rather than which gate
+    // caught it first.
+    {
+        pdg::DimensionRegistry other;
+        const pdg::Plan densityPlan = pdg::compilePipeline(
+            R"(["in.las",{"type":"filters.normal","knn":8},{"type":"filters.covariancefeatures","knn":8,"feature_set":"Density"},"out.las"])",
+            other);
+        const pdg::RuntimePlacementResult refused = pdg::buildRuntimePlacement(
+            densityPlan, factsFor(densityPlan, 1'000'000U), sm89Profile());
+        EXPECT_FALSE(refused.available());
+    }
+}
+
+// `always_up` is deliberately not pinned: it normalizes a computed normal's
+// sign per point after the neighbourhood work and cannot move the cost the
+// model predicts. B0183 recorded what pinning such an option costs.
+TEST(RuntimePlacement, NormalCovarianceCompositionIgnoresAlwaysUp)
+{
+    for (std::string_view text : {
+             R"(["in.las",{"type":"filters.normal","knn":8,"always_up":true},{"type":"filters.covariancefeatures","knn":8,"feature_set":"Dimensionality"},"out.las"])",
+             R"(["in.las",{"type":"filters.normal","knn":8,"always_up":false},{"type":"filters.covariancefeatures","knn":8,"feature_set":"Dimensionality"},"out.las"])"})
+    {
+        pdg::DimensionRegistry dimensions;
+        const pdg::Plan plan = pdg::compilePipeline(text, dimensions);
+        const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
+            plan, factsFor(plan, 1'000'000U), sm89Profile());
+        ASSERT_TRUE(result.available()) << text;
+        ASSERT_EQ(result.regionCalibrations.size(), 1U) << text;
+        EXPECT_EQ(result.regionCalibrations[0].model,
+                  "normal-covariancefeatures-compose")
+            << text;
+    }
+}
+
 TEST(RuntimePlacement, UsesOnlyTheMeasuredEigenFamilyCompositionModel)
 {
     pdg::DimensionRegistry dimensions;

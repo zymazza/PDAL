@@ -11166,3 +11166,73 @@ Four-category record: all six reference pipelines are byte-exact at 0.915x to
 1.003x; the fixed admission tax is 16.8 ms on a no-work pipeline, splitting
 ~7 ms CUDA / ~10 ms non-CUDA; r6's refusal is `mixed_calibration_models` with
 both stages already planner-assigned to device; no code changed.
+
+## B0187 — A fitted composition model for the pair real features pipelines write
+
+- Recorded: 2026-08-12.
+- Source state: `d8ecb6560` plus this slice's engine change.
+- B0186 traced r6-features' 1.003x to a policy: `filters.normal` and
+  `filters.covariancefeatures` are both planner-assigned to device, but carry
+  separate per-stage models, and D0077's mixed-models rule declines the pair
+  because no composition covers it. This fits that composition.
+- **Measured first.** Before fitting anything, a bootstrap model that always
+  chooses device established the pair is genuinely faster: 8.251 s → 1.277 s at
+  1M, byte-exact, **6.461x**. Only then was a real ladder run.
+- Exact resident ladder, complete-process wall clock, median of three,
+  byte-exact at every row with stats-proven `planner_resident_shared_index`:
+
+| Points | Pinned PDAL | `pdg` | Speedup |
+| ---: | ---: | ---: | ---: |
+| 50,000 | 0.4166 s | 0.2857 s | 1.458x |
+| 250,000 | 2.033 s | 0.525 s | 3.871x |
+| 1,000,000 | 8.246 s | 1.298 s | 6.351x |
+| 2,000,000 | 16.835 s | 2.355 s | 7.147x |
+| 4,000,000 | 33.774 s | 4.652 s | 7.260x |
+
+- Fitted as a residual after the planner-owned cold start, upload, spill,
+  packing, shared-index build and synchronizations: host 8428.236852 ns/point,
+  device 1087.699620 ns/point, envelope 50K–4M. Prediction error is at most
+  3.63% (host +1.15/+3.63/+2.20/+0.13/−0.18%, device
+  +2.86/−2.44/+2.58/+2.93/−0.91%) and the model's choice matches the measured
+  winner at all five rows.
+- **Both intercepts are constrained to zero deliberately.** The free fit gave
+  −143.9 ms host and −31.7 ms device — physically meaningless, and negative
+  fixed terms understate device cost near the floor where the decision is
+  closest. Constraining them costs at most 3.63% and never inverts a choice.
+- **The 50K floor is measured, not inherited.** Every sibling neighborhood
+  model stops at 250K, and copying that would have been the easy move. Forcing
+  this pair onto device at 50K measures 1.458x and the model predicts it
+  correctly, so a 250K floor would have discarded a real win. The intended 50K
+  *host* control turned out not to exist for this pair; that is recorded here
+  rather than quietly dropped.
+- **What the slice did not do.** `knn` is pinned to 8 because the model carries
+  no neighbor-count term and kNN cost scales with it; admitting other widths
+  would predict with a curve never measured for them. `always_up` is
+  deliberately *not* pinned — it normalizes a computed normal's sign per point
+  after the neighborhood work and cannot move the predicted cost — because
+  B0183 recorded exactly what pinning such an option costs.
+- **r6-features is still 0.985x, and this is the honest result.** The
+  diagnostic added in B0185 shows why: for r6 the reader and writer are
+  `native=false`. Three independent I/O properties each defeat the composition
+  on their own, and r6 has all three:
+
+| r6 shape variant | reader native | writer native | outcome |
+| --- | :-: | :-: | --- |
+| `.las` in, `.las` out | yes | yes | **engages** |
+| `.las` in, `extra_dims=all` | yes | **no** | `invalid_runtime_facts` |
+| `.laz` in | **no** | yes | `mixed_calibration_models` |
+| `.laz` out (`compression`) | yes | **no** | `mixed_calibration_models` |
+
+  The model was fitted on native LAS I/O; admitting the LAZ path would predict
+  compress/decompress cost with a curve that never measured it — the same
+  unsoundness D0077 exists to prevent — so the matcher requires native I/O and
+  r6 stays refused until that I/O is native. That is work-order item 1, now
+  quantified: closing it unlocks a measured 6.351x at 1M.
+- Coverage: 774/774 CUDA tests and 485/485 sanitizer tests pass, including two
+  new envelope tests; the placement audit passes at 157 cases over 36 models.
+  The `35U` model-count assertion was updated to `36U` — it encodes a count,
+  not a calibration claim (the B0163 case, not B0157's).
+
+Four-category record: the `normal` + `covariancefeatures` pair is byte-exact
+and automatically selected at 1.458x–7.260x across a measured 50K–4M envelope;
+r6-features remains refused on non-native LAZ/extra_dims I/O; no gate relaxed.

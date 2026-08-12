@@ -227,6 +227,62 @@ std::optional<std::size_t> measuredEigenFamilyRegion(const Plan& plan)
     return region;
 }
 
+// B0187: the adjacent `filters.normal` + `filters.covariancefeatures` pair as
+// a real features pipeline writes it.
+//
+// B0186 measured r6-features at 1.003x and traced the refusal: both stages are
+// already planner-assigned to device, but they carry separate per-stage models
+// and D0077's mixed-models rule declines the pair. The eigen family would
+// cover them and reaches 10.021x, but additionally demands an `eigenvalues`
+// stage, an `assign` with three exact expressions, `knn=12`,
+// `always_up=false` and `normalize=true` — none of which a features pipeline
+// has. This envelope is deliberately shaped around what users write rather
+// than around a calibration fixture.
+//
+// `knn` is pinned to 8 because the composition model has no neighbor-count
+// term and kNN cost scales with it, so admitting other widths would predict
+// with a model that was never measured for them. Eight is both PDAL's default
+// for these stages and r6's value. A knn-parameterized model is the follow-up,
+// not this slice.
+//
+// `alwaysUp` is deliberately *not* pinned. It normalizes a computed normal's
+// sign per point after the neighborhood work is complete; it changes no
+// neighbor search, no covariance, and no eigensystem, so it cannot move the
+// cost this model predicts. Pinning it would repeat exactly the defect B0183
+// found, where an option whose default is the opposite of the envelope's made
+// a qualified route unreachable.
+std::optional<std::size_t> measuredNormalCovarianceRegion(const Plan& plan)
+{
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 4U || plan.summary().residentRegions != 1U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* normal = std::get_if<NormalProgram>(&stages[1].payload);
+    const auto* covariance =
+        std::get_if<CovarianceFeaturesProgram>(&stages[2].payload);
+    if (!normal || !covariance ||
+        stages[1].descriptor.type != "filters.normal" ||
+        stages[2].descriptor.type != "filters.covariancefeatures" ||
+        normal->neighbors != 8 || covariance->neighbors != 8 ||
+        covariance->mode != EigenvalueMode::Sqrt ||
+        covariance->features != CovarianceDimensionality)
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    for (std::size_t index = 1U; index <= 2U; ++index)
+        if (!stages[index].native ||
+            stages[index].preferredResidency != MemoryKind::Device ||
+            stages[index].residentRegion != region)
+            return std::nullopt;
+    return region;
+}
+
 const AssignProgram& measuredRankOptimalAssignments()
 {
     static const AssignProgram program = []
@@ -548,6 +604,8 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         measuredEigenFamilyRegion(plan);
     const std::optional<std::size_t> rankOptimalRegion =
         measuredRankOptimalRegion(plan);
+    const std::optional<std::size_t> normalCovarianceRegion =
+        measuredNormalCovarianceRegion(plan);
     if (facts.exactDirectRadiusAssignExecutor && facts.inputRecordBytes != 36U)
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
@@ -630,7 +688,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
             model != "point-program" &&
             stage.descriptor.placementModel != "point-program" &&
             (!eigenFamilyRegion || stage.residentRegion != *eigenFamilyRegion) &&
-            (!rankOptimalRegion || stage.residentRegion != *rankOptimalRegion))
+            (!rankOptimalRegion || stage.residentRegion != *rankOptimalRegion) &&
+            (!normalCovarianceRegion ||
+             stage.residentRegion != *normalCovarianceRegion))
             return unavailable(
                 RuntimePlacementUnavailableReason::MixedCalibrationModels);
         if (model.empty() || model == "point-program")
@@ -670,6 +730,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         regionModels[*eigenFamilyRegion] = "eigen-family-compose";
     if (rankOptimalRegion)
         regionModels[*rankOptimalRegion] = "rank-optimal-compose";
+    if (normalCovarianceRegion)
+        regionModels[*normalCovarianceRegion] =
+            "normal-covariancefeatures-compose";
     if (facts.exactDirectRadiusAssignExecutor)
         regionModels[*directRadiusAssignBoundaryRegion] = "radiusassign-direct";
     if (directOutlierNnDistanceRegion)
