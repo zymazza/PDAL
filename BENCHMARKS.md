@@ -10114,3 +10114,53 @@ model, or selection changes.
 
 Four-category record: unchanged. Measurement only; no product code, coverage,
 model, or selection changes.
+
+## B0167 — Standalone `outlier` calibration ladder
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `79833f885`. This slice adds a ladder script and
+  measurement rows only. **No model is fitted and no selection envelope is
+  admitted** — those are behavioral changes and are deliberately left for a
+  separate decision.
+- Rationale: B0166 found there is no standalone `outlier` model, only
+  `outlier-nndistance-direct-compose`, which is why placement reports
+  `missing_calibration_model` for the stage that is 80.5% of `r4-denoise-thin`'s
+  wall and already carries a qualified 21.389523x implementation. A model needs
+  a ladder; this is the ladder.
+- Protocol matches `calibrate-eigen-family.sh` (D0067): forced hybrid-CUDA
+  against the complete pinned-PDAL process, one warmup and three runs per size,
+  frozen time, byte-identical outputs required at every point. Script retained
+  at `build/diagnostics/profile-work/calibrate-outlier.sh`.
+
+| Points | Pinned PDAL, s | Forced CUDA, s | Speedup | Host ns/point |
+| ---: | ---: | ---: | ---: | ---: |
+| 50,000 | 0.206651 | 0.267278 | **0.773x** | 4133.0 |
+| 250,000 | 0.973985 | 0.339349 | 2.870x | 3895.9 |
+| 1,000,000 | 3.956684 | 0.600461 | 6.589x | 3956.7 |
+| 2,000,000 | 7.979494 | 0.944761 | 8.446x | 3989.7 |
+| 4,000,000 | 16.135653 | 3.262016 | **4.947x** | 4033.9 |
+
+Every row is byte-exact against pinned PDAL.
+
+- The ladder has the shape a placement model needs: a clear break-even between
+  50,000 and 250,000 points, and a device win of 2.9x--8.4x above it. Host cost
+  is close to linear at 3896--4134 nanoseconds per point across an 80x size
+  range, which is what makes a `host_ns_per_point` term fittable.
+- **The 4M row is the interesting one and should not be smoothed over.**
+  Speedup rises 0.773x, 2.870x, 6.589x, 8.446x and then *falls* to 4.947x. Host
+  time stays linear, so the regression is on the device side: forced CUDA
+  triples from 0.944761 to 3.262016 seconds for twice the points. That is the
+  signature of exact host repair engaging, which the record already documents
+  for this family — B0089 found a 4M incomplete-mean host-repair cliff and
+  B0090/B0091 fixed the *NNDistance* side of it. Whether the standalone
+  statistical-outlier path has the same cliff, and whether the existing parallel
+  repair covers it, must be established before a model is fitted: a model fitted
+  through this point would mispredict on both sides of it.
+- Next, in order: determine what happens at 4M — repair counters are already
+  published in the stats output, so this is a read rather than an experiment;
+  then extend the ladder to 8M and 16M to see whether the curve recovers or
+  continues down; then fit. Fitting first would bake the cliff into the
+  coefficients.
+
+Four-category record: unchanged. Ladder measurement only; no model, coverage,
+or selection changes.

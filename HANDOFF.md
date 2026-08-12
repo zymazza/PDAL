@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0166 calibration-coverage checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0167 outlier-ladder checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1813,21 +1813,27 @@ which D0077 refuses as `mixed_calibration_models`, while
 `eigen-family-compose` is keyed to B0075's three-consumer shape and so matches
 neither.
 
-The single next task is B0167: build a standalone `outlier` calibration model.
-It is 80.5% of `r4`'s wall, it already has a qualified 21.389523x
-implementation waiting behind the missing model, and it is the smallest change
-that could move a reference workflow. Follow the existing ladder protocol —
-`build/diagnostics/profile-work/` holds the reusable `calibrate-*.sh` and
-`refit-resident-models.py` helpers — and gate on the reference baseline.
+**B0167 measured the standalone `outlier` ladder** with the existing D0067
+protocol (`build/diagnostics/profile-work/calibrate-outlier.sh`), forced
+hybrid-CUDA versus complete pinned PDAL, every row byte-exact: 0.773x at 50K,
+2.870x at 250K, 6.589x at 1M, 8.446x at 2M, and **4.947x at 4M**. Host cost is
+near-linear at 3896--4134 ns/point across an 80x range, so a
+`host_ns_per_point` term is fittable and the break-even sits between 50K and
+250K.
 
-Note the second, separate failure mode B0157 found: a model that exists but was
-measured on a different shape, which is why writer `extra_dims` is refused. A
-complete calibration plan must cover both absence and envelope.
+**No model was fitted and no selection envelope admitted** — those are
+behavioral changes left for a deliberate decision.
 
-Then: composition models that generalize over consumer count, models for
-`range` and `crop`, `filters.sample`, COPC/EPT, and the selection proof burden.
-Do **not** build models for `smrf`, `pmf`, or `csf` — they are measured
-negative and a model would correctly select host anyway.
+The single next task is B0168: explain the 4M row before fitting anything.
+Speedup rises to 8.446x at 2M and falls to 4.947x at 4M while host time stays
+linear, so the regression is device-side — forced CUDA triples from 0.944761 s
+to 3.262016 s for twice the points. That is the signature of exact host repair
+engaging, which this family has form for: B0089 found a 4M incomplete-mean
+host-repair cliff and B0090/B0091 fixed the *NNDistance* side. The repair
+counters are already published in `--stats`, so this is a read rather than an
+experiment. Then extend the ladder to 8M and 16M to see whether the curve
+recovers, and only then fit. **Fitting through the cliff would bake it into the
+coefficients and mispredict on both sides.**
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and
