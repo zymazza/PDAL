@@ -12682,3 +12682,54 @@ Four-category record: pdg's SMRF is byte-identical to pinned PDAL at cell sizes
 points; the fix injects the oracle's own KD2Index rather than approximating its
 tie order; it measures 13.5 ms faster with 0 of 7 pairs slower; 775/775 and
 486/486 tests pass; the device fill kernel remains unfixed and unreachable.
+
+## B0217 — The largest "unclaimed win" in the reference set is not one
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `1d2e7929f`; **no product code changed**.
+- B0203 found `filters.hag_nn` is **49% of r2's wall** (765 ms of 1,556 ms) and
+  noted the fork accelerates it to 2.5--3.0x on named routes, calling it the
+  largest unclaimed win in the reference set. With SMRF now byte-exact (B0216)
+  the substitution is finally safe to measure. **The premise does not survive.**
+- Substituting pdg's implementations on r2's shape, 5 alternating pairs against
+  pinned PDAL, byte-exact throughout:
+
+| Shape | Deficit under `PDG_EXPERIMENTAL_CUDA_HYBRID` |
+| --- | ---: |
+| `smrf` only | **+242.3 ms ± 15.4** (5/5 slower) |
+| `smrf` + `hag_nn` | **+350.7 ms ± 38.5** (5/5 slower) |
+
+  So `hag_nn`'s own substitution costs roughly **+108 ms**, and the pair is
+  350 ms slower than simply letting upstream run. There is no win here to claim.
+- **Why the CUDA route never engages, exactly.**
+  `SmrfExactDeviceMaximumRasterCells = 4096` (`include/pdg/stages/Smrf.hpp:15`)
+  — a 64x64 raster. r2 and r3 use the default `cell=1.0`, which on the 1M
+  fixture produces **115,500 cells**, 28x over the cap.
+  `PDG_REQUIRE_CUDA_HYBRID=1` confirms it: `required exact CUDA hybrid smrf
+  path was not used`. Device SMRF is unreachable for any realistic terrain job,
+  not merely unselected.
+- **That corrects item 6's premise.** The plan records SMRF "measured at 0.599x
+  on CUDA and correctly host-selected". That figure can only have come from a
+  raster of at most 4,096 cells — roughly a 64 m square at `cell=1.0`. It says
+  nothing about SMRF on a real tile, and should not be cited as evidence that
+  CUDA loses at SMRF generally. It has not been measured at scale because it
+  cannot currently run at scale.
+- **The +242 ms is a wasted attempt, not device work.** `PdgSmrfFilter`
+  allocates a **pinned** host batch for the whole point set as soon as CUDA is
+  *requested* (`src/pdal/PdgSmrfFilter.cpp:283-287`), and only afterwards
+  consults `smrfSupportsExactDevice`, which then declines on the raster cap. The
+  cost is `cudaHostAlloc` for a 1M-point batch, paid to reach a conclusion the
+  program and bounds already determine. It is the same shape as D0214/D0220 and
+  currently only reachable under experimental flags or a resident context, so it
+  is a latent cost rather than a shipped one.
+- Where this leaves item 6: the honest ranking is **host-side** work on SMRF, as
+  the item itself says. pdg's host SMRF is already at parity or slightly better
+  (B0216 measured −13.5 ms with 0/7 pairs slower) and is now byte-exact, so it
+  is a legitimate base to optimise. Raising the device cap is a much larger
+  project and unjustified until someone measures device SMRF above 4,096 cells.
+
+Four-category record: substituting pdg's `smrf`+`hag_nn` on r2's shape is
+350.7 ms slower byte-exactly, so B0203's "largest unclaimed win" is withdrawn;
+device SMRF is capped at 4,096 raster cells against r2/r3's 115,500 and cannot
+engage; item 6's 0.599x figure describes a raster at most 64x64; the 242 ms is
+a pinned allocation made before the support check; no code changed.
