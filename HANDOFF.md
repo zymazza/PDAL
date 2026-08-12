@@ -15,66 +15,75 @@ and was not used.
 ### Current state — read this before the chronology below
 
 The bullets after this block are **chronological and partly superseded**. They
-record how each conclusion was reached, including the wrong turns, which is
+record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
-first. Several early numbers (B0146's `0.903899x--1.004472x` among them) were
-measured before the harness could resolve its own output and are withdrawn.
+first.
 
 **Verified end state, 2026-08-12:** tree clean, **775/775 CUDA and 486/486
 sanitizer tests pass**, placement audit at 157 cases over 36 models.
 
-**Reference baseline (B0201, nine paired runs, quote this one):**
+**Reference baseline (B0201, nine paired runs; quote this one):** r5 0.9420x
+±0.0059, r1 0.9372x ±0.0070, r3 0.9727x ±0.0042, r2 0.9913x ±0.0056 all
+measurably slower; r6 0.9976x ±0.0090 and r4 0.9995x ±0.0041 at parity. **None
+is faster than pinned PDAL.** That is D0208's gap at a confidence the harness
+supports.
 
-| Pipeline | Paired speedup | ±2 s.e. | Verdict |
-| --- | ---: | ---: | --- |
-| r5 COPC query | 0.9420x | 0.0059 | measurably slower |
-| r1 translate | 0.9372x | 0.0070 | measurably slower |
-| r3 DTM | 0.9727x | 0.0042 | measurably slower |
-| r2 ground normalize | 0.9913x | 0.0056 | measurably slower |
-| r6 features | 0.9976x | 0.0090 | parity |
-| r4 denoise + thin | 0.9995x | 0.0041 | parity |
-
-**None is faster than pinned PDAL.** That is D0208's gap, stated at a
-confidence the harness supports.
-
-**Two method warnings, both learned by getting them wrong:**
+**Three method warnings, each learned by getting it wrong:**
 
 1. **Never read `--stats` from `pdg resident` to explain a `pdg pipeline`
-   timing.** They are the same function with `automaticAdmission` flipped, so
-   the numbers look comparable and are not (B0185).
+   timing.** Same function, `automaticAdmission` flipped (B0185).
 2. **Use paired alternating runs, not medians of three.** Single-run spreads
-   reach 463 ms on r6; a median-of-3 pass produced a clean-looking story that
-   was entirely noise (B0199/B0200/B0201).
+   reach 463 ms; a median-of-3 sweep produced a clean story that was entirely
+   noise (B0199--B0201). `benchmark_reference.py` now reports a paired standard
+   error and a `resolvable` flag — read the flag before quoting a speedup.
+3. **Check the exit path before believing a fast number.** Three separate runs
+   this session looked like large speedups and had simply failed: a ferry to
+   itself, hidden planner args rejected by the oracle, and a 27x that did no
+   work (B0218, B0220).
 
-**SMRF byte-exactness defect: FOUND AND FIXED (B0207--B0216).** pdg's
-`filters.smrf` disagreed with the pinned oracle on 99 of 1,000,000 points, all
-in `Classification`, because its void fill broke distance ties at the eighth
-neighbour differently. It is now **byte-identical at cell sizes 1.0, 2.0, 4.0
-and 8.0** (previously 99, 41, 74 and 1 differing points) and **13.5 ms faster**
-than pinned PDAL with 0 of 7 paired runs slower. 775/775 CUDA and 486/486
-sanitizer tests pass.
+**Read `docs/diagnostics.md` before investigating anything.** Several
+conclusions here were wrong for a slice or more because an instrument existed
+and was not used. `PDG_ORACLE_PDAL=/bin/true` and `PDG_DEBUG_ADMISSION_PHASES`
+each overturned a confident, source-derived mechanism in one run.
 
-The fix injects the oracle's own index rather than approximating it:
-`classifySmrf` takes an optional `RasterVoidFill`, and `PdgSmrfFilter` supplies
-one built on the same `KD2Index` over the same cell centres in the same order.
-`pdg_core` keeps its PDAL-free layering; the built-in rule remains the default.
-B0215 had shown upstream's tie order is its KD-tree's traversal and matches no
-short rule — copying it would have matched 2 of 3 contested cells and left the
-defect in place.
+---
 
-**Two consequences worth acting on.** First, `PDG_REQUIRE_CUDA_HYBRID=1`
-reports the device SMRF path was never used on this fixture, so every
-measurement in B0207--B0215 was of the host path, and item 6's "SMRF measured
-at 0.599x on CUDA" should be re-taken before it is trusted. Second, hybrid
-substitution of SMRF is now *safe*, which unblocks measuring whether pdg's SMRF
-is worth substituting at all.
+**Closed this session.**
+
+- **SMRF byte-exactness — FIXED (B0207--B0216).** pdg's `filters.smrf`
+  disagreed with the oracle on 99 of 1,000,000 points in `Classification`,
+  because its void fill broke distance ties at the eighth neighbour
+  differently. Now **byte-identical at cell 1.0/2.0/4.0/8.0** and **13.5 ms
+  faster** with 0/7 pairs slower. The fix injects the oracle's own `KD2Index`
+  via a `RasterVoidFill` hook rather than approximating its tie order —
+  B0215 showed that order is the tree's traversal and matches no short rule, so
+  copying it would have fixed 2 of 3 contested cells and left the defect in
+  place. `pdg_core` keeps its PDAL-free layering.
+- **`filters.hag_nn` "unclaimed win" — WITHDRAWN (B0217/B0218).** It is 49% of
+  r2's wall, but pdg's host implementation is **36% slower** than upstream's
+  (1351.0 ms against 992.5 ms, byte-exact), and the CUDA route cannot engage
+  from any pipeline: `tryCudaHagNnColumn` needs `region.maximumNeighbors`,
+  a hidden planner argument only resident placement supplies, and `hag_nn` has
+  no calibration model to earn placement. The qualified 2.5--3.0x routes are
+  structurally unreachable.
+- **Filter-only substitution — GATED (B0219--B0222).** A point-program region
+  of value predicates with no `assign`/`ferry` now declines substitution at or
+  above one million points. crop at 4M moves from **+51.9 ms to −8.3 ms**
+  against the same binary with substitution off, while 250K keeps its −4.7 ms
+  win. The calibrated fused arithmetic shape is **untouched at 9.147x**
+  byte-exact (9.470x before), which is the evidence that B0180's failure mode
+  was not repeated.
+- **Device SMRF is capped at 4,096 raster cells** (`SmrfExactDeviceMaximumRaster
+  Cells`) against r2/r3's 115,500 at `cell=1.0`, so it cannot engage on real
+  terrain. Item 6's "SMRF measured at 0.599x on CUDA" therefore describes a
+  raster of at most 64x64 and should not be cited as general evidence.
 
 **Remaining, unreachable but real:** `fillRasterKernel`
-(`src/stages/SmrfKernels.cu`) still implements the integer-metric rule. Nothing
-measured is affected because the device path does not run, but a selectable
-device SMRF would reintroduce the defect, and a device cannot host a KD-tree —
-so either run the fill on host for the device path too (the raster is small) or
-leave device SMRF unqualified.
+(`src/stages/SmrfKernels.cu`) still implements the integer-metric fill rule.
+Nothing measured is affected because the device path never runs, but a
+selectable device SMRF would reintroduce the defect, and a device cannot host a
+KD-tree — so either run the fill on host for the device path too (the raster is
+small) or leave device SMRF unqualified.
 
 **Live threads, each with a measured payoff:**
 
@@ -100,7 +109,7 @@ leave device SMRF unqualified.
 of item 1 and opened item 6. **Items 2, 3, 5 and 7 are untouched, and P4, P5
 and P6 are untouched.** P4 alone (COPC pushdown, EPT) exceeds this session.
 
-- Branch: `p3-skewness-resident`, B0216 smrf-exact checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0222 filter-only-gate checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
