@@ -11872,3 +11872,52 @@ Four-category record: the D0208 harness now reports paired spread and a
 resolvability flag; five of six reference pipelines are indistinguishable from
 parity at `--runs 5`; B0186's per-pipeline precision and B0198's r5 attribution
 are withdrawn; 775/775 tests pass.
+
+## B0201 — The resolvability metric was wrong; the corrected baseline splits three and three
+
+- Recorded: 2026-08-12.
+- Source state: `94cb44528` plus a reporting-only correction to
+  `scripts/pdg/benchmark_reference.py`.
+- **B0200's own metric was wrong, one slice after shipping it.** It reported
+  the *range* (max minus min) of the paired speedups and called a difference
+  unresolvable when it fell inside that range. A range grows with sample size,
+  so collecting more evidence made a difference look *less* resolvable — the
+  opposite of what a reader adding runs expects. Measured directly: three
+  invocations at `--runs 15` stabilised the headline (range 0.0137 across
+  invocations, against 0.0244 at `--runs 3`) while each one's reported
+  "spread" got *worse*.
+- Corrected to the standard error of the paired ratios, with an advisory
+  interval of two standard errors. It now behaves as evidence should: r1
+  reports ±0.0246 at 3 pairs and ±0.0086 at 15.
+- A minimum-based estimator was tested first and rejected: its invocation-to-
+  invocation range was 93.5% of the median-based one, which is not an
+  improvement worth changing an estimator for. The noise is drift between
+  invocations, which pairing cancels, not within-run contamination.
+- **Corrected end-of-session baseline, nine pairs each:**
+
+| Pipeline | Paired speedup | ±2 s.e. | Verdict |
+| --- | ---: | ---: | --- |
+| r5 COPC query | 0.9280x | 0.0090 | **measurably slower** |
+| r1 translate | 0.9425x | 0.0109 | **measurably slower** |
+| r3 DTM | 0.9741x | 0.0065 | **measurably slower** |
+| r2 ground normalize | 0.9945x | 0.0119 | parity |
+| r6 features | 0.9976x | 0.0090 | parity |
+| r4 denoise + thin | 0.9995x | 0.0041 | parity |
+
+- **This partly reinstates what B0200 withdrew.** B0200 withdrew B0198's
+  finding that r5 carries a real deficit, on the grounds that its "spread"
+  exceeded the difference from parity. That judgement came from the broken
+  metric. With the standard error, r5 is 0.9280 ± 0.0090 — the deficit is real
+  and is the largest of the six. What remains withdrawn is only the *strength*
+  of B0198's attribution: that r5's deficit is entirely the engine image load
+  was measured across five unpaired runs and deserves a paired check before it
+  is quoted as settled.
+- B0186's headline survives in its weaker form and is now precise: **three of
+  the six reference pipelines are measurably slower than pinned PDAL, three are
+  at parity, and none is faster.** That is the D0208 gap stated at a confidence
+  the harness can actually support.
+
+Four-category record: the resolvability statistic is corrected from range to
+standard error; three of six reference pipelines are measurably slower and
+three are at parity; B0198's r5 deficit is reinstated while its attribution
+stays open; 775/775 tests pass.

@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0200 harness-resolution checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0201 corrected-baseline checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2185,6 +2185,34 @@ direct output machinery publishes, not a set of SoA columns. The plan cannot
 describe "the same columns, in a new order," so the sink has nothing to name;
 and forcing a fallback fails because the direct sort route wants its own
 publication path, not a full-record pack.
+
+**B0201 corrected B0200's metric and produced the baseline that supersedes
+every earlier reference figure.** B0200 shipped the *range* of paired speedups
+as the uncertainty; a range grows with sample size, so more evidence made a
+difference look less resolvable. It is now the standard error of the paired
+ratios with a two-s.e. advisory interval, which shrinks as sqrt(n) (r1: ±0.0246
+at 3 pairs, ±0.0086 at 15). A minimum-based estimator was tested and rejected
+at 93.5% of the median's invocation range.
+
+**Current baseline, nine pairs each — quote this one:**
+
+| Pipeline | Paired speedup | ±2 s.e. | Verdict |
+| --- | ---: | ---: | --- |
+| r5 COPC query | 0.9280x | 0.0090 | measurably slower |
+| r1 translate | 0.9425x | 0.0109 | measurably slower |
+| r3 DTM | 0.9741x | 0.0065 | measurably slower |
+| r2 ground normalize | 0.9945x | 0.0119 | parity |
+| r6 features | 0.9976x | 0.0090 | parity |
+| r4 denoise + thin | 0.9995x | 0.0041 | parity |
+
+**Three of six are measurably slower, three are at parity, none is faster.**
+That is D0208's gap at a confidence the harness supports.
+
+This partly reinstates B0198: r5's deficit is real and the largest of the six,
+so B0200's withdrawal of it was itself an artefact of the broken metric. What
+stays open is the *attribution* — that r5's deficit is entirely the engine
+image load rests on five unpaired runs and needs a paired check before being
+quoted as settled. That is a cheap next task.
 
 **B0200 checked whether D0208's own harness can resolve what it reports, and
 mostly it cannot.** Five identical invocations at `--runs 3` gave r1 as

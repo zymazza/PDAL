@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import pathlib
 import platform
@@ -199,14 +200,23 @@ def main() -> int:
         speedup = (summary["oracle"]["median_seconds"]
                    / summary["candidate"]["median_seconds"])
 
-    # B0200: report whether the measured difference is resolvable at all.
+    # B0200/B0201: report whether the measured difference is resolvable at all.
     #
-    # The runs already alternate, so each iteration is a matched pair. Five
-    # identical invocations of this harness at --runs 3 reported r1 anywhere
-    # from 0.9248x to 0.9492x -- a 2.4 point range on a pipeline whose whole
-    # deficit is ~7 points. A bare median hides that, and D0208 makes these
-    # numbers the release criterion, so a reader needs to see the spread beside
-    # the headline rather than infer it.
+    # Five identical invocations at --runs 3 reported r1 anywhere from 0.9248x
+    # to 0.9492x -- a 2.4 point range on a pipeline whose whole deficit is ~7
+    # points. A bare median hides that, and D0208 makes these numbers the
+    # release criterion, so the headline needs its uncertainty beside it.
+    #
+    # The runs alternate, so each iteration is a matched pair and per-pair
+    # ratios cancel machine drift that affects both binaries together.
+    #
+    # The uncertainty is the standard error of those ratios, NOT their range.
+    # B0200 shipped the range and it was wrong in a way worth recording: a
+    # range grows with sample size, so collecting more data made a difference
+    # look *less* resolvable. Three invocations at --runs 15 stabilised the
+    # reported speedup (range 0.0137 against 0.0244 at --runs 3) while their
+    # reported "spread" got worse. Standard error shrinks as sqrt(n), which is
+    # the behaviour a reader adding runs expects.
     paired = []
     oracle_runs = measured("oracle")
     candidate_runs = measured("candidate")
@@ -215,16 +225,22 @@ def main() -> int:
             paired.append(left["seconds"] / right["seconds"])
     resolution = {
         "paired_speedups": paired,
+        "paired_mean": statistics.fmean(paired) if paired else None,
         "paired_spread": (max(paired) - min(paired)) if len(paired) > 1 else None,
         "candidate_faster_in": sum(1 for value in paired if value > 1.0),
         "pairs": len(paired),
     }
-    # A difference smaller than the spread between this run's own pairs is not
-    # evidence. This is advisory: it never changes exactness or the reported
-    # speedup, only how much weight the number can bear.
-    if speedup is not None and resolution["paired_spread"] is not None:
-        resolution["resolvable"] = (abs(speedup - 1.0)
-                                    > resolution["paired_spread"])
+    if len(paired) > 1:
+        error = statistics.stdev(paired) / math.sqrt(len(paired))
+        # Two standard errors is a ~95% interval for this many pairs. It is an
+        # approximation and is named as one; the point is a bound that shrinks
+        # with evidence, not a precise coverage claim.
+        resolution["paired_standard_error"] = error
+        resolution["interval_half_width"] = 2.0 * error
+        # Advisory only: never changes exactness or the reported speedup, just
+        # how much weight the number can bear.
+        resolution["resolvable"] = (
+            abs(resolution["paired_mean"] - 1.0) > 2.0 * error)
 
     report = {
         "schema": "pdg-reference-pipeline-baseline-v1",
@@ -276,12 +292,13 @@ def main() -> int:
 
     status = "exact" if exact else ("FAILED" if failures else "NOT EXACT")
     speed = f"{speedup:.6f}x" if speedup else "n/a"
-    spread = resolution.get("paired_spread")
+    half = resolution.get("interval_half_width")
     note = ""
-    if spread is not None:
-        note = f"; paired spread {spread:.4f}"
+    if half is not None:
+        note = (f"; paired {resolution['paired_mean']:.4f}x "
+                f"+/- {half:.4f} ({resolution['pairs']} pairs)")
         if resolution.get("resolvable") is False:
-            note += " (NOT RESOLVABLE: spread exceeds the difference from 1.0)"
+            note += " (NOT RESOLVABLE: interval spans parity)"
     print(f"{args.label}: {status}; median speedup {speed}{note}; "
           f"report {args.report}")
     if failures:
