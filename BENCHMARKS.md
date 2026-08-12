@@ -11030,3 +11030,67 @@ Four-category record: four of six compose envelopes are confirmed reachable and
 automatically selected at 10.021x/7.821x/4.153x/2.728x byte-exact on the named
 1M shape with the option sets above; one is refused yet 23.785x by another
 route; one is refused and flat; no code changed.
+
+## B0185 — All six compose envelopes reach; two B0184 refusals were my own artifacts
+
+- Recorded: 2026-08-12.
+- Source state: `bec9b8b50` plus one diagnostics-only addition to
+  `src/cli/ResidentPipeline.cpp` (`compiledPlanJson`).
+- B0184 could not explain why two envelopes refused and stopped rather than
+  guess a fourth time. This slice built the instrument it said was missing and
+  the instrument immediately showed **both refusals were measurement errors of
+  mine, not engine defects.**
+- **The diagnostic.** `--stats` now carries a `plan` section, emitted
+  unconditionally, with the planner-derived attributes the compose matchers
+  test: per stage `native`, `preferred_residency`, `resident_region`,
+  `device_knn_gather_neighbors`, `device_query_bytes_per_point`,
+  `device_index_build_bytes_per_point`,
+  `device_to_host_bytes_per_input_point`, plus `resident_regions`,
+  `index_builds`, `grid_builds` and the residency boundaries. It reads the
+  compiled plan and changes no placement decision.
+- It paid immediately: both refusing plans matched **every** predicate their
+  envelope tests — `outlier + nndistance` at `gather=11`, `qbpp=133` on both
+  stages, one region, one index build; `radius outlier + radialdensity` at
+  `ibbpp=28/0`, `qbpp=4`, `d2h=4/0`, upload 0→1 at 24 B and spill 3→4 at 10 B.
+  Nothing in the plan was wrong, which is what redirected the search to the
+  admission path.
+- **Error one — the stats did not describe the run I timed.**
+  `runResidentPipelineImpl` takes an `automaticAdmission` parameter: **false**
+  for an explicit `pdg resident` invocation, **true** when routed from `pdg
+  pipeline`. These two envelopes are gated behind facts set only under
+  automatic admission, so my `pdg resident --stats` probe disabled the very
+  route my `pdg pipeline` timing exercised. B0184 read `executor` and
+  `unavailable_reason` from one mode while reporting a speedup from the other.
+  That is why `outlier + nndistance` was recorded as "refused, yet 23.785x": it
+  was never refused. The eigen family and rank-optimal were unaffected only
+  because their matchers run unconditionally in `RuntimePlacement.cpp`.
+- **Error two — a JSON array where the envelope requires a string.**
+  `experimentalResidentRadiusOutlierRadialDensityAssignEnvelope` tests
+  `assign.at("value").is_string()`. B0184 wrote `"value": ["UserData = 1 WHERE
+  RadialDensity >= 0.2"]`; the calibration file records it as a bare string.
+  With that one change:
+
+| | Pinned PDAL | `pdg pipeline` | Result |
+| --- | ---: | ---: | ---: |
+| radius outlier + radialdensity | 5.835 s | 0.327 s | **17.846x, byte-exact** |
+
+  Against a recorded 15.897x — it *exceeds* the record.
+- **Six of six compose envelopes reach**, byte-exact: 10.021x, 7.821x, 4.153x,
+  2.728x, 23.785x, 17.846x. B0177's "three of seven" and B0184's "four of six"
+  are both superseded. **No envelope in this family was ever unreachable.**
+- The whole reachability defect, tracked across B0176, B0177, B0182, B0183,
+  B0184 and this slice, reduces to: envelopes are matched on **exact JSON
+  document text** — key counts, scalar-versus-array, and options whose defaults
+  are the opposite of what is required — and nothing in the record named those.
+  The calibration file did, all along.
+- Two standing method rules, both learned the hard way here:
+  1. Never read `--stats` from `pdg resident` to explain a `pdg pipeline`
+     timing. They are different admission modes. Prefer instrumenting the
+     invocation actually being measured.
+  2. Reconstruct envelopes by copying the calibrated pipeline out of
+     `test/data/pdg/placement-calibration-sm89.json` **verbatim**, including
+     scalar-versus-array shape. Do not retype it.
+
+Four-category record: all six compose envelopes are confirmed reachable,
+automatically selected and byte-exact on the named 1M shape; `--stats` gains an
+unconditional compiled-plan section; no placement decision changed.

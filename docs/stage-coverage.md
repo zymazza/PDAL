@@ -87,8 +87,8 @@ recorded description. B0176 and B0177 measured seven automatic envelopes on the
 | `estimaterank` + `optimalneighborhood` | **7.821x** | 8.157x | yes — requires `estimaterank.knn=14` (B0184) |
 | eigen family, three consumers | **10.134x** | 10.257x | yes — requires `always_up=false` (B0183) |
 | `radiusassign` (direct) | **2.728x** | 5.503x | yes — requires `is3d=true`, `update_expression` (B0184) |
-| `outlier` + `nndistance` | **23.785x** | 21.390x | yes, but *not* via the envelope — resident refuses (B0184) |
-| radius `outlier` + `radialdensity` | 0.979x | 15.897x | no — refused on a planner-derived attribute (B0184) |
+| `outlier` + `nndistance` | **23.785x** | 21.390x | yes (B0185) |
+| radius `outlier` + `radialdensity` | **17.846x** | 15.897x | yes — `assign.value` must be a string, not an array (B0185) |
 | `mortonorder` | 1.029x | listed automatic | no — missing model |
 
 Reachable does not mean the others are wrong: they were qualified on exact
@@ -106,13 +106,27 @@ verdicts: the eigen family, rank-optimal, radiusassign, and outlier+nndistance
 are all reachable and fast. **Reconstruct envelopes from the calibration file,
 never from the matcher source.**
 
-Two further cautions this produced. `outlier` + `nndistance` reaches 23.785x
-byte-exact while the resident executor *refuses* it, so "envelope refused" does
-not imply "not accelerated" — B0177 drew that inference and it is unsound. And
-`missing_calibration_model` is often a fallback artifact rather than the real
-cause: when a compose matcher declines, the per-stage path reports the first
-stage lacking a model (`filters.outlier` has none), which hides the actual
-predicate that failed.
+**B0185 closes this out: all six compose envelopes reach**, byte-exact, at
+10.021x, 7.821x, 4.153x, 2.728x, 23.785x and 17.846x. No envelope in this
+family was ever unreachable. B0184's two remaining "refusals" were both errors
+of measurement:
+
+- `runResidentPipelineImpl` takes an `automaticAdmission` parameter that is
+  **false** for an explicit `pdg resident` invocation and **true** when routed
+  from `pdg pipeline`, and two envelopes are gated behind facts set only in the
+  latter. Reading `--stats` from `pdg resident` to explain a `pdg pipeline`
+  timing disables the route being measured. **Never mix the two.**
+- Radius-outlier + radialdensity failed only because its `assign.value` was
+  written as a one-element array; the envelope tests `is_string()`.
+
+So the entire reachability defect reduces to this: envelopes are matched on
+**exact JSON document text** — key counts, scalar-versus-array shape, and
+options whose defaults are the opposite of what is required. Copy the
+calibrated pipeline out of the calibration file verbatim; do not retype it.
+
+`--stats` now carries an unconditional `plan` section with the planner-derived
+attributes the matchers test, so a future mismatch can be read off directly
+instead of inferred (B0185).
 
 ## Reading this table: coverage work versus fast-path work (D0204, D0208)
 

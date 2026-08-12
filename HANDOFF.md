@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0184 envelope-reachability-audit checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0185 all-envelopes-reachable checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2068,39 +2068,44 @@ about adding models, since `eigen-family-compose` and `rank-optimal-compose`
 already exist and are measured. It is that the **matchers** are keyed so tightly
 the models are unreachable.
 
-**B0184 redid the reachability audit properly and four of six compose envelopes
-reach.** The method error behind B0177, B0182 and B0183 was this:
-`test/data/pdg/placement-calibration-sm89.json` stores under `pipelines` the
-exact pipeline every one of the 35 models was calibrated on — `always_up: false`
-and all — and three slices instead hand-transcribed predicates out of
-`RuntimePlacement.cpp`. **Reconstruct envelopes from the calibration file.**
+**B0185 closes the reachability investigation: all six compose envelopes reach,
+byte-exact** — 10.021x (eigen family), 7.821x (rank-optimal), 4.153x
+(approximate-coplanar + ferry), 2.728x (radiusassign), 23.785x (outlier +
+nndistance), 17.846x (radius outlier + radialdensity, above its recorded
+15.897x). **No envelope in this family was ever unreachable.** B0177's "three of
+seven" and B0184's "four of six" are both superseded, and D0215 records the
+whole chain.
 
-Measured on the 1M fixture through public `pdg pipeline`, byte-exact
-throughout: eigen family **10.021x**, rank-optimal **7.821x**,
-approximate-coplanar+ferry **4.153x**, radiusassign **2.728x** — all four with
-the resident executor engaged. `outlier`+`nndistance` reaches **23.785x** while
-the resident executor *refuses* it, which retires B0177's inference that a
-refused envelope means no acceleration. Radius-outlier+radialdensity is refused
-and flat at 0.979x.
+B0184's two remaining refusals were my own errors, found within minutes of
+building the instrument B0184 said was missing:
 
-Both refusals report `missing_calibration_model`, but that is a fallback
-artifact: `filters.outlier` has no per-stage model, so a declining compose
-matcher surfaces that instead of the predicate that actually failed. Their
-calibrated pipelines match the reconstructions field for field, so the mismatch
-is on a planner-derived attribute a user cannot set —
-`deviceKnnGatherNeighbors`, `deviceQueryBytesPerPoint`, `preferredResidency`,
-`indexBuilds`, or a residency boundary. Four `PDG_DISABLE_*` toggles were ruled
-out; the slice then stopped rather than guess a fourth time.
+- `runResidentPipelineImpl` takes an `automaticAdmission` parameter, **false**
+  for explicit `pdg resident` and **true** when routed from `pdg pipeline`. Two
+  envelopes are gated behind facts set only under automatic admission, so
+  reading `--stats` from `pdg resident` to explain a `pdg pipeline` timing
+  disables the route being measured. **Never mix the two.**
+- Radius-outlier + radialdensity failed only because `assign.value` was a
+  one-element array; the envelope tests `is_string()`.
 
-The single next task is B0185: make a declining matcher say *why*. Three slices
-have now inferred matcher predicates without instrumentation and two were
-wrong, so this is the blocker, not a convenience. The smallest form is a
-compiled-plan section in `--stats` carrying the per-stage planner-derived
-fields the compose matchers test (`native`, `preferredResidency`,
-`residentRegion`, `deviceKnnGatherNeighbors`, `deviceQueryBytesPerPoint`,
-`deviceIndexBuildBytesPerPoint`) plus `residentRegions`, `indexBuilds` and the
-residency boundaries. That is diagnostics-only, changes no placement decision,
-and immediately resolves the two open refusals.
+`--stats` now carries an unconditional `plan` section (per-stage `native`,
+`preferred_residency`, `resident_region`, `device_knn_gather_neighbors`,
+`device_query_bytes_per_point`, `device_index_build_bytes_per_point`,
+`device_to_host_bytes_per_input_point`, plus `resident_regions`,
+`index_builds`, `grid_builds`, residency boundaries). Diagnostics only; no
+placement decision changed; 772/772 tests pass.
+
+**Standing rule:** reconstruct envelopes by copying the calibrated pipeline out
+of `test/data/pdg/placement-calibration-sm89.json` verbatim. Matching is on
+exact JSON document text — key counts, scalar-versus-array shape, and options
+whose defaults are the opposite of what is required.
+
+The single next task is to return to the work order proper. Reachability is now
+closed as a defect class, so the open question is D0208's release criterion:
+the six reference pipelines r1--r6 in `bench/pipelines/reference/`, measured
+with `scripts/pdg/benchmark_reference.py`. Those are real workflows rather than
+calibrated shapes, and none of the six envelopes above will match their JSON
+text. Re-measure r1--r6 against the pinned oracle to get a current baseline,
+then pick the slowest with a plausible mechanism.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

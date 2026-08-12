@@ -1630,6 +1630,61 @@ Json plannedBoundariesJson(const Plan& plan,
     return boundaries;
 }
 
+// B0185: the planner-derived attributes the compose matchers in
+// `RuntimePlacement.cpp` test, reported unconditionally.
+//
+// A declining matcher previously surfaced only `missing_calibration_model`,
+// which is a fallback artifact: when a compose matcher refuses, the per-stage
+// path reports the first stage without a model and hides the predicate that
+// actually failed. B0184 could not explain two refusals whose calibrated
+// pipelines matched their envelopes field for field, because none of these
+// attributes are settable or observable from a pipeline. Three slices inferred
+// them by reading matcher source and two inferred wrong.
+//
+// This is diagnostics only: it reads the compiled plan, changes no placement
+// decision, and is emitted even when placement is unavailable, because that is
+// the case it exists to explain.
+Json compiledPlanJson(const Plan& plan)
+{
+    Json stages = Json::array();
+    for (const PlannedStage& stage : plan.stages())
+        stages.push_back(
+            {{"id", stage.id},
+             {"type", stage.descriptor.type},
+             {"placement_model", stage.descriptor.placementModel},
+             {"native", stage.native},
+             {"preferred_residency",
+              stage.preferredResidency == MemoryKind::Device ? "device"
+                                                             : "host"},
+             {"resident_region", stage.residentRegion == NoResidentRegion
+                                     ? Json(nullptr)
+                                     : Json(stage.residentRegion)},
+             {"device_knn_gather_neighbors", stage.deviceKnnGatherNeighbors},
+             {"device_query_bytes_per_point", stage.deviceQueryBytesPerPoint},
+             {"device_index_build_bytes_per_point",
+              stage.deviceIndexBuildBytesPerPoint},
+             {"device_to_host_bytes_per_input_point",
+              stage.descriptor.deviceToHostBytesPerInputPoint}});
+
+    Json boundaries = Json::array();
+    for (const ResidencyBoundary& boundary : plan.summary().residencyBoundaries)
+        boundaries.push_back(
+            {{"kind", boundary.kind == ResidencyBoundaryKind::Upload ? "upload"
+                                                                     : "spill"},
+             {"producer", boundary.producer},
+             {"consumer", boundary.consumer},
+             {"bytes_per_point", boundary.bytesPerPoint},
+             {"repack_bytes_per_point", boundary.repackBytesPerPoint}});
+
+    return {{"stage_count", plan.stages().size()},
+            {"resident_regions", plan.summary().residentRegions},
+            {"index_builds", plan.summary().indexBuilds},
+            {"grid_builds", plan.summary().gridBuilds},
+            {"all_stages_native", plan.summary().allStagesNative},
+            {"stages", std::move(stages)},
+            {"residency_boundaries", std::move(boundaries)}};
+}
+
 std::size_t selectedIndexBuildCount(const Plan& plan,
                                     const PlanPlacementEstimate& estimate)
 {
@@ -2406,6 +2461,7 @@ Json statsJson(
 
     return {{"schema", "pdg-resident-stats-v1"},
             {"placement", std::move(placement)},
+            {"plan", compiledPlanJson(plan)},
             {"execution", std::move(execution)}};
 }
 

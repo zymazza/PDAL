@@ -9509,3 +9509,52 @@ their historical text.
   were built and reverted. Every correction came from measuring the specific
   mechanism. The recurring failure mode was reasoning from code structure to
   expected behaviour; the recurring fix was a single-variable measurement.
+
+## D0215 — A refusing gate must be able to say why
+
+Six benchmark slices (B0176, B0177, B0182, B0183, B0184, B0185) investigated
+why automatic compose envelopes appeared unreachable. The conclusion is that
+**every one of the six envelopes was reachable the whole time**, and each
+apparent defect was an error of observation:
+
+- B0177 and B0182 hand-transcribed matcher predicates out of
+  `RuntimePlacement.cpp` while `test/data/pdg/placement-calibration-sm89.json`
+  stored, under `pipelines`, the exact pipeline each of the 35 models was
+  calibrated on.
+- B0183 missed `always_up=false`, an option whose default is the opposite of
+  what the envelope requires.
+- B0184 wrote `value` where `filters.radiusassign` takes `update_expression`,
+  and a one-element array where an envelope tests `is_string()`.
+- B0184 also read `--stats` from `pdg resident` to explain a `pdg pipeline`
+  timing. `runResidentPipelineImpl` takes an `automaticAdmission` parameter
+  that is false in the first case and true in the second, and two envelopes are
+  gated behind facts set only under automatic admission — so the probe disabled
+  the route being measured.
+
+The common cause is that a declining gate reported `missing_calibration_model`,
+which is a fallback artifact: when a compose matcher refuses, the per-stage
+path reports the first stage without a model (`filters.outlier` has none) and
+the predicate that actually failed is never named.
+
+**Decision.** A gate that refuses must expose enough state to identify the
+refusal without reading its source. `--stats` therefore carries an
+unconditional `plan` section with the planner-derived attributes the compose
+matchers test. It is emitted even when placement is unavailable, because that
+is the case it exists to explain, and it is diagnostics only — it reads the
+compiled plan and changes no placement decision.
+
+**Rationale.** Three slices inferred matcher predicates without instrumentation
+and two inferred wrong; one of those wrong inferences (B0182's) became a
+recorded next task to relax `sameAssignProgram`, which would have widened an
+admission envelope to fix a problem it did not have. The cost of the missing
+instrument was six slices and a near-miss on the gate's integrity. This does
+not relax any gate, and it does not make envelopes easier to hit — reachability
+is a separate obligation (D0208) still owed on the reference pipelines.
+
+**Consequences.** Envelope reconstructions must be copied verbatim from the
+calibration file, never retyped, because matching is on exact JSON document
+text: key counts, scalar-versus-array shape, and non-default option values.
+Stats must be read from the invocation actually being measured. New compose
+envelopes should record their calibrated pipeline in the calibration file as
+the single authority, and any new refusal reason must name a condition an
+operator can act on rather than a fallback artifact.
