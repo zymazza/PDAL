@@ -581,6 +581,29 @@ planStructureRefusal(const Plan& plan) noexcept
                              NonCardinalityPreservingStage
                        : RuntimePlacementUnavailableReason::UnsupportedStage;
     }
+    // B0205: a plan with no device-capable stage can never be placed, and
+    // deciding that needs only the compiled plan.
+    //
+    // This function already exists to decline for free rather than pay runtime
+    // initialisation first (B0156/D0214), but it only judged topology and
+    // cardinality. A linear, cardinality-preserving pipeline whose filters
+    // simply have no device implementation -- `filters.smrf` is the measured
+    // case -- passed every check here and then paid full CUDA device and
+    // profile discovery before `buildRuntimePlacement` reached its own
+    // `hasDeviceCandidate` test and returned this same reason. B0205 measured
+    // that at ~172 ms on a 1M-point SMRF pipeline.
+    //
+    // `buildRuntimePlacement` returns `NoDeviceCandidate` for exactly this
+    // plan, so the contract above -- that a non-`None` reason is what it would
+    // have returned -- is preserved.
+    if (std::none_of(plan.stages().begin(), plan.stages().end(),
+                     [](const PlannedStage& stage)
+                     {
+                         return stage.native &&
+                                stage.preferredResidency == MemoryKind::Device;
+                     }))
+        return RuntimePlacementUnavailableReason::NoDeviceCandidate;
+
     return RuntimePlacementUnavailableReason::None;
 }
 

@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0204 smrf-unexplained checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0205 smrf-explained checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2216,11 +2216,35 @@ identical `libpdalcpp` and is at parity, −15.5 ms ± 30.4), stage-name
 shadowing, and I/O format (+243.8 laz→laz, +235.0 laz→las, +264.9 las→las).
 `pdg-engine` itself is +243.2 ms ± 13.9, slower in 7/7.
 
-**No mechanism is claimed.** The single next task is to instrument the engine's
-in-process execution path the way `AdmissionTrace` instruments admission —
-B0195/B0196 already paid for the lesson that reading source here produces a
-confident wrong answer while one instrument settles it in a run. Do not reason
-further about it first.
+**B0205 explained it with two zero-code instruments.**
+`PDG_ORACLE_PDAL=/bin/true` measures pre-delegation work: **236.1 ms** on the
+SMRF pipeline against 17.3 ms on a plain translate, so the engine does the work
+and then hands the pipeline over unchanged. `AdmissionTrace` named the phase:
+structural refusal is reached at 2.22 ms and the attempt declines at 174.5 ms,
+so **~172 ms is CUDA device/profile discovery plus placement, paid and
+discarded**.
+
+The guard misses it because `filters.smrf` *is* native and device-preferred —
+it passes every topology and cardinality check — but has **no placement model**,
+so `missing_calibration_model` only fires inside `buildRuntimePlacement`, after
+discovery. B0156/D0214's hoist covered topology, not model existence.
+
+**Landed:** a `NoDeviceCandidate` refusal in `planStructureRefusal` for plans
+with no device-capable stage (775/775 and 486/486 pass). It does not help SMRF.
+
+**Written, measured, reverted:** hoisting the model-existence check as well. It
+saves **167 ms** (2.14 ms against 169.5 ms) but breaks four tests including the
+process gates `pdg_resident_outlier_direct_gpu` and
+`pdg_resident_radialdensity_direct_gpu`, because the direct outlier and
+radial-density regions legitimately carry empty models and the plan-only
+exception is not equivalent to `buildRuntimePlacement`'s facts-gated one. Per
+B0157 the change went back.
+
+The single next task is that hoist done correctly: **167 ms returned to every
+pipeline whose device-candidate stages have no model**, which includes any
+LAS-to-LAS pipeline containing `filters.smrf`. It needs an exception matching
+`buildRuntimePlacement`'s facts-gated behaviour exactly, not the conservative
+plan-only approximation tried here.
 
 Under D0208 this outranks the remaining tax work: ~250 ms is an order of
 magnitude larger than the ~15 ms engine load, and it is a regression against

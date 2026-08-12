@@ -12063,3 +12063,59 @@ Four-category record: the SMRF regression is ~250 ms, byte-exact, reproducible
 in 7/7 paired runs, and independent of every acceleration toggle, PDAL build
 and I/O format; B0203's inferred mechanism is refuted; no mechanism is claimed;
 no code changed.
+
+## B0205 — The SMRF regression explained: 170 ms of discovery for a plan-decidable refusal
+
+- Recorded: 2026-08-12.
+- Source state: `f1f623c76` plus a hoisted `NoDeviceCandidate` refusal; the
+  larger hoist was written, measured, and **reverted**.
+- B0204 left the ~250 ms SMRF regression measured but unexplained after six
+  eliminated hypotheses, and recorded that the next step was to instrument
+  rather than reason. Two zero-code instruments settled it.
+- **`PDG_ORACLE_PDAL=/bin/true`** measures what the engine does *before*
+  delegating. On the SMRF pipeline that is **236.1 ms**; on a plain translate
+  it is 17.3 ms. So the engine performs ~236 ms of work and then hands the
+  pipeline to the oracle unchanged — the whole deficit is wasted effort, not
+  slower execution.
+- **`AdmissionTrace`** (B0196) then named the phase exactly:
+
+```
+pdg-admission: reached plan-structure-refusal at 2.22 ms
+pdg-admission: declined after 174.5 ms; last checkpoint plan-structure-refusal
+```
+
+  Everything up to and including the structural refusal costs 2.2 ms. The
+  remaining **~172 ms is CUDA device and profile discovery plus placement**,
+  paid in full and then discarded.
+- **Why the existing guard misses it.** `filters.smrf` is `native` and
+  `preferredResidency=device` — it passes every topology and cardinality check
+  in `planStructureRefusal` — but carries **no placement model**, so the
+  refusal (`missing_calibration_model`) only happens inside
+  `buildRuntimePlacement`, after discovery. B0156/D0214 hoisted that function
+  precisely so an unplaceable pipeline "declines for free"; the hoist covered
+  topology, not model existence.
+- **Landed:** a `NoDeviceCandidate` refusal in `planStructureRefusal` for plans
+  with no device-capable stage at all. It is the same reason
+  `buildRuntimePlacement` returns, so the contract is preserved. 775/775 CUDA
+  and 486/486 sanitizer tests pass. It does not help SMRF, whose stage *is* a
+  device candidate.
+- **Written, measured, reverted:** hoisting the model-existence check too. It
+  works — the SMRF pipeline declines at **2.14 ms instead of 169.5 ms, a 167 ms
+  saving** — but it breaks four tests, including the two process gates
+  `pdg_resident_outlier_direct_gpu` and
+  `pdg_resident_radialdensity_direct_gpu`. The direct outlier and
+  radial-density regions legitimately carry empty placement models, and the
+  plan-only exception written for them is not equivalent to the facts-gated one
+  `buildRuntimePlacement` applies. Two process gates objecting is the B0157
+  rule, so the change went back rather than the gates being edited.
+- The prize is well defined and worth another slice: **167 ms returned to every
+  pipeline whose device-candidate stages have no model** — a very common shape,
+  since it includes any LAS-to-LAS pipeline containing `filters.smrf`. The
+  requirement is an exception for the two direct regions that matches
+  `buildRuntimePlacement`'s facts-gated behaviour exactly, rather than the
+  conservative plan-only approximation tried here.
+
+Four-category record: the SMRF deficit is ~172 ms of discarded CUDA discovery
+and placement for a refusal the compiled plan already determines; a
+`NoDeviceCandidate` hoist lands; the model-existence hoist saves 167 ms but
+fails two process gates and is reverted; 775/775 and 486/486 tests pass.
