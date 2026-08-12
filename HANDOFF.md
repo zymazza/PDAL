@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0194 admission-tax checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0195 discarded-attempt checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2185,6 +2185,29 @@ direct output machinery publishes, not a set of SoA columns. The plan cannot
 describe "the same columns, in a new order," so the sink has nothing to name;
 and forcing a fallback fails because the direct sort route wants its own
 publication path, not a full-record pack.
+
+**B0195 identified the tax structurally.** `pdg pipeline` has no path of its
+own: `main` calls `tryAutomaticResidentLasPipeline`
+(`src/cli/ResidentPipeline.cpp:4005`), which rewrites the arguments into a
+`resident` invocation and runs `runResidentPipelineImpl(...,
+automaticAdmission=true)` — the same function `pdg resident` runs, one boolean
+different. On decline it returns `nullopt` and `main` falls through to read,
+prepare and execute the pipeline **again**. The tax is a declined admission
+attempt that is then thrown away, which matches every B0194 number: fixed, paid
+even by an unplaceable shape, and invisible at 4M only because the translate
+path wins by more than the attempt costs.
+
+**Do not "fix" this with a blanket early exit.** Bailing before plan
+compilation whenever no named envelope matches would remove the tax from
+translates and also forfeit every automatic win that is not a named envelope —
+including B0188's LAZ features route at **6.351x**, which reaches the resident
+executor through this same attempt. The attempt is load bearing; only its cost
+when it declines is waste. The question for telemetry is therefore narrower
+than "where does the time go": **at what point is the decline already
+determined**, so the attempt can stop there. The two candidate cut points in
+the source are before `compilePipeline` (`:2822`) and before the duplicated
+`PipelineManager::prepare()` (`:2885-2892`); B0194's external numbers cannot
+distinguish them.
 
 **B0194 decomposed the admission tax that B0186 left open** (a separate thread
 from the r6 chain, and one that touches every pipeline). Pure translate: the

@@ -11570,3 +11570,44 @@ permutation-only device region; no code changed; 774/774 tests pass.
 Four-category record: the tax is fixed at ~19–20 ms below 1M and zero at 4M;
 startup is 2.8 ms, CUDA discovery 4.85 ms, placement ~1.9 ms; ~13 ms remains
 unattributed and two candidate attributions are refuted; no code changed.
+
+## B0195 — The tax is a discarded admission attempt, and the fix must not be a blanket early exit
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `fc253f98f`; **no product code changed**.
+- B0194 left ~13 ms of the per-pipeline tax unattributed and recommended
+  telemetry. Reading the dispatch path instead gives the structure, which
+  sharpens what that telemetry has to answer.
+- `pdg pipeline` does not have its own path. `main` calls
+  `tryAutomaticResidentLasPipeline` (`src/cli/ResidentPipeline.cpp:4005`),
+  which rewrites the arguments into a `resident` invocation and runs
+  `runResidentPipelineImpl(..., automaticAdmission=true)` — the same function
+  `pdg resident` runs, in automatic mode. When it declines it returns
+  `std::nullopt`, and `main` falls through to another route that reads,
+  prepares and executes the pipeline **again**.
+- So the tax is the cost of a **declined admission attempt that is then thrown
+  away**. That is consistent with every B0194 measurement: it is fixed rather
+  than per-point, it is paid even by a structurally unplaceable shape
+  (16.14 ms), and it disappears at 4M only because the fork's translate path
+  wins by more than the attempt costs.
+- **This also explains why B0185's warning mattered so much.** `pdg resident`
+  and `pdg pipeline` are literally the same function with one boolean
+  different, which is exactly why their numbers look comparable and are not.
+- **The obvious fix is wrong, and worth recording before someone tries it.**
+  Bailing out of the automatic attempt early — before plan compilation —
+  whenever no named envelope matches the pipeline JSON would remove the tax
+  from translates. It would also remove every automatic win that does not come
+  from a named envelope, including B0188's LAZ features route at 6.351x, which
+  reaches the resident executor through this same attempt. The attempt is load
+  bearing; only its *cost when it declines* is waste.
+- What the telemetry must therefore answer is narrower than "where does the
+  time go": it is **at what point in the attempt is the decline already
+  determined**, so the attempt can stop there rather than not start. The two
+  candidate cut points visible in the source are before
+  `compilePipeline` (`src/cli/ResidentPipeline.cpp:2822`) and before the
+  duplicated `PipelineManager::prepare()` (`:2885-2892`), and B0194's numbers
+  cannot distinguish them from outside.
+
+Four-category record: the public pipeline path is a declined-and-discarded
+automatic resident admission; a blanket early exit would forfeit measured wins
+including 6.351x; no code changed.
