@@ -136,6 +136,40 @@ bool hasLasExtension(std::string_view filename) noexcept
             (extension[3] == 's' || extension[3] == 'S'));
 }
 
+// B0197/D0219: a bare LAS reader-to-writer pipeline, with no filter between
+// them.
+//
+// No `pipeline` route can accelerate this shape. The automatic resident
+// attempt declines at plan compilation in 0.17 ms (B0196), `tryNativePipeline`
+// requires at least three stages, and the engine ends at `runOracle`, which
+// `execv`s pinned PDAL. Sending it to the engine therefore loads the 11 MB
+// engine image and its 76 shared libraries -- `libcudart` and `libcuda`
+// included, which PDAL does not link -- purely to hand the work straight back,
+// costing a measured ~15-17 ms.
+//
+// Deliberately narrow: exactly two stages, both LAS file stages. Anything with
+// a filter keeps its engine route, because a filter is what every accelerated
+// shape has.
+bool isBareLasTranslate(const Json& pipeline) noexcept
+{
+    if (pipeline.size() != 2U)
+        return false;
+    const auto isLasFileStage = [](const Json& stage, bool reader) noexcept
+    {
+        if (stage.is_string())
+            return hasLasExtension(stage.get_ref<const std::string&>());
+        if (!stage.is_object())
+            return false;
+        const auto type = stage.find("type");
+        if (type == stage.end() || !type->is_string())
+            return false;
+        return type->get_ref<const std::string&>() ==
+               (reader ? "readers.las" : "writers.las");
+    };
+    return isLasFileStage(pipeline.at(0U), true) &&
+           isLasFileStage(pipeline.at(1U), false);
+}
+
 bool hasPotentialNativeLasIo(const Json& pipeline) noexcept
 {
     bool reader = false;
@@ -185,6 +219,8 @@ classifyPipelineForDispatch(std::string_view pipelineJson) noexcept
         if (!pipeline)
             return DispatchRoute::Engine;
 
+        if (isBareLasTranslate(*pipeline))
+            return DispatchRoute::Oracle;
         if (hasPotentialNativeLasIo(*pipeline))
             return DispatchRoute::Engine;
 

@@ -11670,3 +11670,53 @@ Four-category record: the admission attempt is 0.17 ms, not the tax; ~16.8 ms
 is two dynamic-link cycles from the engine image exec'ing the oracle;
 `AdmissionTrace` ships as opt-in diagnostics; 774/774 CUDA and 485/485
 sanitizer tests pass.
+
+## B0197 — A bare LAS translate stops paying for an engine it never uses
+
+- Recorded: 2026-08-12.
+- Source state: `ad5b40535` plus the classifier change.
+- B0196 attributed the fixed per-pipeline tax to two dynamic-link cycles: the
+  dispatcher routes a bare LAS translate to the engine, the engine's every
+  accelerated path declines, and `runOracle` `execv`s pinned PDAL — so an 11 MB
+  image and 76 shared libraries load, `libcudart` and `libcuda` included, only
+  to hand the work straight back. This routes that shape to the oracle
+  directly.
+- **A premise was checked and refuted first.** B0196 read the 4M translate's
+  +0.19 ms delta as the engine winning the loading cost back at scale, which
+  would have made this change a regression above ~2M. Re-measuring nine
+  alternating runs per size gives +15.46, +8.43, +16.03, +0.19 and −3.00 ms at
+  250K/1M/2M/4M/8M: a fixed cost swamped by run-to-run variance of tens of
+  milliseconds on second-long runs, not a crossover. `pdg` is never faster on
+  this shape. The earlier reading was noise.
+- The classifier now sends a pipeline of exactly two LAS file stages, with no
+  filter between them, to the oracle. Measured, byte-exact at every row:
+
+| Points | Pinned PDAL | `pdg` before | `pdg` after | Tax before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 22.73 ms | 41.78 ms | 23.68 ms | **19.34 → 0.96 ms** |
+| 250,000 | 86.98 ms | 105.41 ms | 89.17 ms | 15.46 → 2.19 ms |
+| 1,000,000 | 277.76 ms | 286.75 ms | 281.52 ms | 8.43 → 3.75 ms |
+
+  The residual 1–4 ms is the dispatcher's own hop, measured independently at
+  ~1.4 ms in B0196, plus noise.
+- **This does not move any reference pipeline, and that is worth stating
+  plainly.** r1 0.931x, r5 0.952x, r6 0.993x are unchanged within noise,
+  because none of r1–r6 is a bare translate: r1 carries a crop and a
+  reprojection, so it keeps its engine route and still pays the tax. The win is
+  real and it is narrow.
+- Deliberately narrow for a reason. Anything with a filter keeps the engine
+  route, because a filter is what every accelerated shape has, and B0195
+  recorded what a blanket early exit would forfeit — B0188's LAZ features route
+  at 6.351x reaches the resident executor through exactly the path this change
+  leaves alone.
+- The `Dispatcher.KeepsPlausibleNativeLasPipelinesInEngine` assertion pinned
+  the two shapes being rerouted. It encodes routing *policy*, which is what
+  this slice revises with measurement, so it was updated — and widened: it now
+  pins that a LAS reader/writer pair *with a filter* stays in the engine, and a
+  new case pins the bare pair going to the oracle plus a three-stage pipeline
+  with an unknown middle stage staying in the engine.
+- Coverage: 775/775 CUDA and 486/486 sanitizer tests pass.
+
+Four-category record: a bare LAS reader-to-writer pipeline routes to the oracle
+and its tax falls from 19.34 ms to 0.96 ms at 10k, byte-exact; filtered
+pipelines are untouched; no reference pipeline changes.

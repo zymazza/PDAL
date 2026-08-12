@@ -9682,3 +9682,38 @@ for nothing.
 - A derived fact must be verified against a measurement, not an expectation.
   The 100 was confirmed against the file B0189 measured, not against a
   recomputation of the same rule.
+
+## D0219 — Do not load the engine for work the engine will refuse
+
+`classifyPipelineForDispatch` sent any pipeline with a LAS reader and a LAS
+writer to the engine. B0196 measured what that costs when the engine cannot
+help: the automatic resident attempt declines in 0.17 ms, `tryNativePipeline`
+requires three stages, and `main` falls through to `runOracle`, which `execv`s
+pinned PDAL — so the process loads an 11 MB image and 76 shared libraries,
+including `libcudart` and `libcuda` that PDAL does not link, purely to hand the
+work back. A measured 15–19 ms, fixed, on every such pipeline.
+
+**Decision.** A pipeline shape that no engine route can accelerate is routed to
+the oracle by the dispatcher, before the engine image is loaded. The first such
+shape is a bare LAS reader-to-writer pipeline with no filter between them.
+
+**Rationale.** The cost is not the admission decision, which is free; it is
+loading a CUDA-linked binary to reach that decision. The saving is measured at
+19.34 ms → 0.96 ms on a 10,000-point translate, byte-exact.
+
+**Consequences.**
+
+- The rule is a *shape* whitelist in reverse and must stay narrow. Anything
+  with a filter keeps the engine route, because a filter is what every
+  accelerated shape has. B0195 records what a blanket early exit would forfeit:
+  B0188's LAZ features route reaches the resident executor at 6.351x through
+  the path this decision leaves alone.
+- Adding a shape to this list requires measuring that no engine route
+  accelerates it. B0196's premise that the engine won the cost back at 4M was
+  refuted by re-measuring; a single delta inside run-to-run variance is not
+  evidence either way.
+- This changes no output. The oracle is pinned PDAL, which is what the engine
+  was going to exec regardless, so byte-exactness is unaffected by
+  construction.
+- It does not help the reference pipelines. None of r1–r6 is a bare translate,
+  so D0208's criterion is untouched by this entry.

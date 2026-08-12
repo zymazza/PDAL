@@ -25,11 +25,39 @@ TEST(Dispatcher, DirectRoutesOnlyParsedOpaquePipelines)
 
 TEST(Dispatcher, KeepsPlausibleNativeLasPipelinesInEngine)
 {
-    EXPECT_EQ(
-        pdg::cli::classifyPipelineForDispatch(R"(["input.LAS", "output.las"])"),
-        DispatchRoute::Engine);
+    // A LAS reader and writer with a filter between them keeps its engine
+    // route: a filter is what every accelerated shape has.
+    EXPECT_EQ(pdg::cli::classifyPipelineForDispatch(
+                  R"(["input.LAS", {"type":"filters.normal","knn":8},
+                      "output.las"])"),
+              DispatchRoute::Engine);
     EXPECT_EQ(pdg::cli::classifyPipelineForDispatch(
                   R"({"pipeline":[{"type":"readers.las","filename":"in.las"},
+                      {"type":"filters.sort","dimension":"X"},
+                      {"type":"writers.las","filename":"out.las"}]})"),
+              DispatchRoute::Engine);
+}
+
+// B0197/D0219: a bare LAS reader-to-writer pipeline goes straight to the
+// oracle. No `pipeline` route accelerates it -- the automatic resident attempt
+// declines at plan compilation in 0.17 ms, `tryNativePipeline` requires three
+// stages, and the engine ends at `runOracle` anyway -- so routing it through
+// the engine loads an 11 MB image and 76 shared libraries to hand the work
+// straight back, a measured ~15-17 ms.
+TEST(Dispatcher, SendsBareLasTranslateStraightToTheOracle)
+{
+    EXPECT_EQ(
+        pdg::cli::classifyPipelineForDispatch(R"(["input.LAS", "output.las"])"),
+        DispatchRoute::Oracle);
+    EXPECT_EQ(pdg::cli::classifyPipelineForDispatch(
+                  R"({"pipeline":[{"type":"readers.las","filename":"in.las"},
+                      {"type":"writers.las","filename":"out.las"}]})"),
+              DispatchRoute::Oracle);
+    // Three stages are not a bare translate even when the middle stage is
+    // unknown to the classifier.
+    EXPECT_EQ(pdg::cli::classifyPipelineForDispatch(
+                  R"({"pipeline":[{"type":"readers.las","filename":"in.las"},
+                      {"type":"filters.ferry","dimensions":"X=>CopyX"},
                       {"type":"writers.las","filename":"out.las"}]})"),
               DispatchRoute::Engine);
 }
