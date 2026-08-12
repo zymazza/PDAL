@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0201 corrected-baseline checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0202 r5-attribution-closed checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -2208,11 +2208,14 @@ at 93.5% of the median's invocation range.
 **Three of six are measurably slower, three are at parity, none is faster.**
 That is D0208's gap at a confidence the harness supports.
 
-This partly reinstates B0198: r5's deficit is real and the largest of the six,
-so B0200's withdrawal of it was itself an artefact of the broken metric. What
-stays open is the *attribution* — that r5's deficit is entirely the engine
-image load rests on five unpaired runs and needs a paired check before being
-quoted as settled. That is a cheap next task.
+This reinstates B0198: r5's deficit is real and the largest of the six, so
+B0200's withdrawal was an artefact of the broken metric. **B0202 then closed
+the attribution** with 15 alternating pairs: `pdg-engine` run directly carries
++15.3 ms ± 2.5 against the dispatcher's +14.4 ms ± 2.5, slower in 15/15 both
+ways, so r5's deficit is entirely the engine path and the dispatcher hop adds
+nothing measurable. Disabling hybrid makes r5 *slower* (+17.2 ms), refuting
+B0199's noisy hint that hybrid cost r5 — hybrid costs **r1** (15/15 pairs) and
+not r5.
 
 **B0200 checked whether D0208's own harness can resolve what it reports, and
 mostly it cannot.** Five identical invocations at `--runs 3` gave r1 as

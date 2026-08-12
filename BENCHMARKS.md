@@ -11921,3 +11921,36 @@ Four-category record: the resolvability statistic is corrected from range to
 standard error; three of six reference pipelines are measurably slower and
 three are at parity; B0198's r5 deficit is reinstated while its attribution
 stays open; 775/775 tests pass.
+
+## B0202 — r5's attribution confirmed under a paired protocol
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `139ff24be`; **no product code changed**.
+- B0201 reinstated r5's deficit as real but left its *attribution* open,
+  because B0198 had measured it across five unpaired runs. This closes that
+  with the protocol B0199 established. Fifteen alternating pairs against pinned
+  PDAL, intervals as two standard errors:
+
+| Arm | Deficit | Slower in |
+| --- | ---: | :-: |
+| `pdg` (through the dispatcher) | +14.4 ms ± 2.5 | 15/15 |
+| `pdg-engine` directly | +15.3 ms ± 2.5 | 15/15 |
+| `pdg-engine`, `PDG_DISABLE_HYBRID=1` | +17.2 ms ± 2.8 | 15/15 |
+
+- **B0198's attribution is confirmed and B0200's withdrawal of it is fully
+  reversed.** Running the engine binary directly accounts for the entire
+  deficit (+15.3 against +14.4 through the dispatcher, well inside each
+  other's intervals), so r5 is slower because of the engine path, and the
+  dispatcher hop adds nothing measurable.
+- **A second claim is refuted.** B0199's noisy three-sample pass had r5 losing
+  1.9–2.6 ms to hybrid substitution. Paired, disabling hybrid makes r5
+  *slower* (+17.2 against +15.3), so hybrid is neutral-to-slightly-helpful
+  here. B0199 explicitly declined to claim anything for r5 on those numbers;
+  that restraint was right, and this settles the direction.
+- So of the two mechanisms found for reference deficits, only one applies to
+  r5: it pays for an engine image it does not use. Hybrid substitution costs r1
+  (B0199, 15/15 pairs) and does not cost r5.
+
+Four-category record: r5's ~15 ms deficit is entirely the engine path across
+15/15 paired runs; hybrid substitution is not a contributor for r5; no code
+changed.
