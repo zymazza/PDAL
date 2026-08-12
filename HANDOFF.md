@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0178 two-gates checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0179 selection-proof-discharged checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1992,14 +1992,28 @@ uses it — and the interesting cell is *placement admits, selection refuses*.
 `pdg pipeline`, and **1.2273 through `pdg resident`: 3.62x, byte-exact.**
 `nndistance` sits in the same cell (B0176).
 
-The single next task is B0179: **discharge the selection proof burden and
-generalize automatic selection.** It is the cheapest large win in the product —
-~3.6x on single-consumer neighborhood pipelines, already built, already exact,
-already sanitizer-clean. B0149 measured it and reverted on two objections;
-B0156 removed the cost objection by making declining free; only the proof
-burden remains, and it is well-defined: broaden the exactness matrices to cover
-what selection would newly admit, then flip the gate, then re-run the
-reachability audit and the reference baseline.
+**B0179 discharged the selection proof burden for the isolated class, and
+changed no behaviour.** `tests/differential/resident_selection_matrix.py`,
+registered as `pdg_resident_selection_matrix_cuda_exact`, crosses five
+neighborhood consumers (`normal`, `eigenvalues`, `covariancefeatures`,
+`nndistance`, `approximatecoplanar`) with three assignment targets of differing
+physical width. All fifteen cases are byte-identical between pinned PDAL and
+`pdg resident` — the executor a generalized selection would choose. The matrix
+fails rather than skips when a case is exact but ran `pdal_standard_host`,
+which caught its own first fixture sitting below the 250,000-point placement
+floor; it now generates a 270,000-point fixture from the pinned oracle and is
+self-contained.
+
+**No selection gate was flipped.** That is a user-facing default-behaviour
+change and is deliberately left as a separate decision.
+
+The single next task is B0180, and it is now purely mechanical: flip the three
+admission gates B0149 identified (`src/cli/ResidentPipeline.cpp:2691`, `:2747`,
+`:3232`), then re-run this matrix, the reachability audit (B0176/B0177), and
+the reference baseline. B0149 measured the win at 3.62x, B0156 removed the cost
+objection, and B0179 removed the proof objection. **It should not be flipped
+without a deliberate decision that the default should change**, because it
+alters what every user gets.
 
 The remaining HAG
 family (`filters.hag_dem`, `filters.hag_delaunay,count>=4`, and

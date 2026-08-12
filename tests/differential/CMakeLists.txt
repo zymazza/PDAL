@@ -991,6 +991,24 @@ if(PDG_ENABLE_CUDA)
             "differential;hybrid;cuda;exact;elm;grid;matrix"
         RESOURCE_LOCKS "elm_matrix")
 
+    # B0179: exactness coverage for the shapes generalized automatic selection
+    # would newly admit (B0178). Every case runs the resident executor -- the
+    # one such a generalization would choose -- and requires byte-identical
+    # output against pinned PDAL, so the proof burden is paid whether or not
+    # the selection gate is ever widened.
+    add_test(NAME pdg_resident_selection_matrix_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_selection_matrix.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+    set_tests_properties(pdg_resident_selection_matrix_cuda_exact
+        PROPERTIES LABELS
+            "differential;resident;cuda;exact;selection;neighborhood;matrix"
+        SKIP_RETURN_CODE 77
+        RESOURCE_LOCKS "resident_selection_matrix")
+
     add_test(NAME pdg_hag_nn_process_matrix_cuda_exact
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/hag_nn_matrix.py
