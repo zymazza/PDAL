@@ -11094,3 +11094,75 @@ route; one is refused and flat; no code changed.
 Four-category record: all six compose envelopes are confirmed reachable,
 automatically selected and byte-exact on the named 1M shape; `--stats` gains an
 unconditional compiled-plan section; no placement decision changed.
+
+## B0186 — The reference pipelines get nothing: a policy, not a capability, refuses them
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `4b6528dcd`; no product code changes.
+- With reachability closed (B0185, D0215), this returns to D0208's actual
+  release criterion: the six reference pipelines in
+  `bench/pipelines/reference/`, measured by
+  `scripts/pdg/benchmark_reference.py` against pinned PDAL on the 1M LAZ
+  fixture, complete-process wall clock, alternating order, three runs.
+
+| Pipeline | Pinned PDAL | `pdg` | Speedup | Byte-exact |
+| --- | ---: | ---: | ---: | :-: |
+| r6 features | 9.096 s | 9.069 s | 1.003x | yes |
+| r4 denoise + thin | 4.599 s | 4.629 s | 0.993x | yes |
+| r2 ground normalize | 1.558 s | 1.565 s | 0.996x | yes |
+| r3 DTM | 0.654 s | 0.672 s | 0.973x | yes |
+| r1 translate | 0.481 s | 0.526 s | 0.915x | yes |
+| r5 COPC query | 0.247 s | 0.269 s | 0.917x | yes |
+
+- **Every one is byte-exact and every one is at or below parity**, while the
+  six compose envelopes measured yesterday reach 2.728x to 23.785x. This is the
+  D0208 gap stated as a number: the fork is fast on calibrated shapes and
+  worth nothing on the workflows it was reprioritized to serve.
+- **Fixed admission tax.** A 10,000-point translate — essentially no work —
+  costs pinned PDAL 23.9 ms and `pdg` 40.7 ms. Process startup is not the
+  cause: `--version` is 15.8 ms for PDAL and **14.0 ms** for `pdg`. The
+  difference is admission machinery, paid per pipeline whether or not anything
+  is placed. Disabling CUDA by any of five routes lands at ~33.9 ms, so it
+  splits into **~7 ms of CUDA discovery and ~10 ms of non-CUDA overhead**.
+- That tax explains the short pipelines and not the long ones: r1 +45 ms, r5
+  +22 ms, r3 +18 ms, r4 +30 ms, r2 +7 ms, r6 −27 ms. Re-running with
+  `PDG_ENABLE_CUDA=0` recovers r1 0.915x→0.940x and r5 0.917x→0.930x but
+  leaves r3 unchanged at 0.973x, so **removing CUDA discovery entirely would
+  still not reach parity** — there is a residual non-CUDA regression.
+- **The finding that matters is r6.** It carries 9.1 s of neighborhood work —
+  `filters.normal(knn=8)` then `filters.covariancefeatures(knn=8)` — and gets
+  1.003x, while the calibrated eigen family gets 10.021x on the same hardware.
+  Two controls isolate the cause:
+
+| r6 stage shape | Speedup | Refusal |
+| --- | ---: | --- |
+| as written, LAZ in/out, knn=8 | 1.003x | — |
+| uncompressed `.las`, knn=8 | 0.981x | `mixed_calibration_models` |
+| uncompressed `.las`, knn=12 | 0.973x | `mixed_calibration_models` |
+
+  So it is **not** LAZ, **not** the point count, and **not** the knn value.
+- The new B0185 `plan` section settles what it is. Both stages are marked
+  `preferred_residency: device` — **the planner wants them on the GPU** — and
+  placement refuses anyway under D0077's mixed-models rule, because `normal`
+  and `covariancefeatures` carry separate per-stage models and no composition
+  model covers this pair. The only composition that would is the eigen family,
+  which additionally demands a `filters.eigenvalues` stage, a `filters.assign`
+  with three exact expressions, `knn=12`, `always_up=false` and
+  `normalize=true` — five conditions no user writing a features pipeline would
+  produce.
+- **What refuses the reference workflows is a policy, not a missing kernel.**
+  The kernels exist, are byte-exact, and are 10x faster; the planner routes to
+  them; an admission rule declines because two adjacent stages were calibrated
+  separately. That reframes the work order: item 1 is not "write more CUDA," it
+  is "let a plan the planner already wants on device actually run there."
+- Not attempted here, and deliberately: relaxing the mixed-models rule. D0077
+  exists because separately-fitted models compose unsoundly, and B0157 already
+  showed what happens when a calibration gate is edited to make a prototype
+  pass. The measurable, honest next step is a **composition model for the
+  adjacent pair `normal` + `covariancefeatures`**, fitted the way D0077
+  requires, which is a calibration slice rather than a policy edit.
+
+Four-category record: all six reference pipelines are byte-exact at 0.915x to
+1.003x; the fixed admission tax is 16.8 ms on a no-work pipeline, splitting
+~7 ms CUDA / ~10 ms non-CUDA; r6's refusal is `mixed_calibration_models` with
+both stages already planner-assigned to device; no code changed.
