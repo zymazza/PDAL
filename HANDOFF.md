@@ -9,7 +9,7 @@ Read `AGENTS.md`, `spec.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`,
 
 ## Clean stopping point
 
-- Branch: `p3-skewness-resident`, B0160 predicate-residency-diagnosis checkpoint. **Read
+- Branch: `p3-skewness-resident`, B0161 probe-hazard-cleared checkpoint. **Read
   D0208 first: the goal is now speed on the reference pipelines in
   `bench/pipelines/reference/`, not catalog-wide CUDA coverage.** Host-side
   optimization is first-class; a CUDA path is built or kept only where it is
@@ -1759,12 +1759,23 @@ is built with a **zero** coordinate offset
 offsets, so an optimistic plan-time declaration could pass preflight and then
 throw inside `evaluatePredicateDevice` after commitment.
 
-The single next task is B0161: implement that fix in the order B0160 sets out —
-confirm every resident path materializes binary64 XYZ, make the preflight probe
-model the real coordinate encoding so probe and evaluator agree, then relax
-plan-time residency, and gate on the heavy physical process lanes as well as the
-reference baseline. The failure mode is a post-commitment error on ordinary
-data, not a wrong number, so it deserves the heavy lanes.
+**B0161 discharged the first checklist item and the hazard is closed.** The
+resident execution lane builds its `PointBatch` at
+`src/pdal/PdgResidentContext.cpp:1409` with the *identical*
+`CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0})` the preflight probe uses
+at `:204`, so probe and evaluator agree by construction. The file's real
+offsets never reach the batch encoding; they are absorbed at hydration. Making
+the probe model a different encoding is therefore *not* a prerequisite.
+
+The single next task is B0162: relax plan-time residency for coordinate
+predicates — replace `predicateSupportsExactDevice(program)` at the `crop` and
+`range` compile sites (`src/plan/Pipeline.cpp:2703`, `:2726`) with a variant
+that permits coordinate loads, leaving exactness to the preflight and the
+device evaluator. Confirm first that no non-resident path evaluates a predicate
+on device, since B0161 verified only the resident lane. Gate on the heavy
+physical process lanes as well as the reference baseline: the failure mode
+after commitment is an error rather than a wrong number. This unblocks
+`r4-denoise-thin` and is a prerequisite for `r1-translate`.
 
 That unblocks `r4-denoise-thin` and is a prerequisite for `r1-translate`, which
 additionally contains `filters.reprojection` and is refused whole because any

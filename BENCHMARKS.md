@@ -9812,3 +9812,42 @@ Four-category record: unchanged. Characterization test only.
 
 Four-category record: unchanged. Analysis only; no product code, coverage,
 model, or selection changes.
+
+## B0161 — The probe hazard is closed: probe and execution lane share an encoding
+
+- Recorded: 2026-08-12.
+- Source state: clean commit `d12bc35e5`; no product code changes. This
+  discharges the first item of B0160's implementer checklist.
+- B0160 identified the risk in relaxing plan-time predicate residency: the
+  resident preflight probe is built with a zero coordinate offset, while real
+  LAS data carries large offsets, so an optimistic plan-time declaration might
+  pass preflight and then throw inside `evaluatePredicateDevice` after
+  commitment — converting a graceful fallback into a hard failure.
+- **The hazard does not apply.** The resident execution lane constructs its own
+  `PointBatch` at `src/pdal/PdgResidentContext.cpp:1409` with
+  `CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0})` — the identical
+  encoding the preflight probe uses at `:204`. Probe and evaluator therefore
+  agree by construction rather than by coincidence: whatever the probe accepts,
+  the executing batch presents the same coordinate encoding, so the runtime
+  exactness rule reaches the same answer.
+- Both clauses of that rule are satisfied for the resident lane regardless of
+  which one applies: coordinates are materialized as binary64 in the
+  neighborhood paths (`src/pdal/PdgNeighborhood.cpp:424`, `:848`, `:1009`),
+  and even a signed-32 column would pass because the lane's offset is zero.
+  The file's real offsets — around 184500 and 494923 in the retained AHN
+  fixtures — never reach the batch encoding; they are absorbed when
+  coordinates are hydrated.
+- Consequence for B0162: the second checklist item, making the probe model the
+  real coordinate encoding, is **not** needed as a prerequisite. The probe is
+  already faithful to the lane it is predicting. What remains is the change
+  itself — relaxing plan-time residency for coordinate predicates — plus its
+  proofs and the heavy physical process lanes, which are still warranted
+  because the failure mode after commitment is an error rather than a wrong
+  number.
+- Stated as a limit rather than a claim: this verifies the *resident* lane. It
+  does not verify every non-resident path that might evaluate a predicate on
+  device, and B0162 should confirm there is no such path before relying on
+  this.
+
+Four-category record: unchanged. Verification only; no product code, coverage,
+model, or selection changes.
