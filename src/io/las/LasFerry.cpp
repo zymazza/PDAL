@@ -69,7 +69,9 @@ bool isCanonicalField(DimensionId id) noexcept
                         StandardDimension::Overlap});
 }
 
-bool inputHasField(std::uint8_t format, DimensionId id) noexcept
+} // unnamed namespace
+
+bool formatCarriesField(std::uint8_t format, DimensionId id) noexcept
 {
     if (isOneOf(id,
                 {StandardDimension::X, StandardDimension::Y,
@@ -92,6 +94,16 @@ bool inputHasField(std::uint8_t format, DimensionId id) noexcept
     if (id == DimensionId(StandardDimension::ScanChannel))
         return format >= 6 && format <= 8;
     return false;
+}
+
+namespace
+{
+
+// Retained as the file-local spelling so the many call sites below read
+// unchanged; `formatCarriesField` above is the same predicate, exported.
+bool inputHasField(std::uint8_t format, DimensionId id) noexcept
+{
+    return formatCarriesField(format, id);
 }
 
 enum class TypeBase

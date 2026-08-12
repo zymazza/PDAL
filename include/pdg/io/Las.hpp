@@ -50,6 +50,17 @@ struct Header
     [[nodiscard]] CoordinateEncoding coordinateEncoding() const;
 };
 
+// B0190/D0218: does this LAS point data record format carry `id` as one of
+// its own fields?
+//
+// This is pdg's existing per-format table, previously private to `LasFerry`.
+// It is the fork's own equivalent of upstream's `las::pdrfDims`, which is
+// compiled into `libpdalcpp` as a hidden symbol and therefore unlinkable
+// (B0190). Reusing what pdg already knows keeps the answer in one place rather
+// than duplicating upstream's table into a third.
+[[nodiscard]] bool formatCarriesField(std::uint8_t format,
+                                      DimensionId id) noexcept;
+
 struct VariableLengthRecord
 {
     std::size_t headerOffset = 0;

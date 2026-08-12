@@ -11381,3 +11381,51 @@ Four-category record: the `extra_dims` record-size derivation is implementable
 and its rule is upstream's own, but `las::pdrfDims` and its dependencies are
 hidden by `-fvisibility=hidden`; the attempt was reverted; 774/774 tests pass
 on the unchanged tree.
+
+## B0191 — The record size is derived, and admitting the sink breaks two gates
+
+- Recorded: 2026-08-12.
+- Source state: `c4d0f7998` plus the derivation; the *admission* half was
+  written, measured, and **reverted**.
+- B0190 reported the derivation blocked because `las::pdrfDims` is hidden by
+  `-fvisibility=hidden`, and escalated a choice between editing upstream's
+  build surface or compiling its private LAS subsystem. **That escalation was
+  premature.** pdg already owns the same table: `formatCarriesField` — the
+  per-format LAS field predicate that `LasFerry` has always used privately.
+  Exporting it needs no upstream change and no duplicated list. B0190's
+  recommendation to export symbols from PDAL is withdrawn.
+- The derivation asks PDAL's public layout for each dimension's name and type,
+  resolves the name through the plan's own `DimensionRegistry`, and charges
+  `Dimension::size` for everything the format does not carry. A name the
+  registry does not know is treated as extra, which is safe rather than a
+  guess: every canonical LAS field is by construction known to pdg, so an
+  unknown name cannot be one.
+- **Verified against the measured file, not asserted.** `--stats` now reports
+  `input_record_bytes` and `output_record_bytes`. A plain `.las` sink reports
+  36/36; with the sink admitted, the `extra_dims=all` pipeline reported
+  **`output_record_bytes = 100`**, exactly the 100 B/point B0189 measured from
+  the file itself.
+- With the sink admitted, the features shape reached **6.227x byte-exact**
+  (pinned 8.400 s against 1.349 s) — the win B0189 predicted.
+- **But admitting the sink fails two process gates, so it was reverted:**
+  `pdg_resident_pipeline_process` and `pdg_resident_sort_direct_gpu`, the
+  latter with `direct resident LAS boundary has no logical transfer`. That is
+  an engine error about boundary accounting, not a stale label. A native writer
+  declares a fusion anchor with pack/summarize machinery, which changes the
+  plan's residency boundaries, and the direct routes' boundary facts do not
+  survive it. Isolating the two halves confirms it: with the derivation kept
+  and the admission reverted, 774/774 CUDA and 485/485 sanitizer tests pass.
+- This is the B0157 rule applied again. The gate objected on real grounds, so
+  the change goes back rather than the assertion being edited. The one
+  assertion that *is* only a label — `PipelinePlan.RetainsExactExtraDimensions
+  AllWriterMetadata` expecting a non-native writer — was left untouched too,
+  because with the admission reverted it is correct as written.
+- What ships: the record size is derived rather than hardcoded, and readable in
+  `--stats`. What does not: the sink stays unadmitted until the direct routes'
+  boundary accounting handles a native `extra_dims` writer. That is the next
+  slice, and it is now a named error string rather than a guess.
+
+Four-category record: `outputRecordBytes` is derived from the writer's real
+layout and verified at 36 for a plain sink and 100 for an `extra_dims=all`
+sink; the sink itself stays unadmitted because two process gates object;
+774/774 CUDA and 485/485 sanitizer tests pass.

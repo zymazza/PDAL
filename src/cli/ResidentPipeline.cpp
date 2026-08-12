@@ -1685,6 +1685,48 @@ Json compiledPlanJson(const Plan& plan)
             {"residency_boundaries", std::move(boundaries)}};
 }
 
+// B0190/D0218: the LAS sink's real record size when it writes extra
+// dimensions.
+//
+// `outputRecordBytes` was assigned from one of two compile-time constants, 36
+// or 48. B0189 measured an `extra_dims=all` sink emitting **100** bytes per
+// point, so admitting such a writer while still declaring 36 would understate
+// the terminal spill boundary by 64 B/point -- about 64 MB at 1M points -- and
+// the placement decision would be made against transfers that do not exist.
+//
+// Upstream's rule is: every layout dimension absent from
+// `las::pdrfDims(pointFormat)` is an extra dimension, and the record grows by
+// `Dimension::size` of each (`io/LasWriter.cpp:230-243`). `pdrfDims` itself is
+// a hidden symbol and cannot be linked (B0190), so this asks pdg's own
+// `formatCarriesField` -- the same per-format table the LAS ferry already
+// uses -- rather than duplicating upstream's list into a third copy.
+//
+// A name the plan's registry does not know is treated as extra. That is the
+// safe default and not a guess: every canonical LAS field is by construction
+// known to pdg, so an unknown name cannot be one.
+std::size_t lasExtraDimensionBytes(const Plan& plan,
+                                   const DimensionRegistry& dimensions,
+                                   const pdal::PointLayoutPtr layout,
+                                   std::uint8_t pointFormat)
+{
+    if (!layout || plan.stages().empty())
+        return 0U;
+    const auto* sink =
+        std::get_if<FileStagePlan>(&plan.stages().back().payload);
+    if (!sink || !sink->extraDimensionsAll)
+        return 0U;
+    std::size_t extra = 0U;
+    for (const pdal::DimType& type : layout->dimTypes())
+    {
+        const pdg::DimensionDefinition* known =
+            dimensions.find(layout->dimName(type.m_id));
+        if (known && pdg::las::formatCarriesField(pointFormat, known->id))
+            continue;
+        extra += pdal::Dimension::size(type.m_type);
+    }
+    return extra;
+}
+
 std::size_t selectedIndexBuildCount(const Plan& plan,
                                     const PlanPlacementEstimate& estimate)
 {
@@ -1718,7 +1760,11 @@ Json statsJson(
     Json placement{{"available", runtime.available()},
                    {"unavailable_reason",
                     unavailableReasonName(runtime.unavailableReason)},
-                   {"profile", profile ? std::string(profile->id) : ""}};
+                   {"profile", profile ? std::string(profile->id) : ""},
+                   // D0215/D0218: a derived record size must be readable
+                   // rather than inferred from a constant in the source.
+                   {"input_record_bytes", runtime.request.inputRecordBytes},
+                   {"output_record_bytes", runtime.request.outputRecordBytes}};
     if (runtime.available())
     {
         const PlanPlacementEstimate& estimate = runtime.estimate;
@@ -2903,6 +2949,13 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::optional<RuntimePlacementFacts> runtimeFacts;
         const PlacementCalibrationProfile* profile = nullptr;
         std::optional<ResidentCommandClock::time_point> deviceAndProfileEnded;
+        // B0191/D0218: `extra_dims=all` sinks are admitted generally now.
+        // The flag was previously set only by the experimental extra-double
+        // routes, and the reason was arithmetic rather than policy: those
+        // routes knew their sink's record size (`ExtraDoubleLasOutputRecordBytes
+        // = 48`) while every other extra-dims sink's was unknown, and the
+        // facts hardcoded 36. `lasExtraDimensionBytes` now derives it from the
+        // writer's actual layout, so the restriction has no remaining basis.
         const std::optional<LasHeaderFacts> las = lasHeaderFacts(
             plan, experimentalDirectExtraDoubleOutput ||
                       experimentalDirectSkewness || experimentalDirectSort);
@@ -2960,7 +3013,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 runtimeFacts->outputRecordBytes =
                     experimentalDirectExtraDoubleOutput
                         ? ExtraDoubleLasOutputRecordBytes
-                        : DefaultLasOutputRecordBytes;
+                        : DefaultLasOutputRecordBytes +
+                              lasExtraDimensionBytes(
+                                  plan, dimensions,
+                                  validation.pointTable().layout(),
+                                  las->pointFormat);
                 runtimeFacts->fallbackRecordBytes = pointRecordBytes;
                 runtimeFacts->tilePointCapacity = ResidentTilePoints;
                 runtimeFacts->stageScratchBytes.assign(plan.stages().size(),
@@ -3034,7 +3091,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             runtimeFacts->outputRecordBytes =
                 experimentalDirectExtraDoubleOutput
                     ? ExtraDoubleLasOutputRecordBytes
-                    : DefaultLasOutputRecordBytes;
+                    : DefaultLasOutputRecordBytes +
+                          lasExtraDimensionBytes(
+                              plan, dimensions,
+                              validation.pointTable().layout(),
+                              las->pointFormat);
             runtimeFacts->fallbackRecordBytes = pointRecordBytes;
             runtimeFacts->tilePointCapacity = ResidentTilePoints;
             runtimeFacts->stageScratchBytes.assign(plan.stages().size(), 0U);

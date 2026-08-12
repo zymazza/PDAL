@@ -2589,9 +2589,6 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 stage.role == StageRole::Reader
                     ? isLasFamilyFilename(filename)
                     : isUncompressedLasFilename(filename);
-            stage.native = (type == "readers.las" || type == "writers.las") &&
-                           !filename.empty() && nativeLasFilename &&
-                           supportedOptions;
             const bool extraDimensionsAll =
                 stage.role == StageRole::Writer &&
                 !filename.empty() && isUncompressedLasFilename(filename) &&
@@ -2601,6 +2598,17 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 node.contains("extra_dims") &&
                 node.at("extra_dims").is_string() &&
                 node.at("extra_dims").get<std::string>() == "all";
+            // B0191/D0218: `extra_dims=all` no longer disqualifies a writer.
+            // It was excluded because the sink's record size was unknown to
+            // the placement facts, which hardcoded 36 bytes; the facts now
+            // derive it from the writer's actual layout, so the option is
+            // describable rather than merely tolerated. `extraDimensionsAll`
+            // is computed just below and already required an otherwise
+            // option-free uncompressed sink.
+            stage.native = (type == "readers.las" || type == "writers.las") &&
+                           !filename.empty() && nativeLasFilename &&
+                           supportedOptions;
+
             // B0153/D0214: `compression:true` on a `.laz` sink is admitted as
             // well. It is redundant with the extension -- writing the same
             // points to `out.laz` with and without it produces byte-identical
