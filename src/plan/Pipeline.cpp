@@ -2598,13 +2598,12 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
                 node.contains("extra_dims") &&
                 node.at("extra_dims").is_string() &&
                 node.at("extra_dims").get<std::string>() == "all";
-            // B0191/D0218: `extra_dims=all` no longer disqualifies a writer.
-            // It was excluded because the sink's record size was unknown to
-            // the placement facts, which hardcoded 36 bytes; the facts now
-            // derive it from the writer's actual layout, so the option is
-            // describable rather than merely tolerated. `extraDimensionsAll`
-            // is computed just below and already required an otherwise
-            // option-free uncompressed sink.
+            // B0191/D0218: retain the exact `extra_dims=all` shape as a file
+            // fact, but do not admit the writer generally. Record-size
+            // derivation fixed placement accounting; it did not fix the
+            // direct-boundary topology failures found when general admission
+            // was tried. The explicit direct-extra/skewness/sort envelopes
+            // may consume this fact through their separately proved gates.
             stage.native = (type == "readers.las" || type == "writers.las") &&
                            !filename.empty() && nativeLasFilename &&
                            supportedOptions;

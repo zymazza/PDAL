@@ -186,15 +186,30 @@ def main() -> int:
                      for r in measured("oracle")]
     candidate_hashes = [tuple(a["sha256"] for a in r["artifacts"])
                         for r in measured("candidate")]
+    oracle_stdout_hashes = [r["stdout_sha256"] for r in measured("oracle")]
+    candidate_stdout_hashes = [r["stdout_sha256"]
+                               for r in measured("candidate")]
+    oracle_stderr_hashes = [r["stderr_sha256"] for r in measured("oracle")]
+    candidate_stderr_hashes = [r["stderr_sha256"]
+                               for r in measured("candidate")]
     # A run that produced no artifact is never "exact": without this guard a
     # pipeline that failed outright compares None-to-None and reads as a pass.
     produced = (bool(oracle_hashes) and bool(candidate_hashes)
                 and all(h is not None for h in oracle_hashes[0])
                 and all(h is not None for h in candidate_hashes[0]))
-    exact = (produced and not failures
-             and len(set(oracle_hashes)) == 1
-             and len(set(candidate_hashes)) == 1
-             and oracle_hashes[0] == candidate_hashes[0])
+    artifacts_exact = (produced
+                       and len(set(oracle_hashes)) == 1
+                       and len(set(candidate_hashes)) == 1
+                       and oracle_hashes[0] == candidate_hashes[0])
+    stdout_exact = (bool(oracle_stdout_hashes) and bool(candidate_stdout_hashes)
+                    and len(set(oracle_stdout_hashes)) == 1
+                    and len(set(candidate_stdout_hashes)) == 1
+                    and oracle_stdout_hashes[0] == candidate_stdout_hashes[0])
+    stderr_exact = (bool(oracle_stderr_hashes) and bool(candidate_stderr_hashes)
+                    and len(set(oracle_stderr_hashes)) == 1
+                    and len(set(candidate_stderr_hashes)) == 1
+                    and oracle_stderr_hashes[0] == candidate_stderr_hashes[0])
+    exact = not failures and artifacts_exact and stdout_exact and stderr_exact
     speedup = None
     if summary["oracle"]["median_seconds"] and summary["candidate"]["median_seconds"]:
         speedup = (summary["oracle"]["median_seconds"]
@@ -276,6 +291,9 @@ def main() -> int:
         "summary": summary,
         "comparison": {
             "exact_outputs": exact,
+            "exact_artifacts": artifacts_exact,
+            "exact_stdout": stdout_exact,
+            "exact_stderr": stderr_exact,
             "median_speedup": speedup,
             "resolution": resolution,
             "artifact_names": [a["name"] for a in

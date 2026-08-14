@@ -30,10 +30,12 @@ What the product must deliver:
   where it is measured faster end-to-end on a reference pipeline or a real
   workload. An exact-but-slower CUDA lane remains in-tree, host-selected, and
   labeled catalog coverage; it is never presented as an acceleration and never
-  automatically selected. Existing negative lanes — SMRF 0.599x, PMF 0.583x,
-  CSF 0.289x, ELM 0.866x, transformation, IQR, MAD, colorinterp — are retained
-  in that state rather than removed, since they are exact and may win on other
-  hardware or frame sizes, but no further investment is scheduled against them.
+  automatically selected. Existing exact negative lanes — PMF 0.583x, CSF
+  0.289x, ELM 0.866x, transformation, IQR, MAD, colorinterp — are retained in
+  that state rather than removed, since they may win on other hardware or
+  frame sizes. SMRF is different: D0221 withdrew its device qualification
+  after proving a byte-inexact void-fill tie rule, so only the exact host
+  wrapper/fallback remains selectable.
 - **Honest separate reporting.** Functionally supported, GPU-native,
   performance-qualified, and automatically selected remain four independent
   labels, and `docs/stage-coverage.md` additionally marks whether an entry is
@@ -59,7 +61,7 @@ not the goal.
 | Id | Workflow | Why it is representative |
 | --- | --- | --- |
 | `r1-translate` | LAZ -> reproject -> crop -> LAZ | The most common PDAL operation of all; dominated by decode/encode and a cheap transform |
-| `r2-ground-normalize` | LAZ -> SMRF -> HAG -> LAZ | The standard lidar normalization workflow; note CUDA currently *loses* on SMRF, so this is a host-optimization target |
+| `r2-ground-normalize` | LAZ -> SMRF -> HAG -> LAZ | The standard lidar normalization workflow; SMRF's CUDA prototype is unqualified and disabled, so this is a host-optimization target |
 | `r3-dtm` | LAZ -> SMRF -> ground filter -> `writers.gdal` DTM | DEM/DSM production; exercises raster assembly, which has no acceleration today |
 | `r4-denoise-thin` | LAZ -> outlier -> sample -> LAZ | Cleanup and reduction; exercises an already-fast neighborhood path plus I/O |
 | `r5-copc-query` | COPC bounds/resolution query -> stats | Modern cloud-native access; exercises range reads and pushdown |
@@ -107,10 +109,11 @@ than assuming, and the split is not "kernels versus everything else". It is
   endpoint's 0.623028204-second wall. B0064's parallel repair kernel took a
   further 9.242103% off the same endpoint. Shared kernels are not noise and
   must not be deprioritized.
-- Standalone per-stage kernels have never paid. SMRF 0.599x, PMF 0.583x, CSF
-  0.289x, ELM 0.866x, transformation 0.357x--1.008x, IQR 0.951x, MAD 0.949x,
-  and colorinterp 0.345x--0.873x are all measured slower than stock and all
-  correctly host-selected.
+- Standalone per-stage kernels have never paid. PMF 0.583x, CSF 0.289x, ELM
+  0.866x, transformation 0.357x--1.008x, IQR 0.951x, MAD 0.949x, and
+  colorinterp 0.345x--0.873x are measured slower than stock and correctly
+  host-selected. SMRF's historical 0.599x row no longer qualifies anything:
+  D0221 disables its known-inexact device fill.
 - Bounded epilogue kernels are genuinely negligible. On the qualified 1M HAG-NN
   endpoints all kernels are 1.277263%--1.807004% of wall and the ordered HAG
   projection alone is 0.033829%.
@@ -225,10 +228,11 @@ category:
 5. **Fallback-frequency reduction.** A fallback costs 100% of the benefit.
    Never replace a tie, incomplete result, or unsupported case with an unproved
    answer (D0074, D0099).
-6. **Host-side optimization where CUDA loses.** `r2` and `r3` both run SMRF,
-   measured at 0.599x on CUDA and correctly host-selected. Under D0208 the
-   right answer there is host threading and algorithmic work, which is
-   first-class effort rather than scaffolding.
+6. **Host-side optimization where CUDA is unavailable or loses.** `r2` and
+   `r3` both run SMRF. Its CUDA prototype is unqualified under D0221, and the
+   exact KD2Index host wrapper/fallback is selected. Under D0208 the right
+   answer there is host threading and algorithmic work, which is first-class
+   effort rather than scaffolding.
 7. **Remaining per-stage kernels — no longer required at all.** D0208 withdrew
    catalog-wide CUDA coverage as a release criterion. These are scheduled only
    when a reference pipeline shows the stage dominating its wall clock and CUDA
@@ -2307,14 +2311,16 @@ are recorded with raw benchmark and accuracy artifacts.
 - Test tiles alone and mosaicked, with boundary-heavy halo/seam cases and exact
   raster metadata/block-layout checks.
 
-Progress: D0083/B0021, D0084/B0022, D0085/B0023, D0086/B0024, and D0087/B0025
-deliver bounded exact SMRF, PMF, serial-oracle CSF, ELM, and skewness-balancing
-vertical slices. The four canvas stages include host/CUDA primitives,
+Progress: D0084/B0022, D0085/B0023, D0086/B0024, and D0087/B0025 deliver
+bounded exact PMF, serial-oracle CSF, ELM, and skewness-balancing vertical
+slices. D0083/B0021's SMRF device qualification is withdrawn by D0221: its
+exact KD2Index host wrapper remains, while the compiled CUDA prototype fails
+closed. The canvas stages include host/CUDA primitives,
 descriptor/compiler contracts, conservative hybrid fallback, standalone
 planner-selected regions, deterministic process matrices, physical sanitizer
 evidence, benchmark pipelines, and negative standalone placement gates. Their
-device canvases are limited to 4,096 cells. SMRF/PMF morphology is limited to
-radius 64, PMF to 64 schedule passes, and CSF to `smooth=false`, a serial
+qualified device canvases are limited to 4,096 cells. PMF morphology is
+limited to radius 64 and 64 schedule passes, and CSF to `smooth=false`, a serial
 non-OpenMP oracle, and 64 iterations. ELM preserves the pinned fractional-cell
 expression, stable equal-Z source order, and strict threshold comparison.
 Skewness balancing adds a narrower exact hybrid: CUDA may produce the unstable

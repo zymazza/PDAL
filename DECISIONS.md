@@ -9761,3 +9761,48 @@ trade for a refusal.
 - When a new stage type joins a facts-gated composition region, it must be
   added to the deferral list, or the hoist will refuse a shape that runtime
   placement would have admitted.
+
+## D0221 — The unattended-session review fails closed and reverts an unproved selector
+
+A post-session audit of B0183--B0222 found two changes that did not satisfy the
+default exactness and evidence gates. First, B0214--B0216 proved that the SMRF
+device fill selects a different eighth neighbor from the pinned oracle when a
+cutoff-distance tie is contested, yet the bounded device lane remained
+selectable on smaller rasters. The existing CUDA matrix did not contain that
+counterexample. Second, B0222 called a region "filter-only" whenever it had a
+value predicate and lacked `assign`/`ferry`; the eligible region grammar also
+contains transformations and ordinal stages, so the gate changed unmeasured
+predicate-plus-transformation and predicate-plus-ordinal default paths. B0222
+added no selection or process regression for those shapes.
+
+**Decision.** The SMRF CUDA implementation remains compiled for repair work,
+but `smrfSupportsExactDevice` returns false for every input. Required resident
+or CUDA execution therefore fails closed; ordinary execution uses the exact
+KD2Index host wrapper or the pinned fallback. The CUDA process matrix is no
+longer registered as an exact gate. Requalification requires an
+oracle-equivalent device-path void fill and a committed differential that
+exercises a contested eighth-neighbor tie.
+
+**Decision.** B0222's threshold and `filterOnlyRegion` selection fact are
+reverted exactly. The B0219--B0222 measurements remain append-only historical
+evidence, but they grant no default-selection envelope. Any successor must
+recognize the complete region grammar, test every admitted stage composition,
+and establish a measured threshold outside uncertainty before changing the
+default path.
+
+**Decision.** The reference benchmark's `exact_outputs` verdict covers output
+artifacts, stdout, and stderr, not artifacts alone. Per-run diagnostic hashes
+were already captured; the comparison now uses them. Exit status remains part
+of the verdict through the existing failure check.
+
+**Consequences.**
+
+- B0216's host-side KD2Index repair is retained and the committed host process
+  matrix includes the measured `cell=1/2/4/8` ladder. This is functional host
+  work, not GPU-native coverage.
+- B0191's derived `outputRecordBytes` fact is retained, but comments now match
+  D0218: a general `extra_dims=all` writer was tried and reverted, and only
+  separately proved explicit routes may consume the file fact.
+- The remaining B0183--B0220 planner, reader, dispatch, refusal, diagnostic,
+  and measurement-harness changes remain subject to their narrow tests and
+  claims; this review does not promote them beyond the recorded envelopes.

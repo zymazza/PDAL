@@ -48,7 +48,7 @@ std::size_t boundaryId(const pdg::Plan& plan, pdg::ResidencyBoundaryKind kind)
 }
 } // unnamed namespace
 
-TEST(PdgSmrfFilter, ExecutesThroughThePlannerSelectedStandaloneGridLifecycle)
+TEST(PdgSmrfFilter, RejectsPlannerSelectedUnqualifiedDeviceLifecycle)
 {
     if (!cudaDeviceAvailable())
         GTEST_SKIP() << "no CUDA device is available";
@@ -64,9 +64,6 @@ TEST(PdgSmrfFilter, ExecutesThroughThePlannerSelectedStandaloneGridLifecycle)
     ASSERT_NE(region, pdg::NoResidentRegion);
     const std::size_t upload =
         boundaryId(plan, pdg::ResidencyBoundaryKind::Upload);
-    const std::size_t spill =
-        boundaryId(plan, pdg::ResidencyBoundaryKind::Spill);
-
     using pdal::Dimension::Id;
     pdal::PointTable table;
     table.layout()->registerDims({Id::X, Id::Y, Id::Z, Id::Classification,
@@ -113,14 +110,5 @@ TEST(PdgSmrfFilter, ExecutesThroughThePlannerSelectedStandaloneGridLifecycle)
     filter->setOptions(options);
     filter->setInput(reader);
     filter->prepare(table);
-    static_cast<void>(filter->execute(table));
-    context.enterBoundary(
-        *view, spill, pdal::pdg_detail::ResidentBoundaryDirection::Spill,
-        region,
-        plan.summary().residencyBoundaries.at(spill).requiresFullPointRecord);
-
-    for (pdal::PointId point = 0U; point < view->size(); ++point)
-        EXPECT_EQ(view->getFieldAs<std::uint8_t>(Id::Classification, point),
-                  point == 12U ? 1U : 2U)
-            << point;
+    EXPECT_THROW(static_cast<void>(filter->execute(table)), std::exception);
 }

@@ -81,18 +81,6 @@ struct HybridPipelineRewrite
     bool preparedLayoutOrderObservable = false;
     bool standardModeRequiresPointCountValidation = false;
     bool hasPointCountDependentCudaCandidate = false;
-    // B0221/B0222: point-program regions declined because they are
-    // filter-only at a point count where substituting them is a measured
-    // loss. The caller adopts a count-aware rewrite that *removes*
-    // substitutions on the strength of this, since its existing rule only
-    // adopts one that adds them.
-    std::size_t declinedFilterOnlyRegions = 0;
-    // Separate from `hasPointCountDependentCudaCandidate` on purpose: that
-    // flag means "a CUDA substitution becomes available once the count is
-    // known", and this one means "a substitution should be withdrawn once it
-    // is". Both request the probe; conflating them would change what the
-    // existing flag asserts.
-    bool hasPointCountDependentDecline = false;
     bool automaticApproximateCoplanarCuda = false;
     std::string automaticPointCountFilename;
     std::uint64_t automaticPointCountLimit =

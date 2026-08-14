@@ -2629,8 +2629,10 @@ projection is memory-bound. The 436-registration Host ASan/UBSan aggregate and
 all four Compute Sanitizer tools are clean across the 12-test focused lane.
 The D0096 no-ground case deliberately reaches an upstream assertion after its
 diagnostic; sanitizer injection alone omits that row because glibc prefixes
-the otherwise-identical assertion with `pdal:` versus `pdg:`. Ordinary host
-and CUDA matrices retain its byte-exact comparison. No automatic model,
+the otherwise-identical assertion with `pdal:` versus `pdg:`. Release CUDA
+does not execute that Debug assertion and its matrix passes. Host Debug exposes
+the prefix mismatch and therefore fails the full process contract; D0221's
+post-session audit records it as a pre-existing defect. No automatic model,
 `count >= 4`, wider Delaunay, `filters.hag_dem`, or complete HAG-family claim
 follows.
 
@@ -2896,36 +2898,41 @@ contain its ambiguous and incomplete seeds.
 
 ## Bounded grid-stage qualification
 
-D0083's SMRF and D0084's PMF lanes use deliberately small global canvases
-rather than claiming scalable grid coverage. Their deterministic process
+D0221 withdraws D0083's SMRF device qualification: the compiled prototype's
+eighth-neighbor cutoff-tie rule is known to differ from the oracle, so it fails
+closed and its CUDA matrix is not an exactness gate. The exact KD2Index host
+wrapper retains a deterministic process matrix and the `cell=1/2/4/8` ladder.
+D0084's PMF lane uses a deliberately small global canvas rather than claiming
+scalable grid coverage. Its deterministic process
 matrices compare entire pipelines against pinned PDAL for defaults, explicit
 cell/window/slope/threshold values, return subsets, custom output classes,
 `only_ground`, missing and malformed return metadata, empty selections,
 unsupported options, and host fallback. SMRF additionally covers scalar/net
-cut values. Named fixtures contain holes, equal-distance fill ties, a compact
-elevated object, a low outlier, return combinations, and preexisting
-classifications. Every difference still reports the ordinary first differing
+cut values. Its committed sparse fixtures contain holes, a compact elevated
+object, a low outlier, return combinations, and preexisting classifications,
+but they did not expose the contested eighth-neighbor cutoff tie found on the
+larger terrain fixture. That counterexample is required before any device
+requalification. Every difference still reports the ordinary first differing
 output byte and process diagnostics.
 
 The primitive unit fixes the column-major 5x5 classification result and
 `only_ground` preservation. Compiler/rewrite units require a whole-view Grid
 descriptor, exact dimension reads/writes, no spatial index request, one
 standalone upload/spill region, and explicit rejection of an unimplemented
-grid bridge. The physical resident unit executes the internal wrapper through
-the selected region's preflight and boundary lifecycle and verifies every
-classification byte. Run that unit under memcheck with full leak checking,
-racecheck, initcheck, and synccheck after any grid-kernel or lifetime change.
+grid bridge. The physical resident unit now traverses that preflight and
+boundary setup only to prove required device execution fails closed before
+publication. Run any future repaired grid-kernel or lifetime change under
+memcheck with full leak checking, racecheck, initcheck, and synccheck before
+requalification.
 
-CUDA admission rechecks the actual view because canvas dimensions are unknown
-to the static planner. It requires finite logical-double XYZ, unsigned-byte
-Classification, at least two rows/columns, no more than 4,096 cells, and
-morphology radius no greater than 64. Equal numeric minima in one cell must
-materialize the earliest source point's exact bits; every device raster address
-is range-checked. Out-of-envelope forced/experimental work falls back exactly,
-and required execution fails closed. Automatic placement stays disabled until
-a same-machine exact lane wins. B0021 is the negative baseline and its Nsight
-report identifies the one-block morphology launch chain as the limiting
-resource.
+The compiled CUDA resource envelope still describes finite logical-double
+XYZ, unsigned-byte Classification, at least two rows/columns, no more than
+4,096 cells, and morphology radius no greater than 64. It is not an admission
+envelope: `smrfSupportsExactDevice` returns false for every input under D0221.
+Experimental work therefore uses the exact host wrapper, required execution
+fails closed, and automatic placement remains disabled. B0021 and its Nsight
+profile are historical implementation diagnostics, not an exact device
+qualification or performance baseline.
 
 PMF uses the same whole-view descriptor and standalone boundary contract, but
 its exactness fixtures pin different upstream behavior: initial raster binning

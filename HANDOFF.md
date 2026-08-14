@@ -22,6 +22,53 @@ first.
 **Verified end state, 2026-08-12:** tree clean, **775/775 CUDA and 486/486
 sanitizer tests pass**, placement audit at 157 cases over 36 models.
 
+**Post-session audit correction, 2026-08-14 (D0221):** the verified-end-state
+sentence above describes the unattended session's own report, not an
+independent acceptance of all 49 commits. The review retained the narrow
+B0183--B0220 planner/reader/dispatch/refusal changes and B0216's exact host
+SMRF repair, but made two containment changes:
+
+- B0222's default filter-only substitution gate was reverted exactly. Its
+  predicate-only measurements did not cover the transformation and ordinal
+  stages its condition also matched, and it had no selection/process tests.
+- The SMRF CUDA prototype is now unqualified and fails closed for every input.
+  Its integer/index cutoff-tie rule is known to differ from the oracle's
+  KD2Index traversal; the prior compact CUDA matrix did not exercise that
+  counterexample. The exact KD2Index host wrapper remains, with a committed
+  `cell=1/2/4/8` process ladder.
+
+The reference benchmark's exactness verdict also now includes stdout and
+stderr hashes rather than artifact bytes alone. B0191's record-size derivation
+is retained, while its comments were corrected to say that general
+`extra_dims=all` writer admission was reverted. Read the validation record at
+the end of this audit correction before relying on the old aggregate counts.
+
+**Independent validation, 2026-08-14:**
+
+- Host Debug rebuilt cleanly. The maintained `pdg` preset is green across all
+  401 registered preset tests (four optional local-corpus/LAZ tests skipped).
+  The expanded SMRF host differential passes separately.
+- The unfiltered 486-test Host Debug aggregate is **485/486**. The one failure,
+  `pdg_hag_delaunay_process_matrix_host_exact`, is independently reproducible:
+  its deliberate upstream no-ground assertion differs only in libc's process
+  prefix (`pdg:` versus `pdal:`). No B0183--B0222 commit changes HAG-Delaunay
+  product or matrix code, so this is a pre-existing compatibility defect, but
+  it means the old blanket green-count wording must not be reused.
+- Host ASan/UBSan rebuilt with the maintained preset and passes all 401 preset
+  tests plus the expanded SMRF host differential. Leak detection is disabled
+  exactly as the preset and testing strategy require.
+- CUDA Release rebuilt for SM 89 and the physical RTX 4090 aggregate is green
+  across all 774 registered tests after removal of the invalid SMRF
+  CUDA-exact matrix. Sixteen optional/calibration-identity tests skip rather
+  than widening their envelope on this dirty review build. The focused SMRF
+  lifecycle test positively proves required device execution fails closed.
+- A live one-run reference-harness smoke test reports artifact, stdout, and
+  stderr exactness independently and combines all three in `exact_outputs`.
+
+No Compute Sanitizer claim is added by this review: no CUDA translation unit
+was changed, and the only device behavioral change is to prevent entry into a
+known-inexact compiled prototype.
+
 **Reference baseline (B0201, nine paired runs; quote this one):** r5 0.9420x
 ±0.0059, r1 0.9372x ±0.0070, r3 0.9727x ±0.0042, r2 0.9913x ±0.0056 all
 measurably slower; r6 0.9976x ±0.0090 and r4 0.9995x ±0.0041 at parity. **None

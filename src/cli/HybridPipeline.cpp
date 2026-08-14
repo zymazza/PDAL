@@ -205,8 +205,7 @@ static std::optional<int> tryHybridPipelineImpl(int argc, char** argv)
     // Read only the fixed LAS header for count-aware metadata selection. Small
     // jobs delegate without initializing CUDA or preparing the pipeline.
     if (!enableExperimentalReplacements &&
-        (rewritten.hasPointCountDependentCudaCandidate ||
-         rewritten.hasPointCountDependentDecline))
+        rewritten.hasPointCountDependentCudaCandidate)
     {
         try
         {
@@ -216,26 +215,11 @@ static std::optional<int> tryHybridPipelineImpl(int argc, char** argv)
             {
                 HybridPipelineRewrite candidate = rewriteHybridPipeline(
                     text, !metadataFile.empty(), false, *points);
-                // Adding CUDA regions needs a device and, for approximate
-                // coplanar, a qualified one.
-                const bool addsQualifiedCudaRegions =
-                    candidate.replacementRegions >
+                if (candidate.replacementRegions >
                         rewritten.replacementRegions &&
                     automaticCudaAvailable() &&
                     (!candidate.automaticApproximateCoplanarCuda ||
-                     automaticApproximateCoplanarCudaDeviceQualified());
-                // B0222: the count-aware pass may also *remove* substitutions.
-                // A filter-only region declines at scale because substituting
-                // it is a measured loss there, and that decision needs no
-                // device and no qualification -- it is a decision not to use
-                // one. The original rule adopted a re-rewrite only when it
-                // substituted more, which made such a decline unreachable
-                // (B0221 measured the gate having no effect for exactly this
-                // reason).
-                const bool declinesFilterOnlyRegions =
-                    candidate.declinedFilterOnlyRegions >
-                    rewritten.declinedFilterOnlyRegions;
-                if (addsQualifiedCudaRegions || declinesFilterOnlyRegions)
+                     automaticApproximateCoplanarCudaDeviceQualified()))
                     rewritten = std::move(candidate);
             }
         }

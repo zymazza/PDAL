@@ -103,7 +103,7 @@ TEST(Smrf, OnlyGroundPreservesRejectedClassifications)
         EXPECT_EQ(classification[point], point == 4U ? 12U : 9U);
 }
 
-TEST(Smrf, ExactDeviceEnvelopeRejectsInvalidOrDegenerateInputs)
+TEST(Smrf, UnqualifiedDeviceEnvelopeFailsClosed)
 {
     BatchFixture fixture(4U);
     auto* x =
@@ -119,7 +119,8 @@ TEST(Smrf, ExactDeviceEnvelopeRejectsInvalidOrDegenerateInputs)
         z[point] = 0.0;
     }
     pdg::SmrfProgram program;
-    EXPECT_TRUE(pdg::smrfSupportsExactDevice(fixture.batch, program));
+    EXPECT_FALSE(pdg::SmrfExactDeviceQualified);
+    EXPECT_FALSE(pdg::smrfSupportsExactDevice(fixture.batch, program));
 
     program.cell = 0.0;
     EXPECT_FALSE(pdg::smrfSupportsExactDevice(fixture.batch, program));

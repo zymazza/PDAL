@@ -275,6 +275,7 @@ private:
         const bool requireCuda =
             m_residentContext || std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
+            pdg::SmrfExactDeviceQualified &&
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
             (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
         pdg::DimensionRegistry dimensions;

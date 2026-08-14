@@ -3013,13 +3013,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::optional<RuntimePlacementFacts> runtimeFacts;
         const PlacementCalibrationProfile* profile = nullptr;
         std::optional<ResidentCommandClock::time_point> deviceAndProfileEnded;
-        // B0191/D0218: `extra_dims=all` sinks are admitted generally now.
-        // The flag was previously set only by the experimental extra-double
-        // routes, and the reason was arithmetic rather than policy: those
-        // routes knew their sink's record size (`ExtraDoubleLasOutputRecordBytes
-        // = 48`) while every other extra-dims sink's was unknown, and the
-        // facts hardcoded 36. `lasExtraDimensionBytes` now derives it from the
-        // writer's actual layout, so the restriction has no remaining basis.
+        // B0191/D0218: record-size derivation makes `extra_dims=all`
+        // describable, but does not admit it generally. General admission was
+        // reverted after it changed direct-boundary topology. Only the
+        // explicit direct-extra/skewness/sort envelopes pass the flag below;
+        // each has its own layout and boundary proof.
         const std::optional<LasHeaderFacts> las = lasHeaderFacts(
             plan, experimentalDirectExtraDoubleOutput ||
                       experimentalDirectSkewness || experimentalDirectSort);

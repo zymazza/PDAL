@@ -9,9 +9,12 @@ namespace pdg
 
 class PointBatch;
 
-// The first exact device lane uses a global raster and a deterministic direct
-// eight-neighbor inpaint. Larger canvases fail closed to the pinned host stage
-// until the planner-owned scalable grid workspace is qualified.
+// The provisional device lane uses a global raster and a deterministic direct
+// eight-neighbor inpaint. B0214--B0216 proved that its cutoff-tie rule differs
+// from the pinned oracle's KD2Index traversal. Keep the compiled limits for
+// scratch planning and future repair, but do not qualify the lane until its
+// void fill matches the oracle byte for byte.
+inline constexpr bool SmrfExactDeviceQualified = false;
 inline constexpr std::size_t SmrfExactDeviceMaximumRasterCells = 4096U;
 inline constexpr int SmrfExactDeviceMaximumMorphologyRadius = 64;
 inline constexpr std::size_t SmrfExactDeviceMaximumFixedScratchBytes =
@@ -38,9 +41,11 @@ struct SmrfResult
     std::size_t nongroundPoints = 0U;
 };
 
-// The exact primitive consumes logical-double XYZ and an unsigned-byte
-// Classification column. Return, ignore, class-bit, and where selection stay
-// in the PDAL wrapper so unselected records remain byte-identical.
+// The provisional primitive consumes logical-double XYZ and an unsigned-byte
+// Classification column. This predicate must remain false while
+// SmrfExactDeviceQualified is false, even for inputs inside the compiled
+// resource envelope. Return, ignore, class-bit, and where selection stay in
+// the PDAL wrapper so unselected records remain byte-identical.
 [[nodiscard]] bool smrfSupportsExactDevice(const PointBatch& hostBatch,
                                            const SmrfProgram& program) noexcept;
 

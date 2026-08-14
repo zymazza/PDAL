@@ -476,6 +476,8 @@ SmrfResult classifySmrfDevice(PointBatch& batch, const SmrfProgram& program);
 bool smrfSupportsExactDevice(const PointBatch& hostBatch,
                              const SmrfProgram& program) noexcept
 {
+    if (!SmrfExactDeviceQualified)
+        return false;
     if (!programValid(program) ||
         (hostBatch.memoryKind() != MemoryKind::Host &&
          hostBatch.memoryKind() != MemoryKind::PinnedHost) ||

@@ -39,6 +39,19 @@ CASES = (
         "slope": 0.2, "scalar": 1.2, "threshold": 0.45,
         "window": 7.0, "cut": 5.0,
     }),
+    # B0216/D0221: keep the measured raster-cell ladder in the committed host
+    # differential. The sparse deterministic terrain exercises void filling;
+    # the CUDA lane is intentionally not registered while its eighth-neighbor
+    # cutoff-tie rule remains unqualified.
+    Case("void-fill-cell-2", "returns", {
+        "type": "filters.smrf", "returns": [], "cell": 2.0,
+    }),
+    Case("void-fill-cell-4", "returns", {
+        "type": "filters.smrf", "returns": [], "cell": 4.0,
+    }),
+    Case("void-fill-cell-8", "returns", {
+        "type": "filters.smrf", "returns": [], "cell": 8.0,
+    }),
     Case("missing-return-dimensions", "no-returns", {
         "type": "filters.smrf",
     }),
