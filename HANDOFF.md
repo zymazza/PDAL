@@ -19,9 +19,89 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0265/D0265)
+#### Final session stop — 2026-08-15 UTC (B0266/D0266)
 
-**This subsection is the authoritative resume point.** Since the B0264 stop:
+**This subsection is the authoritative resume point.** Since the B0265 stop:
+`filters.reprojection` is exact and parallel in streaming and standard modes
+(B0266/D0266: `Streamable::processStreamBatch` hook, fixed-slot pool with
+cloned GDAL transformations, scratch-then-commit with a serial fallback on
+any failure): r8 **2.104750x / 2.093405x**, r1 **1.487025x / 1.458954x**;
+aggregates **1.870298x / 1.869920x** geometric mean and **3.573691x /
+3.535527x** total wall, all exact. Full physical CUDA aggregate 833/833 and
+Host Debug 530/530 with the KD3 snapshot verifier armed; focused ASan/UBSan
+and TSan pass. No build, test, benchmark, profiler, or delegated review is
+left running.
+
+##### Session summary (B0257 -> B0266)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x; suite 1.87x GM, 3.57x total |
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `879fdccc598872e393cd65c345b8291808441834cec260c6474da7cdc95f921b` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `3ce12e44fe801e73be911f0a63bec94e4084f1f9841dcb9b8cdded61419a9bb3` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `be1d78c4015a430ec8c1d47ea40c8940236bd9358ab6146459762ad16ac327e6` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r8 warm / cold | `build/benchmarks/b0266-r8-colorize-parallel-reprojection-final2-{warm,cold}.json` | `13b2c32e...` / `2c4a9e87...` |
+| r1 warm / cold | `build/benchmarks/b0266-r1-translate-parallel-reprojection-final2-{warm,cold}.json` | `e8d91a4a...` / `bf05f4c4...` |
+| warm / cold aggregate | `build/benchmarks/b0266-suite2-{warm,cold}.json` | `7738248c...` / `71cd903d...` |
+| reprojection filter | `filters/ReprojectionFilter.cpp` | `9eeef567cb2755244418663991b0adba125cf8c81476f128051d28d5e1052835` |
+| slot pool | `pdal/private/HostSlotPool.hpp` | `e64f70122ed2b76f9f0a31dbe97a2b5c4da8e31670e7ae703d5f82617b7f91d1` |
+| reprojection matrix | `tests/differential/reprojection_matrix.py` | `a1bee0b18d4b84c62c05391479a1b500d731e8c257aa1a7ecc68d1c531211398` |
+
+##### Validation completed at this boundary
+
+Physical CUDA 833/833 and Host Debug 530/530 with `PDAL_TEST_VERIFY_KD3_SNAPSHOT=1`
+armed; focused leak-disabled ASan/UBSan (9) and TSan (9) lanes pass; the
+14-case pinned-oracle reprojection matrix passes in every tree. No CUDA
+translation unit changed this session.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint slot-pooled exact reprojection through B0266`. `git status
+--short` must be empty at handoff. Earlier checkpoints this session:
+`942a4e285` (B0265), `1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc`
+(B0262), `3610e61ef` (--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260),
+`d01139f0a` (B0259), `a20cf3d29` (B0258).
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r4
+1.22 s, r6 1.05 s, r2 0.95 s, r11 0.80 s, r8 0.79 s, r3 0.50 s. Candidates:
+r4's host `filters.sample`; other per-point streaming filters that fit the
+`processStreamBatch` slot-pool pattern; r6's fixed costs. `--fast` stays
+behavior-neutral until measured.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0266/D0266 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'Kd3|Smrf|pdg_reprojection|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0265/D0265) — retained; superseded by B0266 above
+
+**This subsection was the authoritative resume point before B0266.** Since the B0264 stop:
 the fork's SMRF port (r2's automatic route) pools its diamond morphology
 through an internal pass pool (B0265/D0265): r2 **1.624190x / 1.604373x**;
 aggregates **1.750757x / 1.737266x** geometric mean and **3.268150x /
@@ -68,12 +148,8 @@ pass.
 
 ##### Workspace checkpoint
 
-Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
-`Checkpoint pooled fork SMRF port morphology through B0265`. `git status
---short` must be empty at handoff. Earlier checkpoints this session:
-`1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef`
-(--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259),
-`a20cf3d29` (B0258).
+(Historical: at the B0265 stop the checkpoint `942a4e285`, subject
+`Checkpoint pooled fork SMRF port morphology through B0265`, was `HEAD`.)
 
 ##### Next slice
 

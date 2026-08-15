@@ -65,6 +65,13 @@ public:
     /// \return  Pointer to the underlying coordinate transform.
     OGRCoordinateTransformation *get() const;
 
+    /// D0266: an independent copy of the same transformation (source/target
+    /// SRS, axis handling, epochs, operation selection) for use on another
+    /// thread. GDAL coordinate transformations are not thread-safe, but a
+    /// clone created on the worker thread binds to that thread's PROJ context
+    /// and produces the same per-point results. Null when this is invalid.
+    std::unique_ptr<SrsTransform> clone() const;
+
     /// Transform the X, Y and Z of a point in place.
     /// \param x  X coordinate
     /// \param y  Y coordinate

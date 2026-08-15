@@ -265,7 +265,7 @@ void Streamable::execute(StreamPointTable& table,
                         "'where' option.");
                 batch->processBatch(table, pointLimit);
             }
-            else
+            else if (!s->processStreamBatch(table, pointLimit, where))
             {
                 for (PointId idx = 0; idx < pointLimit; idx++)
                 {

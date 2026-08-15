@@ -149,6 +149,19 @@ OGRCoordinateTransformation *SrsTransform::get() const
 }
 
 
+std::unique_ptr<SrsTransform> SrsTransform::clone() const
+{
+    if (!m_transform)
+        return nullptr;
+    OGRCoordinateTransformation* copy = m_transform->Clone();
+    if (!copy)
+        return nullptr;
+    std::unique_ptr<SrsTransform> result(new SrsTransform);
+    result->m_transform.reset(copy);
+    return result;
+}
+
+
 bool SrsTransform::transform(double& x, double& y, double& z) const
 {
     return m_transform && m_transform->Transform(1, &x, &y, &z);

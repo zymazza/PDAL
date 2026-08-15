@@ -11789,3 +11789,31 @@ total wall.
 **Consequences.** A large-frame pooled-versus-serial unit test guards the
 pool in every tree including TSan. Functional coverage, GPU-native coverage,
 routes, grammar, placement models, and automatic envelopes do not change.
+
+## D0266 — Slot-pooled exact reprojection with a streaming batch hook
+
+B0266 attributed most of r8 to two per-point PROJ reprojections executed by
+the streaming executor's per-point loop, and showed that per-thread clones
+of the GDAL transformation give identical per-point results.
+
+**Decision.** Add an opt-in whole-batch hook to `Streamable`
+(`processStreamBatch`) that a stage may use once per reader fill and that
+falls back to the unchanged per-point loop when the stage declines. Give
+`filters.reprojection` a fixed-slot worker pool (at most eight slots, lazily
+created, released in `done()`) with one lazily cloned transformation per
+slot for both the batch hook and standard-mode `run()`. Ascending contiguous
+slot ranges, slot-ordered appends, post-join skip marking, and lowest-slot
+exception rethrow keep output order, dropped-point positions, and the
+`error_on_failure` diagnostic identical to pinned PDAL. `where` expressions,
+tiny batches, invalid transformations, and clone failures use the serial
+upstream loop.
+
+**Decision.** Accept r8 at 2.093332x/2.140982x and r1 at 1.489033x/1.485207x
+(warm/cold, 9/9, exact) plus the fourteen-headline aggregates recorded in
+B0266. `pdal/private/HostSlotPool.hpp` is the reusable pattern for any
+per-point stage whose worker state must stay bound to one thread.
+
+**Consequences.** Functional coverage, GPU-native coverage, routes, grammar,
+placement models, and automatic envelopes do not change. The pinned-oracle
+reprojection matrix (11 cases) is registered; Host Debug, focused ASan/UBSan
+and TSan, and CUDA-tree lanes are recorded in B0266.

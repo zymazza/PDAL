@@ -620,6 +620,24 @@ set_tests_properties(pdg_label_duplicates_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;label_duplicates;ordering;matrix;fallback")
 
+set(PDG_REPROJECTION_PINNED_ORACLE_ARGS)
+if (PDG_PINNED_ORACLE_EXECUTABLE)
+    set(PDG_REPROJECTION_PINNED_ORACLE_ARGS
+        --pinned-oracle ${PDG_PINNED_ORACLE_EXECUTABLE})
+endif()
+add_test(NAME pdg_reprojection_process_matrix_pinned_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/reprojection_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        ${PDG_REPROJECTION_PINNED_ORACLE_ARGS})
+set_tests_properties(pdg_reprojection_process_matrix_pinned_exact
+    PROPERTIES LABELS
+        "differential;host;exact;reprojection;pinned;matrix")
+
 set(PDG_SMRF_PINNED_ORACLE_ARGS)
 if (PDG_PINNED_ORACLE_EXECUTABLE)
     set(PDG_SMRF_PINNED_ORACLE_ARGS

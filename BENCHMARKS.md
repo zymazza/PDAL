@@ -17482,3 +17482,143 @@ are 1.657189x/1.637469x; every other row is within three-pair noise of B0264.
   ASan/UBSan (9) and TSan (9, including the pooled large-frame unit) pass.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is
   made.
+
+## B0266 — Exact slot-pooled reprojection in streaming and standard modes (r8, r1)
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0265. Scope
+decision: D0266. Final launcher `879fdccc...` (unchanged), engine
+`3ce12e44...`, shared library
+`be1d78c4015a430ec8c1d47ea40c8940236bd9358ab6146459762ad16ac327e6` (the
+first prototype's engine/library were `7da5de9b...`/`4aec112c...`).
+
+### Attribution
+
+Sibling-`pdal` prefix probes on the r8 graph: LAZ decode 0.18 s; the first
+`filters.reprojection` (EPSG:28992 -> 3857) adds **0.65 s**, colorization
+0.08 s, the second reprojection **0.40 s**, and the LAZ writer 0.15 s (1.47 s
+total). A harness measured GDAL/PROJ per-point transforms at 0.615 us, an
+`OGRCoordinateTransformation::Clone()` at 0.076 ms, and eight threads with
+their own clones at 0.142 us per point effective (about 4.3x); reusing a
+clone from another thread sequentially is exact. `pdal pipeline` streams this
+graph, so the filter's per-point `processOne` ran inside the executor's
+10,000-row batch loop; the standard-mode `run()` path was not involved.
+
+### Change under test
+
+Final engine `3ce12e44fe801e73be911f0a63bec94e4084f1f9841dcb9b8cdded61419a9bb3`
+(the header line above names the prototype engine).
+
+- `pdal/Streamable`: a new optional `processStreamBatch(table, pointLimit,
+  where)` hook is consulted once per reader fill before the per-point loop; a
+  stage returning false gets the unchanged loop. `BatchStreamable` (fork
+  wrappers) is untouched.
+- `pdal/private/HostSlotPool.hpp` (new): a persistent pool with fixed worker
+  slots (task runs on the same OS thread per slot) and lowest-slot exception
+  rethrow, so thread-bound per-slot state can be created lazily and reused
+  across batches.
+- `pdal/private/SrsTransform`: `clone()` via `OGRCoordinateTransformation::
+  Clone()` (source/target SRS, axis handling, epochs, operation selection
+  preserved).
+- `filters/ReprojectionFilter`: standard-mode `run()` and streaming
+  `processStreamBatch()` split rows into ascending contiguous slot ranges of
+  a pool capped at eight slots (measured: 2 slots 0.53--0.63 s, 4 0.39 s, 6
+  0.34--0.37 s, 8 0.35 s for the 1M read+reproject probe versus 0.83 s
+  serial; PROJ/GDAL serialize beyond that), each slot owning a lazily
+  created transformation clone. Slots transform into scratch under a quiet
+  thread-local GDAL error handler; when no row failed, a second slot pass
+  commits X/Y/Z (nothing was reported, exactly as the serial loop), and the
+  kept ids or skips follow in order. When any row failed, the scratch is
+  discarded and the rows are re-run serially through the filter's own
+  transformation, so every GDAL diagnostic, its order, GDAL's
+  per-transformation-object error rate limiting ("further errors will be
+  suppressed"), dropped-point positions, and status are pinned PDAL's; this
+  fallback and the first prototype's per-slot capture-and-replay were
+  distinguished by a many-failure matrix case that showed GDAL's per-object
+  suppression message appearing at a different point. `error_on_failure`, a
+  `where` expression, batches under 2,048 rows, an invalid transformation, or
+  a clone failure keep the serial upstream loop. The pool and clones are
+  released in `done()`.
+- `pdal/PointView`: the coordinate epoch is a relaxed-atomic load/store
+  rather than a plain increment so multi-slot commits through view-bound
+  `PointRef`s stay data-race free (a lost concurrent increment is harmless
+  because the epoch only has to move away from a product's snapshot).
+
+Sources: `filters/ReprojectionFilter.cpp` `9eeef567...`,
+`filters/ReprojectionFilter.hpp` `2f7b8338...`, `pdal/Streamable.hpp`
+`94953694...`, `pdal/Streamable.cpp` `b4afae3c...`,
+`pdal/private/SrsTransform.cpp` `cf827f49...`, `pdal/private/SrsTransform.hpp`
+`e50ae159...`, `pdal/private/HostSlotPool.hpp` `e64f7012...`,
+`tests/differential/reprojection_matrix.py` `a1bee0b1...`, `pdal/PointView.hpp` `7314f628...`.
+
+### Test-first exactness proof
+
+A new pinned-oracle reprojection matrix (`pdg_reprojection_process_matrix_
+pinned_exact`, 14 cases, candidate delegating to the forked sibling, outputs
+through `writers.text` at 17 significant digits so any bit difference in a
+reprojected double is visible): RD -> Web Mercator in streaming and
+`--nostream` modes with natural and forced (5) worker counts, the `where`
+serial fallback, a 25,600-point lattice at natural counts, and a geographic
+fixture with three unprojectable latitudes that must be dropped in the same
+positions or, with `error_on_failure`, raise the identical first-point
+diagnostic and status in both modes, and a 12,000-row fixture with a failure
+every 97th row (forced and natural workers, both modes) whose per-object GDAL
+suppression message must appear where the serial oracle's does. All exact
+against pinned PDAL. The Host Debug run of the first prototype failed the
+`error_on_failure` streaming case (three GDAL reports instead of one) and the
+many-failure case (suppression message position), which is what led to the
+serial-fallback design.
+
+### Final-binary qualification
+
+The first prototype (per-slot capture/replay, library `4aec112c...`) measured
+r8 2.093332x/2.140982x and r1 1.489033x/1.485207x (reports `41d5af92...`/
+`785e6ecc...`, `144fb5a6...`/`7f29a640...`) before the many-failure case
+exposed the GDAL suppression-order divergence; the final scratch/commit
+library `be1d78c4...` measures:
+
+| Workload | Cache | Pinned median | PDG median | Median speedup | Paired result | Wins |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| r8-colorize | warm | 1.659274515 s | 0.788347497 s | **2.104750x** | 2.104637x +/- 0.021881 | 9/9 |
+| r8-colorize | cold | 1.665350539 s | 0.795522563 s | **2.093405x** | 2.102178x +/- 0.023178 | 9/9 |
+| r1-translate | warm | 0.492635827 s | 0.331289528 s | **1.487025x** | 1.484861x +/- 0.021382 | 9/9 |
+| r1-translate | cold | 0.493418318 s | 0.338200068 s | **1.458954x** | 1.459755x +/- 0.017812 | 9/9 |
+
+r8 was 1.10x (B0259) and r1 1.08x; artifacts unchanged (`e58b30de...`
+7,354,123 B; `6da62be8...` 2,023,765 B), exact metadata, order, streams,
+status. Final reports hash to
+`13b2c32ee1ca8d5b5ae4c80cc658785aabf767307e31b8b3ad6a262183ee75b6` /
+`2c4a9e87af1c6b668632d8f07576992d1d0235c16e1abd89c1912fdad393d420` (r8) and
+`e8d91a4a9fdbfa19f65b75ff0bdfd2b3124e54a0479fe80e0f8bc07636cd218f` /
+`bf05f4c4b6025e903fb85bbff4ae92b67d371063f34fd7219784c7e26ffe9a3e` (r1). Candidate peak
+RSS rises by about 25 MiB (pool stacks and eight transformation clones).
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.870298x** | 28.040966 s | 7.846499 s | **3.573691x** |
+| Cold | **1.869920x** | 28.085754 s | 7.943867 s | **3.535527x** |
+
+Warm aligned-suite ratios are 3.575060x, 3.608527x, and 3.564202x; cold
+3.540533x, 3.545201x, and 3.497200x. Reports hash to
+`7738248cbe67b9226915571029e607ff9e21ff956cc74ca23de374bab19b63e4` and
+`71cd903d64c5a4aada514a17b984333297f5e332a96514371f114179b7c5cca1`. r8 rows
+are 2.116806x/2.076261x and r1 rows 1.451938x/1.480166x; every other row is
+within three-pair noise of B0265. (A first suite pass on the prototype
+library read 1.866018x/1.864828x and 3.554358x/3.577351x, reports
+`856abf0d...`/`4c8f60b4...`, retained as supporting evidence.)
+
+### Validation
+
+- Full physical CUDA Release aggregate with `PDAL_TEST_VERIFY_KD3_SNAPSHOT=1`
+  armed: **833/833 passed** (documented optional skips), including the new
+  reprojection matrix.
+- Full serialized Host Debug aggregate with the verifier armed: **530/530
+  passed** (four optional skips). The first prototype's Host Debug run had
+  failed the reprojection matrix (see above); the final library passes it in
+  every tree.
+- Focused leak-disabled Host ASan/UBSan (reprojection/SMRF/r11 matrices, KD3
+  units; 9) and TSan (reprojection/SMRF/r11 matrices, KD3 units; 9) pass.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is
+  made.

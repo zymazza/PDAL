@@ -43,6 +43,7 @@
 
 #include <deque>
 #include <functional>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <queue>
@@ -411,9 +412,19 @@ protected:
     // observable by a KD3 product. A cached-coordinate index reused after the
     // epoch moved refreshes its snapshot so the stale tree is queried with
     // live coordinates exactly as pinned nanoflann does through the view.
-    std::uint64_t m_coordinateEpoch = 0;
+    // Relaxed atomic load/store rather than a plain increment so exact
+    // multi-worker stages writing disjoint rows through view-bound PointRefs
+    // (D0266) stay data-race free; a lost concurrent increment is harmless
+    // because the epoch only has to move away from a product's snapshot.
+    std::atomic<std::uint64_t> m_coordinateEpoch{0};
     void noteCoordinateMutation()
-        { ++m_coordinateEpoch; }
+    {
+        m_coordinateEpoch.store(
+            m_coordinateEpoch.load(std::memory_order_relaxed) + 1U,
+            std::memory_order_relaxed);
+    }
+    std::uint64_t coordinateEpoch() const
+        { return m_coordinateEpoch.load(std::memory_order_relaxed); }
     // X, Y, Z are the first three non-Unknown ids of the generated enum, so
     // one unsigned compare classifies a coordinate write. Callers on hot
     // write paths first test m_index3 so views without a KD3 product (every
@@ -429,7 +440,7 @@ protected:
     {
         // Register arithmetic first, pointer load only for X/Y/Z writes.
         if (coordinateDimension(dim) && m_index3)
-            ++m_coordinateEpoch;
+            noteCoordinateMutation();
     }
     // Opaque, fork-internal storage for a planner-bounded device-resident
     // region.  Upstream stages never inspect it, and invalidateProducts()

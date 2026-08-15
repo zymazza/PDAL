@@ -100,6 +100,22 @@ protected:
     **/
 
     /**
+      D0266: optional whole-batch processing hook for streaming execution.
+      The executor calls this once per reader fill before falling back to
+      the per-point processOne loop. A stage that returns true has processed
+      rows [0, pointLimit) itself, honoring StreamPointTable::skip() and
+      calling setSkip() for rows it filters out; a stage that cannot handle
+      the batch (for example when a `where` expression is present) returns
+      false and the executor runs the ordinary loop. Default: false.
+    */
+    virtual bool processStreamBatch(StreamPointTable& /*table*/,
+        point_count_t /*pointLimit*/,
+        const expr::ConditionalExpression* /*where*/)
+    {
+        return false;
+    }
+
+    /**
       Notification that the points that will follow in processing are from
       a spatial reference different than the previous spatial reference.
 

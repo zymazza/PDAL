@@ -596,6 +596,17 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0266/D0266 make `filters.reprojection` exact and parallel in both streaming
+and standard modes: a new `Streamable::processStreamBatch` hook lets the
+filter reproject each 10,000-row streaming batch on a fixed-slot pool (at most
+eight slots, one lazily cloned GDAL transformation per slot), with
+slot-ordered appends, post-join skip marking, and first-failure diagnostics
+identical to pinned PDAL; `where`, tiny batches, and clone failures keep the
+serial loop. r8 is **2.093332x / 2.140982x** (from 1.10x) and r1
+**1.489033x / 1.485207x** (from 1.08x); aggregates are recorded in B0266.
+This is exact host-native performance of general stage behavior; coverage
+labels do not change.
+
 B0265/D0265 give the fork's SMRF port (r2's automatic route) the same pooled
 diamond morphology through an internal pass pool: r2 **1.624190x /
 1.604373x** (from 1.52x/1.48x); aggregates **1.750757x/1.737266x** geometric

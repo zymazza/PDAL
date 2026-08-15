@@ -163,6 +163,16 @@ B0265/D0265 pool the fork SMRF port's morphology for r2: **1.624190x warm /
 **1.750757x/1.737266x** warm/cold equal-workload geometric mean and
 **3.268150x/3.192511x** total-wall speedup, all exact.
 
+B0266/D0266 make `filters.reprojection` exact and parallel in streaming and
+standard modes (a `Streamable::processStreamBatch` hook and a fixed-slot pool
+with one cloned GDAL transformation per slot; scratch-then-commit with a
+serial fallback whenever any row fails so every diagnostic and GDAL's
+per-object error accounting stay pinned): r8 **2.104750x warm / 2.093405x
+cold** (from 1.10x) and r1 **1.487025x / 1.458954x** (from 1.08x). Current
+single-binary suite claims are **1.870298x/1.869920x** warm/cold
+equal-workload geometric mean and **3.573691x/3.535527x** total-wall speedup,
+all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

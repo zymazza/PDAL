@@ -2620,6 +2620,23 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0266 slot-pooled reprojection and the streaming batch hook
+
+`filters.reprojection` is proven only against the pinned oracle
+(`pdg_reprojection_process_matrix_pinned_exact`; the candidate delegates to
+the forked sibling): streaming and `--nostream` modes, natural and forced
+worker counts, the `where` serial fallback, a large lattice, and a geographic
+fixture whose unprojectable points must be dropped in the same positions or,
+with `error_on_failure`, raise the identical first-point diagnostic and
+status. Outputs go through `writers.text` at 17 significant digits so any
+bit difference in a reprojected double fails the case. Any stage adopting
+`Streamable::processStreamBatch` must (1) honor `skip()` and mark rejected
+rows only after its workers join, (2) decline when a `where` expression is
+present unless it evaluates it itself identically, and (3) be proven with a
+pinned-oracle matrix in both execution modes. Reference gates (r8, r1) and
+the fourteen-headline aggregates qualify performance; Host Debug,
+leak-disabled ASan/UBSan, and TSan run the matrix.
+
 ### B0264 exact host workers inside SMRF
 
 Any worker pass added to upstream stage code must be proven two ways: the

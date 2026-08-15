@@ -820,15 +820,28 @@ cases. r2's automatic route uses the fork's SMRF port and is unchanged.
 **1.624190x/1.604373x**; aggregates **1.750757x/1.737266x** geometric mean
 and **3.268150x/3.192511x** total wall, all exact.
 
-**Next vertical slice.** Remaining warm candidate walls: r8 1.50 s (host PROJ
-reprojection + GDAL sampling + LAZ decode; direct shortcut rejected by
-B0243), r4 1.22 s (calibrated CUDA outlier route + host `filters.sample` +
-LAZ), r6 1.05 s (reader 0.15, preflight/CUDA init 0.18, writer 0.21, repair
-0.14, columns 0.13), r2 0.95 s, r11 0.79 s, r3 0.49 s. Candidate directions:
-(a) attribute r8's PROJ/GDAL host work with an in-process timer and look for
-exact per-point parallelism in reprojection/colorization; (b) r4's host
-`filters.sample`; (c) r6's remaining fixed costs. Cheap forced/controlled
-prototype first, every time; run the full CUDA aggregate once per session.
+**D0266/B0266 slot-pooled exact reprojection: complete and selected.**
+`Streamable::processStreamBatch` (opt-in whole-batch hook) plus a fixed-slot
+pool with one lazily cloned GDAL transformation per slot make
+`filters.reprojection` parallel in streaming and standard modes; slots
+transform into scratch under a quiet GDAL handler and commit only when no
+row failed, otherwise the rows are re-run serially so every diagnostic and
+GDAL's per-object error accounting stay pinned. r8 **2.104750x/2.093405x**,
+r1 **1.487025x/1.458954x**; aggregates **1.870298x/1.869920x** geometric mean
+and **3.573691x/3.535527x** total wall, all exact. A 14-case pinned-oracle
+reprojection matrix (both modes, forced/natural workers, `where`, dropped and
+many-failure fixtures, `error_on_failure`) is registered.
+
+**Next vertical slice.** Remaining warm candidate walls: r4 1.22 s (calibrated
+CUDA outlier route + host `filters.sample` + LAZ), r6 1.05 s (reader 0.15,
+preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns 0.13), r2 0.95 s,
+r11 0.80 s, r8 0.79 s (colorization 0.08, two reprojections now ~0.16 each,
+LAZ decode/encode), r3 0.50 s. Candidate directions: (a) r4's host
+`filters.sample`; (b) other per-point streaming filters that could take the
+same `processStreamBatch` slot-pool pattern where a reference workload spends
+time (crop, range, assign, ferry are already fused/cheap; colorization's GDAL
+sampling is 0.08 s); (c) r6's fixed costs. Cheap forced/controlled prototype
+first, every time; run the full CUDA aggregate once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

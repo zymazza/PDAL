@@ -60,6 +60,16 @@ private:
     virtual void initialize();
     virtual PointViewSet run(PointViewPtr view);
     virtual bool processOne(PointRef& point);
+    bool processOne(PointRef& point, const SrsTransform& transform);
+    virtual bool processStreamBatch(StreamPointTable& table,
+        point_count_t pointLimit, const expr::ConditionalExpression* where);
+    virtual void done(PointTableRef table);
+    // D0266: fixed-slot worker pool and per-slot transformation clones for
+    // exact parallel reprojection; created lazily, released in done().
+    struct Workers;
+    std::unique_ptr<Workers> m_workers;
+    Workers& workers();
+    void releaseWorkers();
     virtual void spatialReferenceChanged(const SpatialReference& srs);
     virtual void prepared(PointTableRef table);
 

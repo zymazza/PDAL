@@ -20,7 +20,7 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 | closed | `r9-polygon-clip` | B0259 suite 0.355118 / 0.295919 s (**1.200050x**) | B0259 suite 0.356040 / 0.297947 s (**1.194978x**) | B0247 fixed the axis-swapped empty workload and rejected direct-delegation prototypes; the exact host route stayed a 0.94x/0.95x loss until B0259 made four-worker LAZ chunk compression the writer default, which turns r9 positive without a route. |
 | closed | `r12-tile` | B0259 suite 0.470843 / 0.392335 s (**1.200103x**) | B0259 suite 0.479617 / 0.394540 s (**1.215635x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. |
 | closed | `r13-merge` | B0259 final 9-pair 0.496668 / 0.345456 s (**1.437716x**) | B0259 final 9-pair 0.501876 / 0.349891 s (**1.434382x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. |
-| closed | `r8-colorize` | B0259 suite 1.639654 / 1.480575 s (**1.107444x**) | B0259 suite 1.653031 / 1.491198 s (**1.108526x**) | B0243 rejected the exact direct-delegation prototype (unresolved same-final A/B). Reprojection, GDAL colorization, and LAZ decode remain host work; B0259 default four-worker LAZ compression moves r8 from 0.99x to 1.11x. |
+| closed | `r8-colorize` | B0266 final 9-pair 1.659275 / 0.788347 s (**2.104750x**) | B0266 final 9-pair 1.665351 / 0.795523 s (**2.093405x**) | B0243 rejected the exact direct-delegation prototype. B0266 attributes the wall to two per-point PROJ reprojections and makes `filters.reprojection` exact and parallel in streaming and standard modes (fixed-slot pool, cloned transformations, scratch-then-commit with serial fallback on any failure); colorization and LAZ I/O are unchanged. |
 | active | `r11-classify-refine` | B0263 final 9-pair 7.136874 / 0.968046 s (**7.372457x**) | B0263 final 9-pair 7.101922 / 0.974657 s (**7.286586x**) | B0258 fixed-chunk host worker passes; B0259 default four-worker LAZ compression; B0261 pinned private-index outlier on cached backing; B0263 cached-coordinate KD3 as the published default with a mutation epoch (classifier tree/pass 3--4x cheaper). Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition remains the recorded device candidate. |
 
 All eight added headlines now have a complete measured slice. B0254 completes
@@ -77,14 +77,18 @@ B0265 pools the fork SMRF port's morphology (r2 1.624190x/1.604373x).
 Remaining warm candidate walls: r8 1.50 s, r4 1.22 s, r6 1.05 s, r2 0.95 s,
 r11 0.79 s, r3 0.49 s.
 
-Current aggregate results (B0265):
+B0266 makes reprojection exact and parallel (r8 2.104750x/2.093405x, r1
+1.487025x/1.458954x). Remaining warm candidate walls: r4 1.22 s, r6 1.05 s,
+r2 0.95 s, r11 0.80 s, r8 0.79 s, r3 0.50 s.
 
-- warm equal-workload geometric mean: **1.750757x**;
-- warm total-wall speedup: **3.268150x** (28.226895 / 8.636963 s);
-- cold equal-workload geometric mean: **1.737266x**;
-- cold total-wall speedup: **3.192511x** (27.947945 / 8.754221 s).
+Current aggregate results (B0266):
 
-The large current wins are r2, r3, r4, r6, r11, r13, and r14. No aggregate may
+- warm equal-workload geometric mean: **1.870298x**;
+- warm total-wall speedup: **3.573691x** (28.040966 / 7.846499 s);
+- cold equal-workload geometric mean: **1.869920x**;
+- cold total-wall speedup: **3.535527x** (28.085754 / 7.943867 s).
+
+The large current wins are r1, r2, r3, r4, r6, r8, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report
 makes the suite incomplete. The three-pair aggregate's r11 rows are 4.297126x
 warm and 4.279659x cold; B0258's independent nine-pair final-binary warm/cold

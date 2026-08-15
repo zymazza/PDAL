@@ -277,7 +277,7 @@ KD3Index& PointView::build3dIndex(bool cacheCoordinates)
         std::unique_ptr<KD3Index> index(
             new KD3Index(*this, cacheCoordinates));
         index->build();
-        index->setSnapshotEpoch(m_coordinateEpoch);
+        index->setSnapshotEpoch(coordinateEpoch());
         m_index3 = std::move(index);
     }
     else if (m_index3->coordinatesCached())
@@ -286,10 +286,10 @@ KD3Index& PointView::build3dIndex(bool cacheCoordinates)
         // product reused after a coordinate/order/point-set mutation queries
         // the stale tree with live values. Refresh the snapshot to reproduce
         // exactly that; the tree itself is deliberately not rebuilt.
-        if (m_index3->snapshotEpoch() != m_coordinateEpoch)
+        if (m_index3->snapshotEpoch() != coordinateEpoch())
         {
             m_index3->refreshCoordinates();
-            m_index3->setSnapshotEpoch(m_coordinateEpoch);
+            m_index3->setSnapshotEpoch(coordinateEpoch());
         }
 #if defined(PDG_ENABLE_TEST_HOOKS)
         // Test-only: catch any mutation path the epoch does not observe.
