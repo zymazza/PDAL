@@ -17976,3 +17976,112 @@ density-aware 2.898186x; r14 laz-recompress 3.045297x, laz-to-las
   optional skips), 493.36 s.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is
   made.
+
+## B0270 — Ordered parallel COPC tile decode under `requests=1` (r5)
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0269. Scope
+decision: D0270. Final launcher `879fdccc...` (unchanged), engine
+`be40417afebcfc6dacd8821fd73cecd0e7e1125d6c3097d11fcfca300c4bbf59`, shared
+library `456adf3f7b0f8c9205f422a6e3d679421c8fd9a1c66a48ca97fe4d9830fcb668`.
+
+### Attribution
+
+r5 was the last headline at parity (1.023038x warm in the B0269 suite).
+Sibling-`pdal` probes on the reference COPC query (bounds + resolution 1.0,
+`requests=1`, 280,130 points selected from 26 overlapping nodes; best of
+three): the query to `writers.null` costs 0.236 s of the 0.243 s process
+(startup 0.018 s); the same query with eight request threads reads in
+0.081 s but emits tiles in an unpinned completion order, which is why the
+reference pins `requests=1`. With one thread the connector fetch and the
+lazperf decompression of every selected node ran serially while the
+consumer waited; `filters.stats` (about 0.03 s on 280K points) and the
+writer were hidden behind that wait.
+
+### Change under test
+
+`copc::Tile::read()` is split into `fetch()` and `decompress()`. Under
+`requests=1` the fork keeps exactly one request thread (the connector sees
+the same serialized fetches, in hierarchy order, with keep-alive
+backpressure counted on fetched-but-unconsumed tiles) and hands each
+fetched tile to a decode pool (at most eight threads,
+`hostworkers::rowWorkerCount` policy and controls); decoded tiles wait in a
+sequence-keyed map and `read()`/`processOne()` pop the next tile in fetch
+order. Points, order, the first erroring tile's diagnostic, and status equal
+pinned PDAL's; `requests` above one keeps the pinned unordered path;
+`PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` restores the pinned single-thread
+path. Sources `io/CopcReader.cpp` `1f952f6913aa2fe4...`, `io/CopcReader.hpp`
+`153907dd4e7ad12e...`, `io/private/copc/Tile.{cpp,hpp}`
+`beb0ac8e2de5cc0d...`/`da42eafa575019e3...`,
+`tests/differential/copc_reader_matrix.py` `460a1e9b6424b1e4...`. Sibling
+probes after the change: the query to `writers.null` 0.236 s -> 0.098 s, the
+full 1M read 0.318 s -> 0.171 s, the r5 graph 0.247 s -> 0.144 s (its
+`filters.stats` pass, 0.03 s, is now exposed); the disable control
+reproduces the prior figures.
+
+### Test-first exactness proof
+
+A new pinned-oracle COPC reader matrix (`pdg_copc_reader_matrix_pinned_exact`,
+19 cases; the fixture is a 1.2M-point, 21-node COPC written by the pinned
+oracle with `threads=1,fixed_seed=true` from generated text; candidate
+delegating to the forked sibling): full, bounds (17 nodes), bounds +
+resolution, resolution (5 nodes), polygon (19 nodes), `count` (1 node), an
+empty selection, `keep_alive` 2 (more nodes than the window), the disable
+control, and a two-worker cap, in streaming and `--nostream` modes, through
+LAS and 17-digit text sinks — all exact. A test-only
+`PDAL_TEST_TRACE_COPC_DECODE=1` trace proved the path per case (ordered
+decode with eight workers, or the pinned single-thread path for the
+control). The r14 conversion and hybrid reader matrices pass. Finding: under
+UBSan the vendored lazperf point14 predictors report int32 wraparound while
+decoding this fixture (design of the LAZ integer coder, shared with pinned
+PDAL, output byte-identical); the sanitizer differential lane now carries a
+`vendor/lazperf`-scoped UBSan suppression (`tests/sanitizers/
+ubsan-lazperf.supp`) so fork code stays instrumented and vendored arithmetic
+does not fail exact stream comparisons.
+
+### Final-binary qualification (nine pairs per state)
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r5 warm | 0.267450650 s | 0.146114425 s | **1.830419x** | **1.810114x +/- 0.063674** | 9/9 | 66,519,040 / 109,559,808 B |
+| r5 cold | 0.287871807 s | 0.148106114 s | **1.943686x** | **1.950705x +/- 0.048177** | 9/9 | 66,584,576 / 109,809,664 B |
+
+r5 was 1.031665x/1.016086x in the B0268 suite and at parity since D0239.
+The artifact is the unchanged 10,085,055-byte LAS `59d715c957c1ddf5...` with
+exact metadata, order, streams, and status. Reports hash to `a261dd39...`
+(warm) and `4a521ce2...` (cold). Peak RSS rises by about 43 MB: up to
+`keep_alive` decoded tiles are held while their predecessors are consumed,
+where pinned holds one decoded tile plus its queue.
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **2.613780x** | 28.911513 s | 6.341269 s | **4.559263x** |
+| Cold | **2.624146x** | 28.742968 s | 6.283605 s | **4.574280x** |
+| Warm (repeat) | **2.674064x** | 28.281174 s | 5.982678 s | **4.727176x** |
+
+Warm aligned-suite ratios are 4.478608x, 4.581646x, and 4.515608x; cold
+4.568794x, 4.623354x, and 4.529010x; the warm repeat 4.713576x, 4.826781x,
+and 4.674939x. Reports hash to
+`70a53100fa0aaee6cc4733cfe700b4f43080a17ee401a77864cb116f234b9c78`,
+`f76526341583559f7059eca840a686e429bbe29fbe7d9a0c11946e7cb1a4aa12`, and
+`24abaeea478baac12cf14f4da738346ddbb90c700622dfa6150756f7ecf4eaa0`. The first
+warm/cold pair is the claim; both were taken under a steady desktop load
+(load average about 3, oracle sums about 3% above B0269's), and the warm
+repeat under the same load shows the total-wall figure is within three-pair
+noise of B0269 (4.662196x). r5 rows are 1.861947x/1.922362x/1.847832x; every
+other row is within three-pair noise of B0269. The twelve zero-weight
+variants pass three warm exact pairs (`build/benchmarks/b0270-variants-
+reports`); the COPC-reading directions gain (copc-to-las 1.530066x from
+1.025364x, copc-to-laz 2.082491x from 1.389480x).
+
+### Validation
+
+- Full serialized Host Debug aggregate **538/538 passed** (four optional
+  skips) including the new COPC matrix; focused leak-disabled Host
+  ASan/UBSan (with the lazperf UBSan suppression) and TSan runs of the COPC,
+  r14 conversion, hybrid reader, and LAS reader matrices pass.
+- CUDA-tree COPC, r14 conversion, and hybrid reader lanes pass (4/4). No CUDA
+  translation unit and no executor code changed since the B0269 full
+  physical CUDA aggregate (840/840), so it is not repeated.

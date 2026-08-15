@@ -69,6 +69,12 @@ public:
     const std::string& error() const
         { return m_error; }
     void read();
+    // D0270: read() split so one thread can fetch (the connector sees the
+    // same serialized requests as pinned PDAL) while others decompress.
+    // Both record failures in error() exactly as read() does; decompress()
+    // is a no-op after a failed fetch.
+    void fetch();
+    void decompress();
     const char *dataPtr() const
         { return m_data.data(); }
 
@@ -77,6 +83,7 @@ private:
     const connector::Connector& m_connector;
     const las::Header& m_header;
     std::string m_error;
+    std::vector<char> m_compressed;
     std::vector<char> m_data;
 };
 

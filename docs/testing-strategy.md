@@ -621,6 +621,15 @@ separate candidate-focused lane; never normalize sanitizer diagnostics out of
 the exact stream comparator. AddressSanitizer and UndefinedBehaviorSanitizer
 remain active in the differential lane.
 
+The same CMake injection sets `UBSAN_OPTIONS=suppressions=tests/sanitizers/
+ubsan-lazperf.supp` (B0270): vendored lazperf's LAZ integer predictors wrap
+int32 arithmetic by design (point14 field decoders, integer decompressor),
+pinned PDAL ships the same code, and every reference artifact is
+byte-identical, so UBSan's report on that vendored path is not application
+stderr and must not fail an exact stream comparison. The suppression is
+scoped to `vendor/lazperf`; fork code stays fully instrumented. Manual
+sanitizer differential runs must pass the same `UBSAN_OPTIONS`.
+
 CUDA builds add a complete-output comparison against the exact host writer and
 a generated matrix for formats 0–3 and 6–8. The matrix crosses staging chunk
 boundaries, includes unregistered trailing record bytes and every int16 modern
@@ -2619,6 +2628,21 @@ defective library before the fix is accepted; (5) the lane skips with an
 explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
+
+### B0270 ordered parallel COPC decode
+
+`readers.copc` under `requests=1` is proven only against the pinned oracle
+(`pdg_copc_reader_matrix_pinned_exact`, 19 cases; the fixture is a 1.2M-point,
+21-node COPC written by the pinned oracle with `threads=1,fixed_seed=true`
+from generated text; the candidate delegates to the forked sibling): full,
+bounds, bounds+resolution, resolution, polygon, `count`, an empty selection,
+`keep_alive` 2 (backpressure with more nodes than the window), the disable
+control, and a two-worker cap, in streaming and `--nostream` modes, through
+LAS and 17-digit text sinks. Test builds honor `PDAL_TEST_TRACE_COPC_DECODE=1`
+(tiles, ordered flag, worker count) so a case proves the path it took. Any
+change that decodes tiles concurrently must emit them in the pinned
+single-thread order, keep the request concurrency the user asked for, and
+be proven on a fixture with more nodes than the keep-alive window.
 
 ### B0269 parallel LAS record unpacking and the reader batch hook
 

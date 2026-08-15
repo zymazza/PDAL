@@ -49,6 +49,12 @@
 #include <pdal/private/OGRSpec.hpp>
 #include <pdal/util/Charbuf.hpp>
 #include <pdal/util/ThreadPool.hpp>
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
+
+#include <cstdlib>
+#include <iostream>
+#include <map>
+#include <memory>
 #include <pdal/private/gdal/GDALUtils.hpp>
 #include <pdal/private/SrsTransform.hpp>
 
@@ -238,6 +244,17 @@ public:
     std::queue<copc::Tile> contents;
     std::unique_ptr<ThreadPool> pool;
     std::unique_ptr<copc::Tile> currentTile;
+    // D0270 ordered decode (requests == 1 only): the single request thread
+    // fetches in hierarchy order and hands each tile to `decodePool`; decoded
+    // tiles wait in `ordered` until their turn (`nextEmit`), so consumers
+    // see exactly pinned PDAL's single-thread sequence. `pending` counts
+    // fetched-but-unconsumed tiles for the keep-alive backpressure.
+    bool orderedDecode = false;
+    std::unique_ptr<ThreadPool> decodePool;
+    std::map<uint64_t, copc::Tile> ordered;
+    uint64_t nextSeq = 0;
+    uint64_t nextEmit = 0;
+    uint64_t pending = 0;
 
     std::unique_ptr<connector::Connector> connector;
     copc::Hierarchy hierarchy;
@@ -652,6 +669,26 @@ void CopcReader::ready(PointTableRef table)
         m_p->pool.reset(new ThreadPool(m_args->threads));
         m_p->connector.reset(new connector::Connector(m_filespec));
     }
+    m_p->decodePool.reset();
+    m_p->ordered.clear();
+    m_p->nextSeq = 0;
+    m_p->nextEmit = 0;
+    m_p->pending = 0;
+    m_p->orderedDecode = false;
+    if (m_args->threads == 1)
+    {
+        // Pinned PDAL's one request thread emits tiles in hierarchy order;
+        // decompressing on a decode pool and emitting in fetch order keeps
+        // that sequence bit-for-bit. Governed by the shared host-worker
+        // controls; disabled means the pinned single-thread path.
+        const std::size_t workers = (std::min<std::size_t>)(8U,
+            hostworkers::rowWorkerCount(8U * hostworkers::MinimumRowsPerWorker));
+        if (workers > 1U)
+        {
+            m_p->orderedDecode = true;
+            m_p->decodePool.reset(new ThreadPool(workers));
+        }
+    }
 
     // Determine all overlapping data files we'll need to fetch.
     try
@@ -676,6 +713,14 @@ void CopcReader::ready(PointTableRef table)
     log()->get(LogLevel::Debug) << m_p->tileCount << " overlapping nodes" << std::endl;
 
     m_p->done = false;
+#if defined(PDG_ENABLE_TEST_HOOKS)
+    // Test-only trace so the matrices prove the path taken (D0270).
+    if (std::getenv("PDAL_TEST_TRACE_COPC_DECODE"))
+        std::cerr << "copc decode: tiles=" << m_p->tileCount << " ordered=" <<
+            (m_p->orderedDecode ? 1 : 0) << " workers=" <<
+            (m_p->orderedDecode ? m_p->decodePool->numThreads() : 1U) <<
+            std::endl;
+#endif
     for (const copc::Entry& entry : m_p->hierarchy)
         load(entry);
 }
@@ -805,6 +850,37 @@ bool CopcReader::hasSpatialFilter() const
 
 void CopcReader::load(const copc::Entry& entry)
 {
+    if (m_p->orderedDecode)
+    {
+        const uint64_t seq = m_p->nextSeq++;
+        m_p->pool->add([this, entry, seq]()
+            {
+                // The one request thread: at most keepAliveChunkCount tiles
+                // fetched but not yet consumed, then fetch in order.
+                {
+                    std::unique_lock<std::mutex> l(m_p->mutex);
+                    m_p->consumedCv.wait(l, [this] {
+                        return (m_p->done ||
+                            m_p->pending < (uint64_t)m_args->keepAliveChunkCount);});
+                    if (m_p->done)
+                        return;
+                    m_p->pending++;
+                }
+                auto tile = std::make_shared<copc::Tile>(entry, *m_p->connector,
+                    m_p->header);
+                tile->fetch();
+                m_p->decodePool->add([this, tile, seq]()
+                    {
+                        tile->decompress();
+                        std::unique_lock<std::mutex> l(m_p->mutex);
+                        m_p->ordered.emplace(seq, std::move(*tile));
+                        l.unlock();
+                        m_p->contentsCv.notify_all();
+                    });
+            }
+        );
+        return;
+    }
     m_p->pool->add([this, entry]()
         {
             // Read the tile.
@@ -821,6 +897,33 @@ void CopcReader::load(const copc::Entry& entry)
             m_p->contentsCv.notify_one();
         }
     );
+}
+
+// D0270: true when the next tile in emission order is available; must be
+// called with the mutex held.
+bool CopcReader::tileAvailable() const
+{
+    if (m_p->orderedDecode)
+        return m_p->ordered.count(m_p->nextEmit) != 0;
+    return m_p->contents.size() != 0;
+}
+
+// D0270: pops the next tile in emission order; must be called with the mutex
+// held after tileAvailable() returned true.
+copc::Tile CopcReader::popTile()
+{
+    if (m_p->orderedDecode)
+    {
+        auto it = m_p->ordered.find(m_p->nextEmit);
+        copc::Tile tile = std::move(it->second);
+        m_p->ordered.erase(it);
+        m_p->nextEmit++;
+        m_p->pending--;
+        return tile;
+    }
+    copc::Tile tile = std::move(m_p->contents.front());
+    m_p->contents.pop();
+    return tile;
 }
 
 
@@ -889,10 +992,9 @@ point_count_t CopcReader::read(PointViewPtr view, point_count_t count)
     do
     {
         std::unique_lock<std::mutex> l(m_p->mutex);
-        if (m_p->contents.size())
+        if (tileAvailable())
         {
-            copc::Tile tile = std::move(m_p->contents.front());
-            m_p->contents.pop();
+            copc::Tile tile = popTile();
             m_p->consumedCv.notify_one();
             l.unlock();
             checkTile(tile);
@@ -911,7 +1013,15 @@ void CopcReader::checkTile(const copc::Tile& tile)
 {
     if (tile.error().size())
     {
+        if (m_p->orderedDecode)
+        {
+            // Release the request thread's backpressure wait before joining.
+            m_p->done = true;
+            m_p->consumedCv.notify_all();
+        }
         m_p->pool->stop();
+        if (m_p->decodePool)
+            m_p->decodePool->stop();
         throwError("Error reading tile: " + tile.error());
     }
 }
@@ -948,10 +1058,9 @@ top:
         do
         {
             std::unique_lock<std::mutex> l(m_p->mutex);
-            if (m_p->contents.size())
+            if (tileAvailable())
             {
-                m_p->currentTile.reset(new copc::Tile(std::move(m_p->contents.front())));
-                m_p->contents.pop();
+                m_p->currentTile.reset(new copc::Tile(popTile()));
                 break;
             }
             else
@@ -994,6 +1103,8 @@ void CopcReader::done()
         m_p->done = true;
         m_p->consumedCv.notify_all();
         m_p->pool->stop();
+        if (m_p->decodePool)
+            m_p->decodePool->stop();
         m_p->connector.reset();
     }
 }

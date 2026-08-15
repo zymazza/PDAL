@@ -101,6 +101,8 @@ private:
     bool processPoint(const char *inbuf, PointRef& dst);
     void load(const copc::Entry& entry);
     void checkTile(const copc::Tile& tile);
+    bool tileAvailable() const;
+    copc::Tile popTile();
 
     struct Args;
     std::unique_ptr<Args> m_args;

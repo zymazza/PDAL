@@ -19,9 +19,108 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0269/D0269)
+#### Final session stop — 2026-08-15 UTC (B0270/D0270)
 
-**This subsection is the authoritative resume point.** Since the B0268 stop:
+**This subsection is the authoritative resume point.** Since the B0269 stop:
+`readers.copc` under `requests=1` keeps one request thread but decompresses
+tiles on a decode pool and emits them in pinned fetch order (B0270/D0270):
+r5 **1.830419x / 1.943686x** (from parity; the last headline at parity);
+aggregates **2.613780x / 2.624146x** geometric mean and **4.559263x /
+4.574280x** total wall (warm repeat 2.674064x / 4.727176x), all exact; all
+twelve zero-weight variants exact and above parity. Host Debug 538/538 (four
+optional skips); focused ASan/UBSan (with the new `vendor/lazperf`-scoped
+UBSan suppression) and TSan pass; CUDA-tree COPC/conversion/hybrid lanes
+4/4; the full physical CUDA aggregate was 840/840 at B0269 and no CUDA
+translation unit or executor code changed since. No build, test, benchmark,
+profiler, or delegated review is left running.
+
+Open maintainer request (received mid-B0270, not yet implemented): under
+`--fast`, allow order-insensitive kNN tie choices — drop the exact CPU tie
+repairs (r6 eigen family, HAG-NN selective repair, and any other tie
+repair) and let the device result stand for tie points; the default path
+stays byte-identical. This revises D0261's `--fast` contract (bit-identical
+numerics) and is the next slice (D0271).
+
+##### Session summary (B0257 -> B0270)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x |
+| B0268/D0268 | parallel LAS record packing (stream + standard) | r14 2.08x, r13 1.95x; suite 2.13x GM, 4.06x total |
+| B0269/D0269 | parallel LAS record unpacking (reader batch hook + per-tile) | r14 2.66x, r13 2.68x, r7 1.32x; suite 2.56x GM, 4.66x total |
+| B0270/D0270 | ordered parallel COPC decode under requests=1 | r5 1.83x; suite 2.61x GM, 4.56x total (repeat 2.67x / 4.73x) |
+
+Suite trajectory this session: 1.267705x/1.278088x geometric mean and
+1.656538x/1.665729x total wall (B0256) -> **2.613780x/2.624146x** and
+**4.559263x/4.574280x** (B0270), all fourteen headlines exact throughout.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `879fdccc598872e393cd65c345b8291808441834cec260c6474da7cdc95f921b` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `be40417afebcfc6dacd8821fd73cecd0e7e1125d6c3097d11fcfca300c4bbf59` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `456adf3f7b0f8c9205f422a6e3d679421c8fd9a1c66a48ca97fe4d9830fcb668` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r5 warm / cold | `build/benchmarks/b0270-r5-copc-query-copc-final-{warm,cold}.json` | `a261dd39...` / `4a521ce2...` |
+| warm / cold / warm-repeat aggregate | `build/benchmarks/b0270-suite-{warm,cold}.json`, `b0270-suite2-warm.json` | `70a53100...` / `f7652634...` / `24abaeea...` |
+| COPC reader | `io/CopcReader.cpp` / `.hpp` | `1f952f69...` / `153907dd...` |
+| COPC tile | `io/private/copc/Tile.cpp` / `.hpp` | `beb0ac8e...` / `da42eafa...` |
+| COPC matrix | `tests/differential/copc_reader_matrix.py` | `460a1e9b...` |
+
+##### Validation completed at this boundary
+
+Host Debug 538/538 (four optional skips) including the new COPC matrix;
+focused leak-disabled ASan/UBSan (lazperf UBSan suppression injected by
+CMake) and TSan runs of the COPC, r14 conversion, hybrid reader, and LAS
+reader matrices pass; CUDA-tree COPC/conversion/hybrid lanes 4/4; full
+physical CUDA aggregate 840/840 at B0269 (no CUDA or executor change since).
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint ordered parallel COPC decode through B0270`. `git status --short`
+must be empty at handoff. Earlier checkpoints this session: `83da57b1e`
+(B0269), `ae1e088e2` (B0268), `159a45aec` (B0267), `101135c5c` (B0266),
+`942a4e285` (B0265), `1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc`
+(B0262), `3610e61ef` (--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260),
+`d01139f0a` (B0259), `a20cf3d29` (B0258).
+
+##### Next slice
+
+D0271: the maintainer's `--fast` tie-insensitive contract (above), then
+`IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r6
+0.98 s, r2 0.86 s, r4 0.81 s, r11 0.68 s, r8 0.62 s, r3 0.41 s; remaining
+serial per-point streaming host passes (`filters.stats` dimension-parallel,
+`readers.copc` per-point filter/unpack, range/assign/crop) through the batch
+hooks; r6's CUDA startup/preflight fixed costs; colorization's GDAL sampling.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0270/D0270 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'Kd3|Smrf|LasSummaryMerge|LasReaderUnpack|pdg_las_(writer_pack|reader_unpack)|pdg_copc_reader|pdg_reprojection|pdg_sample|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0269/D0269) — retained; superseded by B0270 above
+
+**This subsection was the authoritative resume point before B0270.** Since the B0268 stop:
 `readers.las` unpacks decoded records on a fixed-slot pool in both execution
 modes (B0269/D0269: an opt-in `Streamable::readStreamBatch` reader hook in
 the streaming executor and per-tile runs in the standard `read()`; tile

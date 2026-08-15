@@ -683,6 +683,22 @@ set_tests_properties(pdg_las_reader_unpack_matrix_pinned_exact
     PROPERTIES LABELS
         "differential;host;exact;las;reader;pinned;matrix")
 
+# D0270: exact ordered parallel COPC tile decode (requests=1) against pinned
+# PDAL: full/bounds/resolution/polygon/count queries, keep-alive
+# backpressure, empty selections, the disable control, both modes.
+add_test(NAME pdg_copc_reader_matrix_pinned_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/copc_reader_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        ${PDG_REPROJECTION_PINNED_ORACLE_ARGS})
+set_tests_properties(pdg_copc_reader_matrix_pinned_exact
+    PROPERTIES LABELS
+        "differential;host;exact;copc;reader;pinned;matrix")
+
 set(PDG_SMRF_PINNED_ORACLE_ARGS)
 if (PDG_PINNED_ORACLE_EXECUTABLE)
     set(PDG_SMRF_PINNED_ORACLE_ARGS
@@ -2556,10 +2572,14 @@ if(PDG_DIFFERENTIAL_ASAN_RUNTIME)
             # cannot be compared byte-for-byte between the oracle and
             # candidate.  Leak-enabled PDG-labelled tests remain a separate
             # sanitizer lane; exact process differentials retain ASan/UBSan.
+            # B0270: vendored lazperf's LAZ integer predictors wrap int32
+            # arithmetic by design (shared with pinned PDAL, byte-identical
+            # output); UBSan's report of it is not application stderr.
             set_property(TEST ${PDG_DIFFERENTIAL_TEST} APPEND PROPERTY
                 ENVIRONMENT
                 "PDG_DIFFERENTIAL_ASAN_PRELOAD=${PDG_DIFFERENTIAL_ASAN_RUNTIME}"
-                "ASAN_OPTIONS=detect_leaks=0:halt_on_error=1:abort_on_error=1")
+                "ASAN_OPTIONS=detect_leaks=0:halt_on_error=1:abort_on_error=1"
+                "UBSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/sanitizers/ubsan-lazperf.supp")
         endif()
     endforeach()
 endif()

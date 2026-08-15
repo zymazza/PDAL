@@ -83,6 +83,52 @@ void Tile::read()
     }
 }
 
+void Tile::fetch()
+{
+    try
+    {
+        m_compressed = m_connector.getBinary(m_entry.m_offset, m_entry.m_byteSize);
+    }
+    catch (const std::exception& ex)
+    {
+        m_error = ex.what();
+    }
+    catch (...)
+    {
+        m_error = "Unknown exception when reading tile contents";
+    }
+}
+
+void Tile::decompress()
+{
+    if (m_error.size())
+        return;
+    try
+    {
+        lazperf::reader::chunk_decompressor d(m_header.pointFormat(), m_header.ebCount(),
+            m_compressed.data());
+
+        m_data.resize(m_entry.m_pointCount * m_header.pointSize);
+
+        int32_t cnt = m_entry.m_pointCount;
+        char *p = m_data.data();
+        while (cnt--)
+        {
+            d.decompress(p);
+            p += m_header.pointSize;
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        m_error = ex.what();
+    }
+    catch (...)
+    {
+        m_error = "Unknown exception when reading tile contents";
+    }
+    std::vector<char>().swap(m_compressed);
+}
+
 } // namespace copc
 } // namespace pdal
 

@@ -596,6 +596,13 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0270/D0270 decode COPC tiles in parallel under `requests=1` while
+emitting them in pinned fetch order (one request thread as asked; a decode
+pool of at most eight threads; sequence-keyed emission; keep-alive
+backpressure on fetched-but-unconsumed tiles): r5 **1.830419x /
+1.943686x** (from parity); final numbers are recorded in B0270. This is exact
+host-native reader behavior; coverage labels do not change.
+
 B0269/D0269 unpack `readers.las` records in parallel in both execution
 modes: a new `Streamable::readStreamBatch` reader hook and per-tile runs in
 the standard `read()` consume tiles in the pinned order and run `loadPoint`

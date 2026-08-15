@@ -11915,3 +11915,36 @@ pipeline that reads LAS/LAZ through `readers.las`. Functional coverage,
 GPU-native coverage, routes, grammar, placement models, and automatic
 envelopes do not change. `readers.copc` (r5) is a separate reader and is
 unchanged.
+
+## D0270 — Ordered parallel COPC tile decode under `requests=1`
+
+r5 was the last headline at parity. Its wall is `readers.copc` with
+`requests=1` — the reference pins one request thread because pinned PDAL
+emits tiles in completion order, which is only deterministic with one
+thread — so one thread fetched and decompressed every selected node while
+the consumer waited (0.237 s of the 0.245 s process; eight request threads
+would read the same query in 0.081 s but in an unpinned order).
+
+**Decision.** Under `requests=1` keep exactly one request thread (the
+connector sees the same serialized fetches, in the same order, with the
+same keep-alive backpressure counted on fetched-but-unconsumed tiles) but
+split `copc::Tile::read()` into `fetch()` and `decompress()`, hand each
+fetched tile to a decode pool (at most eight threads,
+`hostworkers::rowWorkerCount` policy and controls), and emit decoded tiles
+strictly in fetch order through a sequence-keyed map. Consumers (`read()`
+and `processOne()`) pop the next tile in that order, so points, order, the
+first erroring tile's diagnostic, and status equal pinned PDAL's. `requests`
+above one keeps the pinned unordered path unchanged; the disable control
+restores the pinned single-thread path.
+
+**Decision.** Accept the r5 nine-pair gates recorded in B0270 and the
+fourteen-headline aggregates. The exactness proof is the new pinned-oracle
+COPC reader matrix (19 cases on a 1.2M-point, 21-node fixture written by
+the pinned oracle: full, bounds, bounds+resolution, resolution, polygon,
+`count`, empty selection, `keep_alive` 2, the disable control and a
+two-worker cap, in both modes, LAS and 17-digit text sinks) with a
+test-only path trace, plus the r14 conversion and hybrid reader matrices.
+
+**Consequences.** Exact host-native reader behavior for every `requests=1`
+COPC read. Functional coverage, GPU-native coverage, routes, grammar,
+placement models, and automatic envelopes do not change.

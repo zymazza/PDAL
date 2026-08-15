@@ -862,15 +862,26 @@ read callback stay serial. r14 **2.656026x/2.614287x**, r13
 wall, all exact; a 30-case pinned-oracle reader matrix, a test-only path
 trace, and the two-segment `LasReaderUnpack` unit are registered.
 
+**D0270/B0270 ordered parallel COPC decode: complete and selected.**
+`readers.copc` under `requests=1` keeps one request thread but decompresses
+on a decode pool and emits tiles in pinned fetch order: r5
+**1.830419x/1.943686x** (from parity); aggregates **2.613780x/2.624146x**
+geometric mean and **4.559263x/4.574280x** total wall (warm repeat
+2.674064x/4.727176x), all exact; a 19-case pinned-oracle COPC matrix on a
+21-node fixture with a test-only path trace is registered, and the
+sanitizer differential lane carries a `vendor/lazperf`-scoped UBSan
+suppression.
+
 **Next vertical slice.** Remaining warm candidate walls (B0269 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample
 0.27 s + LAZ), r11 0.68 s, r8 0.63 s, r3 0.41 s, r10 0.28 s, r12 0.26 s, r5
 0.25 s. Candidate directions: (a) the remaining serial per-point streaming
 host passes (`filters.range`, `filters.assign`, `filters.crop`,
-`filters.hag_*` epilogues, `writers.gdal` accumulation) through the same
-batch hooks; (b) `readers.copc` record unpacking (r5 is the only headline
-still at parity); (c) r6's CUDA startup/preflight fixed costs; (d)
+`filters.hag_*` epilogues, `writers.gdal` accumulation, `filters.stats`
+dimension-parallel accumulation, `readers.copc` per-point filter/unpack)
+through the same batch hooks; (b) the `--fast` tie-insensitive contract
+(D0271); (c) r6's CUDA startup/preflight fixed costs; (d)
 `filters.colorization`'s GDAL sampling; (e) LAZ chunk decode itself (about
 0.03 s at 1M with seven workers). Cheap forced/controlled prototype first,
 every time; run the full CUDA aggregate once per session.

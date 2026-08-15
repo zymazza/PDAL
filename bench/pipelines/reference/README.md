@@ -199,6 +199,13 @@ claims are **2.558472x/2.555054x** warm/cold equal-workload geometric mean
 and **4.662196x/4.655083x** total-wall speedup, all exact; all twelve
 zero-weight variants are above parity.
 
+B0270/D0270 decode COPC tiles on a decode pool under `requests=1` while
+keeping one request thread and emitting tiles in pinned fetch order: r5
+**1.830419x warm / 1.943686x cold** (from parity; the last headline at
+parity). Current single-binary suite claims are **2.613780x/2.624146x**
+warm/cold equal-workload geometric mean and **4.559263x/4.574280x**
+total-wall speedup (a warm repeat measured 2.674064x/4.727176x), all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead
