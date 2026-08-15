@@ -173,6 +173,11 @@ single-binary suite claims are **1.870298x/1.869920x** warm/cold
 equal-workload geometric mean and **3.573691x/3.535527x** total-wall speedup,
 all exact.
 
+B0267/D0267 hash the `filters.sample` voxel table and prune its probes: r4
+**5.306974x warm / 5.271122x cold** (from 3.80x). Current single-binary suite
+claims are **1.902538x/1.894000x** warm/cold equal-workload geometric mean
+and **3.697978x/3.657649x** total-wall speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

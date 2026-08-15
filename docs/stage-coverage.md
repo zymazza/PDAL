@@ -596,6 +596,12 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0267/D0267 replace `filters.sample`'s ordered voxel map with a hashed table,
+read candidate lists in place, and prune neighbor voxels that cannot contain
+a violating coordinate; every greedy decision is unchanged and proven by a
+new pinned-oracle sample matrix. r4 is **5.306974x / 5.271122x** (from
+3.80x); aggregates are recorded in B0267. Coverage labels do not change.
+
 B0266/D0266 make `filters.reprojection` exact and parallel in both streaming
 and standard modes: a new `Streamable::processStreamBatch` hook lets the
 filter reproject each 10,000-row streaming batch on a fixed-slot pool (at most

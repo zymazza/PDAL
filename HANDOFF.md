@@ -19,9 +19,92 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0266/D0266)
+#### Final session stop — 2026-08-15 UTC (B0267/D0267)
 
-**This subsection is the authoritative resume point.** Since the B0265 stop:
+**This subsection is the authoritative resume point.** Since the B0266 stop:
+`filters.sample`'s voxel table is hashed, its candidate lists are read in
+place, and unreachable neighbor voxels are pruned (B0267/D0267): r4
+**5.306974x / 5.271122x**; aggregates **1.902538x / 1.894000x** geometric
+mean and **3.697978x / 3.657649x** total wall, all exact. Host Debug 531/531;
+focused ASan/UBSan and TSan pass; the last full physical CUDA aggregate
+(833/833, verifier armed) was at B0266 and no CUDA translation unit changed
+since. No build, test, benchmark, profiler, or delegated review is left
+running.
+
+##### Session summary (B0257 -> B0267)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x; suite 1.90x GM, 3.70x total |
+
+Suite trajectory this session: 1.267705x/1.278088x geometric mean and
+1.656538x/1.665729x total wall (B0256) -> **1.902538x/1.894000x** and
+**3.697978x/3.657649x** (B0267), all fourteen headlines exact throughout.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `879fdccc598872e393cd65c345b8291808441834cec260c6474da7cdc95f921b` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `3ce12e44fe801e73be911f0a63bec94e4084f1f9841dcb9b8cdded61419a9bb3` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `f38acc3f750e381954b9a59959b337878eb59567fb3f9cdaf2f7e846792bcfd1` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r4 warm / cold | `build/benchmarks/b0267-r4-sample-hash-final-{warm,cold}.json` | `206d2c23...` / `b80c03d1...` |
+| warm / cold aggregate | `build/benchmarks/b0267-suite-{warm,cold}.json` | `0eef0284...` / `562c5a9e...` |
+| sample filter | `filters/SampleFilter.cpp` / `.hpp` | `cade4259...` / `191e171d...` |
+| sample matrix | `tests/differential/sample_matrix.py` | `12ba1a11...` |
+
+##### Validation completed at this boundary
+
+Host Debug 531/531 (four optional skips); CUDA-tree automatic r4, hybrid
+outlier, and sample matrix lanes pass; focused leak-disabled ASan/UBSan and
+TSan runs of the sample matrix pass. The full physical CUDA aggregate was
+833/833 with the KD3 verifier armed at B0266; no CUDA translation unit changed
+this session.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint hashed sample voxel table through B0267`. `git status --short`
+must be empty at handoff. Earlier checkpoints this session: `101135c5c`
+(B0266), `942a4e285` (B0265), `1ab13243b` (B0264), `f41d5404b` (B0263),
+`71b7fd4fc` (B0262), `3610e61ef` (--fast), `834f3abdb` (B0261), `d7f37fc63`
+(B0260), `d01139f0a` (B0259), `a20cf3d29` (B0258).
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r6
+1.08 s, r2 0.95 s, r4 0.89 s, r11 0.84 s, r8 0.81 s, r3 0.49 s. Candidates:
+LAZ decode and the LAS writer's per-point host path (present in every LAZ
+workload); r6's CUDA startup/preflight fixed costs; colorization's GDAL
+sampling. `--fast` stays behavior-neutral until measured.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0267/D0267 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'Kd3|Smrf|pdg_reprojection|pdg_sample|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0266/D0266) — retained; superseded by B0267 above
+
+**This subsection was the authoritative resume point before B0267.** Since the B0265 stop:
 `filters.reprojection` is exact and parallel in streaming and standard modes
 (B0266/D0266: `Streamable::processStreamBatch` hook, fixed-slot pool with
 cloned GDAL transformations, scratch-then-commit with a serial fallback on
@@ -72,12 +155,8 @@ translation unit changed this session.
 
 ##### Workspace checkpoint
 
-Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
-`Checkpoint slot-pooled exact reprojection through B0266`. `git status
---short` must be empty at handoff. Earlier checkpoints this session:
-`942a4e285` (B0265), `1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc`
-(B0262), `3610e61ef` (--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260),
-`d01139f0a` (B0259), `a20cf3d29` (B0258).
+(Historical: at the B0266 stop the checkpoint `101135c5c`, subject
+`Checkpoint slot-pooled exact reprojection through B0266`, was `HEAD`.)
 
 ##### Next slice
 

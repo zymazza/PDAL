@@ -832,16 +832,19 @@ and **3.573691x/3.535527x** total wall, all exact. A 14-case pinned-oracle
 reprojection matrix (both modes, forced/natural workers, `where`, dropped and
 many-failure fixtures, `error_on_failure`) is registered.
 
-**Next vertical slice.** Remaining warm candidate walls: r4 1.22 s (calibrated
-CUDA outlier route + host `filters.sample` + LAZ), r6 1.05 s (reader 0.15,
-preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns 0.13), r2 0.95 s,
-r11 0.80 s, r8 0.79 s (colorization 0.08, two reprojections now ~0.16 each,
-LAZ decode/encode), r3 0.50 s. Candidate directions: (a) r4's host
-`filters.sample`; (b) other per-point streaming filters that could take the
-same `processStreamBatch` slot-pool pattern where a reference workload spends
-time (crop, range, assign, ferry are already fused/cheap; colorization's GDAL
-sampling is 0.08 s); (c) r6's fixed costs. Cheap forced/controlled prototype
-first, every time; run the full CUDA aggregate once per session.
+**D0267/B0267 hashed sample voxel table: complete and selected.** r4
+**5.306974x/5.271122x**; aggregates **1.902538x/1.894000x** geometric mean and
+**3.697978x/3.657649x** total wall, all exact; an 8-case pinned-oracle sample
+matrix is registered.
+
+**Next vertical slice.** Remaining warm candidate walls: r6 1.08 s (reader
+0.15, preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns 0.13), r2
+0.95 s, r4 0.89 s (CUDA outlier route + range + hashed sample 0.27 s + LAZ),
+r11 0.84 s, r8 0.81 s, r3 0.49 s. Candidate directions: (a) LAZ decode
+(0.15--0.19 s in every LAZ workload; seven decode workers today) and the
+LAS writer's per-point host path; (b) r6's CUDA startup/preflight fixed
+costs; (c) `filters.colorization`'s GDAL sampling. Cheap forced/controlled
+prototype first, every time; run the full CUDA aggregate once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

@@ -81,12 +81,16 @@ B0266 makes reprojection exact and parallel (r8 2.104750x/2.093405x, r1
 1.487025x/1.458954x). Remaining warm candidate walls: r4 1.22 s, r6 1.05 s,
 r2 0.95 s, r11 0.80 s, r8 0.79 s, r3 0.50 s.
 
-Current aggregate results (B0266):
+B0267 hashes the sample filter's voxel table (r4 5.306974x/5.271122x).
+Remaining warm candidate walls: r6 1.08 s, r2 0.95 s, r4 0.89 s, r11 0.84 s,
+r8 0.81 s, r3 0.49 s.
 
-- warm equal-workload geometric mean: **1.870298x**;
-- warm total-wall speedup: **3.573691x** (28.040966 / 7.846499 s);
-- cold equal-workload geometric mean: **1.869920x**;
-- cold total-wall speedup: **3.535527x** (28.085754 / 7.943867 s).
+Current aggregate results (B0267):
+
+- warm equal-workload geometric mean: **1.902538x**;
+- warm total-wall speedup: **3.697978x** (28.096663 / 7.597846 s);
+- cold equal-workload geometric mean: **1.894000x**;
+- cold total-wall speedup: **3.657649x** (28.343355 / 7.749064 s).
 
 The large current wins are r1, r2, r3, r4, r6, r8, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report

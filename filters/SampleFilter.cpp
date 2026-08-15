@@ -141,10 +141,13 @@ bool SampleFilter::voxelize(PointRef& point)
     // Check current voxel before any of the neighbors. We will most often have
     // points that are too close in the point's enclosing voxel, thus saving
     // cycles.
-    if (m_populatedVoxels.find(v) != m_populatedVoxels.end())
+    // B0267/D0267: probe once and read the list in place (the upstream code
+    // copied every candidate list); the decisions are unchanged.
+    auto center = m_populatedVoxels.find(v);
+    if (center != m_populatedVoxels.end())
     {
         // Get list of coordinates in candidate voxel.
-        CoordList coords = m_populatedVoxels[v];
+        const CoordList& coords = center->second;
         for (Coord const& coord : coords)
         {
             // Compute Euclidean distance between current point and
@@ -163,12 +166,34 @@ bool SampleFilter::voxelize(PointRef& point)
         }
     }
 
+    // B0267/D0267: a neighboring voxel whose axis-aligned box lies farther
+    // than the radius from the point cannot hold a violating coordinate, so
+    // it need not be probed. The box is widened by a generous margin against
+    // the floating-point rounding of the voxel index, so pruning is strictly
+    // conservative and every greedy decision is unchanged.
+    const double margin = 1.0e-8 * m_cell;
+    const auto axisGap = [this, margin](double value, double origin,
+                                        int index)
+    {
+        const double low = origin + static_cast<double>(index) * m_cell -
+                           margin;
+        const double high = origin + static_cast<double>(index + 1) * m_cell +
+                            margin;
+        if (value < low)
+            return low - value;
+        if (value > high)
+            return value - high;
+        return 0.0;
+    };
+
     // Iterate over immediate neighbors of current voxel, computing minimum
     // distance between any already added point and the current point.
     for (int xi = std::get<0>(v) - 1; xi < std::get<0>(v) + 2; ++xi)
     {
+        const double gx = axisGap(x, m_originX, xi);
         for (int yi = std::get<1>(v) - 1; yi < std::get<1>(v) + 2; ++yi)
         {
+            const double gy = axisGap(y, m_originY, yi);
             for (int zi = std::get<2>(v) - 1; zi < std::get<2>(v) + 2; ++zi)
             {
                 Voxel candidate = std::make_tuple(xi, yi, zi);
@@ -177,13 +202,17 @@ bool SampleFilter::voxelize(PointRef& point)
                 if (v == candidate)
                     continue;
 
+                const double gz = axisGap(z, m_originZ, zi);
+                if (gx * gx + gy * gy + gz * gz >= m_radiusSqr)
+                    continue;
+
                 // Check that candidate voxel is occupied.
-                if (m_populatedVoxels.find(candidate) ==
-                    m_populatedVoxels.end())
+                auto occupied = m_populatedVoxels.find(candidate);
+                if (occupied == m_populatedVoxels.end())
                     continue;
 
                 // Get list of coordinates in candidate voxel.
-                CoordList coords = m_populatedVoxels[candidate];
+                const CoordList& coords = occupied->second;
                 for (Coord const& coord : coords)
                 {
                     // Compute Euclidean distance between current point and
@@ -205,9 +234,9 @@ bool SampleFilter::voxelize(PointRef& point)
     }
 
     Coord coord = std::make_tuple(x, y, z);
-    if (m_populatedVoxels.find(v) != m_populatedVoxels.end())
+    if (center != m_populatedVoxels.end())
     {
-        m_populatedVoxels[v].push_back(coord);
+        center->second.push_back(coord);
     }
     else
     {

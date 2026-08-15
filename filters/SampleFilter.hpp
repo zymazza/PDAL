@@ -37,6 +37,12 @@
 #include <pdal/Filter.hpp>
 #include <pdal/Streamable.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <tuple>
+#include <unordered_map>
+#include <vector>
+
 namespace pdal
 {
 
@@ -45,6 +51,23 @@ class PDAL_EXPORT SampleFilter : public Filter, public Streamable
     using Voxel = std::tuple<int, int, int>;
     using Coord = std::tuple<double, double, double>;
     using CoordList = std::vector<Coord>;
+    // B0267/D0267: the voxel table is only ever probed by key (never
+    // iterated), so an unordered map replaces the ordered map without any
+    // change to the greedy decisions; the hash mixes the three cell indices.
+    struct VoxelHash
+    {
+        std::size_t operator()(const Voxel& v) const noexcept
+        {
+            const std::uint64_t x = static_cast<std::uint32_t>(std::get<0>(v));
+            const std::uint64_t y = static_cast<std::uint32_t>(std::get<1>(v));
+            const std::uint64_t z = static_cast<std::uint32_t>(std::get<2>(v));
+            std::uint64_t h = x * 0x9E3779B185EBCA87ULL;
+            h ^= (y + 0x632BE59BD9B4E019ULL) * 0xC2B2AE3D27D4EB4FULL;
+            h ^= (z + 0x165667B19E3779F9ULL) * 0x27D4EB2F165667C5ULL;
+            h ^= h >> 31;
+            return static_cast<std::size_t>(h);
+        }
+    };
 
 public:
     SampleFilter() : Filter() {}
@@ -68,7 +91,7 @@ private:
     Arg* m_originXArg;
     Arg* m_originYArg;
     Arg* m_originZArg;
-    std::map<Voxel, CoordList> m_populatedVoxels;
+    std::unordered_map<Voxel, CoordList, VoxelHash> m_populatedVoxels;
 
     virtual void addArgs(ProgramArgs& args);
     virtual void prepared(PointTableRef table);

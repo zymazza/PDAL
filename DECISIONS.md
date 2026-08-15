@@ -11817,3 +11817,25 @@ per-point stage whose worker state must stay bound to one thread.
 placement models, and automatic envelopes do not change. The pinned-oracle
 reprojection matrix (11 cases) is registered; Host Debug, focused ASan/UBSan
 and TSan, and CUDA-tree lanes are recorded in B0266.
+
+## D0267 — Hashed voxel table and pruned probes in the sample filter
+
+B0267 attributed half of r4's remaining wall to `filters.sample`, whose
+pinned implementation keys its voxel table with an ordered map, copies every
+candidate list it inspects, and probes all 27 neighbor voxels per point.
+
+**Decision.** Keep the greedy algorithm and every decision it makes; change
+only the data structure and the probes: an unordered voxel table (only ever
+probed by key), in-place candidate lists, reuse of the center probe for the
+insertion, and conservative geometric pruning of neighbor voxels whose
+box — widened by a 1e-8 x cell margin against index rounding — lies at least
+the radius away. Streaming and standard modes, the marker `dimension`,
+explicit origins, and the pinned origin quirk are unchanged.
+
+**Decision.** Accept r4 at 5.306974x/5.271122x (warm/cold, 9/9, exact) and
+the fourteen-headline aggregates recorded in B0267. The exactness proof is
+the new pinned-oracle sample matrix (8 cases, both modes, dense/sparse/
+jittered lattices, marker and origins) plus the automatic r4 CUDA lane.
+
+**Consequences.** Functional coverage, GPU-native coverage, routes, grammar,
+placement models, and automatic envelopes do not change.

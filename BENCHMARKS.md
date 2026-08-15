@@ -17622,3 +17622,83 @@ library read 1.866018x/1.864828x and 3.554358x/3.577351x, reports
   units; 9) and TSan (reprojection/SMRF/r11 matrices, KD3 units; 9) pass.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is
   made.
+
+## B0267 — Hashed voxel table and pruned neighborhood probes in `filters.sample` (r4)
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0266. Scope
+decision: D0267. Final launcher `879fdccc...` (unchanged), shared library
+`f38acc3f750e381954b9a59959b337878eb59567fb3f9cdaf2f7e846792bcfd1`.
+
+### Attribution
+
+Sibling-`pdal` prefix probes on the r4 graph: LAZ decode 0.19 s;
+`filters.range` adds nothing measurable; `filters.sample(radius=1.0)` adds
+**0.60 s** at 1M points. The sampler is a sequential greedy voxel-hash
+algorithm; the pinned implementation keys its voxel table with
+`std::map<tuple<int,int,int>, vector<Coord>>` (a red-black tree with a
+three-way tuple compare per node), probes up to 27 voxels per point, and
+copies every candidate coordinate list it inspects.
+
+### Change under test
+
+`filters/SampleFilter`: the voxel table becomes an `unordered_map` with a
+mixing hash of the three cell indices (the table is only ever probed by
+key, never iterated), candidate lists are read in place through the found
+iterator, the center probe is reused for the insertion, and a neighbor voxel
+whose axis-aligned box — widened by a 1e-8 x cell margin against the
+floating-point rounding of the voxel index — lies at least the radius away
+is skipped because it cannot contain a violating coordinate. The greedy
+decisions, their order, the `dimension` marker form, origins (including the
+pinned origin-Z-from-Y quirk), and streaming behavior are unchanged. Sources
+`filters/SampleFilter.cpp` `cade4259...`, `filters/SampleFilter.hpp`
+`191e171d...`, `tests/differential/sample_matrix.py` `12ba1a11...`. The 1M
+read+sample probe falls from 0.79 s to 0.49 s with the hash table and to
+0.46 s with the pruning.
+
+### Test-first exactness proof
+
+A new pinned-oracle sample matrix (`pdg_sample_process_matrix_pinned_exact`,
+8 cases; candidate delegating to the forked sibling; kept points through
+`writers.text` at 17 significant digits): radius 1.0 and 0.35 and cell 2.0
+on a 40,000-point 0.5 m lattice, the marker-`dimension` form, explicit
+origins, a sparse lattice, and a 30,000-point deterministically jittered
+cloud that places many points near voxel boundaries, in streaming and
+`--nostream` modes. All exact against pinned PDAL; the automatic r4 CUDA
+lane and hybrid outlier matrices pass.
+
+### Final-binary qualification
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r4 warm | 4.683319855 s | 0.882483987 s | **5.306974x** | **5.288949x +/- 0.112438** | 9/9 | 171,687,936 / 398,217,216 B |
+| r4 cold | 4.656754451 s | 0.883446482 s | **5.271122x** | **5.340830x +/- 0.108758** | 9/9 | 168,935,424 / 401,911,808 B |
+
+r4 was 3.687x at B0227 and 3.80x in the B0266 suite; the artifact is the
+unchanged 2,337,290-byte LAZ `a7854c79c1d201c5...` with exact metadata,
+order, streams, and status. Reports hash to
+`206d2c23e1f23364852bae38fdab12fc363c654905ff9d1cdcb9eaccaae6840b` (warm) and
+`b80c03d140f2f719ca01154342b8735cc09abb5946661dcc0edcbebcf6c726e1` (cold).
+Peak RSS is unchanged within noise (the hash table replaces the tree).
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.902538x** | 28.096663 s | 7.597846 s | **3.697978x** |
+| Cold | **1.894000x** | 28.343355 s | 7.749064 s | **3.657649x** |
+
+Warm aligned-suite ratios are 3.683718x, 3.744194x, and 3.671185x; cold
+3.657177x, 3.681030x, and 3.575142x. Reports hash to
+`0eef0284a621d1e160b28d3d693e28ad63c06c75886b5fa0c4d326ecfe6f5dee` and
+`562c5a9ef151b8d52a5d582ec29ef23c840d260753774843d3dc1cf2f2888abc`. r4 rows
+are 5.232617x/5.270118x; every other row is within three-pair noise of B0266.
+
+### Validation
+
+- Full serialized Host Debug aggregate **531/531 passed** (four optional
+  skips) including the new sample matrix; CUDA-tree automatic r4 and hybrid
+  outlier lanes and the sample matrix pass; focused leak-disabled Host
+  ASan/UBSan and TSan runs of the sample matrix pass.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is
+  made.

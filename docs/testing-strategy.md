@@ -2620,6 +2620,17 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0267 sample filter data-structure change
+
+`filters.sample` is proven only against the pinned oracle
+(`pdg_sample_process_matrix_pinned_exact`): radius and cell forms on a dense
+0.5 m lattice, a sparse lattice, and a deterministically jittered cloud that
+places points near voxel boundaries, the marker `dimension` form, explicit
+origins, and both execution modes, with kept points emitted at 17 significant
+digits. Any change to a greedy host algorithm's data structures must be
+covered by such a boundary-heavy pinned matrix before a reference gate is
+run.
+
 ### B0266 slot-pooled reprojection and the streaming batch hook
 
 `filters.reprojection` is proven only against the pinned oracle
