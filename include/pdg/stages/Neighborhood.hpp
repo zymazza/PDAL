@@ -62,6 +62,17 @@ struct HagNnProgram
     std::uint8_t groundClass = 2U;
 };
 
+// B0235's measured count-one mapped-source executor keeps three status bytes,
+// one uint32 neighbor row, and one binary64 neighbor value per input point.
+// The complete whole-view reservation also includes the planner-owned
+// columns/index and the direct source/output products observed by the explicit
+// executor.  Runtime placement charges the full high-water independently of
+// its component estimate so admission cannot double-count omissions into a
+// too-small VRAM budget.
+inline constexpr std::size_t HagNnCountOneExactDeviceScratchBytesPerPoint =
+    3U * sizeof(std::uint8_t) + sizeof(std::uint32_t) + sizeof(double);
+inline constexpr std::size_t HagNnCountOneExactDevicePeakBytesPerPoint = 160U;
+
 // The first exact filters.hag_delaunay lane is the minimum valid count=3
 // contract. Three selected ground neighbors produce one Delaunator triangle,
 // whose seed ordering and barycentric operation sequence are reproduced by the
@@ -72,6 +83,18 @@ struct HagDelaunayProgram
     bool allowExtrapolation = true;
     std::uint8_t groundClass = 2U;
 };
+
+// B0236's measured count-three mapped-source executor keeps one status byte
+// for each of the three ordered ground neighbors, plus their uint32 row ids
+// and binary64 squared distances. The complete whole-view reservation also
+// includes the planner-owned columns/index and direct source/output products
+// observed by the executor.
+inline constexpr std::size_t
+    HagDelaunayCountThreeExactDeviceScratchBytesPerPoint =
+        3U * sizeof(std::uint8_t) +
+        3U * (sizeof(std::uint32_t) + sizeof(double));
+inline constexpr std::size_t HagDelaunayCountThreeExactDevicePeakBytesPerPoint =
+    184U;
 
 // filters.lof declares its un-incremented `minpts` option; the executing
 // stage replicates upstream's self-inclusive increment when it queries.

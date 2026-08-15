@@ -136,6 +136,15 @@ struct PlacementRequest
     std::vector<std::size_t> stageAdditionalSynchronizations;
     std::vector<StagePlacementCost> stageCosts;
     std::vector<PlacementBoundaryExecutionFact> boundaryExecutionFacts;
+    // A concrete whole-view executor may own a proven allocation topology
+    // that aliases a stage result with scratch and maps boundary records on
+    // the host. In that case the generic column/result/staging sum would
+    // double-count its memory. Nonzero values replace only the corresponding
+    // memory diagnostics and feasibility term; transfer and stage costs stay
+    // planner-derived. These overrides are valid only for an intrinsic
+    // single-lane executor with a complete boundary fact table.
+    std::size_t executorUntiledDeviceBytes = 0;
+    std::size_t executorPeakDeviceBytes = 0;
     // Configured width of the concrete executor represented by a nonempty
     // boundary fact table. The model derives the active width from tile
     // count, but never silently downshifts below that calibrated width merely

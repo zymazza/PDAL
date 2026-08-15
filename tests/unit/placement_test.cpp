@@ -264,15 +264,15 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
         pdg::placementCalibrationFor(sm89);
     ASSERT_NE(profile, nullptr);
     EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
-    EXPECT_EQ(profile->stageModels.size(), 36U);
+    EXPECT_EQ(profile->stageModels.size(), 41U);
     const pdg::StagePlacementCost* approximate =
         pdg::placementStageCalibration(*profile, "approximatecoplanar");
     ASSERT_NE(approximate, nullptr);
     EXPECT_TRUE(approximate->calibrated);
     EXPECT_EQ(approximate->minimumDevicePointCount, 131072U);
     const pdg::StagePlacementCost* directApproximate =
-        pdg::placementStageCalibration(
-            *profile, "approximatecoplanar-direct-compose");
+        pdg::placementStageCalibration(*profile,
+                                       "approximatecoplanar-direct-compose");
     ASSERT_NE(directApproximate, nullptr);
     EXPECT_TRUE(directApproximate->calibrated);
     EXPECT_DOUBLE_EQ(directApproximate->hostFixedNanoseconds,
@@ -281,6 +281,39 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
                      3385.876023673574);
     EXPECT_EQ(directApproximate->minimumDevicePointCount, 250000U);
     EXPECT_EQ(directApproximate->maximumDevicePointCount, 16000000U);
+    const pdg::StagePlacementCost* directSkewness =
+        pdg::placementStageCalibration(*profile, "skewness-direct-compose");
+    ASSERT_NE(directSkewness, nullptr);
+    EXPECT_TRUE(directSkewness->calibrated);
+    EXPECT_DOUBLE_EQ(directSkewness->hostNanosecondsPerPoint, 953.993317777778);
+    EXPECT_DOUBLE_EQ(directSkewness->deviceNanosecondsPerPoint,
+                     290.879214148791);
+    EXPECT_EQ(directSkewness->minimumDevicePointCount, 450000U);
+    EXPECT_EQ(directSkewness->maximumDevicePointCount, 16000000U);
+    const pdg::StagePlacementCost* directHagNn = pdg::placementStageCalibration(
+        *profile, "hag-nn-count1-direct-compose");
+    ASSERT_NE(directHagNn, nullptr);
+    EXPECT_TRUE(directHagNn->calibrated);
+    EXPECT_DOUBLE_EQ(directHagNn->hostFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directHagNn->hostNanosecondsPerPoint, 923.5390448076193);
+    EXPECT_DOUBLE_EQ(directHagNn->deviceFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directHagNn->deviceNanosecondsPerPoint,
+                     229.06845240043793);
+    EXPECT_EQ(directHagNn->minimumDevicePointCount, 450000U);
+    EXPECT_EQ(directHagNn->maximumDevicePointCount, 16000002U);
+    const pdg::StagePlacementCost* directHagDelaunay =
+        pdg::placementStageCalibration(*profile,
+                                       "hag-delaunay-count3-direct-compose");
+    ASSERT_NE(directHagDelaunay, nullptr);
+    EXPECT_TRUE(directHagDelaunay->calibrated);
+    EXPECT_DOUBLE_EQ(directHagDelaunay->hostFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directHagDelaunay->hostNanosecondsPerPoint,
+                     823.250610498779);
+    EXPECT_DOUBLE_EQ(directHagDelaunay->deviceFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directHagDelaunay->deviceNanosecondsPerPoint,
+                     185.91405462266016);
+    EXPECT_EQ(directHagDelaunay->minimumDevicePointCount, 500001U);
+    EXPECT_EQ(directHagDelaunay->maximumDevicePointCount, 16000002U);
     const pdg::StagePlacementCost* eigenFamily =
         pdg::placementStageCalibration(*profile, "eigen-family-compose");
     ASSERT_NE(eigenFamily, nullptr);
@@ -303,6 +336,29 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
                      1186.5275421400943);
     EXPECT_EQ(rankOptimal->minimumDevicePointCount, 250000U);
     EXPECT_EQ(rankOptimal->maximumDevicePointCount, 16000000U);
+    const pdg::StagePlacementCost* directNeighborClassifier =
+        pdg::placementStageCalibration(*profile,
+                                       "neighborclassifier-direct-compose");
+    ASSERT_NE(directNeighborClassifier, nullptr);
+    EXPECT_TRUE(directNeighborClassifier->calibrated);
+    EXPECT_DOUBLE_EQ(directNeighborClassifier->hostFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directNeighborClassifier->hostNanosecondsPerPoint,
+                     3689.146693032069);
+    EXPECT_DOUBLE_EQ(directNeighborClassifier->deviceFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directNeighborClassifier->deviceNanosecondsPerPoint,
+                     790.7876247929496);
+    EXPECT_EQ(directNeighborClassifier->minimumDevicePointCount, 250000U);
+    EXPECT_EQ(directNeighborClassifier->maximumDevicePointCount, 16000000U);
+    const pdg::StagePlacementCost* directSort =
+        pdg::placementStageCalibration(*profile, "sort-direct-compose");
+    ASSERT_NE(directSort, nullptr);
+    EXPECT_TRUE(directSort->calibrated);
+    EXPECT_DOUBLE_EQ(directSort->hostFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directSort->hostNanosecondsPerPoint, 793.782365);
+    EXPECT_DOUBLE_EQ(directSort->deviceFixedNanoseconds, 0.0);
+    EXPECT_DOUBLE_EQ(directSort->deviceNanosecondsPerPoint, 58.74206627340533);
+    EXPECT_EQ(directSort->minimumDevicePointCount, 600000U);
+    EXPECT_EQ(directSort->maximumDevicePointCount, 16000000U);
     const pdg::StagePlacementCost* directRadius =
         pdg::placementStageCalibration(*profile, "radiusassign-direct");
     ASSERT_NE(directRadius, nullptr);
@@ -314,8 +370,8 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
     EXPECT_EQ(directRadius->minimumDevicePointCount, 250000U);
     EXPECT_EQ(directRadius->maximumDevicePointCount, 16000000U);
     const pdg::StagePlacementCost* outlierNnDistance =
-        pdg::placementStageCalibration(
-            *profile, "outlier-nndistance-direct-compose");
+        pdg::placementStageCalibration(*profile,
+                                       "outlier-nndistance-direct-compose");
     ASSERT_NE(outlierNnDistance, nullptr);
     EXPECT_TRUE(outlierNnDistance->calibrated);
     EXPECT_EQ(outlierNnDistance->minimumDevicePointCount, 50000U);

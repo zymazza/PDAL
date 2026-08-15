@@ -2617,7 +2617,7 @@ TEST(PipelinePlan, RandomizeDeclaresCardinalityAcrossHostBoundary)
     EXPECT_EQ(plan.summary().fallbackBoundaries, 2U);
 }
 
-TEST(PipelinePlan, RetainsExactExtraDimensionsAllWriterMetadata)
+TEST(PipelinePlan, AdmitsExactExtraDimensionsAllWriterMetadata)
 {
     pdg::DimensionRegistry dimensions;
     const pdg::Plan plan = pdg::compilePipeline(
@@ -2632,14 +2632,21 @@ TEST(PipelinePlan, RetainsExactExtraDimensionsAllWriterMetadata)
     ASSERT_EQ(plan.stages().size(), 3U);
     EXPECT_TRUE(plan.stages()[0U].native);
     EXPECT_TRUE(plan.stages()[1U].native);
-    EXPECT_FALSE(plan.stages()[2U].native);
+    EXPECT_TRUE(plan.stages()[2U].native);
     const auto* writer =
         std::get_if<pdg::FileStagePlan>(&plan.stages()[2U].payload);
     ASSERT_NE(writer, nullptr);
     EXPECT_TRUE(writer->extraDimensionsAll);
     EXPECT_EQ(plan.stages()[1U].residentRegion, 0U);
     EXPECT_EQ(plan.summary().residentRegions, 1U);
-    EXPECT_FALSE(plan.summary().allStagesNative);
+    EXPECT_TRUE(plan.summary().allStagesNative);
+    ASSERT_EQ(plan.summary().residencyBoundaries.size(), 2U);
+    const pdg::ResidencyBoundary& spill =
+        plan.summary().residencyBoundaries.back();
+    EXPECT_EQ(spill.kind, pdg::ResidencyBoundaryKind::Spill);
+    EXPECT_FALSE(spill.fallback);
+    EXPECT_EQ(spill.dimensions,
+              plan.stages()[1U].descriptor.writes);
 
     const pdg::Plan changedWriter = pdg::compilePipeline(
         R"({"pipeline":[
@@ -2653,6 +2660,120 @@ TEST(PipelinePlan, RetainsExactExtraDimensionsAllWriterMetadata)
         std::get_if<pdg::FileStagePlan>(&changedWriter.stages()[2U].payload);
     ASSERT_NE(changed, nullptr);
     EXPECT_FALSE(changed->extraDimensionsAll);
+    EXPECT_FALSE(changedWriter.stages()[2U].native);
+
+    const pdg::Plan compressedWriter = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.hag_nn","count":4},
+            {"type":"writers.las","filename":"output.laz",
+             "compression":true,"extra_dims":"all"}
+        ]})",
+        dimensions);
+    const auto* compressed =
+        std::get_if<pdg::FileStagePlan>(&compressedWriter.stages()[2U].payload);
+    ASSERT_NE(compressed, nullptr);
+    EXPECT_TRUE(compressed->extraDimensionsAll);
+    EXPECT_TRUE(compressedWriter.stages()[2U].native);
+    EXPECT_TRUE(compressedWriter.summary().allStagesNative);
+
+    const pdg::Plan mixedCaseCompressedWriter = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.hag_nn","count":4},
+            {"type":"writers.las","filename":"output.laz",
+             "compression":"TrUe","extra_dims":"all"}
+        ]})",
+        dimensions);
+    const auto* mixedCase = std::get_if<pdg::FileStagePlan>(
+        &mixedCaseCompressedWriter.stages()[2U].payload);
+    ASSERT_NE(mixedCase, nullptr);
+    EXPECT_TRUE(mixedCase->extraDimensionsAll);
+    EXPECT_TRUE(mixedCaseCompressedWriter.stages()[2U].native);
+
+    const pdg::Plan implicitCompressedWriter = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.hag_nn","count":4},
+            {"type":"writers.las","filename":"output.laz",
+             "extra_dims":"all"}
+        ]})",
+        dimensions);
+    const auto* implicit = std::get_if<pdg::FileStagePlan>(
+        &implicitCompressedWriter.stages()[2U].payload);
+    ASSERT_NE(implicit, nullptr);
+    EXPECT_TRUE(implicit->extraDimensionsAll);
+    EXPECT_TRUE(implicitCompressedWriter.stages()[2U].native);
+
+    const pdg::Plan compressedWriterWithAdditionalOption =
+        pdg::compilePipeline(
+            R"({"pipeline":[
+                {"type":"readers.las","filename":"input.las"},
+                {"type":"filters.hag_nn","count":4},
+                {"type":"writers.las","filename":"output.laz",
+                 "compression":true,"extra_dims":"all","minor_version":4}
+            ]})",
+            dimensions);
+    const auto* additional = std::get_if<pdg::FileStagePlan>(
+        &compressedWriterWithAdditionalOption.stages()[2U].payload);
+    ASSERT_NE(additional, nullptr);
+    EXPECT_FALSE(additional->extraDimensionsAll);
+    EXPECT_FALSE(compressedWriterWithAdditionalOption.stages()[2U].native);
+
+    const pdg::Plan disabledCompressionWriter = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.hag_nn","count":4},
+            {"type":"writers.las","filename":"output.laz",
+             "compression":false,"extra_dims":"all"}
+        ]})",
+        dimensions);
+    const auto* disabled = std::get_if<pdg::FileStagePlan>(
+        &disabledCompressionWriter.stages()[2U].payload);
+    ASSERT_NE(disabled, nullptr);
+    EXPECT_FALSE(disabled->extraDimensionsAll);
+    EXPECT_FALSE(disabledCompressionWriter.stages()[2U].native);
+
+    const pdg::Plan namedCompressedWriter = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.hag_nn","count":4},
+            {"type":"writers.las","filename":"output.laz",
+             "compression":true,
+             "extra_dims":"HeightAboveGround=float32"}
+        ]})",
+        dimensions);
+    const auto* named = std::get_if<pdg::FileStagePlan>(
+        &namedCompressedWriter.stages()[2U].payload);
+    ASSERT_NE(named, nullptr);
+    EXPECT_FALSE(named->extraDimensionsAll);
+    EXPECT_FALSE(namedCompressedWriter.stages()[2U].native);
+}
+
+TEST(PipelinePlan, PublishesAReorderOnlyRegionAsANonColumnResult)
+{
+    pdg::DimensionRegistry dimensions;
+    const pdg::Plan plan = pdg::compilePipeline(
+        R"({"pipeline":[
+            {"type":"readers.las","filename":"input.las"},
+            {"type":"filters.sort","dimension":"Z","order":"ASC",
+             "algorithm":"NORMAL"},
+            {"type":"writers.las","filename":"output.las",
+             "extra_dims":"all"}
+        ]})",
+        dimensions);
+
+    ASSERT_EQ(plan.stages().size(), 3U);
+    EXPECT_TRUE(plan.stages()[2U].native);
+    ASSERT_EQ(plan.summary().residencyBoundaries.size(), 2U);
+    const pdg::ResidencyBoundary& spill =
+        plan.summary().residencyBoundaries.back();
+    EXPECT_EQ(spill.kind, pdg::ResidencyBoundaryKind::Spill);
+    EXPECT_FALSE(spill.fallback);
+    EXPECT_TRUE(spill.dimensions.empty());
+    EXPECT_EQ(plan.stages()[1U].descriptor.deviceToHostBytesPerInputPoint,
+              sizeof(std::uint64_t));
+    EXPECT_EQ(plan.stages()[1U].descriptor.deviceToHostFixedBytes, 0U);
 }
 
 TEST(PipelinePlan, ResolvesExplicitInputsAndRejectsInvalidPipelines)

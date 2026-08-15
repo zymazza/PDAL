@@ -3,6 +3,7 @@
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,8 +21,15 @@ def run(path, pipeline, env=None):
 
 
 def wrapper(path, log, tag):
-    path.write_text("#!/bin/sh\nprintf '%s|%s\\n' '" + tag + "' \"$*\" >> '" +
-                    str(log) + "'\nexit 0\n")
+    path.write_text(
+        "#!/bin/sh\n"
+        "if [ -n \"${PDG_LAZ_COMPRESSION_THREADS:-}\" ]; then\n"
+        "  printf '%s|%s|threads=%s\\n' '" + tag +
+        "' \"$*\" \"$PDG_LAZ_COMPRESSION_THREADS\" >> '" + str(log) + "'\n"
+        "else\n"
+        "  printf '%s|%s\\n' '" + tag + "' \"$*\" >> '" + str(log) + "'\n"
+        "fi\n"
+        "exit 0\n")
     path.chmod(0o755)
 
 
@@ -43,6 +51,528 @@ with tempfile.TemporaryDirectory(prefix="pdg-dispatch-") as temp:
                  '{"type":"filters.assign"},'
                  '{"type":"writers.las","filename":"out.las"}]}')
     result = run(pdg, candidate)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0226: the measured four-stage r1 grammar goes directly to the oracle.
+    log.unlink()
+    r1_input = root / "in.laz"
+    r1_header = bytearray(6_747_641)
+    r1_header[0:4] = b"LASF"
+    r1_header[24:26] = bytes((1, 4))
+    struct.pack_into("<H", r1_header, 94, 375)
+    struct.pack_into("<I", r1_header, 96, 475)
+    r1_header[104] = 0x87
+    struct.pack_into("<H", r1_header, 105, 36)
+    struct.pack_into("<Q", r1_header, 247, 1_000_000)
+    for offset in (131, 139, 147):
+        struct.pack_into("<d", r1_header, offset, 0.01)
+    for offset in (155, 163, 171):
+        struct.pack_into("<d", r1_header, offset, 0.0)
+    for offset, value in ((179, 185999.99), (187, 184500.0),
+                          (195, 494999.99), (203, 494923.21),
+                          (211, 500.41), (219, 367.44)):
+        struct.pack_into("<d", r1_header, offset, value)
+    r1_input.write_bytes(r1_header)
+    r1 = ('{"pipeline":[{"type":"readers.las","filename":"' +
+          str(r1_input) + '"},'
+          '{"type":"filters.crop","bounds":'
+          '"([184874.9975,185624.9925],[494942.405,494980.795])"},'
+          '{"type":"filters.reprojection","in_srs":"EPSG:28992",'
+          '"out_srs":"EPSG:3857"},'
+          '{"type":"writers.las","filename":"out.laz",'
+          '"compression":"true"}]}')
+    result = run(pdg, r1)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+
+    # The same grammar outside its calibrated 1M fact stays in-engine.
+    log.unlink()
+    struct.pack_into("<Q", r1_header, 247, 999_999)
+    r1_input.write_bytes(r1_header)
+    result = run(pdg, r1)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    struct.pack_into("<Q", r1_header, 247, 1_000_000)
+    r1_input.write_bytes(r1_header)
+
+    # A 1M header without the measured compressed format-7/36-byte layout
+    # also fails closed.
+    log.unlink()
+    r1_header[104] = 0x07
+    r1_input.write_bytes(r1_header)
+    result = run(pdg, r1)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    r1_header[104] = 0x87
+    r1_input.write_bytes(r1_header)
+
+    # Every present PDG_* control except PDG_ORACLE_PDAL fails closed to the
+    # engine, including current controls and names added in the future. Use an
+    # otherwise direct r1 route so this proves environment precedence.
+    log.unlink()
+    skewness_requirement = os.environ.copy()
+    skewness_requirement["PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT"] = "1"
+    result = run(pdg, r1, skewness_requirement)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    future_requirement = os.environ.copy()
+    future_requirement["PDG_FUTURE_UNLISTED_PROOF_CONTROL"] = "1"
+    result = run(pdg, r1, future_requirement)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0243 rejects the exact-but-unproved r8 direct-delegation prototype.
+    # Even the measured literal graph and layout remain engine-owned.
+    log.unlink()
+    r8 = ('{"pipeline":[{"type":"readers.las","filename":"' +
+          str(r1_input) + '"},'
+          '{"type":"filters.reprojection","in_srs":"EPSG:28992",'
+          '"out_srs":"EPSG:3857"},'
+          '{"type":"filters.colorization","raster":"orthophoto.tif",'
+          '"dimensions":"Red:1:1.0, Green:2:1.0, Blue:3:1.0"},'
+          '{"type":"filters.reprojection","in_srs":"EPSG:3857",'
+          '"out_srs":"EPSG:28992"},'
+          '{"type":"writers.las","filename":"r8-output.laz",'
+          '"compression":"true"}]}')
+    result = run(pdg, r8)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0245 rejects the warm-positive but cold-unresolved r13 reader override.
+    # The literal graph remains engine-owned without probing local inputs.
+    log.unlink()
+    r13 = ('{"pipeline":[{"type":"readers.las",'
+           '"filename":"merge-a.laz","tag":"left"},'
+           '{"type":"readers.las","filename":"merge-b.laz",'
+           '"tag":"right"},{"type":"filters.merge",'
+           '"inputs":["left","right"]},{"type":"writers.las",'
+           '"filename":"output.laz","compression":"true"}]}')
+    result = run(pdg, r13)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0246 rejects the exact-but-unresolved r12 direct-delegation prototype.
+    # The literal measured graph remains engine-owned.
+    log.unlink()
+    r12 = ('{"pipeline":[{"type":"readers.las","filename":"' +
+           str(r1_input) + '"},{"type":"filters.splitter",'
+           '"length":256.0,"origin_x":"184320.0",'
+           '"origin_y":"494848.0","buffer":0.0},'
+           '{"type":"writers.las",'
+           '"filename":"output-tile-#.laz",'
+           '"compression":"true"}]}')
+    result = run(pdg, r12)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0247: corrected r9 is substantive, but both direct-exec and in-process
+    # fallback prototypes resolved slower. The literal graph remains engine-owned.
+    log.unlink()
+    r9 = ('{"pipeline":[{"type":"readers.las","filename":"input.laz",'
+          '"override_srs":"EPSG:28992"},{"type":"filters.crop",'
+          '"polygon":"MULTIPOLYGON(((5.823268532898 52.441354258557,'
+          '5.834298426905 52.441313140400,5.834304006406 52.441865170849,'
+          '5.823273974811 52.441906289668,5.823268532898 52.441354258557),'
+          '(5.826578874353 52.441480038643,5.829887853234 52.441467718545,'
+          '5.829889924905 52.441674730066,5.826580930545 52.441687050237,'
+          '5.826578874353 52.441480038643)),((5.836505103731 '
+          '52.441373797364,5.840917059642 52.441356980476,5.840921306182 '
+          '52.441771003009,5.836509308994 52.441787820100,5.836505103731 '
+          '52.441373797364)))","a_srs":"EPSG:4326"},'
+          '{"type":"writers.las","filename":"output.laz",'
+          '"compression":"true"}]}')
+    result = run(pdg, r9)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # CLI modifiers stay engine-owned even for the otherwise measured graph.
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--stream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # Direct delegation preserves the configured oracle's exit and streams.
+    log.unlink()
+    configured_oracle = root / "configured-pdal"
+    configured_oracle.write_text(
+        "#!/bin/sh\n"
+        "printf '%s|%s\\n' configured \"$*\" >> '" + str(log) + "'\n"
+        "printf 'configured stdout\\n'\n"
+        "printf 'configured stderr\\n' >&2\n"
+        "exit 23\n")
+    configured_oracle.chmod(0o755)
+    configured = os.environ.copy()
+    configured["PDG_ORACLE_PDAL"] = str(configured_oracle)
+    result = run(pdg, r1, configured)
+    assert result.returncode == 23, result
+    assert result.stdout == "configured stdout\n", result.stdout
+    assert result.stderr == "configured stderr\n", result.stderr
+    assert log.read_text().startswith("configured|pipeline "), log.read_text()
+
+    # Supported PDAL CLI modifiers are outside the measured route.
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--stream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # Any engine-specific override still owns routing and diagnostics.
+    log.unlink()
+    override = os.environ.copy()
+    override["PDG_DISABLE_HYBRID"] = "1"
+    result = run(pdg, r1, override)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # Automatic neighborclassifier proof requirements are engine-owned even
+    # when the pipeline text also matches a thin direct-oracle grammar.
+    log.unlink()
+    neighborclassifier_requirement = os.environ.copy()
+    neighborclassifier_requirement[
+        "PDG_REQUIRE_AUTOMATIC_NEIGHBORCLASSIFIER_RESIDENT"] = "1"
+    result = run(pdg, r1, neighborclassifier_requirement)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # Automatic sort placement and post-execution exactness proof are also
+    # engine-owned; the thin oracle fast path must never consume the route
+    # requirement before the engine can prove it.
+    log.unlink()
+    sort_requirement = os.environ.copy()
+    sort_requirement["PDG_REQUIRE_AUTOMATIC_SORT_RESIDENT"] = "1"
+    result = run(pdg, r1, sort_requirement)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # Automatic HAG-NN placement and post-execution exactness proof are also
+    # engine-owned; the thin oracle fast path must never consume the route
+    # requirement before the engine can prove it.
+    log.unlink()
+    hag_nn_requirement = os.environ.copy()
+    hag_nn_requirement["PDG_REQUIRE_AUTOMATIC_HAG_NN_RESIDENT"] = "1"
+    result = run(pdg, r1, hag_nn_requirement)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # Automatic HAG Delaunay placement and post-execution exactness proof are
+    # also engine-owned; the thin oracle fast path must never consume the
+    # route requirement before the engine can prove it.
+    log.unlink()
+    hag_delaunay_requirement = os.environ.copy()
+    hag_delaunay_requirement[
+        "PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT"] = "1"
+    result = run(pdg, r1, hag_delaunay_requirement)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0228: the literal measured r5 COPC query bypasses an engine which would
+    # only delegate it. The calibrated route covers only the plain invocation.
+    log.unlink()
+    r5 = ('{"pipeline":[{"type":"readers.copc",'
+          '"filename":"input.copc.laz",'
+          '"bounds":"([184874.9975,185624.9925],'
+          '[494942.405,494980.795])","resolution":1.0,"requests":1},'
+          '{"type":"filters.stats"},'
+          '{"type":"writers.las","filename":"output.las"}]}')
+    result = run(pdg, r5)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--stream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    drifted_r5 = r5.replace('"requests":1', '"requests":2')
+    result = run(pdg, drifted_r5)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0229: the literal r3 DTM route discards every engine attempt and can
+    # delegate directly only for the plain measured invocation.
+    log.unlink()
+    r3 = ('{"pipeline":[{"type":"readers.las","filename":"input.laz"},'
+          '{"type":"filters.smrf"},'
+          '{"type":"filters.range","limits":"Classification[2:2]"},'
+          '{"type":"writers.gdal","filename":"output.tif",'
+          '"resolution":1.0,"output_type":"idw"}]}')
+    result = run(pdg, r3)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+
+    log.unlink()
+    r3_override = os.environ.copy()
+    r3_override["PDG_DISABLE_HYBRID"] = "1"
+    result = run(pdg, r3, r3_override)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--nostream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    drifted_r3 = r3.replace("Classification[2:2]", "Classification[1:1]")
+    result = run(pdg, drifted_r3)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    # B0248/B0254 contract: only the complete measured r7 DSM grammar bypasses
+    # the engine, and only the measured 1M format-7 layout receives four
+    # reader workers; raster/return policy and invocation drift remain
+    # engine-owned.
+    log.unlink()
+    r7 = ('{"pipeline":[{"type":"readers.las","filename":"' +
+          str(r1_input) + '",'
+          '"override_srs":"EPSG:28992"},{"type":"filters.returns",'
+          '"groups":"first,only"},{"type":"writers.gdal",'
+          '"filename":"output.tif","resolution":1.0,'
+          '"output_type":"max","dimension":"Z","binmode":true,'
+          '"data_type":"float64","nodata":-9999.0,'
+          '"bounds":"([184500,185999.99],[494923.21,494999.99])"}]}')
+    result = run(pdg, r7)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" in log.read_text(), log.read_text()
+
+    # Admission facts are checked at the real process boundary, not inferred
+    # from the literal graph. Each neighboring header/file shape retains the
+    # pre-existing direct-oracle route but must not receive the tuned reader.
+    log.unlink()
+    struct.pack_into("<Q", r1_header, 247, 999_999)
+    r1_input.write_bytes(r1_header)
+    result = run(pdg, r7)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+    struct.pack_into("<Q", r1_header, 247, 1_000_000)
+
+    log.unlink()
+    r1_header[104] = 0x86
+    r1_input.write_bytes(r1_header)
+    result = run(pdg, r7)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+    r1_header[104] = 0x87
+
+    log.unlink()
+    struct.pack_into("<H", r1_header, 105, 35)
+    r1_input.write_bytes(r1_header)
+    result = run(pdg, r7)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+    struct.pack_into("<H", r1_header, 105, 36)
+
+    log.unlink()
+    r1_input.write_bytes(r1_header[:-1])
+    result = run(pdg, r7)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+    r1_input.write_bytes(r1_header)
+
+    # The preload-only deterministic clock control is intentionally outside
+    # the product PDG_* namespace and must not disable measured thin routes.
+    log.unlink()
+    r7_frozen_clock = os.environ.copy()
+    r7_frozen_clock["PDAL_TEST_FROZEN_EPOCH"] = "1704067200"
+    result = run(pdg, r7, r7_frozen_clock)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" in log.read_text(), log.read_text()
+
+    log.unlink()
+    r7_override = os.environ.copy()
+    r7_override["PDG_DISABLE_HYBRID"] = "1"
+    result = run(pdg, r7, r7_override)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--nostream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+
+    log.unlink()
+    drifted_r7 = r7.replace('"groups":"first,only"', '"groups":"last"')
+    result = run(pdg, drifted_r7)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+
+    # B0249/B0254 contract: only the literal r10 headline skips the engine,
+    # but B0254's four-worker schedule remains unselected after its final cold
+    # interval spans parity. Cell/writer policy, invocation, and
+    # product-control drift remain engine-owned.
+    log.unlink()
+    r10 = ('{"pipeline":[{"type":"readers.las",'
+           '"filename":"' + str(r1_input) + '"},'
+           '{"type":"filters.voxelcentroidnearestneighbor","cell":2.5},'
+           '{"type":"writers.las","filename":"output.laz",'
+           '"compression":"true"}]}')
+    result = run(pdg, r10)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+
+    log.unlink()
+    struct.pack_into("<Q", r1_header, 247, 999_999)
+    r1_input.write_bytes(r1_header)
+    result = run(pdg, r10)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+    struct.pack_into("<Q", r1_header, 247, 1_000_000)
+    r1_input.write_bytes(r1_header)
+
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--nostream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+
+    log.unlink()
+    r10_override = os.environ.copy()
+    r10_override["PDG_DISABLE_HYBRID"] = "1"
+    result = run(pdg, r10, r10_override)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+
+    log.unlink()
+    drifted_r10 = r10.replace('"cell":2.5', '"cell":1.0')
+    result = run(pdg, drifted_r10)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "--readers.las.threads=4" not in log.read_text(), log.read_text()
+
+    # B0251/D0250, corrected by B0252/D0251: the exact 1M uncompressed
+    # format-7 r14 headline arms two-worker lazperf in sibling PDAL.
+    # Cardinality/layout/grammar drift refuses the
+    # tuning while retaining the older generic direct-PDAL route. Modifiers
+    # and externally supplied product controls stay engine-owned.
+    log.unlink()
+    r14_input = root / "r14-input.las"
+    r14_header = bytearray(r1_header[:375])
+    struct.pack_into("<I", r14_header, 96, 375)
+    r14_header[104] = 0x07
+    with r14_input.open("wb") as stream:
+        stream.write(r14_header)
+        stream.truncate(36_000_375)
+    r14 = ('{"pipeline":[{"type":"readers.las",'
+           '"filename":"' + str(r14_input) + '"},'
+           '{"type":"writers.las","filename":"output.laz",'
+           '"compression":"true"}]}')
+    result = run(pdg, r14)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "|threads=2\n" in log.read_text(), log.read_text()
+
+    log.unlink()
+    struct.pack_into("<Q", r14_header, 247, 999_999)
+    with r14_input.open("r+b") as stream:
+        stream.write(r14_header)
+    result = run(pdg, r14)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "|threads=" not in log.read_text(), log.read_text()
+    struct.pack_into("<Q", r14_header, 247, 1_000_000)
+    with r14_input.open("r+b") as stream:
+        stream.write(r14_header)
+
+    log.unlink()
+    drifted_r14 = r14.replace('"compression":"true"',
+                              '"compression":true')
+    result = run(pdg, drifted_r14)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    assert "|threads=" not in log.read_text(), log.read_text()
+
+    log.unlink()
+    run(pdg, r14)
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--nostream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    r14_override = os.environ.copy()
+    r14_override["PDG_DISABLE_HYBRID"] = "1"
+    result = run(pdg, r14, r14_override)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "|threads=" not in log.read_text(), log.read_text()
+
+    log.unlink()
+    r14_thread_override = os.environ.copy()
+    r14_thread_override["PDG_LAZ_COMPRESSION_THREADS"] = "8"
+    result = run(pdg, r14, r14_thread_override)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "|threads=" not in log.read_text(), log.read_text()
+
+    # B0239: the literal r2 ground-normalization route selects the engine only
+    # for the exact measured 1M reference layout.
+    log.unlink()
+    r2 = ('{"pipeline":[{"type":"readers.las","filename":"' +
+          str(r1_input) + '"},'
+          '{"type":"filters.smrf"},{"type":"filters.hag_nn"},'
+          '{"type":"writers.las","filename":"output.laz",'
+          '"compression":"true",'
+          '"extra_dims":"HeightAboveGround=float32"}]}')
+    result = run(pdg, r2)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    struct.pack_into("<Q", r1_header, 247, 999_999)
+    r1_input.write_bytes(r1_header)
+    result = run(pdg, r2)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("oracle|pipeline "), log.read_text()
+    struct.pack_into("<Q", r1_header, 247, 1_000_000)
+    r1_input.write_bytes(r1_header)
+
+    log.unlink()
+    r2_override = os.environ.copy()
+    r2_override["PDG_DISABLE_HYBRID"] = "1"
+    result = run(pdg, r2, r2_override)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    result = subprocess.run([str(pdg), "pipeline", str(root / "pipeline.json"),
+                             "--nostream"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+
+    log.unlink()
+    drifted_r2 = r2.replace("HeightAboveGround=float32",
+                            "HeightAboveGround=float64")
+    result = run(pdg, drifted_r2)
     assert result.returncode == 0, result.stderr
     assert log.read_text().startswith("engine|pipeline "), log.read_text()
 

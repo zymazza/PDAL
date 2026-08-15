@@ -27,12 +27,13 @@ unmeasured, performance-qualified on a forced fixture but host-selected, or
 automatically selected only as part of a measured fused region. Host fallback
 is never called GPU-native.
 
-The fallback column is migration scaffolding, not the final scope. Full-product
-completion requires zero temporary upstream fallbacks: every extant
-data-parallel stage in an equivalently configured PDAL build must be native and
-composable, while an inherently external or GPU-negative bridge needs an
-accepted GPU-inapplicability decision plus an optimized host/residency path.
-The §7 catalog orders the work; it does not cap final PDAL coverage (D0019).
+Host fallback is a valid final performance backend when it is exact and wins
+end to end. D0208 supersedes D0019's catalog-wide CUDA and zero-fallback
+completion criteria: full functional compatibility remains catalog-wide, but
+CUDA-native coverage is reported separately and never earns credit merely for
+existing. An exact-but-slower native lane stays host-selected. The §7 catalog
+still records functional/native breadth; measured reference wall chooses
+optimization work.
 
 ## Configured catalog snapshot
 
@@ -41,7 +42,7 @@ as the sibling PDAL executable:
 
 | Driver family | Configured | Functionally supported | GPU-native | Performance-qualified | Automatically selected |
 | --- | ---: | ---: | --- | --- | --- |
-| Filters | 84 | 84 | See the option-envelope audit below | See the audit below | 18 filters |
+| Filters | 84 | 84 | See the option-envelope audit below | See the audit below | 23 filters |
 | Readers | 24 | 24 | 1 direct LAS format family | Direct LAS only inside the accepted fused pipeline envelope | Only as an endpoint of an automatically selected fused region |
 | Writers | 14 | 14 | 1 direct LAS format family | Direct LAS only inside the accepted fused pipeline envelope | Only as an endpoint of an automatically selected fused region |
 | Total | 122 | 122 | Never inferred from functional support | Never inferred from a kernel timing | Never inferred from device code existing |
@@ -56,7 +57,7 @@ The table is intentionally envelope-specific. “Diagnostic only” means a
 complete process may have been timed, but the run is dirty, one-shot, lacks the
 required profile/record, or is otherwise not accepted as a performance
 qualification. “Unmeasured” means no end-to-end measurement is recorded; it
-does not estimate whether the path is fast or slow. The eighteen automatically
+does not estimate whether the path is fast or slow. The twenty-three automatically
 selected filters are the five point-program filters plus Morton ordering,
 expression statistics, LOF inside B0043's exact measured resident
 LOF/default-LAS pipeline, nndistance inside B0045/B0050's exact measured
@@ -67,7 +68,13 @@ composition, plus outlier only inside B0092's exact measured composition with
 NNDistance, plus radiusassign only inside B0093's exact direct-LAS envelope,
 plus approximatecoplanar only inside B0097's exact direct-output composition,
 and radialdensity only inside B0127's exact measured same-radius composition
-with outlier.
+with outlier, plus neighborclassifier only inside B0231's exact direct
+Classification composition, and sort only inside B0232's exact direct
+permutation-publisher composition, plus label_duplicates only inside B0233's
+exact measured label/NNDistance/assignment hybrid composition, and
+skewnessbalancing only inside B0234's exact direct permutation-publisher
+composition, plus HAG-NN only inside B0235's exact count-one direct-output
+composition.
 Other planner-resident force/experimental execution
 and the production-default-off P1.5 placement model do not add to that count.
 
@@ -165,14 +172,14 @@ shows that stage dominating a real end-to-end pipeline.
 | --- | --- | --- | --- | --- |
 | Pure `readers.las` / `writers.las` format 0–3 and 6–8 translation | Yes | Device translation exists, but the option-free pure-translation path is mapped host | Yes for the mapped-host endpoints in B0001–B0002; no standalone CUDA qualification | No |
 | Direct LAS endpoints inside an eligible compute-heavy fused point-program region | Yes | Yes | Yes, B0005: 18.835x for the accepted fused envelope | Yes, only when the complete compute/work/format selector envelope matches |
-| Direct LAS publication after one resident output region | Yes in the bounded default LAS/order/cardinality-preserving envelope | The resident filters are GPU-native; canonical translation and final record overlays are host work | Yes for the named 4M `LOF -> assign` envelope: B0041 is 1.134x its ordinary resident control/9.608x PDAL; B0042's public-command proof is 9.510x; clean option-free B0043 is 9.597x PDAL. B0050 updates the named automatic `nndistance(k=10) -> assign` endpoint from B0045's 5.229x to 12.601x pinned PDAL. B0085 qualifies the exact explicit 1M direct-radiusassign endpoint at 5.588x, and B0093 qualifies its option-free automatic route at 5.366x. B0092 qualifies the automatic 1M outlier/NNDistance composition at 20.301x. B0096 qualifies the exact approximate-coplanar/ferry route from 250K through 16M at 2.477x--5.049x (4.248x at 1M), and B0097 qualifies its option-free automatic 1M command at 4.231x. B0124 qualifies the named explicit standalone 1M statistical-outlier/direct-Classification route at 10.740x; B0125 qualifies the named explicit standalone 1M radius-outlier/direct-Classification route at 8.107x; B0126 qualifies the explicit 1M same-radius outlier/radialdensity/UserData composition at 15.897x pinned PDAL and 1.757x current hybrid; B0127 qualifies its automatic 250K--4M envelope at 4.718x--45.178x pinned PDAL. B0044's normal result remains a positive one-shot diagnostic only | Yes only for B0043's LOF/default-LAS, B0045/B0050's nndistance/default-LAS, B0092's 50K--16M exact outlier/NNDistance default-LAS shape, B0093's 250K--16M exact direct-radiusassign shape, B0097's 250K--16M exact approximate-coplanar/ferry shape, and B0127's 250K--4M exact same-radius outlier/radialdensity shape when their measured placement, input/output, device/profile, and preflight gates accept; B0124/B0125/B0126's other direct-publication shapes remain unselected |
+| Direct LAS publication after one resident output region | Yes in the bounded default LAS/order/cardinality-preserving envelope | The resident filters are GPU-native; canonical translation and final record overlays are host work | Yes for the named 4M `LOF -> assign` envelope: B0238 supersedes B0041--B0043 with an 18.301x final proof and 18.551x option-free confirmation. B0050 updates the named automatic `nndistance(k=10) -> assign` endpoint from B0045's 5.229x to 12.601x pinned PDAL. B0085 qualifies the exact explicit 1M direct-radiusassign endpoint at 5.588x, and B0093 qualifies its option-free automatic route at 5.366x. B0092 qualifies the automatic 1M outlier/NNDistance composition at 20.301x. B0096 qualifies the exact approximate-coplanar/ferry route from 250K through 16M at 2.477x--5.049x (4.248x at 1M), and B0097 qualifies its option-free automatic 1M command at 4.231x. B0124 qualifies the named explicit standalone 1M statistical-outlier/direct-Classification route at 10.740x; B0125 qualifies the named explicit standalone 1M radius-outlier/direct-Classification route at 8.107x; B0126 qualifies the explicit 1M same-radius outlier/radialdensity/UserData composition at 15.897x pinned PDAL and 1.757x current hybrid; B0127 qualifies its automatic 250K--4M envelope at 4.718x--45.178x pinned PDAL. B0044's normal result remains a positive one-shot diagnostic only | Yes only in B0043's unchanged LOF/default-LAS envelope, B0045/B0050's nndistance/default-LAS, B0092's 50K--16M exact outlier/NNDistance default-LAS shape, B0093's 250K--16M exact direct-radiusassign shape, B0097's 250K--16M exact approximate-coplanar/ferry shape, and B0127's 250K--4M exact same-radius outlier/radialdensity shape when their measured placement, input/output, device/profile, and preflight gates accept; B0124/B0125/B0126's other direct-publication shapes remain unselected |
 | `filters.assign`, `filters.ferry`, `filters.expression`, `filters.range`, `filters.crop` | Yes | Yes, in their exact fused point-program envelopes | Yes as measured fused regions (B0005 and B0012–B0014), not as arbitrary standalone GPU launches | Yes, only in the measured fused/direct region classes |
 | `filters.decimation`, `filters.head`, `filters.tail` | Yes | Yes for the exact bounded standard/streaming ordinal program envelopes; B0102 physically proves global sequence and chunk-boundary behavior | No standalone ordinal qualification; B0102's exact 1M/4M `decimation(step=2) -> assign` rows are negative at 0.450x/0.763x. B0119 separately qualifies the named exact 2M forced-hybrid `mortonorder -> head(100)` composition at 1.395x; its reverted selective-permutation prototype improves only 4.327% over the clean composition | No; retained force-only, and B0119 adds no composition selector |
 | `filters.locate` | Yes | Yes for the exact typed first-tie reduction envelope; B0103 physically proves ties, sentinels, NaN/infinity handling, coordinate decode, global indices, and chunk merging | No; B0103's exact 1M/4M `assign -> locate(Z,min)` rows are negative one-shot diagnostics at 0.388x/0.706x pinned PDAL | No; retained force-only |
 | `filters.transformation` | Yes | Yes for the exact affine binary64 XYZ envelope | Yes, negative standalone gate: 0.357x at 250K, 0.851x at 4M, and a one-shot 1.008x at 21.97M. B0115's exact affine-plus-assignment fused-region direction is also negative at 0.583x and adds no qualification | No |
 | `filters.iqr` | Yes | Yes in its exact bounded selection envelope | Yes, negative standalone gate through 21.97M (0.951x) | No |
 | `filters.mad` | Yes | Yes in its exact bounded selection envelope | Yes, negative standalone gate through 21.97M (0.949x) | No |
-| `filters.sort` | Yes | Yes in its stable/tie-free exact envelope; B0131 additionally composes the strict mapped LAS source and exact full-record permutation publisher | Yes for B0130's named forced-CUDA comparator-unique 1M Z fixture at 1.398097x pinned PDAL and B0131's strict explicit direct form at 3.300173x pinned PDAL/2.189355x the same-binary host control; the older 21.97M row is dirty diagnostic evidence | No; B0131 remains explicit and uncalibrated |
+| `filters.sort` | Yes | Yes in its stable/tie-free exact envelope; B0131 additionally composes the strict mapped LAS source and exact full-record permutation publisher | Yes for B0130's named forced-CUDA comparator-unique 1M Z fixture at 1.398097x pinned PDAL and B0232's strict direct/public form at 3.242887x/3.267173x pinned PDAL; the older 21.97M row is dirty diagnostic evidence | Yes only for B0232's exact 600K--16M uncompressed format-7/36-byte `sort(Z,ASC,NORMAL)` mapped-source/permutation-publisher envelope; every other form remains host-selected |
 | `filters.mortonorder` | Yes | Yes | Yes, B0006: 1.248x–1.528x ordinary and 1.487x reverse in the accepted envelope; B0118 separately qualifies the exact 2M forced-hybrid ordinary-Morton-plus-assignment graph at 1.253x | Yes from 2M finite, nondegenerate points for Morton itself; B0118 adds no automatic composition selector |
 | `filters.groupby` | Yes | Yes in its exact terminal partition envelope | No; diagnostic complete-process result is 0.913x and is not an accepted release benchmark/profile | No |
 | `filters.returns` | Yes | Yes in its exact return-partition envelope | No; diagnostic `returns` + `merge` result is 0.982x | No |
@@ -183,27 +190,27 @@ shows that stage dominating a real end-to-end pipeline.
 | `filters.stats` | Yes | Physically observed only for B0120's explicit finite-basic six-dimension route; broader runtime/sanitizer qualification remains pending | No; B0120's exact current-clean 2M result is a negative 0.429x diagnostic | No; option-free execution remains pinned-host selected |
 | `filters.info` | Yes | Yes for the option-free exact bounds/count envelope; point/query forms retain the exact host path | No; B0104's current exact 1M/4M diagnostics are 0.526x/0.745x pinned PDAL, and record-summary reuse has only a 1.040% measured ceiling | No; retained force-only |
 | `filters.expressionstats` | Yes | Yes | Yes, B0008: 1.105x–1.212x at its work-aware thresholds | Yes, at the measured one/two/three-expression thresholds |
-| `filters.outlier` | Yes | Yes for the bounded radius and statistical envelopes; B0068 preserves its statistical Classification finale through an exact direct-LAS resident composition. B0087 reuses one planner-owned max-k rowset with an adjacent NNDistance projection; B0090 repairs at most 16 incomplete bounded mean rows in parallel from resident coordinates. B0124 composes the strict mapped source and direct Classification publisher with the standalone statistical shape; incomplete rows retain exact host repair. B0125 does the same for the bounded standalone radius shape, while retaining the exact host count comparison and all-outlier finale. B0126 shares one planner-owned radius index and direct source/publication lifetime with an adjacent radialdensity consumer | Yes in the exact statistical-outlier -> NNDistance direct composition: B0088 qualifies explicit 1M at 21.389523x, B0091 qualifies improved explicit 4M at 48.758796x, and B0092 qualifies automatic 1M at 20.300698x. B0124 separately qualifies only the named explicit standalone 1M statistical forced-hybrid/direct routes at 6.521497x/10.739669x; B0125 qualifies only the named explicit standalone 1M radius forced-hybrid/direct routes at 4.946130x/8.107334x. B0126 qualifies only the named explicit same-radius forced-hybrid/direct composition at 9.156744x/15.896697x; B0127 qualifies only its exact automatic 250K--4M form at 4.717949x--45.178325x. Broader standalone and composition shapes remain unqualified | Yes inside B0092's exact measured `mean_k=8,multiplier=2,class=7 -> nndistance(kth,k=10)` default-LAS composition from 50K through 16M and B0127's exact `radius=1.01,min_k=2,class=7 -> radialdensity(radius=1.01) -> UserData` default-LAS composition from 250K through 4M on the pinned SM89 profile; B0124/B0125's standalone shapes remain unselected |
+| `filters.outlier` | Yes | Yes for the bounded radius and statistical envelopes; B0068 preserves its statistical Classification finale through an exact direct-LAS resident composition. B0087 reuses one planner-owned max-k rowset with an adjacent NNDistance projection; B0090 repairs at most 16 incomplete bounded mean rows in parallel from resident coordinates. B0124 composes the strict mapped source and direct Classification publisher with the standalone statistical shape; incomplete rows retain exact host repair. B0125 does the same for the bounded standalone radius shape, while retaining the exact host count comparison and all-outlier finale. B0126 shares one planner-owned radius index and direct source/publication lifetime with an adjacent radialdensity consumer | Yes in the exact statistical-outlier -> NNDistance direct composition: B0088 qualifies explicit 1M at 21.389523x, B0091 qualifies improved explicit 4M at 48.758796x, and B0092 qualifies automatic 1M at 20.300698x. B0124 separately qualifies only the named explicit standalone 1M statistical forced-hybrid/direct routes at 6.521497x/10.739669x; B0125 qualifies only the named explicit standalone 1M radius forced-hybrid/direct routes at 4.946130x/8.107334x. B0126 qualifies only the named explicit same-radius forced-hybrid/direct composition at 9.156744x/15.896697x; B0127 qualifies only its exact automatic 250K--4M form at 4.717949x--45.178325x. B0227 separately qualifies only the full-input-fingerprinted and device-calibrated 1M r4 statistical-outlier route at 3.686747x complete-process median. Broader standalone and composition shapes remain unqualified | Yes inside B0092's exact measured `mean_k=8,multiplier=2,class=7 -> nndistance(kth,k=10)` default-LAS composition from 50K through 16M, B0127's exact `radius=1.01,min_k=2,class=7 -> radialdensity(radius=1.01) -> UserData` default-LAS composition from 250K through 4M on the pinned SM89 profile, and B0227's literal r4 `mean_k=8,multiplier=2` grammar at the measured 1M input summary and full-file fingerprint on RTX 4090/SM89/CUDA 13.3/driver 610.43.03; B0124/B0125's standalone shapes remain unselected |
 | `filters.radialdensity` | Yes | Yes for finite positive-radius whole-view/tiled envelopes; B0101 keeps the exact binary64 result device-resident for its adjacent assignment consumer, and B0126/B0127 share one planner-owned radius index/source/publication lifetime with a preceding radius outlier | Yes for B0100's explicit exact 1M format-7 `radius=1.01` forced-CUDA pipeline at 4.720x pinned PDAL, for B0101's explicit exact 1M VLR-free format-7 `radius=1.01 -> UserData` resident composition at 8.966x pinned PDAL/1.770x the same-binary hybrid control, and for B0126/B0127's exact same-radius outlier/radialdensity/UserData composition at 15.897x explicit 1M and 4.718x--45.178x automatic 250K--4M; the older 2.104x–20.228x rows remain diagnostic | Yes only inside B0127's exact measured 250K--4M format-7/36-byte same-radius composition on the pinned SM89 profile; B0101 and broader radialdensity shapes remain unselected |
 | `filters.approximatecoplanar` | Yes | Yes in the bounded shared-eigensystem envelope; tied/incomplete rows repair on host | Yes in resident composition through B0017's 3.962x `ferry` envelope. B0096 current-binary pairs performance-qualify only the exact direct-output `knn=8 -> Coplanar=>UserData` composition from 250K through 16M at 2.477x--5.049x (4.248x at 1M), and B0097 qualifies its option-free automatic 1M command at 4.231x. B0070 rejects sparse repair transfer at only 0.49% shell-wall improvement, while B0095/B0097 close further endpoint tuning below the 5--10% gate | Yes only inside B0097's exact measured 250K--16M format-7/default-threshold/direct-output composition after placement, preflight, and one-index proofs; the qualification gate additionally requires positive repair on its named fixture. The older standalone selector remains compiled off and broader shapes fall back |
-| `filters.lof` | Yes | Yes in the bounded shared-kNN envelope; incomplete closures repair on host | Yes in resident composition, B0017: 8.459x with `assign`; B0043's exact option-free 4M public pipeline is 9.597x | Yes only in B0043's exact explicit `minpts=10`/`UserData`-assign/default-LAS shape after runtime placement/preflight acceptance |
+| `filters.lof` | Yes | Yes in the bounded shared-kNN envelope; ambiguous/incomplete closures repair exactly on host. B0238 keeps the single pinned KD3 index but gives large repairs a contiguous immutable XYZ backing and deterministic parallel passes | Yes in resident composition, B0017: 8.459x with `assign`; B0238 supersedes B0043's 9.597x result for the same exact option-free 4M public pipeline with an 18.301x final proof and 18.551x option-free confirmation | Yes only in B0043's existing exact explicit `minpts=10`/`UserData`-assign/default-LAS shape after runtime placement/preflight acceptance; B0238 changes repair performance, not selection |
 | `filters.normal` | Yes | Yes in the bounded shared-eigensystem envelope | Yes in resident composition, B0018: 4.037x with `assign`; B0075's exact 1M three-consumer public pipeline is 10.257x | Yes only inside B0075's exact measured normal/eigenvalues/covariancefeatures/three-assignment/default-LAS shape |
 | `filters.eigenvalues` | Yes | Yes in the bounded shared-eigensystem envelope | Yes only as part of B0075's exact 1M three-consumer public pipeline at 10.257x; no standalone qualification | Yes only inside B0075's exact measured composition |
 | `filters.covariancefeatures` | Yes | Partial: algebraic features execute on device; `Omnivariance` and `Eigenentropy` retain the exact host transcendental bridge | Yes only as part of B0075's exact 1M raw/dimensionality three-consumer public pipeline at 10.257x; no standalone qualification | Yes only inside B0075's exact measured composition |
-| `filters.nndistance` | Yes | Yes in the bounded shared-kNN envelope; at most 16 incomplete kth rows for public `k=1..15` repair on device with exact host fallback outside the bound. B0091 makes the exact partial-select/ordered-merge repair the default and proves it independently from an adjacent outlier repair. B0110 explicitly composes `kth,k=10` with the strict one-binary64 direct publisher; B0111 additionally reuses the mapped LAS source in that same explicit envelope. B0116 measures an exact forced per-stage hybrid chain after duplicate labeling; B0117's reverted prototype separately proves actual one-region execution | Yes for the exact 4M `k=10`/`UserData`-assign/default-LAS pipeline (B0050: 12.601x), B0091's explicit 4M outlier composition (48.758796x), B0092's automatic 1M composition (20.300698x), and B0116's explicit exact 1M forced-hybrid duplicate-label chain (6.775x). B0117's resident direction is 8.43% slower than that control and adds no qualification; other cited retention/diagnostic rows remain unchanged | Yes in B0045/B0050's exact `k=10`/`UserData`-assign/default-LAS shape and B0092's exact 50K--16M outlier composition after runtime placement/preflight acceptance; B0110/B0111/B0116 remain explicit only and B0117 is reverted |
+| `filters.nndistance` | Yes | Yes in the bounded shared-kNN envelope; at most 16 incomplete kth rows for public `k=1..15` repair on device with exact host fallback outside the bound. B0091 makes the exact partial-select/ordered-merge repair the default and proves it independently from an adjacent outlier repair. B0110 explicitly composes `kth,k=10` with the strict one-binary64 direct publisher; B0111 additionally reuses the mapped LAS source in that same explicit envelope. B0116 measures an exact forced per-stage hybrid chain after duplicate labeling; B0117's reverted prototype separately proves actual one-region execution | Yes for the exact 4M `k=10`/`UserData`-assign/default-LAS pipeline (B0050: 12.601x), B0091's explicit 4M outlier composition (48.758796x), B0092's automatic 1M composition (20.300698x), and B0233's exact 250K--16M duplicate-label hybrid composition (2.846x public at the floor and 6.392x at 1M). B0117's resident direction remains slower than the hybrid and adds no qualification | Yes in B0045/B0050's exact `k=10`/`UserData`-assign/default-LAS shape, B0092's exact 50K--16M outlier composition, and B0233's literal 250K--16M label/NNDistance/assignment hybrid on the pinned SM89 profile; every neighboring B0233 graph/layout remains host-selected |
 | `filters.estimaterank` | Yes | Partial: neighborhood/covariance work is device-resident; the exact Jacobi SVD finale is host | Yes only as part of B0080's exact 1M public rank/optimal composition at 8.157x; no standalone qualification | Yes only inside B0080's exact measured composition |
 | `filters.optimalneighborhood` | Yes | Partial: shared covariance work is device-resident; the exact entropy/log finale is host | Yes only as part of B0080's exact 1M public rank/optimal composition at 8.157x; no standalone qualification | Yes only inside B0080's exact measured composition |
-| `filters.neighborclassifier` | Yes | Partial: the bounded shared-neighborhood query and vote execute on device; conservative boundary-tie rows still use the exact pinned KD3 repair. B0099 attributes 1,947 ties/zero incomplete rows and rejects a no-value invariant-vote prototype, so this host ownership is intentional | Yes only for B0098's explicit exact 1M format-7 `k=7` direct-LAS source/Classification-output route at 3.960x pinned PDAL. The ordinary resident route is separately measured at 3.401x, the older 22M row remains historical, and B0099 changes no claim | No; the B0098 direct route is deliberately uncalibrated and opt-in |
+| `filters.neighborclassifier` | Yes | Partial: the bounded shared-neighborhood query and vote execute on device; conservative boundary-tie rows still use the exact pinned KD3 repair. B0099 attributes 1,947 ties/zero incomplete rows and rejects a no-value invariant-vote prototype, so this host ownership is intentional | Yes for B0231's exact direct mapped-LAS source/Classification publisher over the measured 250K--16M uncompressed format-7/36-byte `k=7` envelope. The final 1M public route is 4.033570x pinned PDAL; 50K is a measured 0.685x loss and remains host-selected. B0098's 3.960x explicit 1M row and the older 22M row remain historical | Yes, only for B0231's strict 250K--16M direct-boundary envelope on the exact qualified SM89 profile; all neighboring shapes fail closed |
 | `filters.radiusassign` | Yes | Partial: shared radius selection is CUDA; ordered assignment-expression evaluation is host. B0082 can additionally hydrate mapped LAS coordinates and ReturnNumber directly and publish UserData without a full PointView endpoint | Yes for B0085's exact explicit 1M direct-LAS envelope at 5.588x and B0093's option-free automatic route at 5.366x pinned PDAL; B0019's ordinary lane remains dirty diagnostic evidence and broader shapes are unqualified | Yes only for B0093's exact `radius=2,is3d=true,ReturnNumber[1:1] -> ReturnNumber[2:15],UserData=9` direct-LAS envelope from 250K through 16M on the pinned SM89 profile |
-| `filters.label_duplicates` | Yes | Yes in the exact adjacent-predecessor envelope. B0116 proves the standalone CUDA wrapper inside a forced per-stage hybrid chain, including exact host-column restoration; B0117's reverted prototype proves actual one-region execution | Yes only for B0116's explicit exact 1M forced-hybrid `Classification` duplicate label -> `nndistance(k=10)` -> `UserData=Duplicate` chain at 6.775x pinned PDAL. B0117's actual resident route is 8.43% slower than that control and its borrowed boundary accounting is false | No; B0117 rejects and reverts the model/selector direction |
+| `filters.label_duplicates` | Yes | Yes in the exact adjacent-predecessor envelope. B0116 proves the standalone CUDA wrapper inside a forced per-stage hybrid chain, including exact host-column restoration; B0117's reverted prototype proves actual one-region execution | Yes for B0233's exact 250K--16M forced/public `Classification` duplicate-label -> `nndistance(k=10)` -> `UserData=Duplicate` chain at 3.261x--12.190x forced and 2.846x/6.392x public at 250K/1M. The standalone lane remains negative, and the current resident probe remains 4.3% slower than the hybrid | Yes only inside B0233's literal five-stage, uncompressed format-7/36-byte, zero-VLR/EVLR, 250K--16M hybrid composition on the exact SM89 profile; standalone, resident, and neighboring forms remain host-selected |
 | `filters.smrf` | Yes through the exact KD2Index host wrapper or pinned fallback | No qualified device lane; the compiled bounded canvas uses a known-inexact eighth-neighbor tie rule and fails closed | No; B0021's 0.599x result predates discovery of the device fill defect and is not a valid qualification | No |
 | `filters.pmf` | Yes | Yes in the bounded and required planner-resident envelopes | No; dirty-snapshot B0022 (0.583x) and B0031 (1.039838x) are complete-process diagnostics; larger primitive figures are not pipeline claims | No |
 | `filters.csf` | Yes | Yes in the bounded serial-oracle, `smooth=false` envelope | No; dirty-snapshot B0023 is a negative complete-process diagnostic (0.289x) | No |
 | `filters.elm` | Yes | Yes in the bounded stable-cell envelope | No; dirty-snapshot B0024 is a negative complete-process diagnostic (0.866x) | No |
-| `filters.skewnessbalancing` | Yes | Partial: CUDA produces the exact unique-Z order; the pinned recurrence and Classification update remain host. B0129 can explicitly reuse a strict mapped LAS source and publish the resulting full-record permutation without a PointView writer round trip | Yes for B0128's exact forced comparator-unique 1M format-7 fixture at 1.192843x and B0129's strict explicit direct form at 2.887507x; B0025 is historical dirty evidence | No; the direct route remains explicit and uncalibrated |
-| `filters.hag_nn`, explicit `count=1..64` | Yes | Yes inside the proved masked-2D-index envelopes; rejected rows repair on host before publication. The strict mapped source and one-binary64 publisher are available explicitly for counts one through 64, the shared index's own maximumNeighbors cap | Yes for B0105's named count-four forced fixture, B0121/B0122/B0123's named count-two/count-three/count-one forced-hybrid/direct routes, B0135's named explicit count-five route at 2.930506x, and B0138's named explicit count-six route at 2.968895x. B0141's named explicit count-seven route reaches 2.959118x, and B0144 qualifies representative wide counts at 3.080885x (16) and 4.374517x (64). Qualification is fixture- and count-specific | No; all direct HAG-NN routes remain explicit only |
+| `filters.skewnessbalancing` | Yes | Partial: CUDA produces the exact unique-Z order; the pinned recurrence and Classification update remain host. B0129 can reuse a strict mapped LAS source and publish the resulting full-record permutation without a PointView writer round trip | Yes for B0128's exact forced comparator-unique 1M format-7 fixture at 1.192843x, B0129's strict explicit direct form at 2.887507x, and B0234's exact 450K--16M automatic direct envelope at 1.200177x public at the floor and 3.091007x at 1M; B0025 is historical dirty evidence | Yes only inside B0234's literal 450K--16M uncompressed format-7/36-byte direct composition on the exact SM89 profile; ordinary and neighboring forms remain host-selected |
+| `filters.hag_nn`, `count=1..64` | Yes | Yes inside the proved masked-2D-index envelopes; rejected rows repair on host before publication. The strict mapped source and one-binary64 publisher are available explicitly for counts one through 64, the shared index's own `maximumNeighbors` cap. B0239 additionally repairs only rejected rows through one planner-owned compatibility ground KD2 product inside the fingerprinted r2 hybrid | Yes for B0105's named count-four forced fixture, B0121/B0122/B0123's named count-two/count-three/count-one forced-hybrid/direct routes, B0135/B0138/B0141's named count-five/six/seven routes, and B0144's representative counts 16 and 64. B0235 qualifies the exact count-one direct composition from 450K through 16,000,002 points; corrected B0239 qualifies the complete fingerprinted 1M r2 reference at 1.270989x with host SMRF and named LAZ publication | Yes for B0235's literal count-one mapped-LAS/direct-double-output envelope and separately for B0239's exact fingerprinted 1M r2 fixture/grammar/named-layout/SM89 hybrid. Counts 2--64 outside those proofs and all neighboring layouts/options/cardinalities/fixtures/profiles remain explicit or host-selected |
 | `filters.hag_nn`, `count>=65` | Yes through unchanged pinned-PDAL fallback | No | **Unmeasured** as PDG acceleration | No |
-| `filters.hag_delaunay`, explicit `count=3` | Yes | Yes inside the proved masked-2D-index envelope; rejected rows repair on host before publication. B0113 can explicitly hydrate the strict one-extra-double layout from the mapped LAS source and publish HAG directly | Yes only for B0132's named explicit direct 1,000,002-point count-three fixture at 2.204694x pinned PDAL. B0112's 1.334x forced route and B0113's 25.455% one-pair source-reuse result remain directional; dirty-snapshot B0034 is historical | No; the direct route remains explicit and uncalibrated |
+| `filters.hag_delaunay`, explicit `count=3` | Yes | Yes inside the proved masked-2D-index envelope; rejected rows repair on host before publication. The strict mapped source and one-binary64 publisher remain explicitly available | Yes for B0237's corrected exact 500,001--16,000,002 automatic direct envelope, with final public medians of 1.245213x at 500,001 and 2.049354x at 1,000,002. B0132's 2.204694x explicit 1M row remains the implementation/profile foundation | Yes only for B0237/D0236's literal count-three mapped-LAS/direct-double-output envelope: uncompressed format-7 40-byte input with one unsigned-32 `OffsetTime` descriptor, 48-byte output, `extra_dims=all`, one planner-owned 2D index/region/lane, 184-byte/point peak, successful CUDA proof, and the exact SM89 profile. Default/count-four and every neighboring layout/option/cardinality/profile remain explicit or host-selected |
 | `filters.randomize` | Yes | No; this is an audited exact host ordering bridge | Yes only as a bridge inside the B0012–B0014 mixed resident class, not as GPU work | No |
 | Every other configured stage/option | Yes through unchanged PDAL | No current device claim | **Unmeasured** as PDG acceleration | No |
 
@@ -239,15 +246,15 @@ status.
 | Qualified forced global-reduction CUDA region; host-selected standalone | Exact first-tie `filters.locate` minima/maxima in linear, order-proven in-process pipelines | Typed values, NaNs, infinities, PDAL sentinels, empty/invalid-kind views, and chunk-global source indices are preserved; automatic selection remains disabled | The 15-case host matrix remains exact; five focused physical CUDA units/process graphs and all four Compute Sanitizer tools pass. B0103's exact 1M/4M assignment-to-locate diagnostics reach only 0.388x/0.706x pinned PDAL, and the measured direct-boundary hypothesis does not yet establish a 5--10% win. The lane is GPU-native coverage but not performance-qualified or selected (D0164) |
 | Qualified forced coordinate-map CUDA region; host-selected standalone | Inline, non-inverted `filters.transformation`; full projective host execution and affine double-XYZ CUDA execution | Original XYZ values feed all three row-major outputs; homogeneous division, operation order, fallback matrix files/inversion/SRS semantics, and coordinate-product invalidation are preserved | Nine-case host/ASan matrix, physical 131,103-point affine property, forced process differentials, and all four Compute Sanitizer tools pass. Clean complete-process CUDA is 0.357x PDAL at 250,000 points, 0.851x at 4,000,000, and only 1.008x in a one-shot 21,970,934-point trial. B0115's current exact affine-plus-assignment hybrid direction is 0.583x; its 32 device kernels total just 0.849310 milliseconds/0.141552% of wall, so device fusion cannot meet the 5--10% gate. Automatic selection remains rejected and the endpoint is sufficiently optimized (D0176) |
 | Qualified forced robust-statistics CUDA region; host-selected standalone | Exact `filters.iqr` and `filters.mad` global selections in linear, order-proven pipelines | Upstream percentile indices, upper medians, independent `nth_element` copies, strict fences/deviation division, physical conversion, NaNs, degenerate multipliers, and stable survivors are preserved | 16-case host/ASan matrix, physical 131,103-point property, forced IQR/MAD process differentials, all four Compute Sanitizer tools, and two 21,970,934-point exact local differentials pass. Clean CUDA reaches only 0.951x PDAL for IQR and 0.949x for MAD at full scale, so standalone host selection remains correct |
-| Qualified forced ordering CUDA region; explicit direct composition; host-selected standalone | Exact `filters.sort` typed permutations in linear, order-proven pipelines; B0131's strict direct form is limited to canonical LAS 1.4 format-7/36-byte `sort(Z,ASC,NORMAL)` with finite comparator-unique physical Z | PDAL's normal/stable pass sequence, directions, last-dimension priority, duplicate/NaN/signed-zero behavior, custom keys, and original point-view behavior are preserved. B0131 additionally proves mapped-source identity, one 8 MB key upload, one 8 MB permutation download, zero indexes, exact nonidentity full-record publication, terminal-spill elision, and atomic fallback/failure | The existing 20-case host/ASan matrix, physical properties, forced differential, and all four Compute Sanitizer tools remain. B0130's forced route is 1.398097x pinned PDAL but 23.615355% slower than exact host. B0131's clean five-pair strict direct route is 3.300173x pinned PDAL and 54.324447% below the current-binary host control. Its fresh 13-kernel sequence totals 0.256640 milliseconds/0.080351% of direct wall; publication and the full manager are only 7.839807%/11.569204% ceilings, so the endpoint is sufficiently optimized. No model or automatic claim follows (D0017/D0191/D0192) |
-| Qualified forced adjacent-label CUDA region; host-selected standalone | Exact unconditioned `filters.label_duplicates` over the current point order, including an index-free resident producer that can feed later point programs or precede a planner-owned neighborhood index | Every selected field is converted to binary64 and compared only with the immediate predecessor; the first `Duplicate` byte is untouched, empty dimensions are vacuously equal, and self-referential `Duplicate` input remains sequential host work | A 15-case host/10-case CUDA process matrix, physical all-type property, upstream-wrapper units, no-index resident composition, and all four Compute Sanitizer tools pass. B0116's exact 1M forced per-stage hybrid chain is performance-qualified at 6.775247x; its profile totals 28.478630 milliseconds/4.411191% of wall and duplicate labeling is 0.010810 milliseconds. B0117's exact actual-resident prototype selects one region/one index but takes 0.70 seconds versus the 0.645599567-second hybrid median and observes 35/11 MB H2D/D2H versus predicted 26/10 MB. The prototype is reverted; no model or selector follows (D0082/D0177-D0178) |
-| GPU-native count-one-through-64 HAG-NN; named representative fixtures qualified; host-selected otherwise | `filters.hag_nn` is functionally supported for every option through exact CUDA or pinned host fallback. Whole-view counts one through 64 are GPU-native for finite binary64 XY (and finite Z for wider counts), unsigned-byte Classification, enough ground references, and a proved nearest-ground candidate order. They consume the planner-owned masked 2D kNN index and may retain the HAG column across an adjacent point-program bridge. The strict explicit direct envelope composes counts one through 64 with the mapped LAS source and dimension-generic one-binary64 publisher | Ground rows receive positive zero. Count one preserves pinned subtraction and ignored-option behavior; wider counts preserve ordered inverse-squared-distance interpolation, strict `max_distance`, and inclusive no-extrapolation bounds. Candidate ties or bounded-grid incompleteness repair with the original host filter before publication, including every direct count-one-through-64 composition. Nonfinite XY, no ground, nonfinite Z or too few grounds for wider counts, `count >= 65`, unsupported direct-producer options, or unavailable CUDA retain pinned behavior. The direct envelope accepts only canonical LAS 1.4/format-7/40-byte input with one exact unsigned-32 `OffsetTime` descriptor and `extra_dims=all`; every other layout/options combination retains PDAL. A following 3D neighborhood stage rebuilds the index. Grid/non-Grid products use distinct regions and explicit spill/upload boundaries | The expanded 200-case host/192-case CUDA matrix and lifecycle coverage are exact; counts above seven are generated over count per D0203/D0205 and every native-required generated fixture is proved tie-free in binary64. B0105 qualifies the controlled count-four fixture at 1.562755x. B0114's count-four direct source pair remains directional. B0121/B0122/B0123 qualify named count-two/count-three/count-one forced-hybrid and direct routes at 1.578557x/2.606656x, 1.549304x/2.655409x, and 1.442969x/2.518270x. B0135/B0138 qualify the named explicit count-five/count-six direct routes at 2.930506x/2.968895x. Their fresh 20-kernel profiles are only 1.277263%/1.543801% of wall and identify no reusable 5--10% endpoint surface, so both are sufficiently optimized. B0140 extends the same envelope to count seven and B0141 current-clean qualifies it at 2.959118x; its fresh 20-kernel profile is only 1.807004% of wall and identifies no reusable 5--10% endpoint surface, so count seven is sufficiently optimized. Its dominant 50.412811% interval is the fixed process-level CUDA startup B0054/B0108 already closed; at count 64 that share falls to 28.2567% purely because the wall grew. B0143 closes the envelope at 64 and B0144 declines to stop there, because the shared kNN gather reaches 17.576763% of count-64 wall and is used by every neighborhood consumer (D0206). Counts one through seven remain explicit because data-dependent repair and an absent calibrated model prohibit automatic selection (D0094-D0095, D0097-D0099, D0166-D0169, D0175, D0182-D0184, D0195-D0201) |
-| GPU-native data-dependent count-three HAG Delaunay; diagnostic forced fixture; host-selected | `filters.hag_delaunay` is functionally supported through exact CUDA or pinned fallback; only explicit `count=3`, boolean `allow_extrapolation`, unsigned-byte ground class, runtime-compatible finite binary64 XYZ, enough grounds, and a proved three-candidate order are GPU-native. The lane consumes the planner-owned masked 2D kNN index and may retain its exact HAG column across an adjacent point-program bridge. B0113's strict explicit route may also hydrate the mapped source and publish that binary64 column directly | The kernel reproduces the three-point Delaunator seed/circumradius/winding order and pinned barycentric arithmetic. Ties, incomplete search, nonfinite/runtime-incompatible coordinates, insufficient grounds, default/count-four-or-wider triangulations, unsupported options, or unavailable CUDA retain pinned behavior before publication. B0113 positively proves tie and incomplete host repair through its direct composition | The 22-case host/15-case CUDA matrix, five repeats, extreme-arithmetic comparisons, lifecycle, and native/repaired bridges are exact. B0112 replaces dirty-snapshot B0034 for current planning with an exact clean 1,000,002-point 1.334030x direction. B0113 retains mapped-source/direct-output composition at a directional 25.4545% below its source-disabled control; its fresh profile is 2.411420 milliseconds/0.588151% of wall. It remains unqualified, explicit, and host-selected; the endpoint is sufficiently optimized (D0096-D0099, D0173-D0174) |
+| Qualified forced ordering CUDA region; bounded automatic direct composition; ordinary boundary host-selected | Exact `filters.sort` typed permutations in linear, order-proven pipelines; the automatic direct form is limited to canonical uncompressed LAS 1.4 format-7/36-byte `sort(Z,ASC,NORMAL)` with finite comparator-unique physical Z and 600K--16M points on the exact SM89 profile | PDAL's normal/stable pass sequence, directions, last-dimension priority, duplicate/NaN/signed-zero behavior, custom keys, and original point-view behavior are preserved. The direct route proves mapped-source identity, one 8-byte/point key upload, one 8-byte/point permutation download, zero indexes/packing, exact nonidentity full-record publication, terminal-spill elision, a measured conservative 64-byte/point peak, and atomic fallback before data-dependent exactness or side-effect-free publication refusal | The existing host/ASan, physical properties, forced differential, and all-four-sanitizer evidence remains. B0232 adds a 50K--16M exact direct ladder, separate conservative model, 550K public refusal, 600K/1M automatic positives, exact/one-byte-below memory gates, duplicate/non-finite and existing/alias/symlink oracle fallback, and memcheck/racecheck. The final public route is 1.842475x PDAL at 600K and 3.267173x at 1M; ordinary sort, other layouts/options/cardinalities/profiles, and comparator ties remain host-selected (D0231) |
+| Qualified automatic adjacent-label CUDA hybrid; host-selected standalone and resident prototype | Exact unconditioned `filters.label_duplicates` over the current point order, including an index-free resident producer that can feed later point programs or precede a planner-owned neighborhood index. B0233 automatically composes only the literal `Classification` label -> `nndistance(k=10)` -> `UserData=Duplicate` graph on uncompressed format-7/36-byte input from 250K through 16M on the pinned SM89 profile | Every selected field is converted to binary64 and compared only with the immediate predecessor; the first `Duplicate` byte is untouched, empty dimensions are vacuously equal, and self-referential `Duplicate` input remains sequential host work. B0233 requires actual CUDA use by all three replacement regions and falls back before writer execution on grammar, layout, count, profile, or recoverable-device drift | The earlier 15-case host/10-case CUDA process matrix, physical all-type property, wrapper units, resident composition, and all-four primitive sanitizer evidence remain. B0233 adds the exact 50K--16M hybrid ladder, separate complete-process affine selector, 250K/1M automatic positives, fallback/refusal and existing/alias/symlink differentials, aggregate Host/CUDA suites, and actual-process memcheck/racecheck. Final public results are 2.846286x at 250K and 6.391572x at 1M. The current resident probe is still 4.3% slower and remains rejected (D0082/D0177-D0178/D0232) |
+| GPU-native count-one-through-64 HAG-NN; bounded automatic count-one direct composition; wider routes host-selected | `filters.hag_nn` is functionally supported for every option through exact CUDA or pinned host fallback. Whole-view counts one through 64 are GPU-native for finite binary64 XY (and finite Z for wider counts), unsigned-byte Classification, enough ground references, and a proved nearest-ground candidate order. They consume the planner-owned masked 2D kNN index and may retain the HAG column across an adjacent point-program bridge. The strict mapped-source/one-binary64 publisher remains explicitly available for counts one through 64. B0235 automatically selects only the literal count-one graph on uncompressed LAS 1.4 format-7/40-byte input with one exact unsigned-32 `OffsetTime` Extra Bytes descriptor, 48-byte output, `extra_dims=all`, 450K--16,000,002 points, one index/region/lane, and the exact SM89 profile | Ground rows receive positive zero. Count one preserves pinned subtraction and ignored-option behavior; wider counts preserve ordered inverse-squared-distance interpolation, strict `max_distance`, and inclusive no-extrapolation bounds. Candidate ties or bounded-grid incompleteness repair with the original host filter before publication. Nonfinite XY, no ground, nonfinite Z or too few grounds for wider counts, `count >= 65`, unsupported options/layouts, or unavailable CUDA retain pinned behavior. B0235 additionally requires mapped-source identity, exact 25-byte upload/8-byte spill/112-byte index facts, a conservative 160-byte/point peak, executable rewrite, actual device execution, and successful atomic direct publication. A following 3D neighborhood stage rebuilds the index; Grid/non-Grid products use distinct regions and explicit boundaries | The expanded 200-case host/192-case CUDA matrix and lifecycle coverage remain exact. B0105 and B0121--B0144 qualify representative explicit counts one through 64, reaching 2.518270x for count one and 4.374517x for count 64 on their named fixtures. B0235 adds the exact 50,001--16,000,002 direct ladder, separate conservative model, 450K/1,000,002/cap automatic positives, hash-pinned cap-plus-one refusal, exact/one-byte-below memory gates, grammar/layout/source/profile/proof refusals, existing/alias/symlink oracle fallback, aggregate host/CUDA gates, and actual-route memcheck/racecheck. Final public medians are 1.216823x at 450K and 2.461791x at 1,000,002; 400,002's marginal 1.104286x direct result remains below the safer floor. Counts 2--64 and all neighboring forms remain explicit or host-selected (D0094-D0095, D0097-D0099, D0166-D0169, D0175, D0182-D0184, D0195-D0201, D0234) |
+| GPU-native data-dependent count-three HAG Delaunay; bounded automatic direct composition; wider routes host-selected | `filters.hag_delaunay` is functionally supported through exact CUDA or pinned fallback; explicit `count=3`, boolean `allow_extrapolation`, unsigned-byte ground class, runtime-compatible finite binary64 XYZ, enough grounds, and a proved three-candidate order are GPU-native. The lane consumes the planner-owned masked 2D kNN index and may retain its exact HAG column across an adjacent point-program bridge. B0237 automatically selects only the literal count-three graph on uncompressed LAS 1.4 format-7/40-byte input with one unsigned-32 `OffsetTime` Extra Bytes descriptor, 48-byte output, `extra_dims=all`, 500,001--16,000,002 points, one index/region/lane, and the exact SM89 profile | The kernel reproduces the three-point Delaunator seed/circumradius/winding order and pinned barycentric arithmetic. Ties and incomplete search use the original exact host repair before publication. Nonfinite/runtime-incompatible coordinates, insufficient grounds, default/count-four-or-wider triangulations, unsupported options/layouts, or unavailable CUDA retain pinned behavior. B0237 additionally proves mapped-source identity, semantic Extra Bytes identity, 25-byte upload/8-byte spill/112-byte index facts, a conservative 184-byte/point peak, executable rewrite, calibrated placement/executor agreement, successful device execution, and atomic direct publication | The 22-case host/15-case CUDA matrix, repeated exactness, arithmetic comparisons, lifecycle, and native/repaired bridges remain. B0237 retains B0236's exact 50,001--16,000,002 direct ladder and conservative model, raises the automatic floor to 500,001 after a fresh 450K row reaches only 1.093356x, and adds semantic-layout/device-decline refusals plus same-route stats/profile proof. The process matrix covers floor/main/cap positives, 500,000/cap-plus-one and one-byte memory refusals, grammar/layout/source/profile/proof and one-query tie/incomplete/no-ground coverage, and publication-collision fallback. The placement audit is 214/218 with 224/224 raw reports verified. Final public medians are 1.245213x at 500,001 and 2.049354x at 1,000,002. Default/count-four and neighboring forms remain explicit or host-selected (D0096-D0099, D0173-D0174, D0235-D0236) |
 | Unqualified bounded SMRF CUDA prototype; exact host wrapper retained | Exact `filters.smrf` host execution uses the pinned oracle's own KD2Index for eight-neighbor void filling. The compiled CUDA prototype remains bounded to a 4,096-cell raster and morphology radius 64 but is not selectable as an exact lane | B0214--B0216 proved that the device kernel's integer-distance/index cutoff-tie rule differs from the oracle's KD2Index traversal and can flip Classification. `smrfSupportsExactDevice` therefore fails closed for every input; required resident/CUDA execution errors, while ordinary execution retains the exact host wrapper or pinned fallback | The expanded 18-case host process matrix is the relevant exactness gate. The former seven-case CUDA matrix and B0021's 0.599x row did not exercise the contested tie and no longer qualify a device lane. Re-enable only after the device path uses an oracle-equivalent fill and a committed contested-tie differential passes (D0221) |
 | Qualified bounded PMF CUDA plus provisional planner-owned tiled/device-source/phase region and compatible adjacent-PMF allocation reuse; host-selected | The D0084 global lane retains its at-most-4,096-cell envelope. A required planner-resident D0088-D0093 lane also accepts larger finite logical-double XYZ/unsigned-byte Classification frames with finite represented centers and explicit device/pinned-host budgets, morphology radius at most 64, at most 64 schedule passes, supported returns/classes, and `only_ground`. When the complete 16-byte-per-cell proof/phase pair fits, source construction, tie proof, and phase storage are device-resident; larger or under-budget frames retain the exact host-build/tiled path. Contiguous PMF stages with the same Grid/cell contract and exact original JSON `returns` value may share one product/allocation | Upstream's distinct initial/final fractional-cell binning, first-source equal minima, progressive windows, column-major morphology, strict height comparison, return diagnostics, and selected-record preservation are reproduced. The device path chooses the lowest selected source index for equal numeric minima, compacts only original populated cells, and checks every equal-distance source bit pattern before publishing. Distinct-bit ties discard the provisional workspace before device Classification materialization/H2D or mutation; the wrapper then runs pinned upstream on a private copy of the untouched view. Success promotes that same allocation into the two phase backings and records zero raster H2D/D2H. Adjacent PMFs reuse only the allocation and rebuild one exact raster generation per stage. The host fallback retains D0091's literal/occupancy-hierarchy builder. Default and broad experimental execution delegate directly to PDAL; `ignore`, `where`, nonfinite centers/input, budget failures, different return/cell sources, non-PMF Grid consumers, and cross-kind composition retain PDAL or fail closed when CUDA is explicitly required | The 16-case host/nine-case CUDA matrix remains exact. RasterGrid/build units and physical PMF tests cover all seams, exact and one-byte-below budgets, provisional lifetime/promotion/retry, signed-zero/multiway tie bits, heterogeneous large-origin/fractional raw-raster parity, finite-center rejection, bounded/full-device/host-tiled execution, >4,096-cell differentials, determinism, primitive rejection before mutation, exact wrapper fallback, and two-/three-stage lifecycle success, tie-fallback, and exception cleanup. Host Debug and ASan/UBSan each pass 415 plus one skip in 416 registrations; CUDA Release passes 603 plus nine documented skips in 612 registrations. All four focused Compute Sanitizer tools are clean. B0030 records zero raster-transfer bytes and exact 3.156x-38.950x controlled dense/sparse results; final B0031 v4 records one product, a separately proved reused allocation, two raster generations, zero raster transfers, exact output, and 1.039838x for the symmetric-scope controlled PMF pair with comparison outside timing. The earlier 4.590078x, 1.056201x, and comparison-inclusive 1.016953x measurements are superseded. There is no automatic model, worst-case scalability proof, semantic surface reuse, cross-kind Grid/cloth reuse, catalog closure, or P3 exit (D0088-D0093) |
 | Qualified bounded CSF CUDA region; host-selected standalone | Exact `filters.csf` global-canvas execution for finite logical-double XYZ, unsigned-byte Classification, at least a 2x2 and at most 4,096-cell cloth, supported returns/classes/`only_ground`, bounded iterations (`0 <= iterations <= 64`), `rigidness >= 0`, and `resolution > 0` | The pinned serial, non-OpenMP source order is reproduced for the coordinate transform, cloth graph, rasterization/fill, in-place constraints, collision, strict interpolation, and diagnostics; no private spatial index is built. Native admission requires `smooth=false` and the serial-oracle build capability. `dir`, `debug`, `ignore`, `where`, smoothing, OpenMP-enabled builds, invalid options, nonfinite coordinates, oversized cloths, and adjacent Grid composition retain unchanged PDAL or the exact host wrapper | A 22-case host/14-case CUDA process matrix, eight focused host tests, 12 focused physical CUDA tests, five repeated CUDA matrices, and all four Compute Sanitizer tools pass. B0023 is byte-exact at 1M but only 0.289x PDAL, so no automatic model is accepted. There is no tiled/scalable cloth, reusable planner Grid product, composition speed claim, or P3 exit (D0085) |
 | Qualified bounded ELM CUDA region; host-selected standalone | Exact `filters.elm` whole-view cell execution for finite logical-double XYZ, unsigned-byte Classification, finite positive `cell`, finite threshold, valid output class, at most 4,096 cells, and no `where` | Upstream frame truncation and `floor(coordinate - minimum) / cell` binning, column-major cell keys, numeric-Z order with source-stable equal values and signed zeros, strict `fabs(current-next) < threshold`, classification writes, point order, empty behavior, and diagnostics are reproduced. No private spatial index is built; invalid options, nonfinite/oversized runtime input, `where`, and adjacent Grid composition retain unchanged PDAL or the exact host wrapper | A 15-case host/10-case CUDA process matrix, 11 focused host tests, 17 focused physical CUDA tests, five repeated CUDA matrices, an exact 1M scratch-budget boundary, and all four Compute Sanitizer tools pass. B0024 is byte-exact at 1M but only 0.866x PDAL, so no automatic model is accepted. There is no tiled/scalable raster, reusable planner Grid product, composition speed claim, or P3 exit (D0086) |
-| Qualified bounded skewness CUDA-ordering hybrid plus strict explicit direct global-order composition; host-selected | Exact `filters.skewnessbalancing` ordering substep for a nonempty whole view with physical binary64, finite, comparator-unique logical Z and valid class options. B0129 additionally requires canonical LAS 1.4 format-7/36-byte mapped input/output and the exact one-stage graph | CUDA returns an exact full-record Z permutation and proves the absence of equal keys; the wrapper preserves the pinned sequential moment/sign-crossing recurrence and Classification writes on the host. The strict direct route reads Z from the mapped source and publishes the complete permutation canonically. Ties including signed-zero equivalents, nonfinite or non-binary64 Z, `where`, multi-view/order-unsafe graphs, unsupported options/layouts, and ordinary unforced execution retain unchanged PDAL or the exact host wrapper | The existing host/CUDA matrix and all four sanitizer tools remain clean. B0129 adds publisher/planner/rewrite units, benchmark-runner proof mutation tests, a physical full-byte process matrix, Host ASan/UBSan, and all four focused Compute Sanitizer tools. Its exact five-pair 1M direct route is 2.887507x pinned PDAL and 61.235805% below B0128 hybrid. The fresh 13-launch profile totals 0.260192 milliseconds; no independent reusable 5--10% surface remains after B0108's rejected startup shortcut. No automatic model or broad global-order claim follows (D0087/D0189/D0190) |
+| Qualified bounded skewness CUDA-ordering hybrid plus strict automatic direct global-order composition; ordinary boundary host-selected | Exact `filters.skewnessbalancing` ordering substep for a nonempty whole view with physical binary64, finite, comparator-unique logical Z and valid class options. B0234's automatic direct route additionally requires canonical uncompressed LAS 1.4 format-7/36-byte mapped input/output, `extra_dims=all`, the literal option-free three-stage graph, 450K--16M points, and the exact SM89 profile | CUDA returns an exact full-record Z permutation and proves the absence of equal keys; the wrapper preserves the pinned sequential moment/sign-crossing recurrence and Classification writes on the host. The direct route reads Z from the mapped source and publishes the complete permutation canonically. Placement and preflight reserve 65 bytes/point. Ties including signed-zero equivalents, nonfinite or non-binary64 Z, options, graph/layout/profile/budget drift, and side-effect-free publication refusal run unchanged PDAL before commitment | The existing host/CUDA matrix and sanitizer evidence remain. B0234 adds an exact 50K--16M direct ladder, a separate conservative model, a public 400K rejection, 450K/1M/16M automatic positives, exact and one-byte-below memory gates, grammar/layout/source/profile/proof and tie/nonfinite refusals, existing/alias/symlink oracle fallback, aggregate Host/CUDA suites, and actual-route memcheck/racecheck. Final public results are 1.200177x pinned PDAL at 450K and 3.091007x at 1M; ordinary and neighboring skewness forms remain host-selected (D0087/D0189/D0190/D0233) |
 | Qualified automatic Morton CUDA region | Exact ordinary and reverse `filters.mortonorder` permutations in linear, order-proven pipelines; finite, nondegenerate views with at least 2,000,000 points select CUDA automatically | The upstream most-significant-bit comparator, reverse grid/interleave/reversal, stable duplicate-code order, distinct empty behavior, and complete point views are preserved; smaller, unsupported, disabled, or device-less runs use host execution | 15-case host/ASan matrix, physical 131,103-point dual-mode property, ordinary/reverse forced process differentials, and all four direct Compute Sanitizer tools pass. Clean commit `7b27cb1fb` records option-free ten-sample medians of 1.248x PDAL for ordinary and 1.487x for reverse at 2,000,000 points, and 1.528x ordinary at 4,000,000. A clean option-free Nsight trace proves automatic kernel launch; automatic-path memcheck reports zero errors. B0006 and D0041 record the accepted gate |
 | Qualified forced categorical-partition CUDA region; host-selected standalone | Exact terminal `filters.groupby` chains over one or more input views | PDAL `int64` conversion, source-first output-view ids/file numbering, stable order within each group, empty input, and runtime conversion failures are preserved | 16-case host/ASan matrix, physical ordering property, forced groupby differential, and all four direct primitive sanitizer tools pass. The exact artifact-set benchmark covers four 21,970,934-point outputs but CUDA is 0.913x PDAL, so automatic standalone selection is rejected and resident partition publication remains open |
 | Qualified forced return-partition CUDA region plus native view merge; host-selected standalone | Exact `filters.returns` over one or more views and exact no-option `filters.merge` composition | Fixed first/intermediate/last/only identities, stable source order, malformed return semantics, empty warnings, persistent merge view, SRS warning, and downstream single-view reopening are preserved | 29-case host/ASan matrix, physical 131,103-point property, forced process differential, all four direct primitive sanitizer tools, and 21,970,934-point composition pass. Complete forced CUDA is exact but 0.982x PDAL at full scale, so standalone host selection remains correct |
@@ -256,7 +263,7 @@ status.
 | Force-only ordered-summary CUDA region; host-selected | Exact `filters.stats` metadata over streaming batches or standard-mode views; option-free execution retains upstream | Dimension order, online moment bits, advanced/enum/count/global metadata, warnings, bbox/SRS metadata, point order, and view topology are preserved | The prior 22-case Debug/Release/ASan matrix, direct summary-state comparison, compiled CUDA property, and 21,970,934-point exact host run remain. B0120 adds one physical exact 2M six-dimension CUDA metadata differential and fresh profile, but the complete process is only 0.429x PDAL and the 498.966048-millisecond serial recurrence is 8.701x the incremental CPU stats cost. No performance or automatic claim follows; broader physical matrix and four Compute Sanitizer tools remain unpromoted because the route is retained force-only |
 | Qualified forced information-reduction CUDA region; host-selected standalone | Exact option-free `filters.info` schema/bounds/count metadata in stream or standard mode; point-list and nearest-query forms retain the exact host implementation | One fused device reduction preserves BOX3D sentinels, NaNs, infinities, signed-zero bits, first ties, global indices, coordinate decode, and ordered chunk merges; automatic selection remains disabled | The prior 20-case Debug/Release/ASan matrix and host evidence remain exact. B0104 adds the physical 131,103-point property, a forced metadata differential, all four Compute Sanitizer tools, and exact 1M/4M negative diagnostics at 0.526x/0.745x. Sixteen profiled kernels total only 0.26863 ms; the exact host-vs-bare control leaves a 1.040% reuse ceiling, so the lane is GPU-native coverage but not performance-qualified or selected (D0165) |
 | Qualified automatic expression-histogram CUDA region | Exact `filters.expressionstats` for finite binary64 targets and predicates in the exact device VM; known-cardinality linear LAS/LAZ pipelines select CUDA at 4M points for one expression, 2M for two, and 1M for three or more | Stable predicate selection, numeric map order, duplicate counts, overlapping expressions, empty statistics, canonical labels, and the first signed-zero representation are preserved with device sort/reduce-by-key; unknown cardinality, unsupported values/programs, smaller jobs, explicit disable, or missing devices retain host execution | 19-case host/ASan matrix, ten-case physical forced-CUDA matrix, 131,103-point property, all four direct Compute Sanitizer tools, and automatic-path memcheck pass. Clean option-free B0008 medians are 1.126x PDAL at 1M/three, 1.212x at 2M/two, and 1.105x at 4M/one; the three below-threshold controls remain host-selected and exact. A clean option-free trace verifies stage-local pinned/device workspace reuse; cross-stage residency remains the next target |
-| Proposed standalone automatic approximate-coplanar CUDA region; compiled off and not qualified | Default or explicit `knn=8` in a direct regular-file `readers.las` → filter → `writers.las` pipeline at 262,144 points or more, with uncompressed `.las` output and `extra_dims=all`; qualification-build candidate is the first visible `NVIDIA GeForce RTX 4090` at SM 89 built with CUDA 13.3; production artifacts compile the proposal off | The fixed-header count probe honors the reader count cap and rejects COPC, unknown/non-regular inputs, unsupported options and graphs, disabled/unavailable CUDA, and unqualified devices. The replacement is a standalone terminal region with no residency-reuse claim. Every failed gate delegates unchanged or uses the exact host wrapper. `PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA=1` proves selection plus execution | Revision `e0486c78e` clean forced two-warmup/ten-sample reports at 262,144 points are hash-exact and measure 2.158750x for LAS and 1.974880x for point-format-8 LAS. A 2.200810x LAZ report is dirty-tree diagnostic evidence only. These do not prove default selection. A clean LAZ report, clean option-free processes, proof-guard/fallback results, and an option-free profile remain absent, so this standalone proposal adds nothing to the current count of eighteen. B0097's separately measured resident/direct-output composition is automatic under its own stricter envelope. Other compiler-supported NVIDIA architectures remain forced portability targets pending Vast physical qualification |
+| Proposed standalone automatic approximate-coplanar CUDA region; compiled off and not qualified | Default or explicit `knn=8` in a direct regular-file `readers.las` → filter → `writers.las` pipeline at 262,144 points or more, with uncompressed `.las` output and `extra_dims=all`; qualification-build candidate is the first visible `NVIDIA GeForce RTX 4090` at SM 89 built with CUDA 13.3; production artifacts compile the proposal off | The fixed-header count probe honors the reader count cap and rejects COPC, unknown/non-regular inputs, unsupported options and graphs, disabled/unavailable CUDA, and unqualified devices. The replacement is a standalone terminal region with no residency-reuse claim. Every failed gate delegates unchanged or uses the exact host wrapper. `PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_CUDA=1` proves selection plus execution | Revision `e0486c78e` clean forced two-warmup/ten-sample reports at 262,144 points are hash-exact and measure 2.158750x for LAS and 1.974880x for point-format-8 LAS. A 2.200810x LAZ report is dirty-tree diagnostic evidence only. These do not prove default selection. A clean LAZ report, clean option-free processes, proof-guard/fallback results, and an option-free profile remain absent, so this standalone proposal adds nothing to the current count of twenty. B0097's separately measured resident/direct-output composition is automatic under its own stricter envelope. Other compiler-supported NVIDIA architectures remain forced portability targets pending Vast physical qualification |
 | Pending shared spatial-index CUDA region | Planner-owned compact 2D/3D Morton cell tables, exact bulk radius counts and scaling, deterministic capacity-driven radius tiles, bounded-grid and exact adaptive-BVH kNN, ordered mean and nearest-neighbor distances, fused covariance/eigensystems, typed device output projection, both modes of `filters.outlier` and `filters.nndistance`, exact `filters.radialdensity`, and bounded kNN envelopes of `filters.normal`, `filters.eigenvalues`, `filters.covariancefeatures`, and `filters.approximatecoplanar` — with statistical outlier able to consume and retain a planner-resident 3D kNN product before an adjacent compatible consumer and radius outlier sharing one planner-owned 3D radius region with an adjacent radialdensity consumer in B0126/B0127; `filters.normal`, `filters.eigenvalues`, `filters.covariancefeatures`, `filters.nndistance`, `filters.estimaterank` (D0078: 4.155x), `filters.optimalneighborhood` (D0079: 5.062x), `filters.neighborclassifier` (D0080: 3.743x), and the exact shared-radius selection of `filters.radiusassign` (D0081/B0019: 5.503x) are planner-resident with measured models | Stable CUB ordering and compact cells; strict PDAL `distance < radius²`; exact stage arithmetic; explicit query/status handling; adaptive Morton-BVH selection; exact covariance/Eigen behavior; direct self-inclusive neighbor counts for approximate-coplanar; statistical outlier preserves the pinned per-row mean, bounded incomplete-row resident repair or exact KD3 fallback, global mean/variance recurrence, warning behavior, and host Classification finale while keeping a downstream resident Classification column canonical; radius outlier stays outside the kNN adapter but uses the shared radius adapter and preserves the pinned strict count comparison/all-outlier finale; radiusassign OR-domain masks, optional 2D vertical caps, and source-order selection followed by the original ordered host assignment finale; resident XYZ/index/eigensystem/output columns, including unsigned-byte `Coplanar`, across compatible whole-view runs; deterministic half-open XY core ownership with closed radius ghosts, source-order gather, owner-only scatter, and complete-mosaic/capacity checks; planner-budgeted event-governed radius lanes with an `N=2..6` proof sweep and fixed two-lane default; 28-byte grid/76-byte adaptive-kNN accounting; B0087 adds an explicitly budgeted `12*k + 1`-byte ordered max-k query product for only a planner-proved adjacent outlier/NNDistance pair | B0087 retains exact max-k reuse after an 11.315433% same-binary direction gate and B0088 qualifies the explicit 1M direct composition at 21.389523x. B0090/B0091 remove the two bounded incomplete-row cliffs; the clean exact 4M route reaches 48.758796x and its final profile leaves 95.545682% of kernel work in the one shared gather. B0092 fits the separate direct-composition model and automatically selects only the exact 50K--16M measured shape; standalone claims do not follow. B0126 qualifies the exact explicit 1M same-radius one-index/direct-lifetime composition at 15.897x. B0127 then fits its distinct direct-composition model, advances the placement audit to 152/152 over 35 models, and automatically selects only the exact 250K--4M format-7/36-byte shape at 4.718x--45.178x; the exact 50K row remains unselected. Both query results remain stage-local. Branches, bridges, incompatible regions/dimensions, and wider/small-view shapes decline to the prior exact path. The prior shared suite retains its physical property, differential, and all-four-sanitizer evidence. Radiusassign adds exact host and forced-CUDA process matrices, host/device shared-index properties, upstream-vs-wrapper units, a resident assignment-column reuse gate, memcheck/racecheck, a seven-row resident-executor calibration, and the byte-identical 22M B0019 lane. B0079 adds the separately fitted exact rank/optimal composition; B0080 qualifies and automatically selects only its exact measured public shape at 8.157x. Radiusassign's traversal is native CUDA, but its expression finale is an exact host bridge and is not described as wholly device-native. B0010/D0053 record the exact class-specific lane sweeps and fail-closed active-width proof guard. The serialized loop uses the uniform grid for standalone execution, the Morton BVH otherwise, and an explicit tie-repair proof guard. Natural over-budget shared-index tiling, plan-wide tiled residency/reuse, adaptive exact kNN tiling, remaining clients/options, clean-tree break-even for earlier candidates, and physical runtime qualification beyond SM 89 remain pending |
 | Audited host ordering bridge | Original `filters.randomize` with no `where`, retained in-place before later native regions | Exact libstdc++ seeded shuffle or `std::random_device` behavior; the stage preserves view count and does not falsely make unstable input order stable | 14-case Debug/Release/ASan composition matrix and a byte-exact 21,970,934-point randomize/native-assignment differential; not counted as a device implementation |
 | Mapped-host LAS | Exact default translation and exact assign/ferry programs where the specialized host path wins | Byte-identical canonical writer output | Generated LAS matrix and large process differentials |
@@ -300,6 +307,327 @@ selection logic. When a LAS writer requests `extra_dims=all`, the hybrid
 rewriter also compares ordered input and rewritten dimension layouts. A custom
 layout-order change delegates before point or output side effects.
 
+An exact uncompressed `writers.las` sink whose only non-routing option is the
+literal `extra_dims=all` is planner-native under D0222. Its prepared PDAL
+layout supplies the physical record width used by placement; ordinary
+producers publish their declared columns, while a reorder-only terminal region
+publishes its declared output-position-to-input-position permutation and uses
+the mapped source for the complete records. B0223 extends the physical CUDA
+selection matrix to seventeen cases and proves the measured compressed
+format-7, 1M-point, 36 -> 100-byte normal/covariancefeatures output
+byte-for-byte at 6.267794x median. Only that row is automatically device
+selected; other cardinalities and carried source Extra Bytes retain exact host
+selection. Named extra dimensions, compressed `.laz` output, and any
+additional writer option remain host/delegated and are not covered by this
+claim.
+
+B0224/D0223 supersede only the compressed part of that statement. A `.laz`
+sink with literal `extra_dims=all`, no additional writer option, and omitted
+compression or compression true as a boolean/string is functionally native.
+Its only automatic performance-qualified use is the checked-in r6
+normal/covariancefeatures shape at exactly 1M points with compressed format-7
+input and 36 -> 100-byte records; that public route is byte-exact at 4.529005x
+median. A central runtime guard refuses every other compressed `all` graph,
+including the older eigen-family and rank/optimal compositions. The physical
+selection matrix has twenty cases covering all three admitted spellings,
+executable rewrite/preflight/executor evidence, and wider-layout refusals.
+Named extra dimensions, `compression=false`, and additional writer options
+remain delegated; r2 is not unlocked.
+
+B0225/D0224 measures rather than merely lists that r2 deferral. The complete
+checked-in r2 reference remains exact at 0.988063x median, and resident stats
+show its SMRF and HAG-NN regions both lack placement models behind the named
+writer. Existing exact substitution evidence is slower. Therefore
+`HeightAboveGround=float32` LAZ publication remains pinned-host functional
+coverage, not native or performance-qualified coverage; it will be reconsidered
+only with a complete profitable SMRF/HAG route.
+
+B0226/D0225 performance-qualifies a host-dispatch route for r1 without adding
+native stage coverage. `filters.reprojection` remains pinned-host; for the
+literal measured 1M reference JSON/bounds and compressed format-7/36-byte
+header facts, the thin launcher execs pinned PDAL before loading `pdg-engine`.
+The public result is at parity with pinned PDAL and the paired direct-versus-
+engine control is 1.075614x +/- 0.011503. Other counts, layouts, bounds, SRS
+pairs, option forms, and CLI modifiers remain in-engine. This is functionally
+supported and performance-qualified host selection, never GPU-native
+reprojection.
+
+B0227/D0226 performance-qualifies automatic `filters.outlier` CUDA selection
+only inside the literal measured r4 route: 1M compressed format-7/36-byte input,
+statistical `mean_k=8`/`multiplier=2`, the exact adjacent range and radius-1
+sample grammar, and RTX 4090/SM89/CUDA 13.3/driver 610.43.03. The complete
+public route is byte/diagnostic/status/order exact at 3.686747x median including
+its full-input fingerprint. Range uses the existing exact point program;
+`filters.sample` and LAZ I/O remain upstream. Other counts, layouts, option
+forms, CLI modes, device profiles, or input fingerprints retain host/delegated
+selection. This is neither generalized outlier placement nor GPU-native sample
+coverage.
+
+B0228/D0227 performance-qualifies a host-dispatch route for r5 without adding
+native stage coverage. The engine cannot consume `readers.copc`; for the
+literal measured COPC -> option-free stats -> uncompressed LAS grammar, the
+thin launcher execs pinned PDAL before loading `pdg-engine`. The public result
+is at parity with pinned PDAL and the paired direct-versus-engine control is
+1.047266x +/- 0.016446 with 9/9 wins. Root, stage order, bounds, numeric
+representations, options, lowercase endpoints, and the plain CLI invocation
+must match; neighboring forms remain in-engine. `readers.copc`,
+`filters.stats`, and `writers.las` all remain pinned-host in this route; this is
+not GPU-native COPC pushdown or stats coverage.
+
+B0229/D0228 performance-qualifies a host-dispatch route for r3 without adding
+native stage coverage. Exact SMRF replacement is disabled, unchanged SMRF
+makes the adjacent range rewrite order-unstable, and `writers.gdal` is outside
+the native/resident endpoint; for the literal measured LAZ -> option-free SMRF
+-> ground range -> GDAL IDW grammar, the thin launcher therefore execs pinned
+PDAL before loading `pdg-engine`. The public result is at parity with pinned
+PDAL and the paired direct-versus-engine control is 1.027780x +/- 0.005196 with
+9/9 wins. Root, stage order, numeric representation, options, lowercase
+endpoints, and the plain CLI invocation must match; neighboring forms remain
+in-engine. `filters.smrf`, `filters.range`, and `writers.gdal` all remain
+pinned-host in this route; this is not GPU-native terrain or raster coverage.
+
+B0230/D0229 performance-qualifies a host-dispatch route for r2 without adding
+native stage coverage. Its literal named writer makes plan-structure admission
+refuse before placement or point processing; for the checked-in LAZ ->
+option-free SMRF -> option-free HAG-NN -> named LAZ grammar, the thin launcher
+therefore execs pinned PDAL before loading `pdg-engine`. The public result is at
+parity with pinned PDAL and the paired direct-versus-engine control is
+1.014563x +/- 0.005922 with 9/9 wins. Root, stage order, option type/value,
+case-insensitive COPC suffix, lowercase endpoints, and the plain CLI invocation
+must match; neighboring forms remain in-engine. D0224 remains in force:
+`filters.smrf`, `filters.hag_nn`, named `HeightAboveGround=float32`
+publication, and LAZ I/O all remain pinned-host in this route.
+
+B0239/D0238 supersedes that performance selection only for the immutable 1M
+r2 reference endpoint. Exact host SMRF feeds the planner-owned CUDA HAG-NN
+lane; 347 equal-distance rows repair through the pinned compatibility ground
+KD2 index before the unchanged named LAZ writer. The complete public pipeline
+is byte/metadata/order/diagnostic/status exact at 1.270989x pinned PDAL with
+9/9 wins. Automatic admission freezes the complete source fingerprint,
+header/extent, literal grammar, named layout, and qualified SM89 profile.
+Every neighboring fixture, count, option, layout, spelling, or profile retains
+the B0230 direct-host route. This adds bounded GPU-native HAG-NN work inside r2,
+not native SMRF, LAZ I/O, named-writer, or generalized terrain coverage.
+
+D0239/B0240 expands the measured product target to fourteen equal-weight
+headlines. r7 DSM, r8 raster colorization with CRS interaction, r9 standalone
+polygon clipping with geometry reprojection, r10 decimation, r11 built-in
+classification/refinement, r12 deterministic tiling, r13 heterogeneous merge,
+and r14 conversion/compression are all functionally exact through unchanged
+PDAL/host execution. Their three-pair warm/cold baselines are now performance
+qualified as current host selections, not GPU-native coverage: warm speedups
+are 0.940675x, 0.990701x, 0.897125x, 0.981252x, 0.902831x, 0.950555x,
+0.961789x, and 0.979110x respectively. No new headline is automatically
+accelerated. The suite's equal-workload geometric mean is 1.211602x warm and
+1.206003x cold; total-wall speedup is 1.563923x warm and 1.554365x cold.
+
+The zero-weight r10/r14 companions separately cover ordinal, radius, grid,
+voxel-center, density-aware, LAS/LAZ, recompression, and supported COPC
+directions. All are byte/metadata/order/stream/status exact under the
+deterministic reference options and none has a stable positive automatic gate.
+COPC writers require a fixed seed and one writer thread, and COPC readers one
+request, because pinned PDAL's defaults do not produce repeatable bytes for
+this fixture. B0240 chooses r11 attribution/composition next because it is the
+largest remaining reference wall and loss; the existing standalone
+neighborclassifier lane does not qualify that mixed compressed graph.
+
+D0240/B0241 closes that r11 attribution without changing coverage. A literal
+direct-delegation prototype was exact but measured 0.901714x and was removed.
+The actual regression was the optional KD3 coordinate-cache branch in ordinary
+uncached nanoflann callbacks; cached and uncached construction-time
+specializations restore r11 to unresolved oracle parity at 1.000990x warm and
+1.003846x cold while retaining the qualified 4M cached-LOF path at 20.295840x.
+r11 remains exact host execution: its domain-qualified neighbor-classifier is
+not GPU-native, performance-qualified, or automatically selected. The updated
+headline aggregates are 1.220209x/1.215129x warm/cold geometric mean and
+1.632359x/1.627712x total-wall speedup. r8 colorization attribution is next.
+
+B0242/B0243 closes r8 attribution without changing stage coverage. A literal
+direct-host prototype preserved every artifact and process observable, but its
+corrected-final 21-pair route control did not resolve and its cold public row
+resolved slower at 0.988765x pinned PDAL. The prototype was removed: r8 still
+executes exact host reprojection, GDAL colorization, LAZ decode, and LAZ encode
+through the engine fallback. It adds no GPU-native, performance-qualified, or
+automatic-selection entry. The final aggregate is 1.220823x/1.214832x
+warm/cold geometric mean and 1.633139x/1.627446x total-wall speedup; r13 merge
+is next.
+
+B0244/B0245 and D0243/D0244 close r13 attribution without changing coverage.
+The one-reader-worker direct prototype was exact and resolved faster warm, but
+its corrected-final 41-pair cold gate remained unresolved. The matcher,
+fingerprint, proof, and override were removed. `readers.las`, `filters.merge`,
+and `writers.las` continue unchanged in the engine/PDAL host path and gain no
+host-native, GPU-native, performance-qualified, or automatic-selection entry.
+The current aggregate remains B0243's 1.220823x/1.214832x warm/cold geometric
+mean and 1.633139x/1.627446x total-wall speedup. r12 tiling is next.
+
+B0246/D0245 closes r12 attribution without changing coverage. The exact
+seven-output graph remains unchanged PDAL host splitter/writer execution. A
+literal direct-delegation prototype is slower than pinned PDAL and unresolved
+against the same-final engine route in both cache states; a bounded reader
+worker sweep also rejects 1/2/4/6/8 in favor of the default seven. The matcher
+was removed and the literal graph is frozen engine-owned. No `readers.las`,
+`filters.splitter`, `writers.las`, host-native, GPU-native,
+performance-qualified, or automatic-selection entry is added. Current
+aggregates remain 1.220823x/1.214832x warm/cold geometric mean and
+1.633139x/1.627446x total-wall speedup; r9 polygon clipping is next.
+
+B0247/D0246 corrects r9's axis-swapped empty geometry and closes its
+attribution without widening coverage. The substantive reference emits
+473,825 points and exercises multipolygon, hole, disjoint-member, boundary,
+and geometry-CRS behavior through unchanged `filters.crop`/PDAL host
+execution. Direct-exec and private embedded-CLI prototypes are exact but
+resolve slower than pinned PDAL and are removed; the literal graph is frozen
+engine-owned. No `filters.crop`, host-native, GPU-native,
+performance-qualified, or automatic-selection entry is added. Corrected
+fresh same-binary aggregates are 1.205506x/1.206910x warm/cold geometric mean
+and 1.617787x/1.615619x total-wall speedup; r7 DSM is next.
+
+B0248/D0247 performance-qualifies a bounded direct-host dispatch for the
+literal r7 DSM headline without changing stage coverage. The complete
+one-metre Float64 maximum-Z, first/only-return graph executes unchanged sibling
+PDAL directly and resolves 1.058781x warm / 1.049022x cold against the
+same-final engine path. Public comparison remains a reported 0.982017x warm
+loss and unresolved 0.990449x cold versus pinned PDAL; this is a faster exact
+PDG backend, not a native raster algorithm or claim that r7 beats PDAL.
+Root/stage/option/type/extension/SRS/bounds, CLI-modifier, malformed-input, and
+`PDG_*` control drift remains engine-owned. A bounded generated compressed-LAZ
+matrix exercises the selected route, full raster bytes/metadata, refusals, and
+determinism. r7 gains performance-qualified automatic direct-host execution,
+but no `filters.returns`, `writers.gdal`, host-native, or GPU-native stage.
+Fresh corrected-clock aggregates are 1.223460x/1.227305x warm/cold geometric
+mean and 1.600366x/1.621301x total-wall speedup; r10 decimation is next.
+
+B0249/D0248 performance-qualifies a bounded direct-host dispatch for the
+literal r10 headline without changing stage coverage. The complete lowercase
+LAZ -> `filters.voxelcentroidnearestneighbor(cell=2.5)` -> lowercase LAZ graph
+with string `compression:"true"` executes unchanged sibling PDAL directly and
+resolves 1.041226x warm / 1.034230x cold against the same-final engine path.
+Its public pinned-PDAL comparisons remain unresolved at 1.002615x warm and
+0.993073x cold median speedup. Root/stage/option/type/value/extension,
+CLI-modifier, malformed-graph, and `PDG_*` control drift remains engine-owned;
+all six zero-weight r10 variants remain engine/host selected. A bounded
+nine-case generated-fixture matrix proves selected dense/sparse/empty/
+malformed/deterministic behavior, legal and invalid drift, exact LAZ
+bytes/order, streams, and status. r10 gains performance-qualified automatic
+direct-host execution but no `filters.voxelcentroidnearestneighbor`, LAZ,
+host-native, or GPU-native stage. Fresh same-binary aggregates are
+1.235323x/1.237401x warm/cold geometric mean and 1.631522x/1.633568x
+total-wall speedup; r14 conversion/compression is next.
+
+B0250/D0249 closes the r14 conversion/compression slice without changing
+coverage or selection. The LAS -> LAZ headline already uses B0197's generic
+two-stage LAS-family direct sibling-PDAL delegation; all six zero-weight
+LAS/LAZ/COPC directions likewise execute unchanged PDAL. A bounded
+12-case/19-execution matrix adds all-direction positives, repeat byte
+determinism, LAS count/compression and COPC identity checks,
+truncated/malformed sources, unsupported writer refusal, and complete
+artifact/stream/status comparison. A 1/2/4/6/8 reader-worker sweep finds one
+worker 1.017714x warm but cold unresolved at 1.001577x +/- 0.014533, so no
+tuning is selected. r14 remains functionally exact host execution through the
+existing generic direct-host route and gains no new performance-qualified
+selector, host-native LAS/LAZ/COPC stage, or GPU-native stage. The unchanged
+product retains the B0249 aggregate: 1.235323x/1.237401x warm/cold geometric
+mean and 1.631522x/1.633568x total-wall speedup. Exact parallel LAZ chunk
+compression is the next feasibility target.
+
+B0251/D0250 adds one bounded exact host-native codec backend without widening
+standalone stage or GPU-native coverage. For the literal r14 1M LAS -> LAZ
+headline and exact LAS 1.4 format-7/36-byte reference layout, `writers.las`
+uses two independently compressed fixed-50K chunks at a time and publishes
+them in source order. The production primitive is byte-exact and 1.735238x
+faster. B0252/D0251 correct the fail-closed environment boundary and keep the
+activation hook test-only; corrected final public qualification is 1.515827x
+warm and 1.504457x cold with 9/9 wins. Grammar, layout, count, bounds,
+modifier, and control drift and the six r14 companions remain serial
+host-selected. The 13-case/21-execution matrix proves full artifacts/process
+observables and actual two-worker writer activation. Fresh aggregates are
+1.262824x/1.260608x warm/cold geometric mean and 1.641092x/1.634768x
+total-wall speedup. This is functional and
+performance-qualified host-native compression coverage inside the existing
+PDAL writer, not a new stage, GPU-native stage, or CUDA selection. Ordered
+B0253/D0252 then reject wider 10/12-worker decode pools and a Point14
+mode-gated setup cleanup: all wider-pool r7/r10 warm screens are slower, and
+the setup cleanup's 1.014837x primitive gain leaves public r10 unresolved at
+1.012374x median. The production reader/codec remains unchanged. A maintained
+formats-6--8/Extra-Bytes decoder unit and primitive are coverage and
+measurement infrastructure, not host-native stage coverage or a selected
+backend.
+
+B0254/D0253 complete the reader-worker screen and add one bounded workload
+tuning without changing stage-native coverage. Four workers resolve on the
+final literal r7 DSM route at 1.031858x warm and 1.020398x cold; the launcher
+appends the existing upstream reader option only for the exact 1M compressed
+format-7/36-byte r7 grammar and facts. The integrated r10 cold interval remains
+unresolved, so r10 keeps its default reader and no general LAZ schedule is
+selected. Count, layout, grammar, option, CLI-modifier, environment, and
+neighboring-workload drift retain their prior exact path. This is performance-
+qualified direct-host workload scheduling, not a new host-native LAS reader,
+stage, GPU-native stage, or CUDA path. B0254 aggregates were 1.267318x/
+1.262102x warm/cold geometric mean and 1.642633x/1.632910x total wall.
+
+B0256/D0255 select one semantics-preserving host product reuse without
+changing stage-native coverage. B0255's first implementation was superseded
+after review found that generic XYZ assignment could leave a stale incoming
+PointView product. Corrected statistical `filters.outlier` explicitly
+invalidates incoming products, builds its unchanged fresh nanoflann KD3 tree,
+and publishes that tree for an adjacent neighborhood consumer. Radius mode is
+unchanged. The literal r11 process remains upstream host execution and is
+exact at 1.029892x warm / 1.037311x cold over nine pairs in each state; its
+domain-qualified neighbor classifier remains outside automatic CUDA
+selection. This is qualified host index reuse, not a new host-native stage,
+GPU-native stage, dispatcher route, grammar, or placement model. Current
+aggregates are 1.267705x/1.278088x warm/cold geometric mean and 1.656538x/
+1.665729x total wall.
+
+B0231/D0230 performance-qualifies the existing exact
+`filters.neighborclassifier(k=7)` CUDA path for automatic selection without
+widening its stage semantics. The public selector requires a literal
+three-stage LAS/filter/LAS grammar, uncompressed format-7 36-byte input and
+output records, 250K--16M points, mapped-source and direct-Classification
+boundary facts, the 112-byte/point planner-owned index, and the exact SM89
+profile. The 1M public process is byte-, stdout-, stderr-, order-, and
+status-exact at 4.033570x pinned PDAL. The measured 50K loss and tested option,
+compression, format, `k`, source, and preflight drift retain the exact host
+path before commitment; runtime-placement units separately reject topology,
+layout, and index drift. An injected post-execution proof failure exits 1
+without publication or host retry because the selected route has already run.
+
+B0232/D0231 performance-qualifies the existing exact direct
+`filters.sort(Z,ASC,NORMAL)` composition without changing the broader stage
+contract. Automatic selection requires the literal three-stage grammar,
+uncompressed format-7 36-byte input/output records, `extra_dims=all`, finite
+comparator-unique Z, 600K--16M points, 8-byte upload/download facts, zero
+packing/indexes, a measured conservative 64-byte/point reservation, and the
+exact SM89 profile. Final public runs are exact at 1.842475x pinned PDAL at
+600K and 3.267173x at 1M. Duplicate/non-finite data, grammar/layout/profile/
+budget drift, and side-effect-free publication refusals return to the
+unchanged oracle before commitment.
+
+B0233/D0232 performance-qualifies the existing exact per-stage
+`filters.label_duplicates(Classification) -> filters.nndistance(k=10) ->
+filters.assign(UserData = Duplicate)` hybrid without qualifying standalone
+labeling or the slower resident prototype. Automatic selection requires the
+literal five-stage graph, uncompressed LAS 1.4 format-7/36-byte input with a
+375-byte header, zero VLRs/EVLRs and no trailing bytes, 250K--16M points, and
+the exact SM89 profile. Final public runs are exact at 2.846286x pinned PDAL at
+250K and 6.391572x at 1M. The measured 50K loss, grammar/layout/profile drift,
+retain the original host path. Recoverable label CUDA failure uses the exact
+wrapper host operation inside the rewritten graph before writer execution;
+ordinary writer filesystem behavior is pinned by existing, input/output-alias,
+and symlink differentials.
+
+B0234/D0233 performance-qualifies the existing exact direct
+`filters.skewnessbalancing` composition without changing the ordinary stage
+boundary. Automatic selection requires the literal option-free three-stage
+LAS/skewness/LAS graph, `extra_dims=all`, uncompressed format-7 36-byte
+input/output records, mapped source, finite comparator-unique Z, 450K--16M
+points, a conservative 65-byte/point reservation, and the exact SM89 profile.
+Final public runs are exact at 1.200177x pinned PDAL at 450K and 3.091007x at
+1M; the public 400K control is only 1.065118x and stays host-selected. Ties,
+nonfinite data, grammar/layout/profile/budget/proof drift, and side-effect-free
+publication refusals return to the unchanged oracle before commitment.
+
 The generic packed bridge exposes a `FixedPointTable` batch as one packed AoS
 transfer, transposes only touched dimensions on device, keeps custom
 intermediates in device SoA storage, and repacks only written dimensions. This
@@ -320,6 +648,10 @@ The following stages are GPU-native in their documented exact option envelope:
   and NaN behavior lowered to the same predicate primitive;
 - `filters.crop`: one 2D or 3D bounds string, optional Boolean `outside`,
   inclusive faces, stable compaction, and PDAL-compatible NaN behavior.
+- `filters.sort`: exact typed normal/stable pass semantics, directions, and
+  multi-dimension priority. The ordinary boundary remains host-selected; only
+  B0232's strict mapped-source/permutation-publisher form is automatic from
+  600K through 16M.
 - `filters.mortonorder`: exact ordinary most-significant-bit ordering and
   reverse Morton traversal, with stable duplicate codes and a conservative
   finite/nondegenerate CUDA envelope selected automatically from 2,000,000
@@ -331,14 +663,16 @@ The following stages are GPU-native in their documented exact option envelope:
 - `filters.lof`: exact shared-kNN LOF with host closure repair, selected only
   inside B0043's explicit `minpts=10`/`UserData`-assign/default-LAS public
   shape after the measured resident placement and no-side-effect preflight
-  accept.
+  accept. B0238 accelerates only large exact repair closures with the single
+  cached compatibility index and deterministic host workers; the selector is
+  unchanged.
 - `filters.nndistance`: exact shared-kNN kth distance, selected only inside
   B0045's explicit `k=10`/`UserData`-assign/default-LAS public shape after the
   measured resident placement and no-side-effect preflight accept.
 
-Twenty-three additional filters have complete exact host implementations and
+Twenty-two additional filters have complete exact host implementations and
 CUDA implementations in the documented option envelopes, but are not yet
-counted in the nine qualified filters:
+counted in the ten qualified filters:
 
 - `filters.decimation`: finite `step >= 1`, nonnegative `offset` and `limit`,
   with PDAL's distinct standard and streaming candidate sequences;
@@ -355,9 +689,6 @@ counted in the nine qualified filters:
   strict stable selection;
 - `filters.mad`: exact upper medians, absolute deviations, configurable scale,
   division predicate, and stable selection.
-- `filters.sort`: exact typed normal/stable pass semantics, directions,
-  multi-dimension priority, and point-view permutation, with a conservative
-  stable/tie-free CUDA envelope.
 - `filters.groupby`: exact signed-64 categorical grouping across multiple input
   views, with source-first view creation and stable per-group order.
 - `filters.returns`: exact first/intermediate/last/only partitioning across
@@ -464,7 +795,7 @@ device differential, Compute Sanitizer, exactness, residency, and same-machine
 break-even gates pass on the reference RTX 4090. Some have already passed
 their physical and sanitizer gates but remain host-selected after a negative
 standalone performance result. Compilation or host exactness alone does not
-promote the nine-filter automatic qualification count.
+promote the 22-filter automatic qualification count.
 
 `filters.merge` is also native in its exact no-option envelope. It is a host
 view-composition operation rather than a useful standalone GPU kernel: the
@@ -574,10 +905,14 @@ evidence in this order:
 2. prototype planner-owned selective device repair for measured
    ambiguous/incomplete neighborhood closures; B0039 rejects the current
    grid's tie order, so retain exact host repair and defer a new index until it
-   is planner-owned and reusable;
+   is planner-owned and reusable. B0238 instead optimizes the already-pinned
+   repair: one contiguous KD3 coordinate backing plus deterministic parallel
+   passes reduce exact repair from 2.184 to 0.505 seconds without adding an
+   index or changing result bits;
 3. retain B0043's no-side-effect automatic resident LAS publication only for
-   its exact measured LOF/default-LAS envelope. The surviving spill is only
-   2.5% of direct wall, so a device-column sink remains deferred;
+   its exact measured LOF/default-LAS envelope. B0238 improves that unchanged
+   public route to 18.301x pinned PDAL (18.551x option-free); the surviving
+   spill remains too small to justify a device-column sink;
 4. B0044's cheap reusable-endpoint sweep selected only nndistance from positive
    coplanar/normal/nndistance diagnostics. B0045 qualifies its repeated direct
    endpoint and exact public admission boundary. B0046 localizes more than 92%

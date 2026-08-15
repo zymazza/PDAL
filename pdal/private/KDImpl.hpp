@@ -36,6 +36,8 @@
 
 #include <nanoflann/nanoflann.hpp>
 
+#include <cstdlib>
+
 namespace pdal
 {
 
@@ -159,7 +161,31 @@ class KD3Impl
 public:
     using RadiusResults = std::vector<std::pair<size_t, double>>;
 
-    KD3Impl(const PointView& buf) : m_buf(buf),
+    virtual ~KD3Impl() = default;
+    virtual void build() = 0;
+    virtual bool coordinatesCached() const = 0;
+    virtual PointIdList neighbors(double x, double y, double z,
+        point_count_t k, size_t stride) const = 0;
+    virtual void knnSearch(double x, double y, double z, point_count_t k,
+        PointIdList *indices, std::vector<double> *sqr_dists) const = 0;
+    virtual PointIdList radius(double x, double y, double z, double r) const = 0;
+    virtual void radius(double x, double y, double z, double r,
+        RadiusResults& ret_matches) const = 0;
+};
+
+// Cache selection is a construction-time type choice rather than a branch in
+// nanoflann's point and distance callbacks. The ordinary adapter therefore
+// retains upstream's branch-free hot path, while the explicitly requested
+// cached adapter reads the same coordinates from its contiguous immutable
+// backing. Both instantiate the same pinned nanoflann algorithm and preserve
+// its tree shape, traversal and tie order.
+template <bool CacheCoordinates>
+class KD3ImplT final : public KD3Impl
+{
+public:
+    using RadiusResults = KD3Impl::RadiusResults;
+
+    explicit KD3ImplT(const PointView& buf) : m_buf(buf),
         m_index(3, *this, nanoflann::KDTreeSingleIndexAdaptorParams(100))
     {}
 
@@ -173,6 +199,10 @@ public:
         if (idx >= m_buf.size())
             return 0.0;
 
+        if constexpr (CacheCoordinates)
+            return m_points[static_cast<std::size_t>(idx)]
+                           [static_cast<std::size_t>(dim)];
+
         using namespace Dimension;
         std::array<Id, 3> ids { Id::X, Id::Y, Id::Z };
         if ((size_t)dim >= ids.size())
@@ -185,9 +215,20 @@ public:
     double kdtree_distance(const double *p1, const PointId p2_idx,
         size_t /*numDims*/) const
     {
-        double d0 = p1[0] - m_buf.getFieldAs<double>(Dimension::Id::X, p2_idx);
-        double d1 = p1[1] - m_buf.getFieldAs<double>(Dimension::Id::Y, p2_idx);
-        double d2 = p1[2] - m_buf.getFieldAs<double>(Dimension::Id::Z, p2_idx);
+        const auto coordinate = [&](std::size_t dimension)
+        {
+            if constexpr (CacheCoordinates)
+                return m_points[static_cast<std::size_t>(p2_idx)][dimension];
+            else
+            {
+                constexpr std::array<Dimension::Id, 3> ids {
+                    Dimension::Id::X, Dimension::Id::Y, Dimension::Id::Z };
+                return m_buf.getFieldAs<double>(ids[dimension], p2_idx);
+            }
+        };
+        double d0 = p1[0] - coordinate(0U);
+        double d1 = p1[1] - coordinate(1U);
+        double d2 = p1[2] - coordinate(2U);
 
         return (d0 * d0 + d1 * d1 + d2 * d2);
     }
@@ -209,7 +250,29 @@ public:
 
     void build()
     {
+        // PDG host acceleration: materialize the immutable view coordinates
+        // once before nanoflann's exact build. The original adapter repeatedly
+        // resolves PointView/table indirection during tree partitioning and
+        // every leaf-distance evaluation. This array is only the backing data
+        // for the same single KD3Index; tree shape, traversal, result ordering,
+        // and squared-distance arithmetic remain nanoflann's pinned code.
+        if constexpr (CacheCoordinates)
+        {
+            m_points.resize(m_buf.size());
+            for (PointId point = 0U; point < m_buf.size(); ++point)
+                m_points[static_cast<std::size_t>(point)] = {
+                    m_buf.getFieldAs<double>(Dimension::Id::X, point),
+                    m_buf.getFieldAs<double>(Dimension::Id::Y, point),
+                    m_buf.getFieldAs<double>(Dimension::Id::Z, point) };
+            if (std::getenv("PDG_TEST_KD3_CACHE_BUILD_FAILURE"))
+                throw pdal_error("injected cached KD3 build failure");
+        }
         m_index.buildIndex();
+    }
+
+    bool coordinatesCached() const
+    {
+        return CacheCoordinates;
     }
 
     PointIdList neighbors(double x, double y, double z, point_count_t k,
@@ -291,12 +354,16 @@ public:
 
 private:
     const PointView& m_buf;
+    std::vector<std::array<double, 3>> m_points;
 
     typedef nanoflann::KDTreeSingleIndexAdaptor<nanoflann::L2_Simple_Adaptor<
-        double, KD3Impl, double>, KD3Impl, -1, std::size_t> KDTree;
+        double, KD3ImplT, double>, KD3ImplT, -1, std::size_t> KDTree;
 
     KDTree m_index;
 };
+
+using KD3UncachedImpl = KD3ImplT<false>;
+using KD3CachedImpl = KD3ImplT<true>;
 
 class KDFlexImpl
 {

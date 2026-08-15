@@ -221,6 +221,8 @@ private:
             {
                 const bool usedCuda =
                     eligible && !view.empty() &&
+                    !std::getenv(
+                        "PDG_TEST_AUTOMATIC_HAG_DELAUNAY_DEVICE_DECLINE") &&
                     pdg_detail::tryCudaHagDelaunayColumn(
                         view, program, m_region, /*requireCuda=*/true);
                 if (!usedCuda)

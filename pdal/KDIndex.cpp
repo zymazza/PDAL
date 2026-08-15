@@ -162,7 +162,14 @@ PointIdList KD2Index::radius(PointRef &point, double r) const
 //
 
 KD3Index::KD3Index(const PointView& buf) :
-    m_buf(buf), m_impl(new KD3Impl(m_buf))
+    KD3Index(buf, false)
+{}
+
+KD3Index::KD3Index(const PointView& buf, bool cacheCoordinates) :
+    m_buf(buf),
+    m_impl(cacheCoordinates
+               ? std::unique_ptr<KD3Impl>(new KD3CachedImpl(m_buf))
+               : std::unique_ptr<KD3Impl>(new KD3UncachedImpl(m_buf)))
 {
     if (!m_buf.hasDim(Dimension::Id::X))
         throw pdal_error("KD3Index: point view missing 'X' dimension.");
@@ -178,6 +185,11 @@ KD3Index::~KD3Index()
 void KD3Index::build()
 {
     m_impl->build();
+}
+
+bool KD3Index::coordinatesCached() const
+{
+    return m_impl->coordinatesCached();
 }
 
 PointId KD3Index::neighbor(double x, double y, double z) const

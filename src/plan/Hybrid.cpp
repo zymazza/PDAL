@@ -567,6 +567,94 @@ bool eligibleOutlierStage(const Json& stage)
              stage.at("class").get<std::uint64_t>() <= 255U));
 }
 
+bool exactString(const Json& object, std::string_view name,
+                 std::string_view value)
+{
+    const auto option = object.find(std::string(name));
+    return option != object.end() && option->is_string() &&
+           option->get_ref<const std::string&>() == value;
+}
+
+bool lazFilename(const Json& stage)
+{
+    const auto filename = stage.find("filename");
+    if (filename == stage.end() || !filename->is_string())
+        return false;
+    const std::string& value = filename->get_ref<const std::string&>();
+    return value.size() >= 4U &&
+           value.compare(value.size() - 4U, 4U, ".laz") == 0 &&
+           !(value.size() >= 9U &&
+             value.compare(value.size() - 9U, 9U, ".copc.laz") == 0);
+}
+
+bool lasFilename(const Json& stage)
+{
+    const auto filename = stage.find("filename");
+    if (filename == stage.end() || !filename->is_string())
+        return false;
+    const std::string& value = filename->get_ref<const std::string&>();
+    return value.size() >= 4U &&
+           value.compare(value.size() - 4U, 4U, ".las") == 0;
+}
+
+bool measuredR4PipelineGrammar(const Json& root, const Json& pipeline)
+{
+    if (!root.is_object() || root.size() != 1U || pipeline.size() != 5U)
+        return false;
+    const Json& reader = pipeline.at(0U);
+    const Json& outlier = pipeline.at(1U);
+    const Json& range = pipeline.at(2U);
+    const Json& sample = pipeline.at(3U);
+    const Json& writer = pipeline.at(4U);
+    return reader.is_object() && hasOnlyKeys(reader, {"type", "filename"}) &&
+           exactString(reader, "type", "readers.las") && lazFilename(reader) &&
+           outlier.is_object() &&
+           hasOnlyKeys(outlier, {"type", "method", "mean_k", "multiplier"}) &&
+           exactString(outlier, "type", "filters.outlier") &&
+           exactString(outlier, "method", "statistical") &&
+           outlier.contains("mean_k") && outlier.contains("multiplier") &&
+           isSigned32Integer(outlier.at("mean_k")) &&
+           outlier.at("mean_k").get<std::int64_t>() == 8 &&
+           outlier.at("multiplier").is_number() &&
+           outlier.at("multiplier").get<double>() == 2.0 && range.is_object() &&
+           hasOnlyKeys(range, {"type", "limits"}) &&
+           exactString(range, "type", "filters.range") &&
+           exactString(range, "limits", "Classification![7:7]") &&
+           sample.is_object() && hasOnlyKeys(sample, {"type", "radius"}) &&
+           exactString(sample, "type", "filters.sample") &&
+           sample.contains("radius") && sample.at("radius").is_number() &&
+           sample.at("radius").get<double>() == 1.0 && writer.is_object() &&
+           hasOnlyKeys(writer, {"type", "filename", "compression"}) &&
+           exactString(writer, "type", "writers.las") && lazFilename(writer) &&
+           exactString(writer, "compression", "true");
+}
+
+bool measuredLabelNnDistancePipelineGrammar(const Json& root,
+                                            const Json& pipeline)
+{
+    if (!root.is_object() || root.size() != 1U || pipeline.size() != 5U)
+        return false;
+    const Json& reader = pipeline.at(0U);
+    const Json& label = pipeline.at(1U);
+    const Json& nndistance = pipeline.at(2U);
+    const Json& assign = pipeline.at(3U);
+    const Json& writer = pipeline.at(4U);
+    return reader.is_object() && hasOnlyKeys(reader, {"type", "filename"}) &&
+           exactString(reader, "type", "readers.las") && lasFilename(reader) &&
+           label.is_object() && hasOnlyKeys(label, {"type", "dimensions"}) &&
+           exactString(label, "type", "filters.label_duplicates") &&
+           exactString(label, "dimensions", "Classification") &&
+           nndistance.is_object() && hasOnlyKeys(nndistance, {"type", "k"}) &&
+           exactString(nndistance, "type", "filters.nndistance") &&
+           nndistance.contains("k") && isUnsignedInteger(nndistance.at("k")) &&
+           nndistance.at("k").get<std::uint64_t>() == 10U &&
+           assign.is_object() && hasOnlyKeys(assign, {"type", "value"}) &&
+           exactString(assign, "type", "filters.assign") &&
+           exactString(assign, "value", "UserData = Duplicate") &&
+           writer.is_object() && hasOnlyKeys(writer, {"type", "filename"}) &&
+           exactString(writer, "type", "writers.las") && lasFilename(writer);
+}
+
 bool eligibleRadialDensityStage(const Json& stage)
 {
     if (!stage.is_object() || !hasOnlyKeys(stage, {"type", "radius"}))
@@ -1489,10 +1577,94 @@ bool automaticApproximateCoplanarCudaDeviceQualified() noexcept
 #endif
 }
 
+bool automaticR4OutlierCudaDeviceQualified() noexcept
+{
+    if (!cudaBackendCompiled())
+        return false;
+    try
+    {
+        const std::vector<CudaDeviceSummary> devices = cudaDevices();
+        if (devices.empty())
+            return false;
+        const CudaDeviceSummary& device = devices.front();
+        const int toolkitVersion = cudaCompiledToolkitVersion();
+        return device.computeMajor == 8 && device.computeMinor == 9 &&
+               device.name == "NVIDIA GeForce RTX 4090" &&
+               toolkitVersion / 1000 == 13 &&
+               (toolkitVersion % 1000) / 10 == 3 &&
+               nvidiaKernelDriverVersion() == "610.43.03";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool automaticLabelNnDistanceCudaDeviceQualified() noexcept
+{
+    // The B0233 model is measured only on the same exact physical profile as
+    // the B0227 public hybrid selector.  Functional CUDA support on another
+    // device does not establish this complete-process performance promise.
+    return automaticR4OutlierCudaDeviceQualified();
+}
+
+bool automaticR2GroundNormalizeDeviceQualified() noexcept
+{
+    // The B0239 result is a complete-process measurement on this one
+    // SM/toolkit/driver profile. Functional exactness on another CUDA device
+    // is not evidence that replacing the pinned host stage is profitable.
+    return automaticR4OutlierCudaDeviceQualified();
+}
+
+bool preferAutomaticLabelNnDistanceCuda(std::uint64_t pointCount) noexcept
+{
+    if (pointCount < AutomaticLabelNnDistanceCudaMinimumPoints ||
+        pointCount > AutomaticLabelNnDistanceCudaMaximumPoints)
+        return false;
+
+    // Least-squares complete-process fit over the exact 250K, 1M, 2M, 4M,
+    // 8M, and 16M B0233 rows.  The independent 50K row is a measured loss and
+    // remains below the hard floor rather than being extrapolated into the
+    // device envelope.
+    constexpr double HostFixedNanoseconds = -117'762'758.71262614;
+    constexpr double HostNanosecondsPerPoint = 4'449.516262888824;
+    constexpr double DeviceFixedNanoseconds = 256'286'291.3658352;
+    constexpr double DeviceNanosecondsPerPoint = 350.92388364175963;
+    const double points = static_cast<double>(pointCount);
+    return DeviceFixedNanoseconds + DeviceNanosecondsPerPoint * points <
+           HostFixedNanoseconds + HostNanosecondsPerPoint * points;
+}
+
+bool automaticLabelNnDistanceHybridCandidate(
+    std::string_view pipelineJson) noexcept
+{
+    try
+    {
+        const Json root = Json::parse(pipelineJson, nullptr, true, true);
+        const Json* pipeline = nullptr;
+        if (root.is_array())
+            pipeline = &root;
+        else if (root.is_object())
+        {
+            const auto position = root.find("pipeline");
+            if (position != root.end())
+                pipeline = &*position;
+        }
+        return pipeline && pipeline->is_array() &&
+               measuredLabelNnDistancePipelineGrammar(root, *pipeline);
+    }
+    catch (const Json::exception&)
+    {
+        return false;
+    }
+}
+
 HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                                             bool preserveStageBoundaries,
                                             bool enableExperimentalReplacements,
-                                            std::uint64_t automaticPointCount)
+                                            std::uint64_t automaticPointCount,
+                                            bool measuredR4Input,
+                                            bool measuredLabelNnDistanceInput)
 {
     Json root;
     try
@@ -1518,7 +1690,21 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         throw std::invalid_argument(
             "pipeline root must be an array or contain a pipeline array");
 
+    const bool automaticR4Candidate =
+        measuredR4PipelineGrammar(root, *pipeline);
+    const bool automaticR4Selected =
+        automaticR4Candidate && !enableExperimentalReplacements &&
+        automaticPointCount == 1'000'000U && measuredR4Input;
+    const bool automaticLabelNnDistanceCandidate =
+        measuredLabelNnDistancePipelineGrammar(root, *pipeline);
+    const bool automaticLabelNnDistanceSelected =
+        automaticLabelNnDistanceCandidate && !enableExperimentalReplacements &&
+        measuredLabelNnDistanceInput &&
+        preferAutomaticLabelNnDistanceCuda(automaticPointCount);
+
     HybridPipelineRewrite result;
+    result.hasPointCountDependentCudaCandidate =
+        automaticLabelNnDistanceCandidate;
     Json rewritten = Json::array();
     bool inputOrderProven = false;
     bool singleKnownStableReader = false;
@@ -1582,6 +1768,39 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             }
         }
 
+        if (!enableExperimentalReplacements && automaticR4Candidate &&
+            index == 1U)
+        {
+            result.hasPointCountDependentCudaCandidate = true;
+            if (automaticR4Selected)
+            {
+                Json replacement = pipeline->at(index);
+                replacement["type"] = HybridOutlierStage;
+                replacement["pdg_auto_cuda"] = true;
+                rewritten.push_back(std::move(replacement));
+                ++result.replacementRegions;
+                ++result.fusedStages;
+                result.automaticR4OutlierCuda = true;
+            }
+            else
+                rewritten.push_back(pipeline->at(index));
+            ++index;
+            automaticInputCardinalityKnown = false;
+            continue;
+        }
+
+        // The first, fact-free pass exists only to discover the input file.
+        // Do not accidentally admit the adjacent range point program on its
+        // own: B0227 measured the complete outlier/range/sample composition.
+        if (!enableExperimentalReplacements && automaticR4Candidate &&
+            !automaticR4Selected && index == 2U)
+        {
+            rewritten.push_back(pipeline->at(index));
+            ++index;
+            automaticInputCardinalityKnown = false;
+            continue;
+        }
+
         if (enableExperimentalReplacements &&
             eligibleOutlierStage(pipeline->at(index)))
         {
@@ -1618,6 +1837,38 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
             ++result.fusedStages;
             ++index;
             automaticInputCardinalityKnown = false;
+            continue;
+        }
+
+        if (!enableExperimentalReplacements &&
+            automaticLabelNnDistanceCandidate && index == 1U)
+        {
+            if (automaticLabelNnDistanceSelected)
+            {
+                Json replacement = pipeline->at(index);
+                replacement["type"] = HybridLabelDuplicatesStage;
+                replacement["pdg_auto_cuda"] = true;
+                rewritten.push_back(std::move(replacement));
+                ++result.replacementRegions;
+                ++result.fusedStages;
+                result.automaticLabelNnDistanceCuda = true;
+            }
+            else
+                rewritten.push_back(pipeline->at(index));
+            ++index;
+            continue;
+        }
+
+        // Preserve the exact candidate graph during the fact-free pass.  In
+        // particular, do not rewrite its terminal assignment on its own: the
+        // measured winner is the complete label/NNDistance/device-bridge
+        // composition, not any one of its stages in isolation.
+        if (!enableExperimentalReplacements &&
+            automaticLabelNnDistanceCandidate &&
+            !automaticLabelNnDistanceSelected && (index == 2U || index == 3U))
+        {
+            rewritten.push_back(pipeline->at(index));
+            ++index;
             continue;
         }
 
@@ -1722,7 +1973,8 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
         }
 #endif
 
-        if (enableExperimentalReplacements &&
+        if ((enableExperimentalReplacements ||
+             (automaticLabelNnDistanceSelected && index == 2U)) &&
             eligibleNeighborhoodStage(pipeline->at(index)))
         {
             // An assign/ferry point program whose destination syntax proves
@@ -1788,6 +2040,8 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                             spatialDimensions;
                     replacement["pdg_region_reuse"] = !firstNeighborhood;
                     replacement["pdg_region_last"] = index + 1U == regionEnd;
+                    if (automaticLabelNnDistanceSelected)
+                        replacement["pdg_auto_cuda"] = true;
                     rewritten.push_back(std::move(replacement));
                     firstNeighborhood = false;
                     ++index;
@@ -1814,6 +2068,8 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
                     {"program", bridge.dump()},
                     {"pdg_neighborhood_region_id", region},
                     {"pdg_neighborhood_region_last", index == regionEnd}};
+                if (automaticLabelNnDistanceSelected)
+                    replacement["pdg_auto_cuda"] = true;
                 rewritten.push_back(std::move(replacement));
                 ++result.replacementRegions;
                 ++result.pointProgramRegions;

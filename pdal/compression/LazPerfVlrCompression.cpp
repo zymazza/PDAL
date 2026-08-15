@@ -39,7 +39,9 @@
 
 #include <lazperf/lazperf.hpp>
 #include <lazperf/filestream.hpp>
+#include <lazperf/header.hpp>
 #include <lazperf/vlr.hpp>
+#include <lazperf/writers.hpp>
 
 #ifdef _MSC_VER
 #pragma warning (pop)
@@ -52,8 +54,15 @@
 
 #include <pdal/util/IStream.hpp>
 #include <pdal/util/OStream.hpp>
+#include <pdal/util/ThreadPool.hpp>
 #include <pdal/pdal_types.hpp>
 #include <io/private/las/Header.hpp>
+
+#include <deque>
+#include <cstring>
+#include <future>
+#include <limits>
+#include <stdexcept>
 
 #include "LazPerfVlrCompression.hpp"
 
@@ -74,9 +83,29 @@ class LazPerfVlrCompressorImpl
 {
 public:
     LazPerfVlrCompressorImpl(std::ostream& stream, int format, int ebCount) :
-        m_stream(stream), m_outputStream(stream), m_format(format), m_ebCount(ebCount),
-        m_chunksize(50000), m_chunkPointsWritten(0), m_chunkInfoPos(0), m_chunkOffset(0)
+        LazPerfVlrCompressorImpl(stream, format, ebCount, 50000, 1)
     {}
+
+    LazPerfVlrCompressorImpl(std::ostream& stream, int format, int ebCount,
+            uint32_t chunksize, std::size_t numThreads) :
+        m_stream(stream), m_outputStream(stream), m_format(format),
+        m_ebCount(ebCount), m_chunksize(chunksize), m_chunkPointsWritten(0),
+        m_chunkInfoPos(0), m_chunkOffset(0),
+        m_pointSize(static_cast<std::size_t>(lazperf::baseCount(format)) +
+            static_cast<std::size_t>(ebCount))
+    {
+        if (!m_chunksize)
+            throw pdal_error("LAZ chunk size must be greater than zero.");
+        if (numThreads > 1)
+        {
+            if (m_pointSize >
+                    (std::numeric_limits<std::size_t>::max)() / m_chunksize)
+                throw pdal_error("LAZ chunk buffer size is too large.");
+            m_pool.reset(new ThreadPool(numThreads,
+                static_cast<int64_t>(numThreads), false));
+            m_parallelChunk.reserve(m_pointSize * m_chunksize);
+        }
+    }
 
     std::vector<char> vlrData() const
     {
@@ -86,6 +115,12 @@ public:
 
     void compress(const char *inbuf)
     {
+        if (m_pool)
+        {
+            compressParallel(inbuf);
+            return;
+        }
+
         // First time through.
         if (!m_compressor)
         {
@@ -107,8 +142,16 @@ public:
 
     void done()
     {
+        if (m_pool)
+        {
+            if (m_chunkPointsWritten)
+                submitParallelChunk();
+            while (!m_parallelResults.empty())
+                writeNextParallelChunk();
+            m_pool->join();
+        }
         // Close and clear the point encoder.
-        if (m_compressor)
+        else if (m_compressor)
         {
             m_compressor->done();
             newChunk();
@@ -143,6 +186,66 @@ public:
     }
 
 private:
+    using ParallelResult = std::future<std::vector<unsigned char>>;
+
+    void compressParallel(const char *inbuf)
+    {
+        if (!m_chunkPointsWritten && m_parallelResults.empty() &&
+                m_chunkTable.empty() && m_parallelChunk.empty())
+        {
+            m_chunkInfoPos = m_stream.tellp();
+            m_stream.seekp(sizeof(uint64_t), std::ios::cur);
+        }
+
+        const std::size_t offset = m_parallelChunk.size();
+        m_parallelChunk.resize(offset + m_pointSize);
+        std::memcpy(m_parallelChunk.data() + offset, inbuf, m_pointSize);
+        ++m_chunkPointsWritten;
+        if (m_chunkPointsWritten == m_chunksize)
+            submitParallelChunk();
+    }
+
+    void submitParallelChunk()
+    {
+        std::vector<char> rawChunk;
+        rawChunk.swap(m_parallelChunk);
+        const int format = m_format;
+        const int ebCount = m_ebCount;
+        const std::size_t pointSize = m_pointSize;
+        auto task = std::make_shared<
+            std::packaged_task<std::vector<unsigned char>()>>(
+            [rawChunk = std::move(rawChunk), format, ebCount,
+                pointSize]() mutable
+            {
+                lazperf::writer::chunk_compressor compressor(format, ebCount);
+                for (std::size_t offset = 0; offset < rawChunk.size();
+                     offset += pointSize)
+                    compressor.compress(rawChunk.data() + offset);
+                return compressor.done();
+            });
+        m_parallelResults.push_back(task->get_future());
+        m_pool->add([task]() { (*task)(); });
+        m_parallelChunk.reserve(m_pointSize * m_chunksize);
+        m_chunkPointsWritten = 0;
+
+        // Keeping at most one chunk per worker bounds raw and compressed
+        // storage while preserving enough independent work to occupy the pool.
+        if (m_parallelResults.size() >= m_pool->size())
+            writeNextParallelChunk();
+    }
+
+    void writeNextParallelChunk()
+    {
+        std::vector<unsigned char> chunk = m_parallelResults.front().get();
+        m_parallelResults.pop_front();
+        if (chunk.size() >
+                (std::numeric_limits<uint32_t>::max)())
+            throw pdal_error("Compressed LAZ chunk is too large.");
+        m_stream.write(reinterpret_cast<const char *>(chunk.data()),
+            static_cast<std::streamsize>(chunk.size()));
+        m_chunkTable.push_back(static_cast<uint32_t>(chunk.size()));
+    }
+
     void resetCompressor()
     {
         if (m_compressor)
@@ -168,11 +271,28 @@ private:
     std::streampos m_chunkInfoPos;
     std::streampos m_chunkOffset;
     std::vector<uint32_t> m_chunkTable;
+    std::size_t m_pointSize;
+    std::unique_ptr<ThreadPool> m_pool;
+    std::vector<char> m_parallelChunk;
+    std::deque<ParallelResult> m_parallelResults;
 };
 
 
 LazPerfVlrCompressor::LazPerfVlrCompressor(std::ostream& stream, int format, int ebCount) :
     m_impl(new LazPerfVlrCompressorImpl(stream, format, ebCount))
+{}
+
+
+LazPerfVlrCompressor::LazPerfVlrCompressor(std::ostream& stream, int format,
+        int ebCount, uint32_t chunksize) :
+    m_impl(new LazPerfVlrCompressorImpl(stream, format, ebCount, chunksize, 1))
+{}
+
+
+LazPerfVlrCompressor::LazPerfVlrCompressor(std::ostream& stream, int format,
+        int ebCount, uint32_t chunksize, std::size_t numThreads) :
+    m_impl(new LazPerfVlrCompressorImpl(stream, format, ebCount, chunksize,
+        numThreads))
 {}
 
 
@@ -384,4 +504,3 @@ bool LazPerfVlrDecompressor::seek(uint64_t record)
 }
 
 } // namespace pdal
-

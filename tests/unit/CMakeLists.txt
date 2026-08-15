@@ -16,6 +16,8 @@ add_executable(pdg_unit_tests
     histogram_test.cpp
     information_test.cpp
     label_duplicates_test.cpp
+    laz_chunk_compression_test.cpp
+    laz_chunk_decode_test.cpp
     las_chunk_decoder_test.cpp
     las_ferry_test.cpp
     las_test.cpp
@@ -25,6 +27,7 @@ add_executable(pdg_unit_tests
     neighborhood_test.cpp
     ordering_test.cpp
     ordinal_test.cpp
+    kd3_concurrency_test.cpp
     partition_test.cpp
     plan_test.cpp
     predicate_residency_test.cpp
@@ -42,10 +45,12 @@ target_sources(pdg_unit_tests PRIVATE placement_test.cpp)
 target_sources(pdg_unit_tests PRIVATE smrf_test.cpp)
 target_compile_features(pdg_unit_tests PRIVATE cxx_std_20)
 target_link_libraries(pdg_unit_tests PRIVATE
-    PDG::core PDAL::PDAL pdg_dispatch GTest::gtest_main)
+    PDG::core PDAL::PDAL pdg_dispatch
+    GTest::gtest_main)
 target_include_directories(pdg_unit_tests PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PDAL_VENDOR_EIGEN_DIR})
+    ${PDAL_VENDOR_EIGEN_DIR}
+    ${PROJECT_SOURCE_DIR}/vendor)
 target_compile_definitions(pdg_unit_tests PRIVATE
     PDG_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/test/data")
 
@@ -200,7 +205,12 @@ if(PDG_ENABLE_CUDA)
             LABELS "pdg;resident;process;differential;cuda;gpu;exact;outlier"
             RUN_SERIAL TRUE
             SKIP_RETURN_CODE 77
-            TIMEOUT 120)
+            # This matrix now includes standalone statistical/radius lanes,
+            # the radius-outlier/radial-density composition, automatic
+            # admission/refusal, format conversion, and source/publisher
+            # failure controls. A serialized physical run is longer than the
+            # historical 120-second bound even when every case is healthy.
+            TIMEOUT 300)
     add_test(NAME pdg_resident_neighborclassifier_direct_gpu
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/resident_neighborclassifier_direct_gpu_test.py
@@ -212,6 +222,16 @@ if(PDG_ENABLE_CUDA)
             RUN_SERIAL TRUE
             SKIP_RETURN_CODE 77
             TIMEOUT 120)
+    add_test(NAME pdg_resident_neighborclassifier_automatic_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_neighborclassifier_direct_gpu_test.py
+            --automatic $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>)
+    set_tests_properties(pdg_resident_neighborclassifier_automatic_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;neighborclassifier;automatic"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 600)
     add_test(NAME pdg_resident_skewness_direct_gpu
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/resident_skewness_direct_gpu_test.py
@@ -223,6 +243,36 @@ if(PDG_ENABLE_CUDA)
             RUN_SERIAL TRUE
             SKIP_RETURN_CODE 77
             TIMEOUT 300)
+    add_test(NAME pdg_resident_skewness_automatic_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_skewness_direct_gpu_test.py
+            --automatic $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>)
+    set_tests_properties(pdg_resident_skewness_automatic_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;skewness;automatic"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 600)
+    add_test(NAME pdg_resident_hag_nn_count1_automatic_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_hag_nn_direct_gpu_test.py
+            --automatic $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>)
+    set_tests_properties(pdg_resident_hag_nn_count1_automatic_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;hag_nn;automatic"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 900)
+    add_test(NAME pdg_resident_hag_delaunay_count3_automatic_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_hag_delaunay_direct_gpu_test.py
+            --automatic $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>)
+    set_tests_properties(pdg_resident_hag_delaunay_count3_automatic_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;hag_delaunay;automatic"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 1200)
     add_test(NAME pdg_resident_sort_direct_gpu
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/resident_sort_direct_gpu_test.py
@@ -234,6 +284,16 @@ if(PDG_ENABLE_CUDA)
             RUN_SERIAL TRUE
             SKIP_RETURN_CODE 77
             TIMEOUT 300)
+    add_test(NAME pdg_resident_sort_automatic_gpu
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/resident_sort_direct_gpu_test.py
+            --automatic $<TARGET_FILE:pdg_cli> $<TARGET_FILE:pdal>)
+    set_tests_properties(pdg_resident_sort_automatic_gpu
+        PROPERTIES
+            LABELS "pdg;resident;process;differential;cuda;gpu;exact;sort;automatic"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 600)
     add_test(NAME pdg_resident_radiusassign_direct_gpu
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/resident_radiusassign_direct_gpu_test.py

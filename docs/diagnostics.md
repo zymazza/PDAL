@@ -30,6 +30,8 @@ These need no build and are often decisive.
 | `PDG_DEBUG_SMRF_DUMP=<prefix>` | `<prefix><stage>.f64` | Each SMRF intermediate as raw little-endian doubles in the port's cell order (`cell = column * rows + row`). Pairs with upstream's `dir` output to localise a divergence to a stage. B0213 used it to pin pdg's SMRF disagreement to the provisional surface's void fill. |
 | `PDG_DEBUG_HYBRID` | `stderr` | Why the hybrid rewrite declined or which probe failed. |
 | `PDG_DEBUG_HYBRID_OUTLIER_PHASES` | `stderr` | Phase timings inside the hybrid outlier path. |
+| `PDG_DEBUG_HAG_NN_PHASES` | `stderr` | HAG-NN coordinate/ground scans, resident-index setup, query/wait/status timings, and exact/tie/incomplete row counts. |
+| `PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR` | proof gate | Require HAG-NN to retain the CUDA result and rebuild only tie/incomplete rows with the pinned ordered host calculation. |
 | `PDG_DEBUG_FUSED_JIT` | `stderr` | Fused point-program JIT specialisation decisions. |
 
 ## Reported state

@@ -330,6 +330,72 @@ TEST(HybridPipeline, GatesExactAdjacentDuplicateLabeling)
     }
 }
 
+TEST(HybridPipeline, AutomaticallySelectsMeasuredLabelNnDistanceComposition)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"input.las"},
+      {"type":"filters.label_duplicates","dimensions":"Classification"},
+      {"type":"filters.nndistance","k":10},
+      {"type":"filters.assign","value":"UserData = Duplicate"},
+      {"type":"writers.las","filename":"output.las"}]})";
+    EXPECT_TRUE(pdg::automaticLabelNnDistanceHybridCandidate(Pipeline));
+
+    const pdg::HybridPipelineRewrite unknown =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_TRUE(unknown.hasPointCountDependentCudaCandidate);
+    EXPECT_FALSE(unknown.automaticLabelNnDistanceCuda);
+    EXPECT_EQ(unknown.automaticPointCountFilename, "input.las");
+    EXPECT_EQ(unknown.replacementRegions, 0U);
+
+    const pdg::HybridPipelineRewrite selected = pdg::rewriteHybridPipeline(
+        Pipeline, false, false, 250'000U, false, true);
+    EXPECT_TRUE(selected.hasPointCountDependentCudaCandidate);
+    EXPECT_TRUE(selected.automaticLabelNnDistanceCuda);
+    EXPECT_EQ(occurrences(selected.json, pdg::HybridLabelDuplicatesStage), 1U);
+    EXPECT_EQ(occurrences(selected.json, pdg::HybridNnDistanceStage), 1U);
+    EXPECT_EQ(occurrences(selected.json, pdg::HybridPointProgramStage), 1U);
+    EXPECT_EQ(occurrences(selected.json, "\"pdg_auto_cuda\":true"), 3U);
+
+    EXPECT_FALSE(pdg::rewriteHybridPipeline(Pipeline, false, false, 249'999U,
+                                            false, true)
+                     .automaticLabelNnDistanceCuda);
+    EXPECT_FALSE(pdg::rewriteHybridPipeline(Pipeline, false, false, 16'000'001U,
+                                            false, true)
+                     .automaticLabelNnDistanceCuda);
+    EXPECT_FALSE(pdg::rewriteHybridPipeline(Pipeline, false, false, 250'000U,
+                                            false, false)
+                     .automaticLabelNnDistanceCuda);
+
+    const pdg::HybridPipelineRewrite experimental = pdg::rewriteHybridPipeline(
+        Pipeline, false, true, 250'000U, false, true);
+    EXPECT_FALSE(experimental.automaticLabelNnDistanceCuda);
+    EXPECT_EQ(occurrences(experimental.json, "\"pdg_auto_cuda\":true"), 0U);
+
+    for (
+        std::
+            string_view
+                rejected : {
+                    R"([{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las"}])",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las"}],"metadata":"out.json"})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las","count":250000},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":["Classification"]},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","mode":"avg","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"filters.nndistance","k":10},{"type":"writers.las","filename":"output.las"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData=Duplicate"},{"type":"writers.las","filename":"output.las"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las","extra_dims":"all"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.laz"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.las"}]})",
+                    R"({"pipeline":[{"type":"readers.las","filename":"input.las"},{"type":"filters.label_duplicates","dimensions":"Classification"},{"type":"filters.nndistance","k":10},{"type":"filters.assign","value":"UserData = Duplicate"},{"type":"writers.las","filename":"output.laz"}]})",
+                })
+    {
+        const pdg::HybridPipelineRewrite fallback = pdg::rewriteHybridPipeline(
+            rejected, false, false, 250'000U, false, true);
+        EXPECT_FALSE(pdg::automaticLabelNnDistanceHybridCandidate(rejected));
+        EXPECT_FALSE(fallback.hasPointCountDependentCudaCandidate) << rejected;
+        EXPECT_FALSE(fallback.automaticLabelNnDistanceCuda) << rejected;
+    }
+}
+
 TEST(HybridPipeline, GatesBoundedExactSmrfGridExecution)
 {
     constexpr std::string_view Pipeline = R"(["in.las",
@@ -910,6 +976,124 @@ TEST(HybridPipeline, ProductionBuildDisablesUnqualifiedAutomaticProfile)
 #endif
 }
 
+TEST(HybridPipeline, SelectsR4OutlierOnlyForMeasuredReferenceFacts)
+{
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.laz"},
+      {"type":"filters.outlier","method":"statistical","mean_k":8,
+       "multiplier":2.0},
+      {"type":"filters.range","limits":"Classification![7:7]"},
+      {"type":"filters.sample","radius":1.0},
+      {"type":"writers.las","filename":"out.laz",
+       "compression":"true"}]})";
+
+    const pdg::HybridPipelineRewrite unknown =
+        pdg::rewriteHybridPipeline(Pipeline);
+    EXPECT_TRUE(unknown.hasPointCountDependentCudaCandidate);
+    EXPECT_FALSE(unknown.automaticR4OutlierCuda);
+    EXPECT_EQ(unknown.automaticPointCountFilename, "in.laz");
+    EXPECT_EQ(unknown.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(unknown.json, pdg::HybridOutlierStage), 0U);
+    EXPECT_EQ(occurrences(unknown.json, pdg::HybridPointProgramStage), 0U);
+
+    const pdg::HybridPipelineRewrite wrongCount =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 999'999, true);
+    EXPECT_TRUE(wrongCount.hasPointCountDependentCudaCandidate);
+    EXPECT_FALSE(wrongCount.automaticR4OutlierCuda);
+    EXPECT_EQ(wrongCount.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(wrongCount.json, pdg::HybridOutlierStage), 0U);
+    EXPECT_EQ(occurrences(wrongCount.json, pdg::HybridPointProgramStage), 0U);
+
+    const pdg::HybridPipelineRewrite wrongLayout =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 1'000'000, false);
+    EXPECT_TRUE(wrongLayout.hasPointCountDependentCudaCandidate);
+    EXPECT_FALSE(wrongLayout.automaticR4OutlierCuda);
+    EXPECT_EQ(wrongLayout.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(wrongLayout.json, pdg::HybridOutlierStage), 0U);
+    EXPECT_EQ(occurrences(wrongLayout.json, pdg::HybridPointProgramStage), 0U);
+
+    const pdg::HybridPipelineRewrite selected =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 1'000'000, true);
+    EXPECT_TRUE(selected.automaticR4OutlierCuda);
+    EXPECT_EQ(occurrences(selected.json, pdg::HybridOutlierStage), 1U);
+    EXPECT_EQ(occurrences(selected.json, "\"pdg_auto_cuda\":true"), 1U);
+    EXPECT_EQ(occurrences(selected.json, pdg::HybridPointProgramStage), 1U);
+    EXPECT_EQ(occurrences(selected.json, "filters.sample"), 1U);
+
+    const pdg::HybridPipelineRewrite experimental =
+        pdg::rewriteHybridPipeline(Pipeline, false, true, 1'000'000, true);
+    EXPECT_FALSE(experimental.automaticR4OutlierCuda);
+    EXPECT_EQ(occurrences(experimental.json, pdg::HybridOutlierStage), 1U);
+    EXPECT_EQ(occurrences(experimental.json, "\"pdg_auto_cuda\":true"), 0U);
+
+    for (std::string_view rejected : {
+             R"([{"type":"readers.las","filename":"in.laz"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":8,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![7:7]"},
+               {"type":"filters.sample","radius":1.0},
+               {"type":"writers.las","filename":"out.laz",
+                "compression":"true"}])",
+             R"({"pipeline":[{"type":"readers.las","filename":"in.las"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":8,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![7:7]"},
+               {"type":"filters.sample","radius":1.0},
+               {"type":"writers.las","filename":"out.laz",
+                "compression":"true"}]})",
+             R"({"pipeline":[{"type":"readers.las","filename":"in.LAZ"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":8,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![7:7]"},
+               {"type":"filters.sample","radius":1.0},
+               {"type":"writers.las","filename":"out.laz",
+                "compression":"true"}]})",
+             R"({"pipeline":[{"type":"readers.las","filename":"in.laz"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":8,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![7:7]"},
+               {"type":"filters.sample","radius":1.0},
+               {"type":"writers.las","filename":"out.LAZ",
+                "compression":"true"}]})",
+             R"({"pipeline":[{"type":"readers.las","filename":"in.laz"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":9,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![7:7]"},
+               {"type":"filters.sample","radius":1.0},
+               {"type":"writers.las","filename":"out.laz",
+                "compression":"true"}]})",
+             R"({"pipeline":[{"type":"readers.las","filename":"in.laz"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":8,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![8:8]"},
+               {"type":"filters.sample","radius":1.0},
+               {"type":"writers.las","filename":"out.laz",
+                "compression":"true"}]})",
+             R"({"pipeline":[{"type":"readers.las","filename":"in.laz"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":8,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![7:7]"},
+               {"type":"filters.sample","radius":2.0},
+               {"type":"writers.las","filename":"out.laz",
+                "compression":"true"}]})",
+             R"({"pipeline":[{"type":"readers.las","filename":"in.laz"},
+               {"type":"filters.outlier","method":"statistical",
+                "mean_k":8,"multiplier":2.0},
+               {"type":"filters.range","limits":"Classification![7:7]"},
+               {"type":"filters.sample","radius":1.0},
+               {"type":"writers.las","filename":"out.laz",
+                "compression":true}]})",
+         })
+    {
+        const pdg::HybridPipelineRewrite fallback =
+            pdg::rewriteHybridPipeline(rejected, false, false, 1'000'000, true);
+        EXPECT_FALSE(fallback.hasPointCountDependentCudaCandidate) << rejected;
+        EXPECT_FALSE(fallback.automaticR4OutlierCuda) << rejected;
+        EXPECT_EQ(occurrences(fallback.json, pdg::HybridOutlierStage), 0U)
+            << rejected;
+    }
+}
+
 TEST(HybridPipeline, GatesSharedIndexNnDistanceReplacement)
 {
     constexpr std::string_view Pipeline = R"(["in.las",
@@ -1095,8 +1279,8 @@ TEST(HybridPipeline, GatesCountFiveHagNnReplacement)
               std::string::npos);
 
     const pdg::HybridPipelineRewrite unsupported = pdg::rewriteHybridPipeline(
-        R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])",
-        false, true);
+        R"(["in.las", {"type":"filters.hag_nn","count":65}, "out.las"])", false,
+        true);
     EXPECT_EQ(occurrences(unsupported.json, pdg::HybridHagNnStage), 0U);
 }
 

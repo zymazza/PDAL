@@ -74,6 +74,9 @@ private:
         args.add("dimensions",
                  "Dimensions to use to declare points as duplicate",
                  m_dimNames);
+        args.add("pdg_auto_cuda", "Internal automatic CUDA selection marker",
+                 m_autoCuda, false)
+            .setHidden();
         args.add("pdg_region_id", "Internal resident-region identifier",
                  m_region.id, std::uint64_t(0))
             .setHidden();
@@ -256,12 +259,18 @@ private:
             return;
         }
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        const bool requireAutomatic =
+            std::getenv("PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID");
+        const bool automaticCuda =
+            m_autoCuda && pdg::automaticLabelNnDistanceCudaDeviceQualified();
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
-            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+             automaticCuda);
         bool usedCuda = false;
 #if PDG_HAS_CUDA
-        if (requestCuda)
+        if (requestCuda &&
+            !std::getenv("PDG_TEST_LABEL_NNDISTANCE_RECOVERABLE_CUDA_FAILURE"))
         {
             try
             {
@@ -280,6 +289,10 @@ private:
             throwError(
                 "required exact CUDA hybrid label_duplicates path was not "
                 "used");
+        if (requireAutomatic && (!m_autoCuda || !usedCuda))
+            throwError(
+                "required automatic exact CUDA label/NNDistance hybrid path "
+                "was not used");
         if (!usedCuda)
             computeHost(view);
     }
@@ -291,6 +304,7 @@ private:
     std::unique_ptr<pdg::DimensionRegistry> m_dimensions;
     pdg::LabelDuplicatesProgram m_program;
     pdg_detail::CudaNeighborhoodRegion m_region;
+    bool m_autoCuda = false;
     bool m_residentContext = false;
     std::uint64_t m_executionRegion = 0;
 };

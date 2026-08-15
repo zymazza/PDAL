@@ -62,10 +62,20 @@ bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
         return false;
     const bool intrinsicSingleLane =
         facts.directRadiusAssignBoundaryExecutor ||
+        facts.directNeighborClassifierBoundaryExecutor ||
+        facts.directHagNnBoundaryExecutor ||
+        facts.directHagDelaunayBoundaryExecutor ||
+        facts.directSkewnessBoundaryExecutor ||
+        facts.directSortBoundaryExecutor ||
         facts.directOutlierNnDistanceBoundaryExecutor ||
         facts.directRadiusOutlierRadialDensityBoundaryExecutor;
     const std::size_t specializedExecutors =
         (facts.directRadiusAssignBoundaryExecutor ? 1U : 0U) +
+        (facts.directNeighborClassifierBoundaryExecutor ? 1U : 0U) +
+        (facts.directHagNnBoundaryExecutor ? 1U : 0U) +
+        (facts.directHagDelaunayBoundaryExecutor ? 1U : 0U) +
+        (facts.directSkewnessBoundaryExecutor ? 1U : 0U) +
+        (facts.directSortBoundaryExecutor ? 1U : 0U) +
         (facts.directOutlierNnDistanceBoundaryExecutor ? 1U : 0U) +
         (facts.directApproximateCoplanarOutputExecutor ? 1U : 0U) +
         (facts.directRadiusOutlierRadialDensityBoundaryExecutor ? 1U : 0U);
@@ -73,9 +83,14 @@ bool validFacts(const Plan& plan, const RuntimePlacementFacts& facts) noexcept
         return false;
     if (facts.boundaryExecutionFacts.empty())
         return !facts.directRadiusAssignBoundaryExecutor &&
-            !facts.exactDirectRadiusAssignExecutor &&
-            !facts.directOutlierNnDistanceBoundaryExecutor &&
-            !facts.directRadiusOutlierRadialDensityBoundaryExecutor;
+               !facts.exactDirectRadiusAssignExecutor &&
+               !facts.directNeighborClassifierBoundaryExecutor &&
+               !facts.directHagNnBoundaryExecutor &&
+               !facts.directHagDelaunayBoundaryExecutor &&
+               !facts.directSkewnessBoundaryExecutor &&
+               !facts.directSortBoundaryExecutor &&
+               !facts.directOutlierNnDistanceBoundaryExecutor &&
+               !facts.directRadiusOutlierRadialDensityBoundaryExecutor;
     if (facts.exactDirectRadiusAssignExecutor &&
         !facts.directRadiusAssignBoundaryExecutor)
         return false;
@@ -251,7 +266,9 @@ std::optional<std::size_t> measuredEigenFamilyRegion(const Plan& plan)
 // cost this model predicts. Pinning it would repeat exactly the defect B0183
 // found, where an option whose default is the opposite of the envelope's made
 // a qualified route unreachable.
-std::optional<std::size_t> measuredNormalCovarianceRegion(const Plan& plan)
+std::optional<std::size_t>
+measuredNormalCovarianceRegion(const Plan& plan,
+                               const RuntimePlacementFacts& facts)
 {
     const std::vector<PlannedStage>& stages = plan.stages();
     if (stages.size() != 4U || plan.summary().residentRegions != 1U ||
@@ -271,6 +288,28 @@ std::optional<std::size_t> measuredNormalCovarianceRegion(const Plan& plan)
         covariance->mode != EigenvalueMode::Sqrt ||
         covariance->features != CovarianceDimensionality)
         return std::nullopt;
+
+    const auto* writer = std::get_if<FileStagePlan>(&stages.back().payload);
+    // B0223/B0224 add two performance-qualified wider sinks to B0187's
+    // plain-writer ladder: the exact uncompressed and compressed publication
+    // rows. Do not project either across the full 50K--4M model or across
+    // carried source Extra Bytes: both change publication work that the
+    // composition residual never measured. Functional execution remains exact
+    // through resident/host fallback; automatic device selection is bounded
+    // to the measured format-7 36 -> 100-byte, 1M-point rows.
+    if (writer && writer->extraDimensionsAll)
+    {
+        const bool commonMeasuredLayout =
+            facts.inputPointCount == 1'000'000U &&
+            facts.inputPointFormat == 7U && facts.inputCompressed &&
+            facts.inputRecordBytes == 36U && facts.outputRecordBytes == 100U;
+        const bool measuredUncompressedSink =
+            commonMeasuredLayout && !facts.outputCompressed;
+        const bool measuredCompressedSink =
+            commonMeasuredLayout && facts.outputCompressed;
+        if (!measuredUncompressedSink && !measuredCompressedSink)
+            return std::nullopt;
+    }
 
     const std::size_t region = stages[1].residentRegion;
     if (region == NoResidentRegion || region >= plan.summary().residentRegions)
@@ -346,6 +385,368 @@ std::optional<std::size_t> measuredDirectRadiusAssignRegion(const Plan& plan)
     return region;
 }
 
+std::optional<std::size_t>
+measuredDirectNeighborClassifierRegion(const Plan& plan)
+{
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 3U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 1U ||
+        plan.summary().residencyBoundaries.size() != 2U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* classifier =
+        std::get_if<NeighborClassifierProgram>(&stages[1].payload);
+    if (!classifier ||
+        stages[1].descriptor.type != "filters.neighborclassifier" ||
+        stages[1].descriptor.placementModel != "neighborclassifier" ||
+        classifier->neighbors != 7 ||
+        stages[1].deviceIndexBuildBytesPerPoint != 112U ||
+        plan.summary().residencyBoundaries[0].kind !=
+            ResidencyBoundaryKind::Upload ||
+        plan.summary().residencyBoundaries[0].bytesPerPoint != 25U ||
+        plan.summary().residencyBoundaries[1].kind !=
+            ResidencyBoundaryKind::Spill ||
+        plan.summary().residencyBoundaries[1].bytesPerPoint != 1U)
+        return std::nullopt;
+
+    const std::size_t region = stages[1].residentRegion;
+    if (!stages[1].native ||
+        stages[1].preferredResidency != MemoryKind::Device ||
+        region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    return region;
+}
+
+std::optional<std::size_t>
+measuredDirectHagNnCountOneRegion(const Plan& plan,
+                                  const RuntimePlacementFacts& facts)
+{
+    constexpr std::size_t InputRecordBytesPerPoint = 40U;
+    constexpr std::size_t OutputRecordBytesPerPoint = 48U;
+    constexpr std::size_t UploadBytesPerPoint = 25U;
+    constexpr std::size_t SpillBytesPerPoint = sizeof(double);
+    constexpr std::size_t IndexBytesPerPoint = 112U;
+
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 3U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 1U ||
+        plan.summary().residencyBoundaries.size() != 2U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* reader = std::get_if<FileStagePlan>(&stages.front().payload);
+    const auto* hagNn = std::get_if<HagNnProgram>(&stages[1].payload);
+    const auto* writer = std::get_if<FileStagePlan>(&stages.back().payload);
+    if (!reader || !reader->optionFreeLasFamily || !hagNn || !writer ||
+        !writer->extraDimensionsAll ||
+        stages[1].descriptor.type != "filters.hag_nn" ||
+        !stages[1].descriptor.placementModel.empty() || hagNn->count != 1U ||
+        hagNn->maximumDistance != 0.0 || !hagNn->allowExtrapolation ||
+        hagNn->groundClass != 2U ||
+        stages[1].descriptor.index.kind != IndexKind::Knn ||
+        stages[1].descriptor.index.neighbors != 1U ||
+        stages[1].descriptor.index.dimensions != 2U ||
+        stages[1].deviceIndexBuildBytesPerPoint != IndexBytesPerPoint)
+        return std::nullopt;
+
+    const ResidencyBoundary& upload = plan.summary().residencyBoundaries[0];
+    const ResidencyBoundary& spill = plan.summary().residencyBoundaries[1];
+    if (upload.kind != ResidencyBoundaryKind::Upload || upload.producer != 0U ||
+        upload.consumer != 1U || upload.bytesPerPoint != UploadBytesPerPoint ||
+        upload.repackBytesPerPoint != 0U || upload.requiresFullPointRecord ||
+        spill.kind != ResidencyBoundaryKind::Spill || spill.producer != 1U ||
+        spill.consumer != 2U || spill.bytesPerPoint != SpillBytesPerPoint ||
+        spill.repackBytesPerPoint != SpillBytesPerPoint ||
+        spill.requiresFullPointRecord)
+        return std::nullopt;
+
+    if (facts.inputPointFormat != 7U || facts.inputCompressed ||
+        facts.outputCompressed ||
+        facts.inputRecordBytes != InputRecordBytesPerPoint ||
+        facts.outputRecordBytes != OutputRecordBytesPerPoint ||
+        facts.tilePointCapacity != facts.inputPointCount ||
+        facts.executorLaneCount != 1U ||
+        facts.boundaryExecutionFacts.size() != 2U ||
+        facts.stageScratchBytes.size() != stages.size() ||
+        facts.stageScratchBytes[0] != 0U || facts.stageScratchBytes[2] != 0U ||
+        facts.inputPointCount >
+            (std::numeric_limits<std::size_t>::max)() /
+                HagNnCountOneExactDeviceScratchBytesPerPoint ||
+        facts.inputPointCount > (std::numeric_limits<std::size_t>::max)() /
+                                    HagNnCountOneExactDevicePeakBytesPerPoint ||
+        facts.stageScratchBytes[1] !=
+            facts.inputPointCount *
+                HagNnCountOneExactDeviceScratchBytesPerPoint)
+        return std::nullopt;
+
+    for (std::size_t boundaryId = 0U; boundaryId < 2U; ++boundaryId)
+    {
+        const PlacementBoundaryExecutionFact& fact =
+            facts.boundaryExecutionFacts[boundaryId];
+        const std::size_t transferBytesPerPoint =
+            boundaryId == 0U ? UploadBytesPerPoint : SpillBytesPerPoint;
+        if (fact.boundaryId != boundaryId ||
+            fact.transferBytesPerPoint != transferBytesPerPoint ||
+            fact.packingBytesPerPoint != 0U ||
+            fact.deviceStagingBytesPerPoint != InputRecordBytesPerPoint)
+            return std::nullopt;
+    }
+
+    const std::size_t region = stages[1].residentRegion;
+    if (!stages[1].native ||
+        stages[1].preferredResidency != MemoryKind::Device ||
+        region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    return region;
+}
+
+std::optional<std::size_t>
+measuredDirectHagDelaunayCountThreeRegion(const Plan& plan,
+                                          const RuntimePlacementFacts& facts)
+{
+    constexpr std::size_t InputRecordBytesPerPoint = 40U;
+    constexpr std::size_t OutputRecordBytesPerPoint = 48U;
+    constexpr std::size_t UploadBytesPerPoint = 25U;
+    constexpr std::size_t SpillBytesPerPoint = sizeof(double);
+    constexpr std::size_t IndexBytesPerPoint = 112U;
+
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 3U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 1U ||
+        plan.summary().residencyBoundaries.size() != 2U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* reader = std::get_if<FileStagePlan>(&stages.front().payload);
+    const auto* hagDelaunay =
+        std::get_if<HagDelaunayProgram>(&stages[1].payload);
+    const auto* writer = std::get_if<FileStagePlan>(&stages.back().payload);
+    if (!reader || !reader->optionFreeLasFamily || !hagDelaunay || !writer ||
+        !writer->extraDimensionsAll ||
+        stages[1].descriptor.type != "filters.hag_delaunay" ||
+        !stages[1].descriptor.placementModel.empty() ||
+        hagDelaunay->count != 3U || !hagDelaunay->allowExtrapolation ||
+        hagDelaunay->groundClass != 2U ||
+        stages[1].descriptor.index.kind != IndexKind::Knn ||
+        stages[1].descriptor.index.neighbors != 3U ||
+        stages[1].descriptor.index.dimensions != 2U ||
+        stages[1].deviceIndexBuildBytesPerPoint != IndexBytesPerPoint)
+        return std::nullopt;
+
+    const ResidencyBoundary& upload = plan.summary().residencyBoundaries[0];
+    const ResidencyBoundary& spill = plan.summary().residencyBoundaries[1];
+    if (upload.kind != ResidencyBoundaryKind::Upload || upload.producer != 0U ||
+        upload.consumer != 1U || upload.bytesPerPoint != UploadBytesPerPoint ||
+        upload.repackBytesPerPoint != 0U || upload.requiresFullPointRecord ||
+        spill.kind != ResidencyBoundaryKind::Spill || spill.producer != 1U ||
+        spill.consumer != 2U || spill.bytesPerPoint != SpillBytesPerPoint ||
+        spill.repackBytesPerPoint != SpillBytesPerPoint ||
+        spill.requiresFullPointRecord)
+        return std::nullopt;
+
+    if (facts.inputPointFormat != 7U || facts.inputCompressed ||
+        facts.outputCompressed ||
+        facts.inputRecordBytes != InputRecordBytesPerPoint ||
+        facts.outputRecordBytes != OutputRecordBytesPerPoint ||
+        facts.tilePointCapacity != facts.inputPointCount ||
+        facts.executorLaneCount != 1U ||
+        facts.boundaryExecutionFacts.size() != 2U ||
+        facts.stageScratchBytes.size() != stages.size() ||
+        facts.stageScratchBytes[0] != 0U || facts.stageScratchBytes[2] != 0U ||
+        facts.inputPointCount >
+            (std::numeric_limits<std::size_t>::max)() /
+                HagDelaunayCountThreeExactDeviceScratchBytesPerPoint ||
+        facts.inputPointCount >
+            (std::numeric_limits<std::size_t>::max)() /
+                HagDelaunayCountThreeExactDevicePeakBytesPerPoint ||
+        facts.stageScratchBytes[1] !=
+            facts.inputPointCount *
+                HagDelaunayCountThreeExactDeviceScratchBytesPerPoint)
+        return std::nullopt;
+
+    for (std::size_t boundaryId = 0U; boundaryId < 2U; ++boundaryId)
+    {
+        const PlacementBoundaryExecutionFact& fact =
+            facts.boundaryExecutionFacts[boundaryId];
+        const std::size_t transferBytesPerPoint =
+            boundaryId == 0U ? UploadBytesPerPoint : SpillBytesPerPoint;
+        if (fact.boundaryId != boundaryId ||
+            fact.transferBytesPerPoint != transferBytesPerPoint ||
+            fact.packingBytesPerPoint != 0U ||
+            fact.deviceStagingBytesPerPoint != InputRecordBytesPerPoint)
+            return std::nullopt;
+    }
+
+    const std::size_t region = stages[1].residentRegion;
+    if (!stages[1].native ||
+        stages[1].preferredResidency != MemoryKind::Device ||
+        region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    return region;
+}
+
+std::optional<std::size_t>
+measuredDirectSkewnessRegion(const Plan& plan,
+                             const RuntimePlacementFacts& facts)
+{
+    constexpr std::size_t KeyBytesPerPoint = sizeof(double);
+    constexpr std::size_t RecordBytesPerPoint = 36U;
+
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 3U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 0U ||
+        plan.summary().residencyBoundaries.size() != 2U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* reader = std::get_if<FileStagePlan>(&stages.front().payload);
+    const auto* skewness = std::get_if<SkewnessProgram>(&stages[1].payload);
+    const auto* writer = std::get_if<FileStagePlan>(&stages.back().payload);
+    if (!reader || !reader->optionFreeLasFamily || !skewness || !writer ||
+        !writer->extraDimensionsAll ||
+        stages[1].descriptor.type != "filters.skewnessbalancing" ||
+        !stages[1].descriptor.placementModel.empty() ||
+        skewness->groundClass != 2U || skewness->otherClass != 1U ||
+        skewness->onlyGround ||
+        stages[1].descriptor.deviceToHostBytesPerInputPoint != KeyBytesPerPoint)
+        return std::nullopt;
+
+    const ResidencyBoundary& upload = plan.summary().residencyBoundaries[0];
+    const ResidencyBoundary& spill = plan.summary().residencyBoundaries[1];
+    if (upload.kind != ResidencyBoundaryKind::Upload || upload.producer != 0U ||
+        upload.consumer != 1U ||
+        upload.bytesPerPoint != KeyBytesPerPoint + 1U ||
+        upload.repackBytesPerPoint != 0U || upload.requiresFullPointRecord ||
+        spill.kind != ResidencyBoundaryKind::Spill || spill.producer != 1U ||
+        spill.consumer != 2U || spill.bytesPerPoint != 1U ||
+        spill.repackBytesPerPoint != 1U || spill.requiresFullPointRecord)
+        return std::nullopt;
+
+    if (facts.inputPointFormat != 7U || facts.inputCompressed ||
+        facts.outputCompressed ||
+        facts.inputRecordBytes != RecordBytesPerPoint ||
+        facts.outputRecordBytes != RecordBytesPerPoint ||
+        facts.tilePointCapacity != facts.inputPointCount ||
+        facts.executorLaneCount != 1U ||
+        facts.boundaryExecutionFacts.size() != 2U ||
+        facts.stageScratchBytes.size() != stages.size() ||
+        facts.stageScratchBytes[0] != 0U || facts.stageScratchBytes[2] != 0U ||
+        facts.inputPointCount > (std::numeric_limits<std::size_t>::max)() /
+                                    SkewnessExactDeviceScratchBytesPerPoint ||
+        facts.inputPointCount > (std::numeric_limits<std::size_t>::max)() /
+                                    SkewnessExactDevicePeakBytesPerPoint ||
+        facts.stageScratchBytes[1] !=
+            facts.inputPointCount * SkewnessExactDeviceScratchBytesPerPoint)
+        return std::nullopt;
+
+    for (std::size_t boundaryId = 0U; boundaryId < 2U; ++boundaryId)
+    {
+        const PlacementBoundaryExecutionFact& fact =
+            facts.boundaryExecutionFacts[boundaryId];
+        if (fact.boundaryId != boundaryId ||
+            fact.transferBytesPerPoint != KeyBytesPerPoint ||
+            fact.packingBytesPerPoint != 0U ||
+            fact.deviceStagingBytesPerPoint != RecordBytesPerPoint)
+            return std::nullopt;
+    }
+
+    const std::size_t region = stages[1].residentRegion;
+    if (!stages[1].native ||
+        stages[1].preferredResidency != MemoryKind::Device ||
+        region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    return region;
+}
+
+std::optional<std::size_t>
+measuredDirectSortRegion(const Plan& plan, const RuntimePlacementFacts& facts)
+{
+    constexpr std::size_t KeyBytesPerPoint = sizeof(double);
+    constexpr std::size_t RecordBytesPerPoint = 36U;
+
+    const std::vector<PlannedStage>& stages = plan.stages();
+    if (stages.size() != 3U || plan.summary().residentRegions != 1U ||
+        plan.summary().indexBuilds != 0U ||
+        plan.summary().residencyBoundaries.size() != 2U ||
+        stages.front().role != StageRole::Reader ||
+        stages.front().descriptor.type != "readers.las" ||
+        !stages.front().native || stages.back().role != StageRole::Writer ||
+        stages.back().descriptor.type != "writers.las" || !stages.back().native)
+        return std::nullopt;
+
+    const auto* reader = std::get_if<FileStagePlan>(&stages.front().payload);
+    const auto* ordering = std::get_if<OrderingProgram>(&stages[1].payload);
+    const auto* writer = std::get_if<FileStagePlan>(&stages.back().payload);
+    if (!reader || !reader->optionFreeLasFamily || !ordering || !writer ||
+        !writer->extraDimensionsAll ||
+        stages[1].descriptor.type != "filters.sort" ||
+        !stages[1].descriptor.placementModel.empty() ||
+        ordering->dimensions.size() != 1U ||
+        ordering->dimensions.front() != DimensionId(StandardDimension::Z) ||
+        ordering->direction != OrderingDirection::Ascending ||
+        ordering->algorithm != OrderingAlgorithm::Normal ||
+        stages[1].descriptor.deviceToHostBytesPerInputPoint != KeyBytesPerPoint)
+        return std::nullopt;
+
+    const ResidencyBoundary& upload = plan.summary().residencyBoundaries[0];
+    const ResidencyBoundary& spill = plan.summary().residencyBoundaries[1];
+    if (upload.kind != ResidencyBoundaryKind::Upload || upload.producer != 0U ||
+        upload.consumer != 1U || upload.bytesPerPoint != KeyBytesPerPoint ||
+        upload.repackBytesPerPoint != 0U || upload.requiresFullPointRecord ||
+        spill.kind != ResidencyBoundaryKind::Spill || spill.producer != 1U ||
+        spill.consumer != 2U || spill.bytesPerPoint != 0U ||
+        spill.repackBytesPerPoint != 0U || spill.requiresFullPointRecord)
+        return std::nullopt;
+
+    if (facts.inputPointFormat != 7U || facts.inputCompressed ||
+        facts.outputCompressed ||
+        facts.inputRecordBytes != RecordBytesPerPoint ||
+        facts.outputRecordBytes != RecordBytesPerPoint ||
+        facts.tilePointCapacity != facts.inputPointCount ||
+        facts.executorLaneCount != 1U ||
+        facts.boundaryExecutionFacts.size() != 2U ||
+        facts.stageScratchBytes.size() != stages.size() ||
+        facts.stageScratchBytes[0] != 0U || facts.stageScratchBytes[2] != 0U ||
+        facts.inputPointCount > (std::numeric_limits<std::size_t>::max)() /
+                                    OrderingExactDeviceScratchBytesPerPoint ||
+        facts.inputPointCount > (std::numeric_limits<std::size_t>::max)() /
+                                    OrderingExactDevicePeakBytesPerPoint ||
+        facts.stageScratchBytes[1] !=
+            facts.inputPointCount * OrderingExactDeviceScratchBytesPerPoint)
+        return std::nullopt;
+
+    for (std::size_t boundaryId = 0U; boundaryId < 2U; ++boundaryId)
+    {
+        const PlacementBoundaryExecutionFact& fact =
+            facts.boundaryExecutionFacts[boundaryId];
+        if (fact.boundaryId != boundaryId ||
+            fact.transferBytesPerPoint != KeyBytesPerPoint ||
+            fact.packingBytesPerPoint != 0U ||
+            fact.deviceStagingBytesPerPoint != RecordBytesPerPoint)
+            return std::nullopt;
+    }
+
+    const std::size_t region = stages[1].residentRegion;
+    if (!stages[1].native ||
+        stages[1].preferredResidency != MemoryKind::Device ||
+        region == NoResidentRegion || region >= plan.summary().residentRegions)
+        return std::nullopt;
+    return region;
+}
+
 std::optional<std::size_t> measuredRankOptimalRegion(const Plan& plan)
 {
     const std::vector<PlannedStage>& stages = plan.stages();
@@ -356,8 +757,7 @@ std::optional<std::size_t> measuredRankOptimalRegion(const Plan& plan)
         stages.back().descriptor.type != "writers.las" || !stages.back().native)
         return std::nullopt;
 
-    const auto* estimate =
-        std::get_if<EstimateRankProgram>(&stages[1].payload);
+    const auto* estimate = std::get_if<EstimateRankProgram>(&stages[1].payload);
     const auto* optimal =
         std::get_if<OptimalNeighborhoodProgram>(&stages[2].payload);
     const auto* assignments = std::get_if<AssignProgram>(&stages[3].payload);
@@ -399,8 +799,7 @@ measuredDirectOutlierNnDistanceRegion(const Plan& plan)
         return std::nullopt;
 
     const auto* outlier = std::get_if<OutlierProgram>(&stages[1].payload);
-    const auto* nnDistance =
-        std::get_if<NnDistanceProgram>(&stages[2].payload);
+    const auto* nnDistance = std::get_if<NnDistanceProgram>(&stages[2].payload);
     if (!outlier || !nnDistance ||
         stages[1].descriptor.type != "filters.outlier" ||
         stages[2].descriptor.type != "filters.nndistance" ||
@@ -509,8 +908,7 @@ measuredDirectApproximateCoplanarRegion(const Plan& plan)
         stages[1].descriptor.placementModel != "approximatecoplanar" ||
         approximate->neighbors != 8 || approximate->threshold1 != 25.0 ||
         approximate->threshold2 != 6.0 ||
-        stages[1].deviceIndexBuildBytesPerPoint !=
-            IndexBuildBytesPerPoint ||
+        stages[1].deviceIndexBuildBytesPerPoint != IndexBuildBytesPerPoint ||
         stages[2].descriptor.type != "filters.ferry" ||
         stages[2].descriptor.placementModel != "point-program" ||
         ferry->copies.size() != 1U)
@@ -524,12 +922,10 @@ measuredDirectApproximateCoplanarRegion(const Plan& plan)
 
     const ResidencyBoundary& upload = plan.summary().residencyBoundaries[0];
     const ResidencyBoundary& spill = plan.summary().residencyBoundaries[1];
-    if (upload.kind != ResidencyBoundaryKind::Upload ||
-        upload.producer != 0U || upload.consumer != 1U ||
-        upload.bytesPerPoint != UploadBytesPerPoint ||
-        spill.kind != ResidencyBoundaryKind::Spill ||
-        spill.producer != 2U || spill.consumer != 3U ||
-        spill.bytesPerPoint != SpillBytesPerPoint ||
+    if (upload.kind != ResidencyBoundaryKind::Upload || upload.producer != 0U ||
+        upload.consumer != 1U || upload.bytesPerPoint != UploadBytesPerPoint ||
+        spill.kind != ResidencyBoundaryKind::Spill || spill.producer != 2U ||
+        spill.consumer != 3U || spill.bytesPerPoint != SpillBytesPerPoint ||
         spill.repackBytesPerPoint != SpillBytesPerPoint)
         return std::nullopt;
 
@@ -628,7 +1024,11 @@ planStructureRefusal(const Plan& plan) noexcept
     {
         return stage.descriptor.type == "filters.outlier" ||
                stage.descriptor.type == "filters.nndistance" ||
-               stage.descriptor.type == "filters.radialdensity";
+               stage.descriptor.type == "filters.hag_nn" ||
+               stage.descriptor.type == "filters.hag_delaunay" ||
+               stage.descriptor.type == "filters.radialdensity" ||
+               stage.descriptor.type == "filters.sort" ||
+               stage.descriptor.type == "filters.skewnessbalancing";
     };
     if (std::none_of(plan.stages().begin(), plan.stages().end(),
                      participatesInDirectComposition))
@@ -662,7 +1062,23 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     const std::optional<std::size_t> rankOptimalRegion =
         measuredRankOptimalRegion(plan);
     const std::optional<std::size_t> normalCovarianceRegion =
-        measuredNormalCovarianceRegion(plan);
+        measuredNormalCovarianceRegion(plan, facts);
+    const auto* terminalWriter =
+        stages.empty() ? nullptr
+                       : std::get_if<FileStagePlan>(&stages.back().payload);
+    // B0224 qualifies compressed extra_dims=all publication only for the
+    // measured normal/covariance row above.  Functional writer admission must
+    // not let the older eigen-family, rank/optimal, or per-stage models inherit
+    // an unmeasured LAZ encode/layout residual.  Existing uncompressed direct
+    // publishers retain their separately proved envelopes.
+    if (terminalWriter && terminalWriter->extraDimensionsAll &&
+        facts.outputCompressed && !normalCovarianceRegion &&
+        !facts.directHagNnBoundaryExecutor &&
+        !facts.directHagDelaunayBoundaryExecutor &&
+        !facts.directSkewnessBoundaryExecutor &&
+        !facts.directSortBoundaryExecutor)
+        return unavailable(
+            RuntimePlacementUnavailableReason::MixedCalibrationModels);
     if (facts.exactDirectRadiusAssignExecutor && facts.inputRecordBytes != 36U)
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
@@ -672,6 +1088,48 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
             : std::nullopt;
     if (facts.directRadiusAssignBoundaryExecutor &&
         !directRadiusAssignBoundaryRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    if (facts.directNeighborClassifierBoundaryExecutor &&
+        (facts.inputPointFormat != 7U || facts.inputCompressed ||
+         facts.outputCompressed || facts.inputRecordBytes != 36U ||
+         facts.outputRecordBytes != 36U))
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directNeighborClassifierRegion =
+        facts.directNeighborClassifierBoundaryExecutor
+            ? measuredDirectNeighborClassifierRegion(plan)
+            : std::nullopt;
+    if (facts.directNeighborClassifierBoundaryExecutor &&
+        !directNeighborClassifierRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directHagNnCountOneRegion =
+        facts.directHagNnBoundaryExecutor
+            ? measuredDirectHagNnCountOneRegion(plan, facts)
+            : std::nullopt;
+    if (facts.directHagNnBoundaryExecutor && !directHagNnCountOneRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directHagDelaunayCountThreeRegion =
+        facts.directHagDelaunayBoundaryExecutor
+            ? measuredDirectHagDelaunayCountThreeRegion(plan, facts)
+            : std::nullopt;
+    if (facts.directHagDelaunayBoundaryExecutor &&
+        !directHagDelaunayCountThreeRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directSkewnessRegion =
+        facts.directSkewnessBoundaryExecutor
+            ? measuredDirectSkewnessRegion(plan, facts)
+            : std::nullopt;
+    if (facts.directSkewnessBoundaryExecutor && !directSkewnessRegion)
+        return unavailable(
+            RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
+    const std::optional<std::size_t> directSortRegion =
+        facts.directSortBoundaryExecutor ? measuredDirectSortRegion(plan, facts)
+                                         : std::nullopt;
+    if (facts.directSortBoundaryExecutor && !directSortRegion)
         return unavailable(
             RuntimePlacementUnavailableReason::OutsideCalibrationEnvelope);
     if (facts.directOutlierNnDistanceBoundaryExecutor &&
@@ -732,7 +1190,15 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
              (!directOutlierNnDistanceRegion ||
               stage.residentRegion != *directOutlierNnDistanceRegion) &&
              (!directRadiusOutlierRadialDensityRegion ||
-              stage.residentRegion != *directRadiusOutlierRadialDensityRegion)))
+              stage.residentRegion !=
+                  *directRadiusOutlierRadialDensityRegion) &&
+             (!directHagNnCountOneRegion ||
+              stage.residentRegion != *directHagNnCountOneRegion) &&
+             (!directHagDelaunayCountThreeRegion ||
+              stage.residentRegion != *directHagDelaunayCountThreeRegion) &&
+             (!directSkewnessRegion ||
+              stage.residentRegion != *directSkewnessRegion) &&
+             (!directSortRegion || stage.residentRegion != *directSortRegion)))
             return unavailable(
                 RuntimePlacementUnavailableReason::MissingCalibrationModel);
         std::string_view& model = regionModels[stage.residentRegion];
@@ -744,8 +1210,10 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         if (!model.empty() && model != stage.descriptor.placementModel &&
             model != "point-program" &&
             stage.descriptor.placementModel != "point-program" &&
-            (!eigenFamilyRegion || stage.residentRegion != *eigenFamilyRegion) &&
-            (!rankOptimalRegion || stage.residentRegion != *rankOptimalRegion) &&
+            (!eigenFamilyRegion ||
+             stage.residentRegion != *eigenFamilyRegion) &&
+            (!rankOptimalRegion ||
+             stage.residentRegion != *rankOptimalRegion) &&
             (!normalCovarianceRegion ||
              stage.residentRegion != *normalCovarianceRegion))
             return unavailable(
@@ -792,6 +1260,19 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
             "normal-covariancefeatures-compose";
     if (facts.exactDirectRadiusAssignExecutor)
         regionModels[*directRadiusAssignBoundaryRegion] = "radiusassign-direct";
+    if (directNeighborClassifierRegion)
+        regionModels[*directNeighborClassifierRegion] =
+            "neighborclassifier-direct-compose";
+    if (directHagNnCountOneRegion)
+        regionModels[*directHagNnCountOneRegion] =
+            "hag-nn-count1-direct-compose";
+    if (directHagDelaunayCountThreeRegion)
+        regionModels[*directHagDelaunayCountThreeRegion] =
+            "hag-delaunay-count3-direct-compose";
+    if (directSkewnessRegion)
+        regionModels[*directSkewnessRegion] = "skewness-direct-compose";
+    if (directSortRegion)
+        regionModels[*directSortRegion] = "sort-direct-compose";
     if (directOutlierNnDistanceRegion)
         regionModels[*directOutlierNnDistanceRegion] =
             "outlier-nndistance-direct-compose";
@@ -848,8 +1329,28 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     result.request.executorLaneCount = facts.executorLaneCount;
     result.request.intrinsicSingleLaneExecutor =
         facts.directRadiusAssignBoundaryExecutor ||
+        facts.directNeighborClassifierBoundaryExecutor ||
+        facts.directHagNnBoundaryExecutor ||
+        facts.directHagDelaunayBoundaryExecutor ||
+        facts.directSkewnessBoundaryExecutor ||
+        facts.directSortBoundaryExecutor ||
         facts.directOutlierNnDistanceBoundaryExecutor ||
         facts.directRadiusOutlierRadialDensityBoundaryExecutor;
+    if (directHagNnCountOneRegion || directHagDelaunayCountThreeRegion ||
+        directSkewnessRegion || directSortRegion)
+    {
+        const std::size_t bytesPerPoint =
+            directHagNnCountOneRegion
+                ? HagNnCountOneExactDevicePeakBytesPerPoint
+            : directHagDelaunayCountThreeRegion
+                ? HagDelaunayCountThreeExactDevicePeakBytesPerPoint
+            : directSkewnessRegion ? SkewnessExactDevicePeakBytesPerPoint
+                                   : OrderingExactDevicePeakBytesPerPoint;
+        result.request.executorUntiledDeviceBytes =
+            facts.inputPointCount * bytesPerPoint;
+        result.request.executorPeakDeviceBytes =
+            facts.inputPointCount * bytesPerPoint;
+    }
     result.request.inputRecordBytes = facts.inputRecordBytes;
     result.request.outputRecordBytes = facts.outputRecordBytes;
     result.request.fallbackRecordBytes = facts.fallbackRecordBytes;

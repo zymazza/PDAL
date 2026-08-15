@@ -399,6 +399,38 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     assert automatic_fallback_output.read_bytes() == (
         automatic_fallback_oracle.read_bytes())
 
+    # Public performance assertions are terminal route proofs. If automatic
+    # placement declines, they must stop before the pinned oracle can create
+    # an otherwise valid output and falsely satisfy the benchmark process.
+    for proof_name, proof_environment, proof_message in (
+        (
+            "lof-parallel-repair",
+            "PDG_REQUIRE_LOF_PARALLEL_REPAIR",
+            "required parallel LOF repair path was not used",
+        ),
+        (
+            "lof-kd3-coordinate-cache",
+            "PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE",
+            "required LOF KD3 coordinate cache path was not used",
+        ),
+    ):
+        proof_output = experimental_dir / f"required-{proof_name}.las"
+        proof_environment_values = os.environ.copy()
+        proof_environment_values[proof_environment] = "1"
+        proof = subprocess.run(
+            [str(PDG), "pipeline",
+             str(lof_pipeline(
+                 experimental_dir / f"required-{proof_name}.json",
+                 proof_output))],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=proof_environment_values,
+        )
+        assert proof.returncode == 124, proof
+        assert proof_message in proof.stderr, proof.stderr
+        assert not proof_output.exists()
+
     standard_output = experimental_dir / "automatic-standard.las"
     standard_oracle = oracle_dir / "automatic-standard.las"
     standard = subprocess.run(
@@ -653,6 +685,11 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
         ("outlier-parallel-repair",
          "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
          "required statistical-outlier device repair path was "),
+        ("lof-parallel-repair", "PDG_REQUIRE_LOF_PARALLEL_REPAIR",
+         "required LOF repair path was not selected"),
+        ("lof-kd3-coordinate-cache",
+         "PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE",
+         "required LOF repair path was not selected"),
     ):
         proof_output = experimental_dir / f"required-{proof_name}.las"
         proof_env = os.environ.copy()
@@ -797,8 +834,10 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
             "invalid_runtime_facts")
     assert limited_report["execution"]["events"] == []
 
-    # Writer options change the packed output layout and are not represented
-    # by the default-format calibration. Keep them on the exact host pipeline.
+    # The exact extra_dims=all layout is derived from the prepared writer and
+    # is planner-visible.  A host-only build can still lack an exact placement
+    # profile, while a profiled device build may make a genuine host/device
+    # choice; neither case may reject the writer as invalid runtime facts.
     extras_candidate = candidate_dir / "extras.las"
     extras_oracle = oracle_dir / "extras.las"
     extras_stats = candidate_dir / "extras-stats.json"
@@ -825,7 +864,49 @@ with tempfile.TemporaryDirectory(prefix="pdg-resident-process-") as temp:
     )
     assert extras_candidate.read_bytes() == extras_oracle.read_bytes()
     extras_report = json.loads(extras_stats.read_text(encoding="utf-8"))
-    assert extras_report["placement"]["available"] is False
-    assert (extras_report["placement"]["unavailable_reason"] ==
-            "invalid_runtime_facts")
+    assert extras_report["plan"]["all_stages_native"] is True
+    if extras_report["placement"]["available"] is False:
+        assert extras_report["placement"]["unavailable_reason"] in {
+            "profile_not_exact", "outside_calibration_envelope",
+        }, extras_report["placement"]
     assert extras_report["execution"]["events"] == []
+
+    # A .laz extension implies compression, and an explicit true option is
+    # byte-equivalent. Both exact extra_dims=all spellings must reach runtime
+    # facts; false compression and named layouts remain planner refusals.
+    for label, writer_options in (
+            ("extras-laz-implicit", {"extra_dims": "all"}),
+            ("extras-laz-explicit",
+             {"compression": True, "extra_dims": "all"})):
+        compressed_candidate = candidate_dir / f"{label}.laz"
+        compressed_oracle = oracle_dir / f"{label}.laz"
+        compressed_stats = candidate_dir / f"{label}-stats.json"
+        compressed = subprocess.run(
+            [str(PDG), "resident",
+             str(pipeline(candidate_dir / f"{label}.json",
+                          compressed_candidate,
+                          writer_options=writer_options)),
+             "--stats", str(compressed_stats)],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        compressed_reference = subprocess.run(
+            [str(ORACLE), "pipeline",
+             str(pipeline(oracle_dir / f"{label}.json", compressed_oracle,
+                          writer_options=writer_options))],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert compressed.returncode == compressed_reference.returncode == 0, (
+            compressed.stderr,
+            compressed_reference.stderr,
+        )
+        assert (compressed_candidate.read_bytes() ==
+                compressed_oracle.read_bytes())
+        compressed_report = json.loads(
+            compressed_stats.read_text(encoding="utf-8"))
+        assert compressed_report["plan"]["all_stages_native"] is True
+        assert (compressed_report["placement"]["unavailable_reason"] !=
+                "invalid_runtime_facts")

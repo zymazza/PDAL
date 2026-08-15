@@ -24,8 +24,10 @@ import os
 import pathlib
 import platform
 import statistics
+import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -38,28 +40,117 @@ def sha256(path: pathlib.Path) -> str:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--oracle", required=True, type=pathlib.Path)
     parser.add_argument("--candidate", required=True, type=pathlib.Path)
     parser.add_argument("--pipeline", required=True, type=pathlib.Path,
                         help="a reference pipeline JSON")
     parser.add_argument("--fixture-laz", required=True, type=pathlib.Path)
     parser.add_argument("--fixture-copc", type=pathlib.Path)
+    parser.add_argument(
+        "--fixture", action="append", default=[], metavar="PLACEHOLDER=PATH",
+        help="named input placeholder, for example input.orthophoto.tif=FILE",
+    )
     parser.add_argument("--label", required=True)
     parser.add_argument("--work-dir", required=True, type=pathlib.Path)
     parser.add_argument("--report", required=True, type=pathlib.Path)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--warmups", type=int, default=1)
+    parser.add_argument(
+        "--cache-state", choices=("cold", "warm"), default="warm",
+        help="cold uses file-scoped POSIX_FADV_DONTNEED before every run",
+    )
     parser.add_argument("--frozen-time-library", type=pathlib.Path)
     parser.add_argument("--freeze-epoch", type=int, default=1704067200)
+    parser.add_argument(
+        "--environment", action="append", default=[], metavar="NAME=VALUE",
+        help="explicit environment value applied to both oracle and candidate",
+    )
+    parser.add_argument(
+        "--candidate-env", action="append", default=[], metavar="NAME=VALUE",
+        help="explicit candidate-only proof/tuning value (recorded in report)",
+    )
     parser.add_argument("--repo-root", type=pathlib.Path,
                         default=pathlib.Path("."))
     return parser.parse_args()
 
 
-def fixture_extent(oracle: pathlib.Path, fixture: pathlib.Path) -> dict:
+def fixture_overrides(values: list[str]) -> dict[str, pathlib.Path]:
+    fixtures: dict[str, pathlib.Path] = {}
+    for value in values:
+        placeholder, separator, path_text = value.partition("=")
+        if not separator or not placeholder.startswith("input.") or not path_text:
+            raise SystemExit(
+                f"invalid fixture mapping {value!r}; expected input.NAME=PATH")
+        if placeholder in fixtures:
+            raise SystemExit(f"duplicate fixture placeholder {placeholder!r}")
+        path = pathlib.Path(path_text).resolve()
+        if not path.is_file():
+            raise SystemExit(f"fixture {placeholder!r} is not a file: {path}")
+        fixtures[placeholder] = path
+    return fixtures
+
+
+def registered_fixtures(args: argparse.Namespace) -> dict[str, pathlib.Path]:
+    fixtures = fixture_overrides(args.fixture)
+    laz = args.fixture_laz.resolve()
+    if not laz.is_file():
+        raise SystemExit(f"--fixture-laz is not a file: {laz}")
+    fixtures.setdefault("input.laz", laz)
+    # Backward compatibility for old one-fixture probes.  Conversion runs set
+    # input.las explicitly to the hash-pinned uncompressed fixture.
+    fixtures.setdefault("input.las", laz)
+    if args.fixture_copc:
+        copc = args.fixture_copc.resolve()
+        if not copc.is_file():
+            raise SystemExit(f"--fixture-copc is not a file: {copc}")
+        fixtures.setdefault("input.copc.laz", copc)
+    return dict(sorted(fixtures.items()))
+
+
+def environment_overrides(values: list[str], *, candidate_only: bool) -> dict[str, str]:
+    overrides: dict[str, str] = {}
+    for value in values:
+        name, separator, contents = value.partition("=")
+        if not separator or not name:
+            raise SystemExit(f"invalid environment override {value!r}; expected NAME=VALUE")
+        if name == "PDAL_TEST_FROZEN_EPOCH":
+            raise SystemExit(
+                "PDAL_TEST_FROZEN_EPOCH is harness-owned; use "
+                "--frozen-time-library and --freeze-epoch"
+            )
+        if name.startswith("PDG_INTERNAL_"):
+            raise SystemExit(
+                f"internal environment variable {name} may not be injected by the harness"
+            )
+        if candidate_only and not name.startswith("PDG_"):
+            raise SystemExit(
+                f"candidate-only environment variable {name} must use the PDG_ namespace"
+            )
+        overrides[name] = contents
+    return dict(sorted(overrides.items()))
+
+
+def clean_environment(common: dict[str, str]) -> dict[str, str]:
+    # Never let an unrecorded proof, selector, worker, backend, or diagnostic
+    # switch influence a baseline. Explicit common/candidate overrides below
+    # are the only route back in. The harness-owned clock input is injected
+    # separately and cannot be supplied through --environment.
+    environment = {
+        name: value for name, value in os.environ.items()
+        if not name.startswith("PDG_") and
+        name != "PDAL_TEST_FROZEN_EPOCH"
+    }
+    environment.update({"LC_ALL": "C", "TZ": "UTC"})
+    environment.update(common)
+    return environment
+
+
+def fixture_extent(oracle: pathlib.Path, fixture: pathlib.Path,
+                   environment: dict[str, str]) -> dict:
     result = subprocess.run([str(oracle), "info", "--summary", str(fixture)],
-                            capture_output=True, text=True, check=True)
+                            capture_output=True, text=True, check=True,
+                            env=environment)
     summary = json.loads(result.stdout)["summary"]
     bounds = summary["bounds"]
     return {"minx": bounds["minx"], "maxx": bounds["maxx"],
@@ -67,16 +158,65 @@ def fixture_extent(oracle: pathlib.Path, fixture: pathlib.Path) -> dict:
             "points": summary["num_points"]}
 
 
-def materialize(pipeline: pathlib.Path, destination: pathlib.Path,
-                laz: pathlib.Path, copc: pathlib.Path | None,
-                extent: dict, out_stem: pathlib.Path) -> list[pathlib.Path]:
-    """Substitute fixtures, outputs, and bounds; return expected artifacts.
+def clip_multipolygon_wkt(extent: dict) -> str:
+    """Build a source-relative polygon/hole/multipolygon in EPSG:4326."""
+    width = extent["maxx"] - extent["minx"]
+    height = extent["maxy"] - extent["miny"]
 
-    The crop and query bounds select the middle half of each axis so the
-    workflow does real selection work instead of trivially keeping or
-    discarding every point.
-    """
-    document = json.loads(pipeline.read_text(encoding="utf-8"))
+    def point(x_fraction: float, y_fraction: float) -> tuple[float, float]:
+        return (extent["minx"] + width * x_fraction,
+                extent["miny"] + height * y_fraction)
+
+    rings = [
+        [point(.10, .10), point(.60, .10), point(.60, .90),
+         point(.10, .90), point(.10, .10)],
+        [point(.25, .30), point(.40, .30), point(.40, .60),
+         point(.25, .60), point(.25, .30)],
+        [point(.70, .20), point(.90, .20), point(.90, .80),
+         point(.70, .80), point(.70, .20)],
+    ]
+    flattened = [coordinate for ring in rings for coordinate in ring]
+    completed = subprocess.run(
+        # cs2cs honors EPSG:4326's latitude/longitude axis order by default,
+        # while WKT point coordinates are the traditional X/Y
+        # longitude/latitude order consumed by filters.crop.  Reverse the
+        # formatted output so the materialized geometry covers the source
+        # extent instead of producing an empty crop.
+        ["cs2cs", "EPSG:28992", "EPSG:4326", "-f", "%.12f", "-s"],
+        input="".join(f"{x:.12f} {y:.12f}\n" for x, y in flattened),
+        capture_output=True, text=True, check=False)
+    if completed.returncode:
+        raise SystemExit(
+            "cs2cs could not materialize the clipping geometry: " +
+            completed.stderr[:400])
+    transformed: list[tuple[float, float]] = []
+    for line in completed.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 2:
+            raise SystemExit(f"unexpected cs2cs output line: {line!r}")
+        transformed.append((float(fields[0]), float(fields[1])))
+    if len(transformed) != len(flattened):
+        raise SystemExit("cs2cs returned the wrong number of clipping vertices")
+    cursor = 0
+    rendered: list[str] = []
+    for ring in rings:
+        count = len(ring)
+        coordinates = transformed[cursor:cursor + count]
+        cursor += count
+        rendered.append(",".join(f"{x:.12f} {y:.12f}" for x, y in coordinates))
+    return f"MULTIPOLYGON((({rendered[0]}),({rendered[1]})),(({rendered[2]})))"
+
+
+def output_placeholder(value: str) -> bool:
+    return value.startswith(("output.", "output-", "output_"))
+
+
+def materialize(pipeline: pathlib.Path, destination: pathlib.Path,
+                fixtures: dict[str, pathlib.Path], extent: dict,
+                output_directory: pathlib.Path) -> list[dict]:
+    """Substitute named fixtures, parameters and output artifact patterns."""
+    pipeline_text = pipeline.read_text(encoding="utf-8")
+    document = json.loads(pipeline_text)
     width = extent["maxx"] - extent["minx"]
     height = extent["maxy"] - extent["miny"]
     replacements = {
@@ -84,87 +224,269 @@ def materialize(pipeline: pathlib.Path, destination: pathlib.Path,
         "REPLACE_MAXX": repr(extent["minx"] + width * 0.75),
         "REPLACE_MINY": repr(extent["miny"] + height * 0.25),
         "REPLACE_MAXY": repr(extent["miny"] + height * 0.75),
+        "REPLACE_FULL_MINX": repr(extent["minx"]),
+        "REPLACE_FULL_MAXX": repr(extent["maxx"]),
+        "REPLACE_FULL_MINY": repr(extent["miny"]),
+        "REPLACE_FULL_MAXY": repr(extent["maxy"]),
+        "REPLACE_TILE_ORIGIN_X": repr(math.floor(extent["minx"] / 256.0) * 256.0),
+        "REPLACE_TILE_ORIGIN_Y": repr(math.floor(extent["miny"] / 256.0) * 256.0),
     }
-    artifacts: list[pathlib.Path] = []
-    for stage in document["pipeline"]:
-        for key, value in list(stage.items()):
-            if not isinstance(value, str):
-                continue
-            for token, substitute in replacements.items():
-                value = value.replace(token, substitute)
-            if value.endswith("input.copc.laz"):
-                if copc is None:
-                    raise SystemExit("pipeline needs --fixture-copc")
-                value = str(copc)
-            elif value.startswith("input."):
-                # Any input.<ext> resolves to the supplied point fixture, so a
-                # workflow can be probed against an uncompressed variant
-                # without the placeholder silently surviving into the run.
-                value = str(laz)
-            elif value.startswith("output."):
-                suffix = value[len("output"):]
-                produced = out_stem.with_name(out_stem.name + suffix)
-                artifacts.append(produced)
-                value = str(produced)
-            stage[key] = value
+    if "REPLACE_CLIP_MULTIPOLYGON_WKT" in pipeline_text:
+        replacements["REPLACE_CLIP_MULTIPOLYGON_WKT"] = clip_multipolygon_wkt(extent)
+    output_directory.mkdir(parents=True, exist_ok=True)
+    artifacts: list[dict] = []
+
+    def replace(value):
+        if isinstance(value, list):
+            return [replace(item) for item in value]
+        if isinstance(value, dict):
+            return {key: replace(item) for key, item in value.items()}
+        if not isinstance(value, str):
+            return value
+        for token, substitute in replacements.items():
+            value = value.replace(token, substitute)
+        if value in fixtures:
+            return str(fixtures[value])
+        if value.startswith("input."):
+            raise SystemExit(
+                f"pipeline input placeholder {value!r} has no --fixture mapping")
+        if output_placeholder(value):
+            if pathlib.Path(value).name != value:
+                raise SystemExit(f"output placeholder must be a filename: {value!r}")
+            pattern = output_directory / value
+            artifacts.append({"pattern": pattern, "logical_pattern": value})
+            return str(pattern)
+        return value
+
+    document = replace(document)
+    # A benchmark without a declared artifact cannot prove exactness.
+    if not artifacts:
+        raise SystemExit("reference pipeline declares no output artifact")
+    unique: dict[str, dict] = {}
+    for artifact in artifacts:
+        key = str(artifact["pattern"])
+        if key in unique:
+            raise SystemExit(
+                "duplicate output artifact pattern: " +
+                artifact["logical_pattern"])
+        unique[key] = artifact
     destination.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n",
                            encoding="utf-8")
-    return artifacts
+    return list(unique.values())
+
+
+def pipeline_input_paths(pipeline: pathlib.Path,
+                         fixtures: dict[str, pathlib.Path]) -> list[pathlib.Path]:
+    document = json.loads(pipeline.read_text(encoding="utf-8"))
+    placeholders: set[str] = set()
+
+    def visit(value) -> None:
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                visit(item)
+        elif isinstance(value, str) and value.startswith("input."):
+            placeholders.add(value)
+
+    visit(document)
+    missing = sorted(placeholders - fixtures.keys())
+    if missing:
+        raise SystemExit("pipeline has unmapped input placeholders: " + ", ".join(missing))
+    return sorted(set(fixtures[placeholder] for placeholder in placeholders))
+
+
+def artifact_matches(specification: dict) -> list[pathlib.Path]:
+    pattern = specification["pattern"]
+    if "#" in pattern.name:
+        return sorted(pattern.parent.glob(pattern.name.replace("#", "*")))
+    return [pattern] if pattern.is_file() else []
+
+
+def remove_artifacts(specifications: list[dict]) -> None:
+    for specification in specifications:
+        for artifact in artifact_matches(specification):
+            artifact.unlink(missing_ok=True)
+
+
+def evict_file_cache(paths: list[pathlib.Path]) -> None:
+    if not hasattr(os, "posix_fadvise") or not hasattr(os, "POSIX_FADV_DONTNEED"):
+        raise SystemExit("cold-cache mode requires POSIX_FADV_DONTNEED")
+    for path in paths:
+        try:
+            with path.open("rb") as handle:
+                os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        except OSError as error:
+            raise SystemExit(f"could not evict {path} from the page cache: {error}") from error
+
+
+def raster_metadata(path: pathlib.Path) -> dict:
+    completed = subprocess.run(
+        ["gdalinfo", "-json", "-checksum", str(path)],
+        capture_output=True, text=True, check=False)
+    if completed.returncode:
+        raise SystemExit(
+            f"gdalinfo could not inspect raster {path}: {completed.stderr[:400]}")
+    try:
+        metadata = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"gdalinfo returned invalid JSON for {path}: {error}") from error
+    # These two fields contain the role-specific materialized path.  Every
+    # raster property (driver, size, CRS, transform, metadata, nodata, bands,
+    # types, blocks, checksums, masks and overviews) remains in the comparison.
+    metadata.pop("description", None)
+    metadata.pop("files", None)
+    return metadata
+
+
+def las_point_count(path: pathlib.Path) -> int | None:
+    """Read the authoritative LAS/LASzip fixed-header point count."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(375)
+    except OSError:
+        return None
+    if len(header) < 227 or header[:4] != b"LASF" or header[24] != 1:
+        return None
+    if header[25] >= 4:
+        if len(header) < 255:
+            return None
+        return struct.unpack_from("<Q", header, 247)[0]
+    return struct.unpack_from("<I", header, 107)[0]
+
+
+def observed_artifacts(specifications: list[dict]) -> tuple[list[dict], list[str]]:
+    records: list[dict] = []
+    missing: list[str] = []
+    for specification in specifications:
+        matches = artifact_matches(specification)
+        if not matches:
+            missing.append(specification["logical_pattern"])
+            continue
+        for artifact in matches:
+            record = {
+                "name": artifact.name,
+                "bytes": artifact.stat().st_size,
+                "sha256": sha256(artifact),
+            }
+            if artifact.suffix.lower() in (".tif", ".tiff"):
+                metadata = raster_metadata(artifact)
+                encoded = json.dumps(
+                    metadata, sort_keys=True, separators=(",", ":")).encode()
+                record["raster_metadata_sha256"] = hashlib.sha256(encoded).hexdigest()
+                record["raster_metadata"] = metadata
+            if artifact.suffix.lower() in (".las", ".laz"):
+                point_count = las_point_count(artifact)
+                if point_count is not None:
+                    record["las_point_count"] = point_count
+            records.append(record)
+    records.sort(key=lambda record: record["name"])
+    return records, missing
+
+
+def process_tree_rss_bytes(root_pid: int) -> int:
+    total = 0
+    pending = [root_pid]
+    seen: set[int] = set()
+    while pending:
+        pid = pending.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        try:
+            children = pathlib.Path(
+                f"/proc/{pid}/task/{pid}/children").read_text().split()
+            pending.extend(int(child) for child in children)
+            for line in pathlib.Path(f"/proc/{pid}/status").read_text().splitlines():
+                if line.startswith("VmRSS:"):
+                    total += int(line.split()[1]) * 1024
+                    break
+        except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError):
+            continue
+    return total
 
 
 def run_once(executable: pathlib.Path, pipeline: pathlib.Path,
-             artifacts: list[pathlib.Path], environment: dict) -> dict:
-    for artifact in artifacts:
-        artifact.unlink(missing_ok=True)
+             artifacts: list[dict], environment: dict,
+             input_paths: list[pathlib.Path], cache_state: str) -> dict:
+    remove_artifacts(artifacts)
+    if cache_state == "cold":
+        evict_file_cache(input_paths)
     started = time.perf_counter()
-    completed = subprocess.run([str(executable), "pipeline", str(pipeline)],
-                               capture_output=True, env=environment)
+    with tempfile.TemporaryFile() as stdout_file, tempfile.TemporaryFile() as stderr_file:
+        process = subprocess.Popen(
+            [str(executable), "pipeline", str(pipeline)],
+            stdout=stdout_file, stderr=stderr_file, env=environment)
+        peak_rss_bytes = 0
+        while process.poll() is None:
+            peak_rss_bytes = max(
+                peak_rss_bytes, process_tree_rss_bytes(process.pid))
+            time.sleep(0.002)
+        peak_rss_bytes = max(peak_rss_bytes, process_tree_rss_bytes(process.pid))
+        returncode = process.returncode
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        stdout = stdout_file.read()
+        stderr = stderr_file.read()
     seconds = time.perf_counter() - started
+    observed, missing = observed_artifacts(artifacts)
     return {
         "seconds": seconds,
-        "returncode": completed.returncode,
-        "stdout_sha256": hashlib.sha256(completed.stdout).hexdigest(),
-        "stderr_sha256": hashlib.sha256(completed.stderr).hexdigest(),
-        "stderr_head": completed.stderr.decode("utf-8", "replace")[:400],
-        "artifacts": [
-            {"name": artifact.name,
-             "bytes": artifact.stat().st_size if artifact.exists() else None,
-             "sha256": sha256(artifact) if artifact.exists() else None}
-            for artifact in artifacts
-        ],
+        "returncode": returncode,
+        "stdout_sha256": hashlib.sha256(stdout).hexdigest(),
+        "stderr_sha256": hashlib.sha256(stderr).hexdigest(),
+        "stderr_head": stderr.decode("utf-8", "replace")[:400],
+        "peak_rss_bytes": peak_rss_bytes,
+        "artifacts": observed,
+        "missing_artifact_patterns": missing,
     }
 
 
 def main() -> int:
     args = parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    extent = fixture_extent(args.oracle, args.fixture_laz)
-
-    environment = dict(os.environ, LC_ALL="C", TZ="UTC")
+    fixtures = registered_fixtures(args)
+    common_overrides = environment_overrides(
+        args.environment, candidate_only=False)
+    candidate_overrides = environment_overrides(
+        args.candidate_env, candidate_only=True)
+    environment = clean_environment(common_overrides)
     if args.frozen_time_library:
         environment["LD_PRELOAD"] = str(args.frozen_time_library.resolve())
-        environment["PDG_FROZEN_EPOCH"] = str(args.freeze_epoch)
+        environment["PDAL_TEST_FROZEN_EPOCH"] = str(args.freeze_epoch)
+    environments = {
+        "oracle": dict(environment),
+        "candidate": dict(environment, **candidate_overrides),
+    }
+    extent = fixture_extent(args.oracle, args.fixture_laz,
+                            environments["oracle"])
 
     plans = {}
     for role in ("oracle", "candidate"):
         destination = args.work_dir / f"{args.label}-{role}.json"
-        stem = args.work_dir / f"{args.label}-{role}-out"
+        output_directory = args.work_dir / f"{args.label}-{role}-artifacts"
         plans[role] = (destination,
-                       materialize(args.pipeline, destination, args.fixture_laz,
-                                   args.fixture_copc, extent, stem))
+                       materialize(args.pipeline, destination, fixtures,
+                                   extent, output_directory))
 
     executables = {"oracle": args.oracle, "candidate": args.candidate}
+    input_paths = pipeline_input_paths(args.pipeline, fixtures)
     runs: list[dict] = []
     for _ in range(args.warmups):
         for role in ("oracle", "candidate"):
-            record = run_once(executables[role], *plans[role], environment)
+            record = run_once(executables[role], *plans[role],
+                              environments[role], input_paths,
+                              args.cache_state)
             record.update(label=role, phase="warmup")
             runs.append(record)
     for iteration in range(args.runs):
         order = ("oracle", "candidate") if iteration % 2 == 0 else \
                 ("candidate", "oracle")
         for role in order:
-            record = run_once(executables[role], *plans[role], environment)
+            record = run_once(executables[role], *plans[role],
+                              environments[role], input_paths,
+                              args.cache_state)
             record.update(label=role, phase="measured", iteration=iteration)
             runs.append(record)
 
@@ -173,18 +495,45 @@ def main() -> int:
 
     failures = [r for r in runs if r["returncode"] != 0]
     summary: dict = {}
+    input_bytes = sum(path.stat().st_size for path in input_paths)
     for role in ("oracle", "candidate"):
-        seconds = [r["seconds"] for r in measured(role)]
+        role_runs = measured(role)
+        seconds = [r["seconds"] for r in role_runs]
+        output_bytes = [sum(a["bytes"] for a in r["artifacts"])
+                        for r in role_runs]
+        peak_rss = [r["peak_rss_bytes"] for r in role_runs]
+        median_seconds = statistics.median(seconds) if seconds else None
+        median_output_bytes = statistics.median(output_bytes) if output_bytes else None
         summary[role] = {
             "seconds": seconds,
-            "median_seconds": statistics.median(seconds) if seconds else None,
+            "median_seconds": median_seconds,
             "minimum_seconds": min(seconds) if seconds else None,
             "maximum_seconds": max(seconds) if seconds else None,
+            "peak_rss_bytes": peak_rss,
+            "median_peak_rss_bytes": statistics.median(peak_rss) if peak_rss else None,
+            "output_bytes": output_bytes,
+            "median_output_bytes": median_output_bytes,
+            "points_per_second": (extent["points"] / median_seconds
+                                  if median_seconds else None),
+            "input_mib_per_second": (input_bytes / (1 << 20) / median_seconds
+                                     if median_seconds else None),
+            "output_mib_per_second": (
+                median_output_bytes / (1 << 20) / median_seconds
+                if median_seconds and median_output_bytes is not None else None),
+            "compression_ratio_input_to_output": (
+                input_bytes / median_output_bytes
+                if median_output_bytes else None),
         }
 
-    oracle_hashes = [tuple(a["sha256"] for a in r["artifacts"])
+    oracle_hashes = [tuple((a["name"], a["bytes"], a["sha256"],
+                            a.get("raster_metadata_sha256"),
+                            a.get("las_point_count"))
+                           for a in r["artifacts"])
                      for r in measured("oracle")]
-    candidate_hashes = [tuple(a["sha256"] for a in r["artifacts"])
+    candidate_hashes = [tuple((a["name"], a["bytes"], a["sha256"],
+                               a.get("raster_metadata_sha256"),
+                               a.get("las_point_count"))
+                              for a in r["artifacts"])
                         for r in measured("candidate")]
     oracle_stdout_hashes = [r["stdout_sha256"] for r in measured("oracle")]
     candidate_stdout_hashes = [r["stdout_sha256"]
@@ -195,12 +544,16 @@ def main() -> int:
     # A run that produced no artifact is never "exact": without this guard a
     # pipeline that failed outright compares None-to-None and reads as a pass.
     produced = (bool(oracle_hashes) and bool(candidate_hashes)
-                and all(h is not None for h in oracle_hashes[0])
-                and all(h is not None for h in candidate_hashes[0]))
+                and bool(oracle_hashes[0]) and bool(candidate_hashes[0])
+                and all(not r["missing_artifact_patterns"] for r in runs))
     artifacts_exact = (produced
                        and len(set(oracle_hashes)) == 1
                        and len(set(candidate_hashes)) == 1
                        and oracle_hashes[0] == candidate_hashes[0])
+    raster_metadata_present = any(
+        value[3] is not None for run in oracle_hashes + candidate_hashes
+        for value in run)
+    raster_metadata_exact = (not raster_metadata_present or artifacts_exact)
     stdout_exact = (bool(oracle_stdout_hashes) and bool(candidate_stdout_hashes)
                     and len(set(oracle_stdout_hashes)) == 1
                     and len(set(candidate_stdout_hashes)) == 1
@@ -263,6 +616,11 @@ def main() -> int:
         "pipeline": {
             "path": str(args.pipeline),
             "sha256": sha256(args.pipeline),
+            "materialized": {
+                role: {"path": str(plans[role][0]),
+                       "sha256": sha256(plans[role][0])}
+                for role in ("oracle", "candidate")
+            },
         },
         "fixture": {
             "laz": {"path": str(args.fixture_laz),
@@ -272,6 +630,16 @@ def main() -> int:
                       "bytes": args.fixture_copc.stat().st_size,
                       "sha256": sha256(args.fixture_copc)}
                      if args.fixture_copc and args.fixture_copc.exists() else None),
+            "registered": {
+                placeholder: {"path": str(path), "bytes": path.stat().st_size,
+                              "sha256": sha256(path)}
+                for placeholder, path in fixtures.items()
+            },
+            "used_input_paths": [
+                {"path": str(path), "bytes": path.stat().st_size,
+                 "sha256": sha256(path)} for path in input_paths
+            ],
+            "used_input_bytes": input_bytes,
             "extent": extent,
         },
         "binaries": {
@@ -281,25 +649,42 @@ def main() -> int:
         },
         "environment": {
             "platform": platform.platform(),
-            "cache_state": "warm; %d untimed run(s) per executable; no explicit "
-                           "page-cache eviction" % args.warmups,
+            "cache_state": args.cache_state,
+            "cache_eviction": (
+                "POSIX_FADV_DONTNEED on every registered input before every run"
+                if args.cache_state == "cold" else
+                "%d untimed warmup(s) per executable; no explicit page-cache eviction"
+                % args.warmups),
+            "scrubbed_prefixes": ["PDG_"],
+            "scrubbed_variables": ["PDAL_TEST_FROZEN_EPOCH"],
+            "common_overrides": common_overrides,
+            "candidate_overrides": candidate_overrides,
             "frozen_time_library": (str(args.frozen_time_library)
                                     if args.frozen_time_library else None),
+            "freeze_environment": (
+                "PDAL_TEST_FROZEN_EPOCH"
+                if args.frozen_time_library else None),
             "freeze_epoch": args.freeze_epoch,
+            "peak_ram_measurement": (
+                "2 ms /proc sampling; sum of resident bytes across the public "
+                "process and its descendants"),
         },
         "protocol": "alternating oracle/candidate, outputs removed before each run",
         "summary": summary,
         "comparison": {
             "exact_outputs": exact,
             "exact_artifacts": artifacts_exact,
+            "exact_raster_metadata": raster_metadata_exact,
             "exact_stdout": stdout_exact,
             "exact_stderr": stderr_exact,
             "median_speedup": speedup,
             "resolution": resolution,
             "artifact_names": [a["name"] for a in
                                (measured("oracle")[0]["artifacts"] if measured("oracle") else [])],
-            "oracle_artifact_sha256": list(oracle_hashes[0]) if oracle_hashes else [],
-            "candidate_artifact_sha256": list(candidate_hashes[0]) if candidate_hashes else [],
+            "oracle_artifact_sha256": [value[2] for value in oracle_hashes[0]]
+                                      if oracle_hashes else [],
+            "candidate_artifact_sha256": [value[2] for value in candidate_hashes[0]]
+                                         if candidate_hashes else [],
         },
         "failures": [{"label": r["label"], "returncode": r["returncode"],
                       "stderr_head": r["stderr_head"]} for r in failures],
@@ -323,6 +708,10 @@ def main() -> int:
         print(f"  {len(failures)} failing run(s); first: "
               f"{failures[0]['label']} rc={failures[0]['returncode']} "
               f"{failures[0]['stderr_head'][:160]}", file=sys.stderr)
+        return 1
+    if not exact:
+        print("  exactness contract failed; refusing a performance result",
+              file=sys.stderr)
         return 1
     return 0
 

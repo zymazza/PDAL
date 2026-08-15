@@ -27,6 +27,22 @@ add_test(NAME pdg_benchmark_runner_multi_output_contract
 set_tests_properties(pdg_benchmark_runner_multi_output_contract
     PROPERTIES LABELS "pdg;benchmark;exact;multi-view;infrastructure")
 
+add_test(NAME pdg_reference_runner_environment_contract
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/reference_runner_test.py
+        --runner ${PROJECT_SOURCE_DIR}/scripts/pdg/benchmark_reference.py)
+set_tests_properties(pdg_reference_runner_environment_contract
+    PROPERTIES LABELS "pdg;benchmark;reference;exact;environment;infrastructure")
+
+add_test(NAME pdg_reference_suite_manifest_contract
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/reference_suite_test.py
+        --runner ${PROJECT_SOURCE_DIR}/scripts/pdg/reference_suite.py
+        --manifest ${PROJECT_SOURCE_DIR}/bench/pipelines/reference/manifest.json
+        --repo-root ${PROJECT_SOURCE_DIR})
+set_tests_properties(pdg_reference_suite_manifest_contract
+    PROPERTIES LABELS "pdg;benchmark;reference;suite;manifest;aggregate;infrastructure")
+
 add_library(pdg_frozen_time SHARED support/frozen_time.c)
 target_compile_definitions(pdg_frozen_time PRIVATE _GNU_SOURCE)
 # POSIX specifies conversion of dlsym's void pointer to a function pointer;
@@ -473,6 +489,66 @@ set_tests_properties(pdg_info_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;info;metadata;matrix;fallback;multi-view")
 
+add_test(NAME pdg_r9_polygon_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/r9_polygon_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_r9_polygon_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;fallback;exact;crop;polygon;reference")
+
+add_test(NAME pdg_r7_dsm_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/r7_dsm_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_r7_dsm_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;fallback;exact;returns;gdal;raster;reference")
+
+add_test(NAME pdg_r10_decimation_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/r10_decimation_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_r10_decimation_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;fallback;exact;decimation;voxel;reference")
+
+add_test(NAME pdg_r11_classification_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/r11_classification_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_r11_classification_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;fallback;exact;classification;smrf;outlier;neighborclassifier;reference")
+
+add_test(NAME pdg_r14_conversion_process_matrix_host_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/r14_conversion_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+set_tests_properties(pdg_r14_conversion_process_matrix_host_exact
+    PROPERTIES LABELS
+        "differential;fallback;exact;conversion;compression;copc;reference")
+
 add_test(NAME pdg_expressionstats_process_matrix_host_exact
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/expressionstats_matrix.py
@@ -893,6 +969,63 @@ if(PDG_ENABLE_CUDA AND PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR)
 endif()
 
 if(PDG_ENABLE_CUDA)
+    add_test(NAME pdg_automatic_r2_ground_normalize_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/automatic_r2_ground_normalize.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --fixture ${PROJECT_SOURCE_DIR}/build/bench-data/reference/ref-1m.laz
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --cuda-toolkit ${CMAKE_CUDA_COMPILER_VERSION})
+    set_tests_properties(pdg_automatic_r2_ground_normalize_cuda_exact
+        PROPERTIES
+            LABELS
+                "differential;hybrid;cuda;gpu;exact;automatic;default-mode;r2;smrf;hag-nn;selective-repair;bounded"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 600)
+endif()
+
+if(PDG_ENABLE_CUDA)
+    add_test(NAME pdg_automatic_r4_outlier_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/automatic_r4_outlier.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --fixture ${PROJECT_SOURCE_DIR}/build/bench-data/reference/ref-1m.laz
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --cuda-toolkit ${CMAKE_CUDA_COMPILER_VERSION})
+    set_tests_properties(pdg_automatic_r4_outlier_cuda_exact
+        PROPERTIES
+            LABELS
+                "differential;hybrid;cuda;gpu;exact;automatic;default-mode;outlier;range;sample;bounded"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 600)
+endif()
+
+if(PDG_ENABLE_CUDA)
+    add_test(NAME pdg_automatic_label_nndistance_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/automatic_label_nndistance.py
+            --oracle $<TARGET_FILE:pdal>
+            --candidate $<TARGET_FILE:pdg_cli>
+            --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+            --cuda-toolkit ${CMAKE_CUDA_COMPILER_VERSION})
+    set_tests_properties(pdg_automatic_label_nndistance_cuda_exact
+        PROPERTIES
+            LABELS
+                "differential;hybrid;cuda;gpu;exact;automatic;default-mode;label_duplicates;nndistance;point-program;bounded"
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77
+            TIMEOUT 900)
+
     add_test(NAME pdg_label_duplicates_process_matrix_cuda_exact
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/label_duplicates_matrix.py

@@ -384,6 +384,7 @@ public:
     Rasterd *raster(const std::string& name = "");
 
     KD3Index& build3dIndex();
+    KD3Index& build3dIndex(bool cacheCoordinates);
     KD2Index& build2dIndex();
 
 protected:

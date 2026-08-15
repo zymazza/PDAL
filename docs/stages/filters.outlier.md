@@ -7,7 +7,15 @@ automatically because complete-process break-even and option coverage are open.
 The host implementation preserves both upstream methods, option defaults,
 classification writes, view identity, empty input, no/all-outlier behavior,
 warnings, and runtime failures. Default statistical execution retains the
-pinned nanoflann kNN search. Forced/experimental execution can use the common
+pinned nanoflann kNN search. B0256/D0255 first invalidate any incoming
+PointView products, then build that same fresh statistical index through the
+product cache so an adjacent neighborhood stage can reuse it. The explicit
+entry invalidation preserves pinned behavior even if an upstream generic XYZ
+mutation did not invalidate its old product; radius mode remains unchanged.
+The literal r11 classification-refinement process measures 1.029892x warm and
+1.037311x cold against pinned PDAL with exact bytes, metadata, order, streams,
+and status. This is host index reuse, not a new automatic CUDA envelope or
+native stage. Forced/experimental execution can use the common
 compact spatial index for both methods when the exact device envelope holds;
 all other cases retain nanoflann.
 

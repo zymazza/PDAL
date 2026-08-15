@@ -172,16 +172,6 @@ def main() -> int:
         for case in CASES:
             if args.require_cuda and not case.cuda:
                 continue
-            if (case.name == "no-ground-diagnostic" and
-                    os.environ.get("PDG_DIFFERENTIAL_ASAN_PRELOAD")):
-                # The pinned stage deliberately trips a PointView assertion
-                # after emitting the no-ground diagnostic.  Under sanitizer
-                # builds libc prefixes that assertion with argv[0], so the
-                # otherwise-identical oracle/candidate stderr differs only as
-                # "pdal:" versus "pdg:".  Normal host/CUDA matrices retain the
-                # byte-exact diagnostic case; the sanitizer lane cannot make
-                # this process-name artifact comparable.
-                continue
             executed += 1
             fixture = generated / f"{case.fixture}.csv"
             write_fixture(fixture, case.fixture)
@@ -253,10 +243,28 @@ def main() -> int:
                 environment.pop("PDG_KNN_DEVICE_SHELL_BUDGET", None)
                 environment.pop("PDG_REQUIRE_HAG_DELAUNAY_HOST_FALLBACK", None)
 
+            candidate = args.candidate.resolve()
+            if case.name == "no-ground-diagnostic":
+                # The pinned stage deliberately trips a PointView assertion
+                # after emitting its no-ground diagnostic. libc prefixes the
+                # assertion with argv[0], so invoke the same candidate binary
+                # through a `pdal` hard link and compare the substantive
+                # stderr byte-for-byte without an executable-name artifact.
+                # A hard link survives differential.py's canonicalization;
+                # copy the companion engine link beside it because the public
+                # launcher intentionally resolves that sibling from
+                # /proc/self/exe.
+                candidate_alias = generated / "candidate-argv0" / "pdal"
+                candidate_alias.parent.mkdir(exist_ok=True)
+                os.link(candidate, candidate_alias)
+                os.link(candidate.with_name("pdg-engine"),
+                        candidate_alias.with_name("pdg-engine"))
+                candidate = candidate_alias
+
             command = [
                 sys.executable, str(args.differential.resolve()),
                 "--oracle", str(args.oracle.resolve()),
-                "--candidate", str(args.candidate.resolve()),
+                "--candidate", str(candidate),
                 "--case", f"hag-delaunay-matrix-{case.name}",
                 "--work-dir", str(args.work_dir.resolve()),
                 "--frozen-time-library",

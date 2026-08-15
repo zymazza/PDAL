@@ -33,9 +33,12 @@
 ****************************************************************************/
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
+
+#include <pdal/pdal_export.hpp>
 
 namespace pdal
 {
@@ -55,12 +58,14 @@ namespace las
 // the point stream.  The schema is also stored in a VLR that isn't
 // handled as part of the compression process itself.
 class LazPerfVlrCompressorImpl;
-class LazPerfVlrCompressor
+class PDAL_EXPORT LazPerfVlrCompressor
 {
 public:
     LazPerfVlrCompressor(std::ostream& stream, int format, int ebCount);
     LazPerfVlrCompressor(std::ostream& stream, int format, int ebCount,
         uint32_t chunksize);
+    LazPerfVlrCompressor(std::ostream& stream, int format, int ebCount,
+        uint32_t chunksize, std::size_t numThreads);
     ~LazPerfVlrCompressor();
 
     std::vector<char> vlrData() const;
@@ -86,4 +91,3 @@ private:
 };
 
 } // namespace pdal
-

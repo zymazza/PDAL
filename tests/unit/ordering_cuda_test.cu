@@ -7,6 +7,7 @@
 
 #include <cuda_runtime_api.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -24,6 +25,131 @@ bool orderingDeviceAvailable()
     {
         return false;
     }
+}
+
+struct AllocationTally
+{
+    std::size_t current = 0U;
+    std::size_t peak = 0U;
+};
+
+class TalliedAllocation final : public pdg::Allocation
+{
+public:
+    TalliedAllocation(std::unique_ptr<pdg::Allocation> allocation,
+                      std::shared_ptr<AllocationTally> tally)
+        : m_allocation(std::move(allocation)), m_tally(std::move(tally))
+    {
+    }
+
+    ~TalliedAllocation() override
+    {
+        const std::size_t bytes = m_allocation->size();
+        m_allocation.reset();
+        m_tally->current -= bytes;
+    }
+
+    void* data() noexcept override
+    {
+        return m_allocation->data();
+    }
+
+    const void* data() const noexcept override
+    {
+        return m_allocation->data();
+    }
+
+    std::size_t size() const noexcept override
+    {
+        return m_allocation->size();
+    }
+
+    pdg::MemoryKind kind() const noexcept override
+    {
+        return m_allocation->kind();
+    }
+
+private:
+    std::unique_ptr<pdg::Allocation> m_allocation;
+    std::shared_ptr<AllocationTally> m_tally;
+};
+
+class TalliedDeviceResource final : public pdg::MemoryResource
+{
+public:
+    explicit TalliedDeviceResource(std::size_t releaseThreshold)
+        : m_resource(pdg::makeCudaMemoryResource(releaseThreshold)),
+          m_tally(std::make_shared<AllocationTally>())
+    {
+    }
+
+    std::unique_ptr<pdg::Allocation> allocate(std::size_t bytes,
+                                              std::size_t alignment) override
+    {
+        std::unique_ptr<pdg::Allocation> allocation =
+            m_resource->allocate(bytes, alignment);
+        m_tally->current += bytes;
+        m_tally->peak = (std::max)(m_tally->peak, m_tally->current);
+        return std::make_unique<TalliedAllocation>(std::move(allocation),
+                                                   m_tally);
+    }
+
+    pdg::MemoryKind kind() const noexcept override
+    {
+        return m_resource->kind();
+    }
+
+    void* nativeStreamHandle() const noexcept override
+    {
+        return m_resource->nativeStreamHandle();
+    }
+
+    std::size_t peak() const noexcept
+    {
+        return m_tally->peak;
+    }
+
+private:
+    std::unique_ptr<pdg::MemoryResource> m_resource;
+    std::shared_ptr<AllocationTally> m_tally;
+};
+
+TEST(CudaOrdering, BoundsDirectDoubleKeyHighWater)
+{
+    if (!orderingDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    constexpr std::size_t Count = 600'000U;
+    pdg::DimensionRegistry dimensions;
+    const auto& key =
+        dimensions.registerCustom("Key", pdg::DimensionType::Double);
+    TalliedDeviceResource deviceMemory(128U * 1024U * 1024U);
+    pdg::PointBatch device(
+        Count, pdg::CoordinateEncoding({1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}),
+        dimensions, deviceMemory);
+    device.materialize(key.id, pdg::DimensionType::Double);
+    device.setSize(Count);
+    std::vector<double> values(Count);
+    for (std::size_t point = 0U; point < Count; ++point)
+        values[point] = static_cast<double>(point) + 0.25;
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(device.nativeStreamHandle());
+    PDG_CUDA_CHECK(cudaMemcpyAsync(device.rawData(key.id), values.data(),
+                                   Count * sizeof(double),
+                                   cudaMemcpyHostToDevice, stream));
+    std::unique_ptr<pdg::Allocation> permutation = deviceMemory.allocate(
+        Count * sizeof(std::uint64_t), alignof(std::uint64_t));
+    pdg::OrderingProgram program;
+    program.dimensions = {key.id};
+    ASSERT_TRUE(
+        pdg::orderPoints(device, program,
+                         static_cast<std::uint64_t*>(permutation->data()))
+            .exact);
+    PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+
+    EXPECT_GT(deviceMemory.peak(), Count * 40U);
+    EXPECT_LE(deviceMemory.peak(),
+              Count * pdg::OrderingExactDevicePeakBytesPerPoint);
 }
 
 TEST(CudaOrdering, StableAndUniqueNormalOrdersMatchHost)

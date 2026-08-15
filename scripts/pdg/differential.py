@@ -48,6 +48,13 @@ def parse_args() -> argparse.Namespace:
             "shared library to preload before the frozen-time shim for the candidate"
         ),
     )
+    parser.add_argument(
+        "--candidate-env",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="set one explicit environment value only for the candidate",
+    )
     parser.add_argument("--freeze-epoch", type=int, default=1_704_067_200)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -73,6 +80,14 @@ def file_digest(path: Path) -> str:
 def environment(oracle: Path, frozen_time_library: Path | None,
         freeze_epoch: int) -> dict[str, str]:
     result = os.environ.copy()
+    # Test assertions are role-local. Ambient copies must never alter either
+    # side before explicit candidate-only assignments are applied.
+    result.pop("PDAL_TEST_REQUIRE_LAZ_COMPRESSION_THREADS", None)
+    # main() has already converted this CTest-only transport variable into
+    # explicit preload paths.  Do not leak it into either product process:
+    # the public launcher correctly treats every external PDG_* control as a
+    # reason to retain the engine path.
+    result.pop("PDG_DIFFERENTIAL_ASAN_PRELOAD", None)
     result.update(
         {
             "LC_ALL": "C",
@@ -85,7 +100,7 @@ def environment(oracle: Path, frozen_time_library: Path | None,
         if result.get("LD_PRELOAD"):
             preload += ":" + result["LD_PRELOAD"]
         result["LD_PRELOAD"] = preload
-        result["PDG_FROZEN_EPOCH"] = str(freeze_epoch)
+        result["PDAL_TEST_FROZEN_EPOCH"] = str(freeze_epoch)
     return result
 
 
@@ -104,6 +119,16 @@ def sanitizer_preloads_from_environment() -> list[Path]:
     for preload in result:
         if not preload.is_file():
             raise ValueError(f"sanitizer preload does not exist: {preload}")
+    return result
+
+
+def environment_assignments(values: list[str]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for value in values:
+        name, separator, assignment = value.partition("=")
+        if not separator or not name or "\0" in name or "\0" in assignment:
+            raise ValueError(f"invalid environment assignment: {value!r}")
+        result[name] = assignment
     return result
 
 
@@ -320,6 +345,7 @@ def main() -> int:
         return 2
     try:
         sanitizer_preloads = sanitizer_preloads_from_environment()
+        candidate_assignments = environment_assignments(args.candidate_env)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -357,6 +383,7 @@ def main() -> int:
     candidate_env = environment(
         args.oracle, args.frozen_time_library, args.freeze_epoch
     )
+    candidate_env.update(candidate_assignments)
     if args.candidate_preload:
         preload = ":".join(str(path.resolve()) for path in args.candidate_preload)
         if candidate_env.get("LD_PRELOAD"):
@@ -382,6 +409,7 @@ def main() -> int:
         "candidate_preload": [
             str(path.resolve()) for path in args.candidate_preload
         ],
+        "candidate_environment": candidate_assignments,
         "seed_files": seeded,
         "oracle_run": serial_run(oracle_run),
         "candidate_run": serial_run(candidate_run),

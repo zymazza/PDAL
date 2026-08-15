@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Contract tests for the complete reference-workload harness."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runner", required=True, type=Path)
+    return parser.parse_args()
+
+
+ARGS = parse_args()
+
+
+class ReferenceRunnerEnvironmentTest(unittest.TestCase):
+    def make_executable(self, path: Path, environment_log: Path) -> None:
+        path.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, pathlib, sys\n"
+            f"log = pathlib.Path({str(environment_log)!r})\n"
+            "if len(sys.argv) > 1 and sys.argv[1] == 'info':\n"
+            "    print(json.dumps({'summary': {\n"
+            "        'bounds': {'minx': 0, 'maxx': 10, 'miny': 0, 'maxy': 20},\n"
+            "        'num_points': 4}}))\n"
+            "    raise SystemExit(0)\n"
+            "document = json.loads(pathlib.Path(sys.argv[2]).read_text())\n"
+            "output = pathlib.Path(document['pipeline'][-1]['filename'])\n"
+            "output.write_bytes(b'exact-reference-artifact')\n"
+            "log.write_text(json.dumps({k: v for k, v in os.environ.items()\n"
+            "                            if k.startswith('PDG_') or\n"
+            "                            k == 'PDAL_TEST_FROZEN_EPOCH'},\n"
+            "                           sort_keys=True))\n",
+            encoding="utf-8",
+        )
+        path.chmod(0o755)
+
+    def make_artifact_executable(self, path: Path, payload: bytes) -> None:
+        path.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, pathlib, sys\n"
+            "if len(sys.argv) > 1 and sys.argv[1] == 'info':\n"
+            "    print(json.dumps({'summary': {\n"
+            "        'bounds': {'minx': 0, 'maxx': 10, 'miny': 0, 'maxy': 20},\n"
+            "        'num_points': 4}}))\n"
+            "    raise SystemExit(0)\n"
+            "document = json.loads(pathlib.Path(sys.argv[2]).read_text())\n"
+            "output = pathlib.Path(document['pipeline'][-1]['filename'])\n"
+            f"output.write_bytes(bytes.fromhex({payload.hex()!r}))\n",
+            encoding="utf-8",
+        )
+        path.chmod(0o755)
+
+    def common_command(self, root: Path, oracle: Path, candidate: Path) -> list[str]:
+        fixture = root / "fixture.laz"
+        fixture.write_bytes(b"fixture")
+        pipeline = root / "pipeline.json"
+        pipeline.write_text(
+            json.dumps({"pipeline": [
+                {"type": "readers.las", "filename": "input.laz"},
+                {"type": "writers.las", "filename": "output.laz"},
+            ]}),
+            encoding="utf-8",
+        )
+        return [
+            sys.executable, str(ARGS.runner),
+            "--oracle", str(oracle),
+            "--candidate", str(candidate),
+            "--pipeline", str(pipeline),
+            "--fixture-laz", str(fixture),
+            "--label", "environment-contract",
+            "--work-dir", str(root / "work"),
+            "--report", str(root / "report.json"),
+            "--runs", "1", "--warmups", "0",
+        ]
+
+    def test_scrubs_ambient_pdg_and_injects_recorded_candidate_only_values(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-reference-runner-") as temporary:
+            root = Path(temporary)
+            oracle_log = root / "oracle-env.json"
+            candidate_log = root / "candidate-env.json"
+            oracle = root / "oracle"
+            candidate = root / "candidate"
+            self.make_executable(oracle, oracle_log)
+            self.make_executable(candidate, candidate_log)
+            command = self.common_command(root, oracle, candidate)
+            command.extend([
+                "--candidate-env",
+                "PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE=1",
+            ])
+            environment = os.environ.copy()
+            environment["PDG_NATIVE_WORKERS"] = "99"
+            environment["PDG_INTERNAL_AUTOMATIC_R2_HYBRID"] = "poison"
+            environment["PDAL_TEST_FROZEN_EPOCH"] = "poison"
+            completed = subprocess.run(
+                command, env=environment, capture_output=True, text=True,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(json.loads(oracle_log.read_text()), {})
+            self.assertEqual(
+                json.loads(candidate_log.read_text()),
+                {"PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE": "1"},
+            )
+            report = json.loads((root / "report.json").read_text())
+            self.assertEqual(
+                report["environment"]["candidate_overrides"],
+                {"PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE": "1"},
+            )
+            self.assertEqual(report["environment"]["scrubbed_prefixes"], ["PDG_"])
+            self.assertEqual(
+                report["environment"]["scrubbed_variables"],
+                ["PDAL_TEST_FROZEN_EPOCH"],
+            )
+            self.assertIsNone(report["environment"]["freeze_environment"])
+
+    def test_rejects_public_injection_of_internal_marker(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-reference-runner-") as temporary:
+            root = Path(temporary)
+            oracle = root / "oracle"
+            candidate = root / "candidate"
+            self.make_executable(oracle, root / "oracle-env.json")
+            self.make_executable(candidate, root / "candidate-env.json")
+            command = self.common_command(root, oracle, candidate)
+            command.extend([
+                "--candidate-env", "PDG_INTERNAL_AUTOMATIC_R2_HYBRID=1",
+            ])
+            completed = subprocess.run(
+                command, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("internal environment", completed.stderr)
+
+    def test_rejects_public_injection_of_harness_clock(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-reference-runner-") as temporary:
+            root = Path(temporary)
+            oracle = root / "oracle"
+            candidate = root / "candidate"
+            self.make_executable(oracle, root / "oracle-env.json")
+            self.make_executable(candidate, root / "candidate-env.json")
+            command = self.common_command(root, oracle, candidate)
+            command.extend([
+                "--environment", "PDAL_TEST_FROZEN_EPOCH=1",
+            ])
+            completed = subprocess.run(
+                command, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("harness-owned", completed.stderr)
+
+    def test_materializes_named_fixtures_geometry_and_multi_output(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-reference-runner-") as temporary:
+            root = Path(temporary)
+            fixture = root / "primary.laz"
+            merge_a = root / "merge-a.laz"
+            merge_b = root / "merge-b.laz"
+            for path, payload in (
+                    (fixture, b"primary"), (merge_a, b"left"),
+                    (merge_b, b"right")):
+                path.write_bytes(payload)
+            pipeline = root / "pipeline.json"
+            pipeline.write_text(json.dumps({"pipeline": [
+                {"type": "readers.las", "filename": "input.merge-a.laz"},
+                {"type": "readers.las", "filename": "input.merge-b.laz"},
+                {"type": "filters.crop",
+                 "polygon": "REPLACE_CLIP_MULTIPOLYGON_WKT",
+                 "a_srs": "EPSG:4326"},
+                {"type": "writers.las", "filename": "output-tile-#.laz"},
+            ]}) + "\n", encoding="utf-8")
+
+            program = root / "pipeline-program"
+            program.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, re, sys\n"
+                "if len(sys.argv) > 1 and sys.argv[1] == 'info':\n"
+                "    print(json.dumps({'summary': {\n"
+                "      'bounds': {'minx': 184500, 'maxx': 186000,\n"
+                "                 'miny': 494923, 'maxy': 495000},\n"
+                "      'num_points': 1000}}))\n"
+                "    raise SystemExit(0)\n"
+                "doc = json.loads(pathlib.Path(sys.argv[2]).read_text())\n"
+                f"assert doc['pipeline'][0]['filename'] == {str(merge_a)!r}\n"
+                f"assert doc['pipeline'][1]['filename'] == {str(merge_b)!r}\n"
+                "wkt = doc['pipeline'][2]['polygon']\n"
+                "assert wkt.startswith('MULTIPOLYGON(((') and 'REPLACE_' not in wkt\n"
+                "coordinates = [float(value) for value in "
+                "re.findall(r'-?[0-9]+(?:\\.[0-9]+)?', wkt)]\n"
+                "assert all(4.0 < value < 7.0 for value in coordinates[0::2]), wkt\n"
+                "assert all(50.0 < value < 54.0 for value in coordinates[1::2]), wkt\n"
+                "pattern = doc['pipeline'][-1]['filename']\n"
+                "pathlib.Path(pattern.replace('#', '1')).write_bytes(b'tile-one')\n"
+                "pathlib.Path(pattern.replace('#', '2')).write_bytes(b'tile-two')\n",
+                encoding="utf-8")
+            program.chmod(0o755)
+            report = root / "report.json"
+            completed = subprocess.run([
+                sys.executable, str(ARGS.runner),
+                "--oracle", str(program), "--candidate", str(program),
+                "--pipeline", str(pipeline), "--fixture-laz", str(fixture),
+                "--fixture", f"input.merge-a.laz={merge_a}",
+                "--fixture", f"input.merge-b.laz={merge_b}",
+                "--label", "named-multi-output", "--work-dir", str(root / "work"),
+                "--report", str(report), "--runs", "1", "--warmups", "0",
+            ], capture_output=True, text=True, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            result = json.loads(report.read_text(encoding="utf-8"))
+            self.assertTrue(result["comparison"]["exact_outputs"])
+            self.assertEqual(result["comparison"]["artifact_names"], [
+                "output-tile-1.laz", "output-tile-2.laz"])
+
+    def test_rejects_fixture_alias_and_duplicate_output_patterns(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-reference-runner-") as temporary:
+            root = Path(temporary)
+            fixture = root / "fixture.laz"
+            fixture.write_bytes(b"immutable-fixture")
+            oracle = root / "oracle"
+            candidate = root / "candidate"
+            self.make_executable(oracle, root / "oracle-env.json")
+            self.make_executable(candidate, root / "candidate-env.json")
+
+            alias = root / "alias.json"
+            alias.write_text(json.dumps({"pipeline": [
+                {"type": "readers.las", "filename": "input.laz"},
+                {"type": "writers.las", "filename": "input.laz"},
+            ]}), encoding="utf-8")
+            command = self.common_command(root, oracle, candidate)
+            command[command.index(str(root / "pipeline.json"))] = str(alias)
+            completed = subprocess.run(
+                command, capture_output=True, text=True, check=False)
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("declares no output artifact", completed.stderr)
+            self.assertEqual(fixture.read_bytes(), b"fixture")
+
+            collision = root / "collision.json"
+            collision.write_text(json.dumps({"pipeline": [
+                {"type": "readers.las", "filename": "input.laz"},
+                {"type": "writers.las", "filename": "output.laz"},
+                {"type": "writers.las", "filename": "output.laz"},
+            ]}), encoding="utf-8")
+            command[command.index(str(alias))] = str(collision)
+            completed = subprocess.run(
+                command, capture_output=True, text=True, check=False)
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("duplicate output artifact pattern", completed.stderr)
+
+    def test_cold_cache_mode_is_explicit_and_recorded(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-reference-runner-") as temporary:
+            root = Path(temporary)
+            oracle = root / "oracle"
+            candidate = root / "candidate"
+            self.make_executable(oracle, root / "oracle-env.json")
+            self.make_executable(candidate, root / "candidate-env.json")
+            command = self.common_command(root, oracle, candidate)
+            command.extend(["--cache-state", "cold"])
+            completed = subprocess.run(
+                command, capture_output=True, text=True, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            report = json.loads((root / "report.json").read_text())
+            self.assertEqual(report["environment"]["cache_state"], "cold")
+            self.assertEqual(
+                report["environment"]["cache_eviction"],
+                "POSIX_FADV_DONTNEED on every registered input before every run")
+
+    def test_reports_las_legacy_and_extended_counts_and_omits_invalid_headers(self) -> None:
+        las14 = bytearray(375)
+        las14[:4] = b"LASF"
+        las14[24:26] = bytes((1, 4))
+        struct.pack_into("<I", las14, 107, 0)
+        struct.pack_into("<Q", las14, 247, 473825)
+
+        las12 = bytearray(227)
+        las12[:4] = b"LASF"
+        las12[24:26] = bytes((1, 2))
+        struct.pack_into("<I", las12, 107, 12345)
+
+        invalid_signature = bytearray(las14)
+        invalid_signature[:4] = b"NOPE"
+        cases = (
+            ("las14", bytes(las14), 473825),
+            ("las12", bytes(las12), 12345),
+            ("invalid-signature", bytes(invalid_signature), None),
+            ("short-header", b"LASF\x00\x00", None),
+        )
+        for name, payload, expected in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory(
+                    prefix="pdg-reference-runner-") as temporary:
+                root = Path(temporary)
+                program = root / "pipeline-program"
+                self.make_artifact_executable(program, payload)
+                command = self.common_command(root, program, program)
+                pipeline = root / "pipeline.json"
+                document = json.loads(pipeline.read_text(encoding="utf-8"))
+                document["pipeline"][-1]["filename"] = "output.las"
+                pipeline.write_text(json.dumps(document), encoding="utf-8")
+                completed = subprocess.run(
+                    command, capture_output=True, text=True, check=False)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                report = json.loads((root / "report.json").read_text())
+                measured = [record for record in report["runs"]
+                            if record["phase"] == "measured"]
+                self.assertEqual(len(measured), 2)
+                for record in measured:
+                    artifact = record["artifacts"][0]
+                    if expected is None:
+                        self.assertNotIn("las_point_count", artifact)
+                    else:
+                        self.assertEqual(artifact["las_point_count"], expected)
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[sys.argv[0]])

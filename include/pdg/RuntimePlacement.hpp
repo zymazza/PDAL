@@ -46,6 +46,8 @@ struct RuntimePlacementFacts
 {
     std::size_t inputPointCount = 0;
     std::uint8_t inputPointFormat = 0xffU;
+    bool inputCompressed = false;
+    bool outputCompressed = false;
     std::size_t inputRecordBytes = 0;
     std::size_t outputRecordBytes = 0;
     std::size_t fallbackRecordBytes = 0;
@@ -68,6 +70,37 @@ struct RuntimePlacementFacts
     // does not retain radius-domain bounds, so this may never be inferred
     // from descriptor reads alone.
     bool exactDirectRadiusAssignExecutor = false;
+    // The caller has proved the strict B0231 neighborclassifier(k=7)
+    // mapped-source/direct-Classification publisher, its one planner-owned
+    // kNN index, and the calibrated uncompressed format-7/36-byte layout.
+    // The measured whole-view executor is single-lane and bounded to its
+    // explicit point-count ladder; it must not be inferred from the ordinary
+    // neighborclassifier descriptor alone.
+    bool directNeighborClassifierBoundaryExecutor = false;
+    // The caller has proved the strict B0234 option-free skewnessbalancing
+    // mapped-source/permutation-publisher shape, the exact ordering scratch
+    // reservation, zero indexes, and calibrated uncompressed format-7/36-byte
+    // layout. Comparator ties and non-finite Z remain execution-time exactness
+    // refusals and must fall back before publication.
+    bool directSkewnessBoundaryExecutor = false;
+    // The caller has proved the strict B0235 literal HAG-NN(count=1)
+    // mapped-source/direct-extra-double publisher, one planner-owned 2-D kNN
+    // index, and the calibrated uncompressed format-7 40->48-byte layout.
+    // This is an intrinsic whole-view single-lane executor and must not be
+    // inferred from the ordinary HAG-NN descriptor.
+    bool directHagNnBoundaryExecutor = false;
+    // The caller has proved the strict B0236 literal HAG-Delaunay(count=3)
+    // mapped-source/direct-extra-double publisher, one planner-owned 2-D kNN
+    // index, and the calibrated uncompressed format-7 40->48-byte layout.
+    // This is an intrinsic whole-view single-lane executor and must not be
+    // inferred from the ordinary HAG-Delaunay descriptor.
+    bool directHagDelaunayBoundaryExecutor = false;
+    // The caller has proved the strict B0232 sort(Z,ASC,NORMAL) whole-view
+    // direct-LAS source/permutation-publisher shape, the exact binary64 key
+    // scratch allocation, zero indexes, and the calibrated uncompressed
+    // format-7/36-byte layout. Data-dependent comparator ties are still an
+    // execution-time exactness refusal and must fall back before publication.
+    bool directSortBoundaryExecutor = false;
     // The caller has proved the strict B0089 direct-LAS statistical-outlier
     // -> NNDistance composition, including its one planner-owned max-k gather,
     // direct source/output boundary, and 36-byte exact record layout. This is

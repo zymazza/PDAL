@@ -52,6 +52,15 @@ struct ResidentPhaseSeconds
     // The following three counters belong exclusively to exact host repair.
     std::size_t incompleteRepairRows = 0U;
     std::size_t repairedRows = 0U;
+    // Exact HAG-NN repair may lazily acquire one ground-domain KD2 product.
+    // It is owned by the planner-scoped resident neighborhood, never by the
+    // stage wrapper, and is built at most once for that region.
+    std::size_t hagNnCompatibilityIndexBuilds = 0U;
+    // LOF keeps its compatibility KD3 index singular and parallelizes only
+    // independent exact row recomputation between the three pass barriers.
+    std::size_t lofRepairWorkers = 0U;
+    std::size_t lofParallelRepairRows = 0U;
+    std::size_t lofCoordinateCacheRows = 0U;
     std::size_t deviceIncompleteRepairRows = 0U;
     std::size_t deviceRepairRows = 0U;
     // NNDistance attribution is explicit so proof-bearing benchmarks can

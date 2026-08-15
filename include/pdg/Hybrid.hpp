@@ -65,6 +65,10 @@ inline constexpr std::string_view HybridEstimateRankStage =
     "filters.pdg_estimaterank";
 inline constexpr std::uint64_t AutomaticApproximateCoplanarCudaMinimumPoints =
     262144U;
+inline constexpr std::uint64_t AutomaticLabelNnDistanceCudaMinimumPoints =
+    250000U;
+inline constexpr std::uint64_t AutomaticLabelNnDistanceCudaMaximumPoints =
+    16000000U;
 
 struct HybridPipelineRewrite
 {
@@ -82,6 +86,8 @@ struct HybridPipelineRewrite
     bool standardModeRequiresPointCountValidation = false;
     bool hasPointCountDependentCudaCandidate = false;
     bool automaticApproximateCoplanarCuda = false;
+    bool automaticR4OutlierCuda = false;
+    bool automaticLabelNnDistanceCuda = false;
     std::string automaticPointCountFilename;
     std::uint64_t automaticPointCountLimit =
         (std::numeric_limits<std::uint64_t>::max)();
@@ -92,15 +98,33 @@ struct HybridPipelineRewrite
 // lane and a clean break-even curve have passed for each additional profile.
 [[nodiscard]] bool automaticApproximateCoplanarCudaDeviceQualified() noexcept;
 
+// B0227 is intentionally a reference-workflow qualification, not a general
+// statistical-outlier model.  Keep its physical-device promise separate from
+// the stage's functional CUDA availability.
+[[nodiscard]] bool automaticR4OutlierCudaDeviceQualified() noexcept;
+
+// B0239 qualifies the complete r2 SMRF/HAG-NN hybrid only on the same exact
+// physical profile as the measured r4 selector.
+[[nodiscard]] bool automaticR2GroundNormalizeDeviceQualified() noexcept;
+
+// B0233 fits this complete hybrid composition independently of the rejected
+// resident prototype.  The count envelope and device identity are both part
+// of the performance promise, not merely functional CUDA eligibility.
+[[nodiscard]] bool automaticLabelNnDistanceCudaDeviceQualified() noexcept;
+[[nodiscard]] bool
+preferAutomaticLabelNnDistanceCuda(std::uint64_t pointCount) noexcept;
+[[nodiscard]] bool
+automaticLabelNnDistanceHybridCandidate(std::string_view pipelineJson) noexcept;
+
 // Replaces conservative, linear point-program regions and exact global
 // reductions/selections with internal stages. Every other stage and option
 // remains in the upstream PDAL pipeline and is therefore executed by its
 // original implementation. Invalid JSON is reported to the caller so the exact
 // CLI can delegate it to the pinned oracle without changing diagnostics.
-[[nodiscard]] HybridPipelineRewrite
-rewriteHybridPipeline(std::string_view pipelineJson,
-                      bool preserveStageBoundaries = false,
-                      bool enableExperimentalReplacements = false,
-                      std::uint64_t automaticPointCount = 0);
+[[nodiscard]] HybridPipelineRewrite rewriteHybridPipeline(
+    std::string_view pipelineJson, bool preserveStageBoundaries = false,
+    bool enableExperimentalReplacements = false,
+    std::uint64_t automaticPointCount = 0, bool measuredR4Input = false,
+    bool measuredLabelNnDistanceInput = false);
 
 } // namespace pdg

@@ -82,24 +82,20 @@ struct CalibrationCase
     return document;
 }
 
-[[nodiscard]] double nonnegativeNumber(const Json& object,
-                                       std::string_view key)
+[[nodiscard]] double nonnegativeNumber(const Json& object, std::string_view key)
 {
     const double value = object.at(std::string(key)).get<double>();
-    if (!(value >= 0.0) ||
-        value == (std::numeric_limits<double>::infinity)())
+    if (!(value >= 0.0) || value == (std::numeric_limits<double>::infinity)())
         throw std::invalid_argument("invalid nonnegative calibration value: " +
                                     std::string(key));
     return value;
 }
 
-[[nodiscard]] std::size_t optionalSize(const Json& object,
-                                       std::string_view key,
+[[nodiscard]] std::size_t optionalSize(const Json& object, std::string_view key,
                                        std::size_t fallback)
 {
     const auto position = object.find(std::string(key));
-    return position == object.end() ? fallback
-                                    : position->get<std::size_t>();
+    return position == object.end() ? fallback : position->get<std::size_t>();
 }
 
 [[nodiscard]] bool optionalBool(const Json& object, std::string_view key,
@@ -114,8 +110,7 @@ parseCoefficients(const Json& document)
 {
     const Json& values = document.at("coefficients");
     return {
-        .cudaStartupNanoseconds =
-            nonnegativeNumber(values, "cuda_startup_ns"),
+        .cudaStartupNanoseconds = nonnegativeNumber(values, "cuda_startup_ns"),
         .hostToDeviceNanosecondsPerByte =
             nonnegativeNumber(values, "host_to_device_ns_per_byte"),
         .deviceToHostNanosecondsPerByte =
@@ -134,10 +129,8 @@ parseCoefficients(const Json& document)
 {
     const Json& value = document.at("stage_models").at(key);
     pdg::StagePlacementCost result{
-        .hostFixedNanoseconds =
-            nonnegativeNumber(value, "host_fixed_ns"),
-        .deviceFixedNanoseconds =
-            nonnegativeNumber(value, "device_fixed_ns"),
+        .hostFixedNanoseconds = nonnegativeNumber(value, "host_fixed_ns"),
+        .deviceFixedNanoseconds = nonnegativeNumber(value, "device_fixed_ns"),
         .hostNanosecondsPerPoint =
             nonnegativeNumber(value, "host_ns_per_point"),
         .deviceNanosecondsPerPoint =
@@ -146,9 +139,9 @@ parseCoefficients(const Json& document)
     };
     result.minimumDevicePointCount =
         optionalSize(value, "minimum_device_points", 0U);
-    result.maximumDevicePointCount = optionalSize(
-        value, "maximum_device_points",
-        (std::numeric_limits<std::size_t>::max)());
+    result.maximumDevicePointCount =
+        optionalSize(value, "maximum_device_points",
+                     (std::numeric_limits<std::size_t>::max)());
     if (result.minimumDevicePointCount > result.maximumDevicePointCount)
         throw std::invalid_argument("invalid stage calibration envelope: " +
                                     key);
@@ -182,49 +175,45 @@ sameCoefficients(const pdg::PlacementModelCoefficients& left,
            left.calibrated == right.calibrated;
 }
 
-[[nodiscard]] CalibrationCase parseCase(const Json& document,
-                                        const Json& value)
+[[nodiscard]] CalibrationCase parseCase(const Json& document, const Json& value)
 {
     CalibrationCase result;
     result.id = value.at("id").get<std::string>();
     result.model = value.at("model").get<std::string>();
     const Json& pipeline = value.at("pipeline");
-    result.pipeline = pipeline.is_string()
-                          ? document.at("pipelines")
-                                .at(pipeline.get<std::string>())
-                                .dump()
-                          : pipeline.dump();
+    result.pipeline =
+        pipeline.is_string()
+            ? document.at("pipelines").at(pipeline.get<std::string>()).dump()
+            : pipeline.dump();
     result.inputPoints = value.at("input_points").get<std::size_t>();
     result.outputPoints =
         optionalSize(value, "output_points", result.inputPoints);
     result.pointCapacity =
         optionalSize(value, "point_capacity", result.inputPoints);
-    result.inputRecordBytes =
-        value.at("input_record_bytes").get<std::size_t>();
+    result.inputRecordBytes = value.at("input_record_bytes").get<std::size_t>();
     result.outputRecordBytes =
         value.at("output_record_bytes").get<std::size_t>();
     result.fallbackRecordBytes =
         optionalSize(value, "fallback_record_bytes", 0U);
     result.additionalSynchronizations =
         optionalSize(value, "additional_synchronizations", 0U);
-    result.deviceMemoryBudgetBytes = optionalSize(
-        value, "device_memory_budget_bytes",
-        (std::numeric_limits<std::size_t>::max)());
+    result.deviceMemoryBudgetBytes =
+        optionalSize(value, "device_memory_budget_bytes",
+                     (std::numeric_limits<std::size_t>::max)());
     result.hostSeconds = nonnegativeNumber(value, "host_seconds");
     result.deviceSeconds = nonnegativeNumber(value, "device_seconds");
-    result.cudaContextWarm =
-        optionalBool(value, "cuda_context_warm", false);
+    result.cudaContextWarm = optionalBool(value, "cuda_context_warm", false);
     result.intrinsicSingleLaneExecutor =
         optionalBool(value, "intrinsic_single_lane_executor", false);
     if (result.inputPoints == 0U || result.pointCapacity == 0U)
-        throw std::invalid_argument("placement calibration counts must be positive");
+        throw std::invalid_argument(
+            "placement calibration counts must be positive");
     return result;
 }
 
 [[nodiscard]] bool deviceStage(const pdg::PlannedStage& stage)
 {
-    return stage.native &&
-           stage.preferredResidency == pdg::MemoryKind::Device;
+    return stage.native && stage.preferredResidency == pdg::MemoryKind::Device;
 }
 
 [[nodiscard]] pdg::PlacementRequest
@@ -266,33 +255,83 @@ makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase)
     request.inputRecordBytes = calibrationCase.inputRecordBytes;
     request.outputRecordBytes = calibrationCase.outputRecordBytes;
     request.fallbackRecordBytes = calibrationCase.fallbackRecordBytes;
-    request.deviceMemoryBudgetBytes =
-        calibrationCase.deviceMemoryBudgetBytes;
+    request.deviceMemoryBudgetBytes = calibrationCase.deviceMemoryBudgetBytes;
     request.additionalSynchronizations =
         calibrationCase.additionalSynchronizations;
     request.cudaContextWarm = calibrationCase.cudaContextWarm;
     if (calibrationCase.intrinsicSingleLaneExecutor)
     {
         if ((calibrationCase.model != "radiusassign-direct" &&
+             calibrationCase.model != "outlier-nndistance-direct-compose" &&
              calibrationCase.model !=
-                 "outlier-nndistance-direct-compose" &&
-             calibrationCase.model !=
-                 "radius-outlier-radialdensity-direct-compose") ||
+                 "radius-outlier-radialdensity-direct-compose" &&
+             calibrationCase.model != "skewness-direct-compose" &&
+             calibrationCase.model != "hag-nn-count1-direct-compose" &&
+             calibrationCase.model != "hag-delaunay-count3-direct-compose" &&
+             calibrationCase.model != "sort-direct-compose") ||
             calibrationCase.pointCapacity != calibrationCase.inputPoints)
             throw std::invalid_argument(
                 "intrinsic single-lane calibration case has wrong shape: " +
                 calibrationCase.id);
         request.executorLaneCount = 1U;
         request.intrinsicSingleLaneExecutor = true;
+        const bool directSort = calibrationCase.model == "sort-direct-compose";
+        const bool directSkewness =
+            calibrationCase.model == "skewness-direct-compose";
+        const bool directHagNn =
+            calibrationCase.model == "hag-nn-count1-direct-compose";
+        const bool directHagDelaunay =
+            calibrationCase.model == "hag-delaunay-count3-direct-compose";
+        const bool directPermutation = directSort || directSkewness;
+        if (directPermutation || directHagNn || directHagDelaunay)
+        {
+            if (count != 3U ||
+                calibrationCase.inputPoints >
+                    (std::numeric_limits<std::size_t>::max)() /
+                        (directHagNn
+                             ? pdg::HagNnCountOneExactDevicePeakBytesPerPoint
+                         : directHagDelaunay
+                             ? pdg::
+                                   HagDelaunayCountThreeExactDevicePeakBytesPerPoint
+                         : directSkewness
+                             ? pdg::SkewnessExactDevicePeakBytesPerPoint
+                             : pdg::OrderingExactDevicePeakBytesPerPoint))
+                throw std::invalid_argument(
+                    "direct whole-view calibration memory overflows: " +
+                    calibrationCase.id);
+            request.stageScratchBytes[1U] =
+                calibrationCase.inputPoints *
+                (directHagNn ? pdg::HagNnCountOneExactDeviceScratchBytesPerPoint
+                 : directHagDelaunay
+                     ? pdg::HagDelaunayCountThreeExactDeviceScratchBytesPerPoint
+                 : directSkewness
+                     ? pdg::SkewnessExactDeviceScratchBytesPerPoint
+                     : pdg::OrderingExactDeviceScratchBytesPerPoint);
+            request.executorUntiledDeviceBytes =
+                calibrationCase.inputPoints *
+                (directHagNn ? pdg::HagNnCountOneExactDevicePeakBytesPerPoint
+                 : directHagDelaunay
+                     ? pdg::HagDelaunayCountThreeExactDevicePeakBytesPerPoint
+                 : directSkewness ? pdg::SkewnessExactDevicePeakBytesPerPoint
+                                  : pdg::OrderingExactDevicePeakBytesPerPoint);
+            request.executorPeakDeviceBytes =
+                request.executorUntiledDeviceBytes;
+        }
         for (std::size_t boundaryId = 0U;
              boundaryId < plan.summary().residencyBoundaries.size();
              ++boundaryId)
         {
             const pdg::ResidencyBoundary& boundary =
                 plan.summary().residencyBoundaries[boundaryId];
+            std::size_t transferBytesPerPoint = boundary.bytesPerPoint;
+            if (directSkewness)
+                transferBytesPerPoint = sizeof(double);
+            else if (directSort &&
+                     boundary.kind == pdg::ResidencyBoundaryKind::Spill)
+                transferBytesPerPoint = sizeof(std::uint64_t);
             request.boundaryExecutionFacts.push_back(
                 {.boundaryId = boundaryId,
-                 .transferBytesPerPoint = boundary.bytesPerPoint,
+                 .transferBytesPerPoint = transferBytesPerPoint,
                  .packingBytesPerPoint = 0U,
                  .deviceStagingBytesPerPoint =
                      calibrationCase.inputRecordBytes});
@@ -390,8 +429,7 @@ int run(const Options& options)
         if (options.suggestModels)
         {
             const double measuredDeltaNanoseconds =
-                (calibrationCase.deviceSeconds -
-                 calibrationCase.hostSeconds) *
+                (calibrationCase.deviceSeconds - calibrationCase.hostSeconds) *
                 1'000'000'000.0;
             modelSamples[calibrationCase.model].emplace_back(
                 static_cast<double>(calibrationCase.inputPoints),
@@ -470,9 +508,8 @@ int run(const Options& options)
                 slope = (count * sumXY - sumX * sumY) / denominator;
                 intercept = (sumY - slope * sumX) / count;
             }
-            std::cout << name << '\t'
-                      << (intercept < 0.0 ? -intercept : 0.0) << '\t'
-                      << (intercept > 0.0 ? intercept : 0.0) << '\t'
+            std::cout << name << '\t' << (intercept < 0.0 ? -intercept : 0.0)
+                      << '\t' << (intercept > 0.0 ? intercept : 0.0) << '\t'
                       << (slope < 0.0 ? -slope : 0.0) << '\t'
                       << (slope > 0.0 ? slope : 0.0) << '\n';
         }
@@ -480,12 +517,11 @@ int run(const Options& options)
     }
     if (options.featuresOnly)
         return 0;
-    const double accuracy = total == 0U
-                                ? 0.0
-                                : static_cast<double>(correct) /
-                                      static_cast<double>(total);
-    std::cout << "accuracy\t" << correct << '/' << total << '\t'
-              << accuracy << '\n';
+    const double accuracy =
+        total == 0U ? 0.0
+                    : static_cast<double>(correct) / static_cast<double>(total);
+    std::cout << "accuracy\t" << correct << '/' << total << '\t' << accuracy
+              << '\n';
     if (accuracy < minimumAccuracy)
         return 2;
     return 0;

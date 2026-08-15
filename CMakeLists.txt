@@ -280,6 +280,11 @@ target_link_libraries(${PDAL_LIB_NAME}
         ${WINSOCK_LIBRARY}
 )
 
+if (PDG_BUILD_TESTS)
+    set_property(SOURCE io/LasWriter.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS PDG_ENABLE_TEST_HOOKS=1)
+endif()
+
 if (ZSTD_FOUND)
     target_link_libraries(${PDAL_LIB_NAME}
         PRIVATE

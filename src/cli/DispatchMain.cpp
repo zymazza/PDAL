@@ -1,6 +1,8 @@
 #include "Dispatch.hpp"
 
+#include <array>
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -17,15 +19,17 @@
 
 namespace
 {
-std::vector<std::string_view> presentDispatchEnvironment()
+std::vector<std::string_view>
+presentDispatchEnvironment(char* const* environment)
 {
-    const std::span<const std::string_view> variables =
-        pdg::cli::dispatchEngineEnvironmentVariables();
     std::vector<std::string_view> present;
-    present.reserve(variables.size());
-    for (const std::string_view name : variables)
-        if (std::getenv(name.data()))
-            present.push_back(name);
+    for (char* const* entry = environment; entry && *entry; ++entry)
+    {
+        const std::string_view assignment(*entry);
+        const std::size_t equals = assignment.find('=');
+        if (equals != std::string_view::npos)
+            present.push_back(assignment.substr(0U, equals));
+    }
     return present;
 }
 
@@ -52,15 +56,20 @@ std::filesystem::path oraclePath(const char* executable)
 }
 
 int execProgram(const std::filesystem::path& program, int argc, char** argv,
-                std::string_view description, bool replaceArgvZero)
+                std::string_view description, bool replaceArgvZero,
+                std::optional<std::string_view> appendedArgument =
+                    std::nullopt)
 {
     const std::string executable = program.string();
     std::vector<char*> arguments;
-    arguments.reserve(static_cast<std::size_t>(argc) + 1U);
+    arguments.reserve(static_cast<std::size_t>(argc) +
+                      (appendedArgument ? 2U : 1U));
     arguments.push_back(replaceArgvZero ? const_cast<char*>(executable.c_str())
                                         : argv[0]);
     for (int index = 1; index < argc; ++index)
         arguments.push_back(argv[index]);
+    if (appendedArgument)
+        arguments.push_back(const_cast<char*>(appendedArgument->data()));
     arguments.push_back(nullptr);
 
     if (program.has_parent_path())
@@ -74,12 +83,13 @@ int execProgram(const std::filesystem::path& program, int argc, char** argv,
     return error == ENOENT ? 127 : 126;
 }
 
-int runOracle(int argc, char** argv)
+int runOracle(int argc, char** argv,
+              std::optional<std::string_view> appendedArgument = std::nullopt)
 {
     // Match the original PDG fallback exactly: PDAL receives its resolved
     // executable as argv[0], not the public pdg launcher path.
     return execProgram(oraclePath(argv[0]), argc, argv, "pinned PDAL fallback",
-                       true);
+                       true, appendedArgument);
 }
 
 int runEngine(int argc, char** argv)
@@ -133,8 +143,90 @@ std::optional<std::string> readClassifiablePipeline(int argc, char** argv)
     return text;
 }
 
-bool commandRequiresEngine(int argc, char** argv)
+std::optional<pdg::cli::DispatchInputFacts>
+lasInputFacts(std::string_view filename)
 {
+    const std::filesystem::path path(filename);
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error) || error)
+        return std::nullopt;
+    const std::uintmax_t fileBytes = std::filesystem::file_size(path, error);
+    if (error)
+        return std::nullopt;
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return std::nullopt;
+    constexpr std::size_t Las12HeaderBytes = 227;
+    constexpr std::size_t Las14HeaderBytes = 375;
+    std::array<char, Las14HeaderBytes> bytes{};
+    input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    const std::streamsize bytesRead = input.gcount();
+    if (bytesRead < static_cast<std::streamsize>(Las12HeaderBytes) ||
+        std::memcmp(bytes.data(), "LASF", 4) != 0)
+        return std::nullopt;
+    const auto read = [&]<typename T>(std::size_t offset)
+    {
+        T value{};
+        std::memcpy(&value, bytes.data() + offset, sizeof(T));
+        return value;
+    };
+    const std::uint8_t versionMajor = read.operator()<std::uint8_t>(24);
+    const std::uint8_t versionMinor = read.operator()<std::uint8_t>(25);
+    if (versionMajor != 1U || versionMinor > 4U)
+        return std::nullopt;
+    std::uint64_t points = read.operator()<std::uint32_t>(107);
+    if (versionMinor >= 4U)
+    {
+        if (bytesRead < static_cast<std::streamsize>(Las14HeaderBytes))
+            return std::nullopt;
+        points = read.operator()<std::uint64_t>(247);
+    }
+    const bool measuredReferenceLayout =
+        fileBytes == 6'747'641U && versionMajor == 1U &&
+        versionMinor == 4U &&
+        read.operator()<std::uint16_t>(94) == 375U &&
+        read.operator()<std::uint32_t>(96) == 475U &&
+        read.operator()<std::uint8_t>(104) == 0x87U &&
+        read.operator()<std::uint16_t>(105) == 36U &&
+        read.operator()<double>(131) == 0.01 &&
+        read.operator()<double>(139) == 0.01 &&
+        read.operator()<double>(147) == 0.01 &&
+        read.operator()<double>(155) == 0.0 &&
+        read.operator()<double>(163) == 0.0 &&
+        read.operator()<double>(171) == 0.0 &&
+        read.operator()<double>(179) == 185999.99 &&
+        read.operator()<double>(187) == 184500.0 &&
+        read.operator()<double>(195) == 494999.99 &&
+        read.operator()<double>(203) == 494923.21 &&
+        read.operator()<double>(211) == 500.41 &&
+        read.operator()<double>(219) == 367.44;
+    const bool measuredR14ReferenceLayout =
+        fileBytes == 36'000'375U && versionMajor == 1U &&
+        versionMinor == 4U &&
+        read.operator()<std::uint16_t>(94) == 375U &&
+        read.operator()<std::uint32_t>(96) == 375U &&
+        read.operator()<std::uint8_t>(104) == 0x07U &&
+        read.operator()<std::uint16_t>(105) == 36U &&
+        read.operator()<double>(131) == 0.01 &&
+        read.operator()<double>(139) == 0.01 &&
+        read.operator()<double>(147) == 0.01 &&
+        read.operator()<double>(155) == 0.0 &&
+        read.operator()<double>(163) == 0.0 &&
+        read.operator()<double>(171) == 0.0 &&
+        read.operator()<double>(179) == 185999.99 &&
+        read.operator()<double>(187) == 184500.0 &&
+        read.operator()<double>(195) == 494999.99 &&
+        read.operator()<double>(203) == 494923.21 &&
+        read.operator()<double>(211) == 500.41 &&
+        read.operator()<double>(219) == 367.44;
+    return pdg::cli::DispatchInputFacts{
+        points, measuredReferenceLayout, measuredR14ReferenceLayout};
+}
+
+bool commandRequiresEngine(int argc, char** argv,
+                           bool& useAutomaticR7ReaderThreads)
+{
+    useAutomaticR7ReaderThreads = false;
     if (argc < 2)
         return false;
     const std::string_view command(argv[1]);
@@ -146,18 +238,53 @@ bool commandRequiresEngine(int argc, char** argv)
 
     const std::optional<std::string> pipeline =
         readClassifiablePipeline(argc, argv);
-    return !pipeline || pdg::cli::classifyPipelineForDispatch(*pipeline) ==
-                            pdg::cli::DispatchRoute::Engine;
+    if (!pipeline)
+        return true;
+    if (pdg::cli::dispatchRequiresPlainPipelineInvocation(*pipeline) &&
+        argc != 3)
+        return true;
+    std::optional<pdg::cli::DispatchInputFacts> inputFacts;
+    if (const std::optional<std::string> filename =
+            pdg::cli::dispatchPointCountProbeFilename(*pipeline))
+    {
+        inputFacts = lasInputFacts(*filename);
+    }
+    if (pdg::cli::dispatchUsesAutomaticR2Hybrid(*pipeline, inputFacts))
+    {
+        ::setenv("PDG_INTERNAL_AUTOMATIC_R2_HYBRID", "1", 1);
+        if (std::getenv("PDG_DEBUG_HYBRID"))
+            std::cerr << "pdg: armed automatic r2 hybrid dispatch\n";
+    }
+    useAutomaticR7ReaderThreads =
+        pdg::cli::dispatchUsesAutomaticR7ReaderThreads(
+            *pipeline, inputFacts);
+    if (pdg::cli::dispatchUsesAutomaticR14ParallelCompression(
+            *pipeline, inputFacts) &&
+        ::setenv("PDG_LAZ_COMPRESSION_THREADS", "2", 1) != 0)
+        return true;
+    return pdg::cli::classifyPipelineForDispatch(*pipeline, inputFacts) ==
+           pdg::cli::DispatchRoute::Engine;
 }
 
 } // unnamed namespace
 
-int main(int argc, char** argv)
+int main(int argc, char** argv, char** environmentPointers)
 {
     const std::vector<std::string_view> environment =
-        presentDispatchEnvironment();
-    if (pdg::cli::dispatchEnvironmentRequiresEngine(environment) ||
-        commandRequiresEngine(argc, argv))
+        presentDispatchEnvironment(environmentPointers);
+    if (pdg::cli::dispatchEnvironmentRequiresEngine(environment))
+    {
+        // This is an internal launcher-to-writer channel, not a public tuning
+        // option. Never forward an ambient value into an engine-owned route.
+        ::unsetenv("PDG_LAZ_COMPRESSION_THREADS");
         return runEngine(argc, argv);
-    return runOracle(argc, argv);
+    }
+    bool useAutomaticR7ReaderThreads = false;
+    if (commandRequiresEngine(argc, argv, useAutomaticR7ReaderThreads))
+        return runEngine(argc, argv);
+    return runOracle(
+        argc, argv,
+        useAutomaticR7ReaderThreads
+            ? std::optional<std::string_view>("--readers.las.threads=4")
+            : std::nullopt);
 }

@@ -25,6 +25,53 @@ else()
     endif()
 endif()
 
+add_executable(pdg_laz_chunk_compression_benchmark
+    laz_chunk_compression_benchmark.cpp)
+target_compile_features(pdg_laz_chunk_compression_benchmark PRIVATE cxx_std_20)
+target_link_libraries(pdg_laz_chunk_compression_benchmark PRIVATE PDAL::PDAL)
+target_include_directories(pdg_laz_chunk_compression_benchmark SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR})
+target_include_directories(pdg_laz_chunk_compression_benchmark PRIVATE
+    ${NLOHMANN_INCLUDE_DIR})
+
+if (MSVC)
+    target_compile_options(pdg_laz_chunk_compression_benchmark PRIVATE /W4)
+    if (PDG_WARNINGS_AS_ERRORS)
+        target_compile_options(pdg_laz_chunk_compression_benchmark PRIVATE /WX)
+    endif()
+else()
+    target_compile_options(pdg_laz_chunk_compression_benchmark PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+    if (PDG_WARNINGS_AS_ERRORS)
+        target_compile_options(pdg_laz_chunk_compression_benchmark PRIVATE
+            -Werror)
+    endif()
+endif()
+
+add_executable(pdg_laz_chunk_decode_benchmark
+    laz_chunk_decode_benchmark.cpp)
+target_compile_features(pdg_laz_chunk_decode_benchmark PRIVATE cxx_std_20)
+target_link_libraries(pdg_laz_chunk_decode_benchmark PRIVATE
+    PDAL::PDAL ${PDAL_LAZPERF_LIB_NAME})
+target_include_directories(pdg_laz_chunk_decode_benchmark SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR})
+target_include_directories(pdg_laz_chunk_decode_benchmark PRIVATE
+    ${NLOHMANN_INCLUDE_DIR})
+
+if (MSVC)
+    target_compile_options(pdg_laz_chunk_decode_benchmark PRIVATE /W4)
+    if (PDG_WARNINGS_AS_ERRORS)
+        target_compile_options(pdg_laz_chunk_decode_benchmark PRIVATE /WX)
+    endif()
+else()
+    target_compile_options(pdg_laz_chunk_decode_benchmark PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+    if (PDG_WARNINGS_AS_ERRORS)
+        target_compile_options(pdg_laz_chunk_decode_benchmark PRIVATE
+            -Werror)
+    endif()
+endif()
+
 if (PDG_ENABLE_CUDA)
     add_executable(pdg_spatial_benchmark spatial_index_benchmark.cpp)
     target_compile_features(pdg_spatial_benchmark PRIVATE cxx_std_20)

@@ -1707,6 +1707,52 @@ TEST(PdgHagNnFilter, CountOneCudaMatchesPinnedUpstreamExactly)
               runHag("filters.hag_nn", points));
 }
 
+TEST(PdgHagNnFilter, SelectiveRepairProofRejectsAnExactGpuResult)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::vector<HagPoint> points{{0.0, 0.0, 10.0, 2U},
+                                       {1.0, 0.0, 100.0, 1U},
+                                       {4.0, 0.0, 14.0, 2U}};
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireRepair("PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR",
+                                    "1");
+    EXPECT_THROW(runHag(std::string(pdg::HybridHagNnStage), points),
+                 std::runtime_error);
+}
+
+TEST(PdgHagNnFilter, SelectiveRepairProofRejectsCudaDecline)
+{
+    const std::vector<HagPoint> points{
+        {0.0, 0.0, 10.0, 2U}, {2.0, 0.0, 20.0, 2U},
+        {1.0, 0.0, 100.0, 1U}};
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", "1");
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireRepair("PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR",
+                                    "1");
+    EXPECT_THROW(runHag(std::string(pdg::HybridHagNnStage), points, 2U),
+                 std::runtime_error);
+}
+
+TEST(PdgHagNnFilter, SelectivelyRepairsEqualDistanceGroundTieExactly)
+{
+    if (!cudaDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+    const std::vector<HagPoint> points{
+        {0.0, 0.0, 10.0, 2U}, {2.0, 0.0, 20.0, 2U},
+        {1.0, 0.0, 100.0, 1U}};
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", "1");
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireRepair("PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR",
+                                    "1");
+    EXPECT_EQ(runHag(std::string(pdg::HybridHagNnStage), points, 2U),
+              runHag("filters.hag_nn", points, 2U));
+}
+
 TEST(PdgHagNnFilter, EqualDistanceGroundTieFallsBackBeforePublication)
 {
     if (!cudaDeviceAvailable())

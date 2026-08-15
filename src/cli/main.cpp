@@ -1667,6 +1667,12 @@ int main(int argc, char** argv)
                      "was not used\n";
         return 124;
     }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic normal/covariance resident "
+                     "path was not used\n";
+        return 124;
+    }
     if (std::getenv("PDG_REQUIRE_AUTOMATIC_RANK_OPTIMAL_RESIDENT"))
     {
         std::cerr << "pdg: required automatic rank/optimal resident path "
@@ -1690,6 +1696,37 @@ int main(int argc, char** argv)
     {
         std::cerr << "pdg: required automatic radiusassign resident path "
                      "was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_NEIGHBORCLASSIFIER_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic neighborclassifier resident "
+                     "path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_HAG_NN_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic HAG-NN count-one resident "
+                     "path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT"))
+    {
+        std::cerr
+            << "pdg: required automatic HAG-Delaunay count-three resident "
+               "path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic skewness resident path was not "
+                     "used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_AUTOMATIC_SORT_RESIDENT"))
+    {
+        std::cerr << "pdg: required automatic sort resident path was not "
+                     "used\n";
         return 124;
     }
     if (std::getenv("PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT"))
@@ -1762,6 +1799,17 @@ int main(int argc, char** argv)
     {
         std::cerr << "pdg: required parallel statistical-outlier device "
                      "repair path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_LOF_PARALLEL_REPAIR"))
+    {
+        std::cerr << "pdg: required parallel LOF repair path was not used\n";
+        return 124;
+    }
+    if (std::getenv("PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE"))
+    {
+        std::cerr << "pdg: required LOF KD3 coordinate cache path was not "
+                     "used\n";
         return 124;
     }
 

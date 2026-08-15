@@ -125,6 +125,15 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
         request.boundaryExecutionFacts.empty())
         throw std::invalid_argument(
             "single-lane placement executor has no boundary facts");
+    if ((request.executorUntiledDeviceBytes ||
+         request.executorPeakDeviceBytes) &&
+        (!request.intrinsicSingleLaneExecutor ||
+         request.boundaryExecutionFacts.empty() ||
+         !request.executorUntiledDeviceBytes ||
+         !request.executorPeakDeviceBytes ||
+         request.executorUntiledDeviceBytes > request.executorPeakDeviceBytes))
+        throw std::invalid_argument(
+            "placement executor memory override is incomplete or invalid");
     if (!request.boundaryExecutionFacts.empty())
     {
         if (request.intrinsicSingleLaneExecutor)
@@ -464,6 +473,12 @@ evaluatePlacementImpl(const Plan& plan, const PlacementRequest& request,
                        executorStagingBytesPerPoint,
                        "placement untiled byte estimate overflows"),
             executorItemCount, "placement untiled byte estimate overflows");
+        if (request.executorPeakDeviceBytes)
+        {
+            estimate.untiledDeviceBytes =
+                request.executorUntiledDeviceBytes;
+            estimate.peakDeviceBytes = request.executorPeakDeviceBytes;
+        }
     }
     estimate.deviceMemoryFeasible =
         hasDeviceStage &&

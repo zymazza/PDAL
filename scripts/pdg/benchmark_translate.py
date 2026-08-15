@@ -138,6 +138,54 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-automatic-neighborclassifier-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated direct neighborclassifier composition"
+        ),
+    )
+    parser.add_argument(
+        "--require-automatic-skewness-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated direct skewness composition"
+        ),
+    )
+    parser.add_argument(
+        "--require-automatic-sort-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated direct Z-sort composition"
+        ),
+    )
+    parser.add_argument(
+        "--require-automatic-hag-nn-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated direct HAG-NN composition"
+        ),
+    )
+    parser.add_argument(
+        "--require-automatic-hag-delaunay-resident",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate pipeline uses the exact "
+            "calibrated direct HAG-Delaunay composition"
+        ),
+    )
+    parser.add_argument(
+        "--require-automatic-label-nndistance-hybrid",
+        action="store_true",
+        help=(
+            "fail unless an option-free candidate uses the exact calibrated "
+            "label_duplicates/NNDistance/assignment hybrid composition"
+        ),
+    )
+    parser.add_argument(
         "--require-automatic-approximatecoplanar-resident",
         action="store_true",
         help=(
@@ -235,6 +283,22 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--require-lof-parallel-repair",
+        action="store_true",
+        help=(
+            "fail unless an incomplete local-outlier-factor selective device "
+            "repair uses its parallel exact selection path"
+        ),
+    )
+    parser.add_argument(
+        "--require-lof-kd3-coordinate-cache",
+        action="store_true",
+        help=(
+            "fail unless an incomplete local-outlier-factor selective "
+            "repair uses its KD3 coordinate cache"
+        ),
+    )
+    parser.add_argument(
         "--require-approximate-coplanar-host-repair",
         action="store_true",
         help=(
@@ -295,6 +359,14 @@ def parse_args() -> argparse.Namespace:
         type=int,
         choices=range(2, 7),
         help="fixed candidate CUDA scheduler width for a D3 lane sweep",
+    )
+    parser.add_argument(
+        "--candidate-native-workers",
+        type=positive,
+        help=(
+            "set the positive candidate-only PDG_NATIVE_WORKERS value for "
+            "benchmark runs"
+        ),
     )
     parser.add_argument(
         "--require-fused-cuda",
@@ -562,7 +634,7 @@ def base_environment(oracle: Path, frozen_time_library: Path,
             "LC_ALL": "C",
             "TZ": "UTC",
             "PDG_ORACLE_PDAL": str(oracle),
-            "PDG_FROZEN_EPOCH": str(freeze_epoch),
+            "PDAL_TEST_FROZEN_EPOCH": str(freeze_epoch),
         }
     )
     preload = str(frozen_time_library)
@@ -593,9 +665,26 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_REQUIRE_AUTOMATIC_OUTLIER_NNDISTANCE_RESIDENT",
         "PDG_REQUIRE_AUTOMATIC_RADIUS_OUTLIER_RADIALDENSITY_RESIDENT",
         "PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_NEIGHBORCLASSIFIER_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_SORT_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_HAG_NN_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE",
+        "PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR",
+        "PDG_INTERNAL_AUTOMATIC_R2_HYBRID",
+        "PDG_TEST_AUTOMATIC_R2_HAG_NN_DEVICE_DECLINE",
+        "PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT",
+        "PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID",
+        "PDG_TEST_LABEL_NNDISTANCE_RECOVERABLE_CUDA_FAILURE",
         "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT",
         "PDG_REQUIRE_NEIGHBORHOOD_REUSE",
         "PDG_REQUIRE_KNN_GATHER_REUSE",
+        "PDG_KNN_DEVICE_SHELL_BUDGET",
+        "PDG_DISABLE_KNN_DISTANCE_PREFILTER",
+        "PDG_FORCE_MORTON_BVH",
+        "PDG_FORCE_UNIFORM_GRID",
+        "PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY",
+        "PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY",
         "PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT",
         "PDG_EXPERIMENTAL_DIRECT_EXTRA_DOUBLE_OUTPUT",
         "PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT",
@@ -612,7 +701,12 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_DISABLE_OUTLIER_DEVICE_REPAIR",
         "PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR",
         "PDG_DISABLE_OUTLIER_PARALLEL_REPAIR",
+        "PDG_REQUIRE_LOF_PARALLEL_REPAIR",
+        "PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE",
+        "PDG_DISABLE_LOF_KD3_COORDINATE_CACHE",
+        "PDG_TEST_KD3_CACHE_BUILD_FAILURE",
         "PDG_REQUIRE_RADIUS_OUTLIER_RADIALDENSITY_COMPOSITION",
+        "PDG_NATIVE_WORKERS",
         "PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE",
         "PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE",
@@ -624,6 +718,8 @@ def base_environment(oracle: Path, frozen_time_library: Path,
         "PDG_TEST_AUTOMATIC_OUTLIER_PROOF_FAILURE",
         "PDG_TEST_AUTOMATIC_RADIUS_COMPOSITION_PROOF_FAILURE",
         "PDG_TEST_AUTOMATIC_RADIUSASSIGN_PROOF_FAILURE",
+        "PDG_TEST_AUTOMATIC_HAG_NN_PROOF_FAILURE",
+        "PDG_TEST_AUTOMATIC_HAG_DELAUNAY_PROOF_FAILURE",
         "PDG_TEST_AUTOMATIC_COPLANAR_PROOF_FAILURE",
         "PDG_TEST_DIRECT_SKEWNESS_PROOF_FAILURE",
         "PDG_TEST_DIRECT_SKEWNESS_PREFLIGHT_FAILURE",
@@ -1169,6 +1265,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_automatic_radius_outlier_radialdensity_resident:
                  bool = False,
              require_automatic_radiusassign_resident: bool = False,
+             require_automatic_neighborclassifier_resident: bool = False,
+             require_automatic_hag_nn_resident: bool = False,
+             require_automatic_hag_delaunay_resident: bool = False,
+             require_automatic_skewness_resident: bool = False,
              require_automatic_approximatecoplanar_resident: bool = False,
              require_neighborhood_reuse: bool = False,
              require_knn_gather_reuse: bool = False,
@@ -1188,6 +1288,11 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
              require_radius_outlier_radialdensity_composition: bool = False,
              require_direct_skewness_composition: bool = False,
              require_direct_sort_composition: bool = False,
+             require_automatic_sort_resident: bool = False,
+             require_automatic_label_nndistance_hybrid: bool = False,
+             candidate_native_workers: int | None = None,
+             require_lof_parallel_repair: bool = False,
+             require_lof_kd3_coordinate_cache: bool = False,
              ) -> dict[str, Any]:
     env = environment.copy()
     resident_candidate = (
@@ -1234,6 +1339,20 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             ] = "1"
         if require_automatic_radiusassign_resident:
             env["PDG_REQUIRE_AUTOMATIC_RADIUSASSIGN_RESIDENT"] = "1"
+        if require_automatic_neighborclassifier_resident:
+            env[
+                "PDG_REQUIRE_AUTOMATIC_NEIGHBORCLASSIFIER_RESIDENT"
+            ] = "1"
+        if require_automatic_hag_nn_resident:
+            env["PDG_REQUIRE_AUTOMATIC_HAG_NN_RESIDENT"] = "1"
+        if require_automatic_hag_delaunay_resident:
+            env["PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT"] = "1"
+        if require_automatic_skewness_resident:
+            env["PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT"] = "1"
+        if require_automatic_sort_resident:
+            env["PDG_REQUIRE_AUTOMATIC_SORT_RESIDENT"] = "1"
+        if require_automatic_label_nndistance_hybrid:
+            env["PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID"] = "1"
         if require_automatic_approximatecoplanar_resident:
             env[
                 "PDG_REQUIRE_AUTOMATIC_APPROXIMATECOPLANAR_RESIDENT"
@@ -1263,6 +1382,10 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_OUTLIER_DEVICE_REPAIR"] = "1"
         if require_outlier_parallel_repair:
             env["PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR"] = "1"
+        if require_lof_parallel_repair:
+            env["PDG_REQUIRE_LOF_PARALLEL_REPAIR"] = "1"
+        if require_lof_kd3_coordinate_cache:
+            env["PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE"] = "1"
         if require_direct_las_resident_source:
             env["PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE"] = "1"
         if require_direct_las_record_summary:
@@ -1271,6 +1394,8 @@ def run_once(label: str, program: Path, input_path: Path, output_path: Path,
             env["PDG_REQUIRE_NO_DIRECT_LAS_HOST_XYZ"] = "1"
         if require_nnd_device_only_handoff:
             env["PDG_REQUIRE_NND_DEVICE_ONLY_HANDOFF"] = "1"
+        if candidate_native_workers is not None:
+            env["PDG_NATIVE_WORKERS"] = str(candidate_native_workers)
     invocation = None
     stats_path = None
     target = output_path
@@ -1442,6 +1567,43 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-automatic-radiusassign-resident requires a pipeline "
             "and --candidate-mode default"
         )
+    if (args.require_automatic_neighborclassifier_resident
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-neighborclassifier-resident requires a "
+            "pipeline and --candidate-mode default"
+        )
+    if (args.require_automatic_skewness_resident
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-skewness-resident requires a pipeline and "
+            "--candidate-mode default"
+        )
+    if (args.require_automatic_hag_nn_resident
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-hag-nn-resident requires a pipeline and "
+            "--candidate-mode default"
+        )
+    if (args.require_automatic_hag_delaunay_resident
+            and (args.candidate_mode not in ("default", "resident")
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-hag-delaunay-resident requires a "
+            "pipeline and --candidate-mode default or resident"
+        )
+    if (args.require_automatic_sort_resident
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-sort-resident requires a pipeline and "
+            "--candidate-mode default"
+        )
+    if (args.require_automatic_label_nndistance_hybrid
+            and (args.candidate_mode != "default" or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-automatic-label-nndistance-hybrid requires a pipeline "
+            "and --candidate-mode default"
+        )
     if (args.require_automatic_approximatecoplanar_resident
             and (args.candidate_mode != "default" or args.pipeline is None)):
         raise BenchmarkError(
@@ -1532,6 +1694,27 @@ def validate_paths(args: argparse.Namespace) -> None:
             "--require-outlier-parallel-repair requires "
             "--require-outlier-device-repair and "
             "--require-direct-las-resident-source"
+        )
+    if (args.require_lof_parallel_repair
+            and (args.candidate_mode not in ("default", "resident")
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-lof-parallel-repair requires a pipeline and "
+            "default or resident candidate mode"
+        )
+    if (args.require_lof_parallel_repair
+            and (args.candidate_native_workers is not None
+                 and args.candidate_native_workers < 2)):
+        raise BenchmarkError(
+            "--require-lof-parallel-repair requires "
+            "--candidate-native-workers >= 2"
+        )
+    if (args.require_lof_kd3_coordinate_cache
+            and (args.candidate_mode not in ("default", "resident")
+                 or args.pipeline is None)):
+        raise BenchmarkError(
+            "--require-lof-kd3-coordinate-cache requires a pipeline and "
+            "default or resident candidate mode"
         )
     if (args.require_approximate_coplanar_host_repair
             and (args.candidate_mode != "resident"
@@ -1647,6 +1830,10 @@ def main() -> int:
                             args.require_automatic_outlier_nndistance_resident,
                             args.require_automatic_radius_outlier_radialdensity_resident,
                             args.require_automatic_radiusassign_resident,
+                            args.require_automatic_neighborclassifier_resident,
+                            args.require_automatic_hag_nn_resident,
+                            args.require_automatic_hag_delaunay_resident,
+                            args.require_automatic_skewness_resident,
                             args.require_automatic_approximatecoplanar_resident,
                             args.require_neighborhood_reuse,
                             args.require_knn_gather_reuse,
@@ -1666,6 +1853,13 @@ def main() -> int:
                             args.require_radius_outlier_radialdensity_composition,
                             args.require_direct_skewness_composition,
                             args.require_direct_sort_composition,
+                            args.require_automatic_sort_resident,
+                            args.require_automatic_label_nndistance_hybrid,
+                            candidate_native_workers=args.candidate_native_workers,
+                            require_lof_parallel_repair=
+                                args.require_lof_parallel_repair,
+                            require_lof_kd3_coordinate_cache=
+                                args.require_lof_kd3_coordinate_cache,
                         )
                         result.update(
                             {
@@ -1705,6 +1899,10 @@ def main() -> int:
                     args.require_automatic_outlier_nndistance_resident,
                     args.require_automatic_radius_outlier_radialdensity_resident,
                     args.require_automatic_radiusassign_resident,
+                    args.require_automatic_neighborclassifier_resident,
+                    args.require_automatic_hag_nn_resident,
+                    args.require_automatic_hag_delaunay_resident,
+                    args.require_automatic_skewness_resident,
                     args.require_automatic_approximatecoplanar_resident,
                     args.require_neighborhood_reuse,
                     args.require_knn_gather_reuse,
@@ -1724,6 +1922,13 @@ def main() -> int:
                     args.require_radius_outlier_radialdensity_composition,
                     args.require_direct_skewness_composition,
                     args.require_direct_sort_composition,
+                    args.require_automatic_sort_resident,
+                    args.require_automatic_label_nndistance_hybrid,
+                    candidate_native_workers=args.candidate_native_workers,
+                    require_lof_parallel_repair=
+                        args.require_lof_parallel_repair,
+                    require_lof_kd3_coordinate_cache=
+                        args.require_lof_kd3_coordinate_cache,
                 )
                 if expected is None or exact_signature(proof) != expected:
                     raise BenchmarkError(
@@ -1827,8 +2032,13 @@ def main() -> int:
                 "build": parse_cache(candidate_build_dir),
                 "execution_mode": args.candidate_mode,
                 "native_path_required": args.candidate_mode == "native",
+                "native_workers": args.candidate_native_workers,
                 "scheduler_lanes": args.scheduler_lanes,
                 "fused_cuda_required": args.require_fused_cuda,
+                "lof_parallel_repair_required":
+                    args.require_lof_parallel_repair,
+                "lof_kd3_coordinate_cache_required":
+                    args.require_lof_kd3_coordinate_cache,
                 "cuda_translate_required": args.require_cuda_translate,
                 "cuda_point_program_required":
                     args.require_cuda_point_program,
@@ -1847,6 +2057,18 @@ def main() -> int:
                     args.require_automatic_radius_outlier_radialdensity_resident,
                 "automatic_radiusassign_resident_required":
                     args.require_automatic_radiusassign_resident,
+                "automatic_neighborclassifier_resident_required":
+                    args.require_automatic_neighborclassifier_resident,
+                "automatic_hag_nn_resident_required":
+                    args.require_automatic_hag_nn_resident,
+                "automatic_hag_delaunay_resident_required":
+                    args.require_automatic_hag_delaunay_resident,
+                "automatic_skewness_resident_required":
+                    args.require_automatic_skewness_resident,
+                "automatic_sort_resident_required":
+                    args.require_automatic_sort_resident,
+                "automatic_label_nndistance_hybrid_required":
+                    args.require_automatic_label_nndistance_hybrid,
                 "automatic_approximatecoplanar_resident_required":
                     args.require_automatic_approximatecoplanar_resident,
                 "neighborhood_reuse_required":

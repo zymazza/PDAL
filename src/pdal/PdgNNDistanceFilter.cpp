@@ -76,6 +76,9 @@ private:
         args.add("mode", "Distance computation mode (kth, avg)", m_mode,
                  DistanceMode::Kth);
         args.add("k", "k neighbors", m_k, std::size_t(10));
+        args.add("pdg_auto_cuda", "Internal automatic CUDA selection marker",
+                 m_autoCuda, false)
+            .setHidden();
         args.add("pdg_region_id", "Internal resident-region identifier",
                  m_region.id, std::uint64_t(0))
             .setHidden();
@@ -156,9 +159,14 @@ private:
             return;
         }
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        const bool requireAutomatic =
+            std::getenv("PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID");
+        const bool automaticCuda =
+            m_autoCuda && pdg::automaticLabelNnDistanceCudaDeviceQualified();
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
-            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+             automaticCuda);
         const bool usedCuda = requestCuda && eligible &&
                               pdg_detail::tryCudaNnDistanceColumns(
                                   view, static_cast<std::uint32_t>(m_k) + 1U,
@@ -166,12 +174,17 @@ private:
         if (requireCuda && !usedCuda)
             throwError(
                 "required exact CUDA hybrid nndistance path was not used");
+        if (requireAutomatic && (!m_autoCuda || !usedCuda))
+            throwError(
+                "required automatic exact CUDA label/NNDistance hybrid path "
+                "was not used");
         if (!usedCuda)
             computeKd(view);
     }
 
     std::size_t m_k = 10U;
     DistanceMode m_mode = DistanceMode::Kth;
+    bool m_autoCuda = false;
     bool m_residentContext = false;
     std::uint64_t m_executionRegion = 0;
     pdg_detail::CudaNeighborhoodRegion m_region;

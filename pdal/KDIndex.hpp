@@ -83,9 +83,11 @@ public:
     using RadiusResults = std::vector<RadiusResult>;
 
     KD3Index(const PointView& buf);
+    KD3Index(const PointView& buf, bool cacheCoordinates);
     ~KD3Index();
 
     void build();
+    bool coordinatesCached() const;
     PointId neighbor(double x, double y, double z) const;
     PointId neighbor(PointId idx) const;
     PointId neighbor(PointRef &point) const;

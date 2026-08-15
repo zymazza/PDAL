@@ -11,7 +11,17 @@
 
 static int frozen_epoch(time_t* value)
 {
-    const char* text = getenv("PDG_FROZEN_EPOCH");
+    /*
+     * PDG_* is the product control namespace and therefore deliberately
+     * forces the thin launcher into the engine.  The benchmark clock shim is
+     * process instrumentation, not a backend selector, so maintained
+     * harnesses use the separate PDAL_TEST_* name.  Retain the old spelling
+     * for manually replaying historical reports; it continues to fail closed
+     * to the engine when present at launcher startup.
+     */
+    const char* text = getenv("PDAL_TEST_FROZEN_EPOCH");
+    if (!text || !*text)
+        text = getenv("PDG_FROZEN_EPOCH");
     if (!text || !*text)
         return 0;
     char* end = NULL;

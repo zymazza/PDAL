@@ -97,8 +97,12 @@ Indices OutlierFilter::processRadius(PointViewPtr inView)
 
 Indices OutlierFilter::processStatistical(PointViewPtr inView)
 {
-    KD3Index index(*inView);
-    index.build();
+    // Preserve the historical fresh-tree behavior even if an upstream stage
+    // changed XYZ without invalidating a previously cached product. Then
+    // publish this exact nanoflann index through PointView so an adjacent
+    // neighborhood consumer can reuse it.
+    inView->invalidateProducts();
+    KD3Index& index = inView->build3dIndex();
 
     point_count_t np = inView->size();
 

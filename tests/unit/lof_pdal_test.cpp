@@ -57,7 +57,8 @@ struct LofOutcome
     std::vector<double> factors;
 };
 
-std::vector<std::array<double, 3>> lofPoints(bool withDuplicates)
+std::vector<std::array<double, 3>> lofPoints(bool withDuplicates,
+                                             std::size_t minimumPoints = 0U)
 {
     // A quantized-looking cluster mix. The duplicate pair and the exact
     // midpoint force distance ties through the device path's host closure
@@ -74,13 +75,23 @@ std::vector<std::array<double, 3>> lofPoints(bool withDuplicates)
         points.push_back({5.0, 5.1, 5.2});
         points.push_back({2.5, 0.05, 0.0});
     }
+    // A fixed, reviewable arithmetic sequence supplies enough incomplete
+    // rows to cross the production repair scheduler's worker threshold.
+    // This is not random input: every coordinate is an exact function of the
+    // stable point ordinal.
+    for (std::size_t point = points.size(); point < minimumPoints; ++point)
+        points.push_back({double((point * 104729U) % 16381U) * 0.001,
+                          double((point * 13007U) % 16369U) * 0.001,
+                          double((point * 8191U) % 16363U) * 0.001});
     return points;
 }
 
-LofOutcome runLof(const std::string& stageName, int minpts, bool withDuplicates)
+LofOutcome runLof(const std::string& stageName, int minpts, bool withDuplicates,
+                  std::size_t minimumPoints = 0U)
 {
     using pdal::Dimension::Id;
-    const std::vector<std::array<double, 3>> points = lofPoints(withDuplicates);
+    const std::vector<std::array<double, 3>> points =
+        lofPoints(withDuplicates, minimumPoints);
 
     pdal::PointTable table;
     table.layout()->registerDims({Id::X, Id::Y, Id::Z, Id::NNDistance,
@@ -241,6 +252,102 @@ TEST(PdgLofFilter, DeviceShellBudgetRepairsIncompleteRowsBitForBit)
             runLof(std::string(pdg::HybridLofStage), 5, withDuplicates);
         expectBitEqual(candidate, oracle);
     }
+}
+
+TEST(PdgLofFilter, ParallelClosureRepairMatchesUpstreamBits)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    ScopedEnvironment budget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    constexpr std::size_t Points = 16'384U;
+    const LofOutcome oracle = runLof("filters.lof", 5, false, Points);
+    LofOutcome uncached;
+    {
+        ScopedEnvironment workers("PDG_NATIVE_WORKERS", "4");
+        ScopedEnvironment requireParallel("PDG_REQUIRE_LOF_PARALLEL_REPAIR",
+                                          "1");
+        ScopedEnvironment disableCache("PDG_DISABLE_LOF_KD3_COORDINATE_CACHE",
+                                       "1");
+        uncached = runLof(std::string(pdg::HybridLofStage), 5, false, Points);
+    }
+    expectBitEqual(uncached, oracle);
+    for (const char* workerCount : {"1", "2", "4"})
+    {
+        ScopedEnvironment workers("PDG_NATIVE_WORKERS", workerCount);
+        ScopedEnvironment requireParallel(
+            "PDG_REQUIRE_LOF_PARALLEL_REPAIR",
+            std::string_view(workerCount) == "1" ? nullptr : "1");
+        ScopedEnvironment requireCache("PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE",
+                                       "1");
+        const LofOutcome candidate =
+            runLof(std::string(pdg::HybridLofStage), 5, false, Points);
+        expectBitEqual(candidate, oracle);
+    }
+}
+
+TEST(PdgLofFilter, CachedBuildFailureFallsBackToUncachedExactRepair)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    ScopedEnvironment budget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    ScopedEnvironment workers("PDG_NATIVE_WORKERS", "4");
+    ScopedEnvironment requireParallel("PDG_REQUIRE_LOF_PARALLEL_REPAIR", "1");
+    constexpr std::size_t Points = 16'384U;
+    const LofOutcome oracle = runLof("filters.lof", 5, false, Points);
+    ScopedEnvironment failure("PDG_TEST_KD3_CACHE_BUILD_FAILURE", "1");
+    const LofOutcome recovered =
+        runLof(std::string(pdg::HybridLofStage), 5, false, Points);
+    expectBitEqual(recovered, oracle);
+
+    ScopedEnvironment requireCache("PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE", "1");
+    const LofOutcome proof =
+        runLof(std::string(pdg::HybridLofStage), 5, false, Points);
+    EXPECT_EQ(proof.error, "injected cached KD3 build failure");
+}
+
+TEST(PdgLofFilter, SmallClosureRepairRemainsSerial)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    ScopedEnvironment budget("PDG_KNN_DEVICE_SHELL_BUDGET", "1");
+    ScopedEnvironment workers("PDG_NATIVE_WORKERS", "4");
+    ScopedEnvironment requireParallel("PDG_REQUIRE_LOF_PARALLEL_REPAIR", "1");
+    const LofOutcome candidate =
+        runLof(std::string(pdg::HybridLofStage), 5, false);
+    EXPECT_EQ(candidate.error, "required parallel LOF repair did not occur");
 }
 
 TEST(PdgLofFilter, ReplicatesUpstreamStatefulMinptsIncrementAcrossViews)

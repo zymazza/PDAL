@@ -386,11 +386,12 @@ public:
                 else if (const auto* skewness =
                              std::get_if<pdg::SkewnessProgram>(&stage->payload))
                 {
-                    // The bounded whole-view lane owns one binary64 Z staging
-                    // column and one uint64 source permutation at peak. The
-                    // pinned recurrence then owns sorted Z, Classification,
-                    // and source-order host columns after the device scratch
-                    // has been released.
+                    // The bounded whole-view lane owns the measured exact
+                    // one-key ordering reservation: planned Z plus caller and
+                    // alternate permutations, two radix-key buffers, CUB
+                    // temporary storage, and the duplicate flag. The pinned
+                    // recurrence then owns sorted Z, Classification, and
+                    // source-order host columns after device scratch releases.
                     if (stage->descriptor.kind != pdg::StageKind::Global ||
                         stage->descriptor.index.kind != pdg::IndexKind::None ||
                         stage->descriptor.preservesOrder ||

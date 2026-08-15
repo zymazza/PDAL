@@ -2582,31 +2582,52 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             // decompression, so admitting `.laz` input does not spend
             // unmeasured time in a model fitted on uncompressed input (D0216).
             //
-            // Writers are deliberately not included. A `.laz` sink must encode,
-            // which B0188 measured at +0.112 s, and that is a real cost no
-            // current model accounts for.
+            // Ordinary writers are deliberately not included. A `.laz` sink
+            // must encode, which B0188 measured at +0.112 s. The literal
+            // `extra_dims=all` exception below is functional admission only;
+            // D0223 separately restricts automatic placement to B0224's one
+            // measured compressed publication row.
             const bool nativeLasFilename =
                 stage.role == StageRole::Reader
                     ? isLasFamilyFilename(filename)
                     : isUncompressedLasFilename(filename);
+            const bool lazWriterFilename =
+                stage.role == StageRole::Writer && !filename.empty() &&
+                lowercase(std::filesystem::path(filename).extension().string())
+                        == ".laz";
+            const bool compressionTrue =
+                node.contains("compression") &&
+                ((node.at("compression").is_boolean() &&
+                  node.at("compression").get<bool>()) ||
+                 (node.at("compression").is_string() &&
+                  lowercase(node.at("compression").get<std::string>()) ==
+                      "true"));
             const bool extraDimensionsAll =
                 stage.role == StageRole::Writer &&
-                !filename.empty() && isUncompressedLasFilename(filename) &&
-                hasOnlyOptions(
-                    node,
-                    {"type", "filename", "tag", "inputs", "extra_dims"}) &&
+                !filename.empty() &&
+                ((isUncompressedLasFilename(filename) &&
+                  hasOnlyOptions(node, {"type", "filename", "tag", "inputs",
+                                        "extra_dims"})) ||
+                 (lazWriterFilename &&
+                  ((!node.contains("compression") &&
+                    hasOnlyOptions(node, {"type", "filename", "tag", "inputs",
+                                          "extra_dims"})) ||
+                   (compressionTrue &&
+                    hasOnlyOptions(
+                        node, {"type", "filename", "tag", "inputs",
+                               "compression", "extra_dims"}))))) &&
                 node.contains("extra_dims") &&
                 node.at("extra_dims").is_string() &&
                 node.at("extra_dims").get<std::string>() == "all";
-            // B0191/D0218: retain the exact `extra_dims=all` shape as a file
-            // fact, but do not admit the writer generally. Record-size
-            // derivation fixed placement accounting; it did not fix the
-            // direct-boundary topology failures found when general admission
-            // was tried. The explicit direct-extra/skewness/sort envelopes
-            // may consume this fact through their separately proved gates.
+            // `extra_dims=all` preserves every standard filter output and the
+            // untouched source record.  Its physical layout is derived from
+            // the prepared writer (D0218), so it is a native sink even when a
+            // reorder-only producer contributes no SoA column: that producer
+            // publishes its separately declared non-column result instead.
             stage.native = (type == "readers.las" || type == "writers.las") &&
-                           !filename.empty() && nativeLasFilename &&
-                           supportedOptions;
+                           !filename.empty() &&
+                           ((nativeLasFilename && supportedOptions) ||
+                            extraDimensionsAll);
 
             // B0153/D0214: `compression:true` on a `.laz` sink is admitted as
             // well. It is redundant with the extension -- writing the same
@@ -2616,17 +2637,9 @@ Plan compilePipeline(std::string_view text, DimensionRegistry& dimensions,
             // compression on a `.las` name, stays unadmitted because there the
             // option genuinely decides the encoding.
             const bool redundantLazCompression =
-                stage.role == StageRole::Writer && !filename.empty() &&
-                lowercase(std::filesystem::path(filename).extension().string())
-                        == ".laz" &&
-                node.contains("compression") &&
+                lazWriterFilename && compressionTrue &&
                 hasOnlyOptions(node, {"type", "filename", "tag", "inputs",
-                                      "compression"}) &&
-                ((node.at("compression").is_boolean() &&
-                  node.at("compression").get<bool>()) ||
-                 (node.at("compression").is_string() &&
-                  lowercase(node.at("compression").get<std::string>()) ==
-                      "true"));
+                                      "compression"});
             const bool optionFreeLasFamily =
                 (type == "readers.las" || type == "writers.las") &&
                 !filename.empty() && isLasFamilyFilename(filename) &&

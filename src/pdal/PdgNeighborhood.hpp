@@ -110,9 +110,10 @@ tryCudaRadiusOutlier(PointView& view, double radius, int minimumNeighbors,
 // Whole-view resident form used when a following exact point program consumes
 // RadialDensity. The generated column remains device-resident until the final
 // bridge and is published only when this producer is terminal.
-[[nodiscard]] bool tryCudaResidentRadiusScaledValues(
-    PointView& view, double radius, double factor,
-    CudaNeighborhoodRegion region, bool requireCuda);
+[[nodiscard]] bool
+tryCudaResidentRadiusScaledValues(PointView& view, double radius, double factor,
+                                  CudaNeighborhoodRegion region,
+                                  bool requireCuda);
 [[nodiscard]] bool
 tryCudaRadiusAssign(PointView& view, double radius, bool search3d,
                     double maximumAbove, double maximumBelow,
@@ -152,10 +153,10 @@ public:
         bool deviceOnlyNnDistanceHandoff = false);
     ~CudaNeighborhoodLasSourceScope();
 
-    CudaNeighborhoodLasSourceScope(
-        const CudaNeighborhoodLasSourceScope&) = delete;
-    CudaNeighborhoodLasSourceScope& operator=(
-        const CudaNeighborhoodLasSourceScope&) = delete;
+    CudaNeighborhoodLasSourceScope(const CudaNeighborhoodLasSourceScope&) =
+        delete;
+    CudaNeighborhoodLasSourceScope&
+    operator=(const CudaNeighborhoodLasSourceScope&) = delete;
 
     [[nodiscard]] bool used() const noexcept;
     [[nodiscard]] bool recordSummaryUsed() const noexcept;
@@ -165,6 +166,7 @@ public:
     [[nodiscard]] bool nnDistanceAssignmentDeviceColumnReused() const noexcept;
     [[nodiscard]] bool knnGatherReuseUsed() const noexcept;
     [[nodiscard]] bool residentAssignmentExecuted() const noexcept;
+    [[nodiscard]] bool hagDelaunayCudaUsed() const noexcept;
 
 private:
     std::span<const std::byte> m_previous;
@@ -177,6 +179,7 @@ private:
     bool* m_previousNnDistanceAssignmentDeviceColumnReused = nullptr;
     bool* m_previousKnnGatherReuseUsed = nullptr;
     bool* m_previousResidentAssignmentExecuted = nullptr;
+    bool* m_previousHagDelaunayCudaUsed = nullptr;
     bool m_used = false;
     bool m_recordSummaryUsed = false;
     bool m_hostXyzMirrored = false;
@@ -185,6 +188,7 @@ private:
     bool m_nnDistanceAssignmentDeviceColumnReused = false;
     bool m_knnGatherReuseUsed = false;
     bool m_residentAssignmentExecuted = false;
+    bool m_hagDelaunayCudaUsed = false;
 };
 
 // Reproduces pdal::math::computeCovariance and the fixed-size

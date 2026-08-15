@@ -218,6 +218,9 @@ private:
         args.add("pdg_plan_cuda", "Internal plan-selected resident CUDA marker",
                  m_planCuda, false)
             .setHidden();
+        args.add("pdg_auto_cuda", "Internal automatic CUDA selection marker",
+                 m_autoCuda, false)
+            .setHidden();
         args.add("pdg_resident_context",
                  "Internal planner-owned resident execution marker",
                  m_residentContext, false)
@@ -1258,8 +1261,11 @@ private:
             throwError("streaming point-program capacity is zero");
 
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
-        const bool requestCuda =
-            requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+        const bool requireAutomatic =
+            std::getenv("PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID");
+        const bool requestCuda = requireCuda ||
+                                 std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+                                 m_autoCuda;
 #if PDG_HAS_CUDA
         auto* fixedTable = dynamic_cast<FixedPointTable*>(streamTable);
         if (fixedTable)
@@ -1304,6 +1310,10 @@ private:
         if (requireCuda && !m_streamUseCuda)
             throwError(
                 "required exact CUDA hybrid point-program path was not used");
+        if (requireAutomatic && (!m_autoCuda || !m_streamUseCuda))
+            throwError(
+                "required automatic exact CUDA label/NNDistance hybrid path "
+                "was not used");
         if (!m_streamUseCuda)
             prepareHostStream(capacity);
         m_streamReady = true;
@@ -1382,6 +1392,8 @@ private:
             throwError("required streaming hybrid path was not used");
         PointViewSet result;
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+        const bool requireAutomatic =
+            std::getenv("PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID");
         const bool requireSelectedCuda = requireCuda || m_planCuda;
         if (view->empty())
         {
@@ -1433,11 +1445,12 @@ private:
             makeOrdinalStates(pdg::OrdinalMode::Standard, view->size());
         emitTailWarnings(view->size());
 
-        const bool forceCuda =
-            requireSelectedCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
-        const bool automaticCuda = !m_hasPredicate && !m_hasTransformation &&
-                                   !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
-                                   preferCuda(view->size(), m_program);
+        const bool forceCuda = requireSelectedCuda || m_autoCuda ||
+                               std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+        const bool automaticCuda =
+            !m_hasPredicate && !m_hasTransformation &&
+            !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
+            (m_autoCuda || preferCuda(view->size(), m_program));
         PointViewPtr output = m_hasPredicate ? view->makeNew() : view;
         bool usedCuda = false;
 #if PDG_HAS_CUDA
@@ -1518,6 +1531,10 @@ private:
         if (requireCuda && !usedCuda)
             throwError(
                 "required exact CUDA hybrid point-program path was not used");
+        if (requireAutomatic && (!m_autoCuda || !usedCuda))
+            throwError(
+                "required automatic exact CUDA label/NNDistance hybrid path "
+                "was not used");
         if (!usedCuda)
         {
             executeHost(*view, m_hasPredicate ? output.get() : nullptr,
@@ -1533,6 +1550,7 @@ private:
     std::uint64_t m_neighborhoodRegion = 0;
     bool m_neighborhoodRegionLast = true;
     bool m_planCuda = false;
+    bool m_autoCuda = false;
     bool m_residentContext = false;
     std::uint64_t m_executionRegion = 0;
     Json m_stageNodes;

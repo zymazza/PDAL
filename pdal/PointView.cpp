@@ -243,13 +243,21 @@ void PointView::invalidateProducts()
 
 KD3Index& PointView::build3dIndex()
 {
+    return build3dIndex(false);
+}
+
+
+KD3Index& PointView::build3dIndex(bool cacheCoordinates)
+{
     //ABELL
     // Should we allow a force of point view build - perhaps the index has
     // changed or the point values have changed.
     if (!m_index3)
     {
-        m_index3.reset(new KD3Index(*this));
-        m_index3->build();
+        std::unique_ptr<KD3Index> index(
+            new KD3Index(*this, cacheCoordinates));
+        index->build();
+        m_index3 = std::move(index);
     }
     return *m_index3.get();
 }

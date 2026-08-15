@@ -10,7 +10,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 36> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 41> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -49,6 +49,73 @@ constexpr std::array<PlacementStageCalibration, 36> Sm89StageModels{{
     {"sort",
      {.hostFixedNanoseconds = 72811793.5560519,
       .hostNanosecondsPerPoint = 11.446822573828,
+      .calibrated = true}},
+    // B0232 exact direct-LAS global-order ladder. The host slope is the
+    // smallest observed pinned-PDAL ns/point among the measured winning rows;
+    // the device slope is the largest current direct-route residual after
+    // subtracting the planner-owned cold start, 8 B/point upload, 8 B/point
+    // permutation download, and two synchronizations. This deliberately
+    // overpredicts every measured device row and never overpredicts host work.
+    // RuntimePlacement admits it only for the literal sort(Z,ASC,NORMAL),
+    // extra_dims=all, uncompressed format-7/36-byte route with exact scratch.
+    // The 550K public-path direction is unresolved; the clear 600K win is the
+    // measured floor, and 16M is the largest calibrated exact row.
+    {"sort-direct-compose",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 0.0,
+      .hostNanosecondsPerPoint = 793.782365,
+      .deviceNanosecondsPerPoint = 58.74206627340533,
+      .minimumDevicePointCount = 600000U,
+      .maximumDevicePointCount = 16000000U,
+      .calibrated = true}},
+    // B0234 exact option-free public-path skewness ladder. Host is the smallest
+    // observed pinned-PDAL ns/point among the measured winning rows, while
+    // device is the largest automatic-route residual after subtracting the
+    // planner-owned cold start, two 8 B/point permutation boundaries, and two
+    // synchronizations. The 400K public row wins by only 6.51% and fails
+    // D0190's predeclared 10% gate; 450K is the measured automatic floor and
+    // 16M the measured explicit-route ceiling.
+    {"skewness-direct-compose",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 0.0,
+      .hostNanosecondsPerPoint = 953.993317777778,
+      .deviceNanosecondsPerPoint = 290.879214148791,
+      .minimumDevicePointCount = 450000U,
+      .maximumDevicePointCount = 16000000U,
+      .calibrated = true}},
+    // B0235 exact mapped-source/direct-extra-double HAG-NN(count=1) ladder.
+    // Host is the smallest pinned-PDAL ns/point among the measured winning
+    // rows. Device is the largest current direct-route residual after
+    // subtracting the planner-owned cold start, two synchronizations,
+    // 25 B/point upload, 8 B/point spill, zero packing, and the full
+    // 112 B/point shared-index build. Both are conservative at every admitted
+    // row. The 400,002 row wins by only 10.43%; the harder 450K floor keeps a
+    // safer 23.14% measured margin. The 16,000,002 row is the largest measured
+    // exact input and therefore the hard ceiling.
+    {"hag-nn-count1-direct-compose",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 0.0,
+      .hostNanosecondsPerPoint = 923.5390448076193,
+      .deviceNanosecondsPerPoint = 229.06845240043793,
+      .minimumDevicePointCount = 450000U,
+      .maximumDevicePointCount = 16000002U,
+      .calibrated = true}},
+    // B0236 exact mapped-source/direct-extra-double HAG-Delaunay(count=3)
+    // ladder. Host is the smallest pinned-PDAL ns/point among the measured
+    // winning rows. Device is the largest current direct-route residual after
+    // subtracting cold start, two synchronizations, 25 B/point upload,
+    // 8 B/point spill, zero packing, and the 112 B/point shared-index build.
+    // The final proof-bearing public 450K row wins by only 9.34% and misses
+    // the predeclared 10% gate. The exact 500,001-point row is therefore the
+    // hard automatic floor. The 16,000,002 row is the largest measured exact
+    // input and remains the ceiling.
+    {"hag-delaunay-count3-direct-compose",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 0.0,
+      .hostNanosecondsPerPoint = 823.250610498779,
+      .deviceNanosecondsPerPoint = 185.91405462266016,
+      .minimumDevicePointCount = 500001U,
+      .maximumDevicePointCount = 16000002U,
       .calibrated = true}},
     {"morton",
      {.hostFixedNanoseconds = 5486827.052324653,
@@ -233,6 +300,23 @@ constexpr std::array<PlacementStageCalibration, 36> Sm89StageModels{{
       .hostNanosecondsPerPoint = 3721.0713612740547,
       .deviceNanosecondsPerPoint = 954.6708793776946,
       .minimumDevicePointCount = 250000U,
+      .calibrated = true}},
+    // B0231 exact mapped-source/direct-Classification ladder. Host is the
+    // through-origin fit of the six 250K--16M pinned-PDAL rows. Device is the
+    // nonnegative through-origin residual after subtracting the planner-owned
+    // 239.214 ms cold start, two synchronizations, 25 B/point upload,
+    // 1 B/point spill, zero packing, and 112 B/point shared-index build.
+    // The linear residual overpredicts the 250K row by 15.79% and is within
+    // 15.56% at every other measured row; that conservative error cannot
+    // invert any winner. The separately measured 50K row is a 0.685x loss
+    // and defines the hard floor rather than being projected into this model.
+    {"neighborclassifier-direct-compose",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 0.0,
+      .hostNanosecondsPerPoint = 3689.146693032069,
+      .deviceNanosecondsPerPoint = 790.7876247929496,
+      .minimumDevicePointCount = 250000U,
+      .maximumDevicePointCount = 16000000U,
       .calibrated = true}},
     // D0081 audit residual over seven exact resident-executor process pairs.
     // Planner-owned startup/transfer/index terms carry the device curve; this

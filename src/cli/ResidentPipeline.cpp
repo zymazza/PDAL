@@ -469,6 +469,28 @@ bool experimentalDirectSkewnessEnvelope(std::string_view pipelineJson) noexcept
     }
 }
 
+bool automaticDirectSkewnessEnvelope(std::string_view pipelineJson) noexcept
+{
+    if (!experimentalDirectSkewnessEnvelope(pipelineJson))
+        return false;
+    try
+    {
+        const Json document = Json::parse(pipelineJson);
+        const Json& reader = document.at("pipeline").at(0U);
+        const Json& writer = document.at("pipeline").at(2U);
+        return std::filesystem::path(
+                   reader.at("filename").get_ref<const std::string&>())
+                       .extension() == ".las" &&
+               std::filesystem::path(
+                   writer.at("filename").get_ref<const std::string&>())
+                       .extension() == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool experimentalDirectSortEnvelope(std::string_view pipelineJson) noexcept
 {
     try
@@ -608,6 +630,17 @@ bool selectedAutomaticEigenFamilyPlacement(
            runtime.estimate.selectedRegionCount == 1U &&
            runtime.regionCalibrations.size() == 1U &&
            runtime.regionCalibrations.front().model == "eigen-family-compose";
+}
+
+bool selectedAutomaticNormalCovariancePlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+           runtime.estimate.choice == PlacementChoice::Device &&
+           runtime.estimate.selectedRegionCount == 1U &&
+           runtime.regionCalibrations.size() == 1U &&
+           runtime.regionCalibrations.front().model ==
+               "normal-covariancefeatures-compose";
 }
 
 bool automaticResidentRankOptimalEnvelope(
@@ -1035,6 +1068,62 @@ bool experimentalResidentExtraDoubleOutputEnvelope(
     }
 }
 
+bool automaticDirectHagNnCountOneEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    if (!experimentalResidentExtraDoubleOutputEnvelope(pipelineJson))
+        return false;
+    try
+    {
+        const Json document = Json::parse(pipelineJson);
+        const Json& reader = document.at("pipeline").at(0U);
+        const Json& hagNn = document.at("pipeline").at(1U);
+        const Json& writer = document.at("pipeline").at(2U);
+        return hagNn.at("type").get_ref<const std::string&>() ==
+                   "filters.hag_nn" &&
+               hagNn.at("count").is_number_unsigned() &&
+               hagNn.at("count").get<std::uint64_t>() == 1U &&
+               std::filesystem::path(
+                   reader.at("filename").get_ref<const std::string&>())
+                       .extension() == ".las" &&
+               std::filesystem::path(
+                   writer.at("filename").get_ref<const std::string&>())
+                       .extension() == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
+bool automaticDirectHagDelaunayCountThreeEnvelope(
+    std::string_view pipelineJson) noexcept
+{
+    if (!experimentalResidentExtraDoubleOutputEnvelope(pipelineJson))
+        return false;
+    try
+    {
+        const Json document = Json::parse(pipelineJson);
+        const Json& reader = document.at("pipeline").at(0U);
+        const Json& hagDelaunay = document.at("pipeline").at(1U);
+        const Json& writer = document.at("pipeline").at(2U);
+        return hagDelaunay.at("type").get_ref<const std::string&>() ==
+                   "filters.hag_delaunay" &&
+               hagDelaunay.at("count").is_number_unsigned() &&
+               hagDelaunay.at("count").get<std::uint64_t>() == 3U &&
+               std::filesystem::path(
+                   reader.at("filename").get_ref<const std::string&>())
+                       .extension() == ".las" &&
+               std::filesystem::path(
+                   writer.at("filename").get_ref<const std::string&>())
+                       .extension() == ".las";
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool automaticResidentApproximateCoplanarEnvelope(
     std::string_view pipelineJson) noexcept
 {
@@ -1117,6 +1206,60 @@ bool selectedAutomaticRadiusAssignPlacement(
            runtime.estimate.selectedRegionCount == 1U &&
            runtime.regionCalibrations.size() == 1U &&
            runtime.regionCalibrations.front().model == "radiusassign-direct";
+}
+
+bool selectedAutomaticNeighborClassifierPlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+           runtime.estimate.choice == PlacementChoice::Device &&
+           runtime.estimate.selectedRegionCount == 1U &&
+           runtime.regionCalibrations.size() == 1U &&
+           runtime.regionCalibrations.front().model ==
+               "neighborclassifier-direct-compose";
+}
+
+bool selectedAutomaticHagNnCountOnePlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+           runtime.estimate.choice == PlacementChoice::Device &&
+           runtime.estimate.selectedRegionCount == 1U &&
+           runtime.regionCalibrations.size() == 1U &&
+           runtime.regionCalibrations.front().model ==
+               "hag-nn-count1-direct-compose";
+}
+
+bool selectedAutomaticHagDelaunayCountThreePlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+           runtime.estimate.choice == PlacementChoice::Device &&
+           runtime.estimate.selectedRegionCount == 1U &&
+           runtime.regionCalibrations.size() == 1U &&
+           runtime.regionCalibrations.front().model ==
+               "hag-delaunay-count3-direct-compose";
+}
+
+bool selectedAutomaticSkewnessPlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+           runtime.estimate.choice == PlacementChoice::Device &&
+           runtime.estimate.selectedRegionCount == 1U &&
+           runtime.regionCalibrations.size() == 1U &&
+           runtime.regionCalibrations.front().model ==
+               "skewness-direct-compose";
+}
+
+bool selectedAutomaticSortPlacement(
+    const RuntimePlacementResult& runtime) noexcept
+{
+    return runtime.available() &&
+           runtime.estimate.choice == PlacementChoice::Device &&
+           runtime.estimate.selectedRegionCount == 1U &&
+           runtime.regionCalibrations.size() == 1U &&
+           runtime.regionCalibrations.front().model == "sort-direct-compose";
 }
 
 bool selectedAutomaticApproximateCoplanarPlacement(
@@ -1227,13 +1370,12 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
     const bool readerIsLasFamily =
         !plan.stages().empty() &&
         plan.stages().front().role == StageRole::Reader &&
-        plan.stages().front().descriptor.type == "readers.las" &&
-        readerPlan && readerPlan->optionFreeLasFamily;
+        plan.stages().front().descriptor.type == "readers.las" && readerPlan &&
+        readerPlan->optionFreeLasFamily;
     if (plan.stages().empty() ||
         plan.stages().front().role != StageRole::Reader ||
         plan.stages().front().descriptor.type != "readers.las" ||
-        !readerIsLasFamily ||
-        plan.stages().back().role != StageRole::Writer ||
+        !readerIsLasFamily || plan.stages().back().role != StageRole::Writer ||
         plan.stages().back().descriptor.type != "writers.las" ||
         ((!writer || !writer->optionFreeLasFamily) &&
          (!allowExtraDimensionsAll ||
@@ -1288,8 +1430,7 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
     if (!recordBytes)
         return std::nullopt;
     return LasHeaderFacts{static_cast<std::size_t>(points), pointFormat,
-                          recordBytes, compressedReader,
-                          compressedWriter};
+                          recordBytes, compressedReader, compressedWriter};
 }
 
 const char* placementChoiceName(PlacementChoice choice) noexcept
@@ -1485,6 +1626,8 @@ bool planDeclaresNeighborhoodRegion(const Plan& plan)
                         stage.payload) ||
                     std::holds_alternative<NeighborClassifierProgram>(
                         stage.payload) ||
+                    std::holds_alternative<HagNnProgram>(stage.payload) ||
+                    std::holds_alternative<HagDelaunayProgram>(stage.payload) ||
                     std::holds_alternative<RadialDensityProgram>(
                         stage.payload) ||
                     std::holds_alternative<RadiusAssignProgram>(stage.payload));
@@ -1555,14 +1698,35 @@ directResidentLasBoundaryFacts(const Plan& plan,
     {
         const ResidencyBoundary& boundary =
             plan.summary().residencyBoundaries[boundaryId];
-        if (!boundary.bytesPerPoint)
+        const PlannedStage& producer = plan.stages().at(boundary.producer);
+        const bool permutationProducer =
+            std::holds_alternative<OrderingProgram>(producer.payload) ||
+            std::holds_alternative<SkewnessProgram>(producer.payload);
+        const bool publishesPermutation =
+            boundary.kind == ResidencyBoundaryKind::Spill &&
+            permutationProducer;
+        if (publishesPermutation &&
+            (producer.descriptor.preservesOrder ||
+             producer.descriptor.deviceToHostBytesPerInputPoint !=
+                 sizeof(std::uint64_t) ||
+             producer.descriptor.deviceToHostFixedBytes != 0U))
+            throw std::invalid_argument(
+                "direct resident LAS permutation has an invalid product");
+        const std::size_t transferBytesPerPoint =
+            publishesPermutation
+                ? producer.descriptor.deviceToHostBytesPerInputPoint
+                : boundary.bytesPerPoint;
+        if (!transferBytesPerPoint)
             throw std::invalid_argument(
                 "direct resident LAS boundary has no logical transfer");
-        // The mapped source and sparse overlay publish the planner's exact
-        // logical columns without PointView packing. The raw LAS record still
-        // bounds the single whole-view staging allocation.
+        // The mapped source and sparse overlay publish ordinary logical
+        // columns without PointView packing. A reorder-only terminal region
+        // instead publishes the descriptor's output-position -> input-position
+        // permutation; the mapped source supplies every record field in that
+        // new order. The raw LAS record still bounds the single whole-view
+        // staging allocation.
         facts.push_back({.boundaryId = boundaryId,
-                         .transferBytesPerPoint = boundary.bytesPerPoint,
+                         .transferBytesPerPoint = transferBytesPerPoint,
                          .packingBytesPerPoint = 0U,
                          .deviceStagingBytesPerPoint = physicalRecordBytes});
     }
@@ -2115,7 +2279,13 @@ Json statsJson(
                               return calibration.model ==
                                          "radiusassign-direct" ||
                                      calibration.model ==
-                                         "outlier-nndistance-direct-compose";
+                                         "outlier-nndistance-direct-compose" ||
+                                     calibration.model ==
+                                         "neighborclassifier-direct-compose" ||
+                                     calibration.model ==
+                                         "hag-nn-count1-direct-compose" ||
+                                     calibration.model ==
+                                         "hag-delaunay-count3-direct-compose";
                           })) ||
              (!directResidentLasSource && !directLasRecordSummary &&
               !directLasHostXyzMirror &&
@@ -2212,6 +2382,12 @@ Json statsJson(
                         {"incomplete_rows",
                          residentPhases->incompleteRepairRows},
                         {"repaired_rows", residentPhases->repairedRows},
+                        {"lof",
+                         {{"workers", residentPhases->lofRepairWorkers},
+                          {"parallel_repaired_rows",
+                           residentPhases->lofParallelRepairRows},
+                          {"coordinate_cache_rows",
+                           residentPhases->lofCoordinateCacheRows}}},
                         {"nndistance",
                          {{"seconds",
                            residentPhases->nnDistanceExactHostRepair},
@@ -2549,7 +2725,10 @@ public:
             m_checkpoint = checkpoint;
         }
     }
-    void accepted() noexcept { m_accepted = true; }
+    void accepted() noexcept
+    {
+        m_accepted = true;
+    }
 
     ~AdmissionTrace()
     {
@@ -2687,8 +2866,18 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         return 1;
     }
     admissionTrace.at("pipeline-text-read");
+    // B0233 measured the exact label/NNDistance/assignment hybrid composition
+    // as the faster executor.  Decline its strict literal grammar before plan,
+    // device, and profile discovery so the resident selector neither preempts
+    // that winner nor charges it the old ~170 ms failed-placement probe.
+    if (automaticAdmission &&
+        automaticLabelNnDistanceHybridCandidate(*pipelineText))
+        return std::nullopt;
     const bool requireAutomaticEigenFamily =
         std::getenv("PDG_REQUIRE_AUTOMATIC_EIGEN_FAMILY_RESIDENT") != nullptr;
+    const bool requireAutomaticNormalCovariance =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT") !=
+        nullptr;
     const bool automaticEigenFamily =
         automaticAdmission &&
         automaticResidentEigenFamilyEnvelope(*pipelineText);
@@ -2703,6 +2892,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         experimentalResidentStandaloneOutlierEnvelope(*pipelineText);
     const bool neighborClassifierEnvelope =
         experimentalResidentNeighborClassifierEnvelope(*pipelineText);
+    const bool requireAutomaticNeighborClassifier =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_NEIGHBORCLASSIFIER_RESIDENT") !=
+        nullptr;
+    const bool automaticNeighborClassifier =
+        automaticAdmission && neighborClassifierEnvelope;
     const bool radialDensityAssignEnvelope =
         experimentalResidentRadialDensityAssignEnvelope(*pipelineText);
     const bool radiusOutlierRadialDensityAssignEnvelope =
@@ -2727,6 +2921,16 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
           std::getenv("PDG_REQUIRE_DIRECT_LAS_RESIDENT_SOURCE") != nullptr));
     const bool extraDoubleOutputEnvelope =
         experimentalResidentExtraDoubleOutputEnvelope(*pipelineText);
+    const bool requireAutomaticHagNn =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_HAG_NN_RESIDENT") != nullptr;
+    const bool automaticHagNnCountOne =
+        automaticAdmission &&
+        automaticDirectHagNnCountOneEnvelope(*pipelineText);
+    const bool requireAutomaticHagDelaunay =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT") != nullptr;
+    const bool automaticHagDelaunayCountThree =
+        (automaticAdmission || requireAutomaticHagDelaunay) &&
+        automaticDirectHagDelaunayCountThreeEnvelope(*pipelineText);
     const bool requireDirectExtraDoubleOutput =
         std::getenv("PDG_REQUIRE_DIRECT_EXTRA_DOUBLE_OUTPUT") != nullptr;
     const bool experimentalDirectExtraDoubleOutputRequested =
@@ -2744,15 +2948,23 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         experimentalDirectSkewnessEnvelope(*pipelineText);
     const bool requireDirectSkewnessComposition =
         std::getenv("PDG_REQUIRE_DIRECT_SKEWNESS_COMPOSITION") != nullptr;
+    const bool requireAutomaticSkewness =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT") != nullptr;
+    const bool automaticSkewness =
+        automaticAdmission && automaticDirectSkewnessEnvelope(*pipelineText);
     const bool experimentalDirectSkewnessComposition =
-        !automaticAdmission && directSkewnessEnvelope &&
-        (requireDirectSkewnessComposition ||
-         std::getenv("PDG_EXPERIMENTAL_DIRECT_SKEWNESS_COMPOSITION") !=
-             nullptr);
+        automaticSkewness ||
+        (!automaticAdmission && directSkewnessEnvelope &&
+         (requireDirectSkewnessComposition ||
+          std::getenv("PDG_EXPERIMENTAL_DIRECT_SKEWNESS_COMPOSITION") !=
+              nullptr));
     const bool directSortEnvelope =
         experimentalDirectSortEnvelope(*pipelineText);
     const bool requireDirectSortComposition =
         std::getenv("PDG_REQUIRE_DIRECT_SORT_COMPOSITION") != nullptr;
+    const bool requireAutomaticSort =
+        std::getenv("PDG_REQUIRE_AUTOMATIC_SORT_RESIDENT") != nullptr;
+    const bool automaticSort = automaticAdmission && directSortEnvelope;
     const bool experimentalDirectSortComposition =
         !automaticAdmission && directSortEnvelope &&
         (requireDirectSortComposition ||
@@ -2792,6 +3004,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         std::getenv("PDG_REQUIRE_OUTLIER_DEVICE_REPAIR") != nullptr;
     const bool requireOutlierParallelRepair =
         std::getenv("PDG_REQUIRE_OUTLIER_PARALLEL_REPAIR") != nullptr;
+    const bool requireLofParallelRepair =
+        std::getenv("PDG_REQUIRE_LOF_PARALLEL_REPAIR") != nullptr;
+    const bool requireLofCoordinateCache =
+        std::getenv("PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE") != nullptr;
     const bool requiredDirectRadiusAssignExecutor =
         !automaticAdmission && directRadiusAssign &&
         std::getenv("PDG_REQUIRE_DIRECT_RESIDENT_LAS_OUTPUT") != nullptr &&
@@ -2803,7 +3019,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         automaticRadiusAssign || requiredDirectRadiusAssignExecutor;
     const bool experimentalDirectClassificationOutput =
         std::getenv("PDG_EXPERIMENTAL_DIRECT_CLASSIFICATION_OUTPUT") != nullptr;
-    const bool directNeighborClassifierOutput =
+    bool directNeighborClassifierOutput =
         neighborClassifierEnvelope && experimentalDirectClassificationOutput;
     const bool directStandaloneOutlierOutput =
         !automaticAdmission && standaloneOutlierEnvelope &&
@@ -2814,7 +3030,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
          (!automaticAdmission &&
           (experimentalDirectClassificationOutput ||
            requireRadiusOutlierRadialDensityComposition)));
-    const bool directClassificationOutput =
+    bool directClassificationOutput =
         (outlierNnDistanceEnvelope &&
          (automaticOutlierNnDistance ||
           experimentalDirectClassificationOutput)) ||
@@ -2864,6 +3080,18 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         return std::nullopt;
     if (automaticAdmission && requireAutomaticRadiusAssign &&
         !automaticRadiusAssign)
+        return std::nullopt;
+    if (automaticAdmission && requireAutomaticNeighborClassifier &&
+        !automaticNeighborClassifier)
+        return std::nullopt;
+    if (automaticAdmission && requireAutomaticHagNn && !automaticHagNnCountOne)
+        return std::nullopt;
+    if (automaticAdmission && requireAutomaticHagDelaunay &&
+        !automaticHagDelaunayCountThree)
+        return std::nullopt;
+    if (automaticAdmission && requireAutomaticSkewness && !automaticSkewness)
+        return std::nullopt;
+    if (automaticAdmission && requireAutomaticSort && !automaticSort)
         return std::nullopt;
     if (automaticAdmission && requireAutomaticApproximateCoplanar &&
         !automaticApproximateCoplanar)
@@ -2933,7 +3161,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         const bool supportsDirectExtraDoubleOutput =
             supportsDirectResidentExtraDoubleOutput(plan);
         const bool experimentalDirectExtraDoubleOutput =
-            experimentalDirectExtraDoubleOutputRequested &&
+            (experimentalDirectExtraDoubleOutputRequested ||
+             automaticHagNnCountOne || automaticHagDelaunayCountThree) &&
             supportsDirectExtraDoubleOutput;
         const bool experimentalDirectSkewness =
             experimentalDirectSkewnessComposition &&
@@ -2942,7 +3171,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 plan.stages()[1U].payload) &&
             supportsDirectResidentLasOutput(plan, false, true);
         const bool experimentalDirectSort =
-            experimentalDirectSortComposition && plan.stages().size() == 3U &&
+            (experimentalDirectSortComposition || automaticSort) &&
+            plan.stages().size() == 3U &&
             std::holds_alternative<OrderingProgram>(
                 plan.stages()[1U].payload) &&
             supportsDirectResidentLasOutput(plan, false, false, true);
@@ -2972,7 +3202,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         // neighborhood query and no grid product is one the fused lane already
         // serves faster, so the resident executor declines it rather than
         // preempting it (B0180).
-        if (automaticAdmission && !planDeclaresNeighborhoodRegion(plan) &&
+        if (automaticAdmission && !automaticHagNnCountOne &&
+            !automaticHagDelaunayCountThree && !automaticSkewness &&
+            !automaticSort && !planDeclaresNeighborhoodRegion(plan) &&
             !planDeclaresGridRegion(plan))
             return std::nullopt;
         static_cast<void>(automaticRadiusAssign);
@@ -3011,16 +3243,14 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
 
         RuntimePlacementResult runtime;
         std::optional<RuntimePlacementFacts> runtimeFacts;
+        std::optional<std::size_t> validationBudgetOverride;
         const PlacementCalibrationProfile* profile = nullptr;
         std::optional<ResidentCommandClock::time_point> deviceAndProfileEnded;
-        // B0191/D0218: record-size derivation makes `extra_dims=all`
-        // describable, but does not admit it generally. General admission was
-        // reverted after it changed direct-boundary topology. Only the
-        // explicit direct-extra/skewness/sort envelopes pass the flag below;
-        // each has its own layout and boundary proof.
-        const std::optional<LasHeaderFacts> las = lasHeaderFacts(
-            plan, experimentalDirectExtraDoubleOutput ||
-                      experimentalDirectSkewness || experimentalDirectSort);
+        // D0218 derives the actual writer layout before placement.  The exact
+        // `extra_dims=all` sink is therefore admissible here; direct-output
+        // envelopes remain independently fail-closed on their source, layout,
+        // and publication proofs below.
+        const std::optional<LasHeaderFacts> las = lasHeaderFacts(plan, true);
         // B0156/D0214: refuse on plan structure before any device work. A
         // pipeline whose topology or cardinality can never be placed used to
         // pay full CUDA device and profile discovery, ~0.175 s, only to
@@ -3033,8 +3263,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         if (!las)
             runtime.unavailableReason =
                 RuntimePlacementUnavailableReason::InvalidRuntimeFacts;
-        else if (structuralRefusal !=
-                 RuntimePlacementUnavailableReason::None)
+        else if (structuralRefusal != RuntimePlacementUnavailableReason::None)
             runtime.unavailableReason = structuralRefusal;
         else
         {
@@ -3073,6 +3302,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 runtimeFacts.emplace();
                 runtimeFacts->inputPointCount = las->pointCount;
                 runtimeFacts->inputPointFormat = las->pointFormat;
+                runtimeFacts->inputCompressed = las->compressedReader;
+                runtimeFacts->outputCompressed = las->compressedWriter;
                 runtimeFacts->inputRecordBytes = las->recordBytes;
                 runtimeFacts->outputRecordBytes =
                     experimentalDirectExtraDoubleOutput
@@ -3105,6 +3336,117 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     runtimeFacts->exactDirectRadiusAssignExecutor =
                         las->recordBytes == DefaultLasOutputRecordBytes;
                 }
+                else if (automaticHagNnCountOne && mappableRecords &&
+                         las->pointFormat == 7U && las->recordBytes == 40U &&
+                         !las->compressedWriter &&
+                         runtimeFacts->outputRecordBytes ==
+                             ExtraDoubleLasOutputRecordBytes)
+                {
+                    if (las->pointCount >
+                            (std::numeric_limits<std::size_t>::max)() /
+                                pdg::
+                                    HagNnCountOneExactDeviceScratchBytesPerPoint ||
+                        las->pointCount >
+                            (std::numeric_limits<std::size_t>::max)() /
+                                pdg::HagNnCountOneExactDevicePeakBytesPerPoint)
+                        throw std::overflow_error(
+                            "automatic HAG-NN count-one bytes overflow");
+                    runtimeFacts->tilePointCapacity = las->pointCount;
+                    runtimeFacts->boundaryExecutionFacts =
+                        directResidentLasBoundaryFacts(plan, las->recordBytes);
+                    runtimeFacts->executorLaneCount = 1U;
+                    runtimeFacts->directHagNnBoundaryExecutor = true;
+                    runtimeFacts->stageScratchBytes[1U] =
+                        las->pointCount *
+                        pdg::HagNnCountOneExactDeviceScratchBytesPerPoint;
+                }
+                else if (automaticHagDelaunayCountThree && mappableRecords &&
+                         las->pointFormat == 7U && las->recordBytes == 40U &&
+                         !las->compressedWriter &&
+                         runtimeFacts->outputRecordBytes ==
+                             ExtraDoubleLasOutputRecordBytes)
+                {
+                    if (las->pointCount >
+                            (std::numeric_limits<std::size_t>::max)() /
+                                pdg::
+                                    HagDelaunayCountThreeExactDeviceScratchBytesPerPoint ||
+                        las->pointCount >
+                            (std::numeric_limits<std::size_t>::max)() /
+                                pdg::
+                                    HagDelaunayCountThreeExactDevicePeakBytesPerPoint)
+                        throw std::overflow_error(
+                            "automatic HAG-Delaunay count-three bytes "
+                            "overflow");
+                    runtimeFacts->tilePointCapacity = las->pointCount;
+                    runtimeFacts->boundaryExecutionFacts =
+                        directResidentLasBoundaryFacts(plan, las->recordBytes);
+                    runtimeFacts->executorLaneCount = 1U;
+                    runtimeFacts->directHagDelaunayBoundaryExecutor = true;
+                    runtimeFacts->stageScratchBytes[1U] =
+                        las->pointCount *
+                        pdg::
+                            HagDelaunayCountThreeExactDeviceScratchBytesPerPoint;
+                }
+                else if (automaticSkewness && mappableRecords &&
+                         las->pointFormat == 7U &&
+                         las->recordBytes == DefaultLasOutputRecordBytes &&
+                         !las->compressedWriter &&
+                         runtimeFacts->outputRecordBytes ==
+                             DefaultLasOutputRecordBytes)
+                {
+                    if (las->pointCount >
+                        (std::numeric_limits<std::size_t>::max)() /
+                            pdg::SkewnessExactDeviceScratchBytesPerPoint)
+                        throw std::overflow_error(
+                            "automatic skewness scratch bytes overflow");
+                    runtimeFacts->tilePointCapacity = las->pointCount;
+                    runtimeFacts->boundaryExecutionFacts =
+                        directResidentLasBoundaryFacts(plan, las->recordBytes);
+                    // Classification remains in the pinned host recurrence;
+                    // only binary64 Z crosses the mapped-source upload.
+                    runtimeFacts->boundaryExecutionFacts.front()
+                        .transferBytesPerPoint = sizeof(double);
+                    runtimeFacts->executorLaneCount = 1U;
+                    runtimeFacts->directSkewnessBoundaryExecutor = true;
+                    runtimeFacts->stageScratchBytes[1U] =
+                        las->pointCount *
+                        pdg::SkewnessExactDeviceScratchBytesPerPoint;
+                }
+                else if (automaticSort && mappableRecords &&
+                         las->pointFormat == 7U &&
+                         las->recordBytes == DefaultLasOutputRecordBytes &&
+                         !las->compressedWriter &&
+                         runtimeFacts->outputRecordBytes ==
+                             DefaultLasOutputRecordBytes)
+                {
+                    if (las->pointCount >
+                        (std::numeric_limits<std::size_t>::max)() /
+                            pdg::OrderingExactDeviceScratchBytesPerPoint)
+                        throw std::overflow_error(
+                            "automatic sort scratch bytes overflow");
+                    runtimeFacts->tilePointCapacity = las->pointCount;
+                    runtimeFacts->boundaryExecutionFacts =
+                        directResidentLasBoundaryFacts(plan, las->recordBytes);
+                    runtimeFacts->executorLaneCount = 1U;
+                    runtimeFacts->directSortBoundaryExecutor = true;
+                    runtimeFacts->stageScratchBytes[1U] =
+                        las->pointCount *
+                        pdg::OrderingExactDeviceScratchBytesPerPoint;
+                }
+                else if (automaticNeighborClassifier && mappableRecords &&
+                         las->pointFormat == 7U &&
+                         las->recordBytes == DefaultLasOutputRecordBytes &&
+                         !las->compressedWriter &&
+                         runtimeFacts->outputRecordBytes ==
+                             DefaultLasOutputRecordBytes)
+                {
+                    runtimeFacts->tilePointCapacity = las->pointCount;
+                    runtimeFacts->boundaryExecutionFacts =
+                        directResidentLasBoundaryFacts(plan, las->recordBytes);
+                    runtimeFacts->executorLaneCount = 1U;
+                    runtimeFacts->directNeighborClassifierBoundaryExecutor =
+                        true;
+                }
                 else if (exactDirectOutlierNnDistanceExecutor &&
                          mappableRecords)
                 {
@@ -3126,6 +3468,22 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                         ->directRadiusOutlierRadialDensityBoundaryExecutor =
                         true;
                 }
+                // The automatic direct-sort route has a measured whole-view
+                // allocation high-water and is selected only after the
+                // placement budget accepts that reservation.  Apply the
+                // validation-only budget before its first placement pass so
+                // the process gate can freeze both sides of that boundary.
+                if (runtimeFacts->directHagNnBoundaryExecutor ||
+                    runtimeFacts->directHagDelaunayBoundaryExecutor ||
+                    runtimeFacts->directSkewnessBoundaryExecutor ||
+                    runtimeFacts->directSortBoundaryExecutor)
+                {
+                    validationBudgetOverride = residentValidationBudgetOverride(
+                        runtimeFacts->deviceMemoryBudgetBytes);
+                    if (validationBudgetOverride)
+                        runtimeFacts->deviceMemoryBudgetBytes =
+                            *validationBudgetOverride;
+                }
                 runtime = buildRuntimePlacement(plan, *runtimeFacts, *profile);
             }
         }
@@ -3143,7 +3501,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         // region when this machine has no exact placement profile. Ordinary
         // and automatic execution continue to require the profile above.
         if ((experimentalDirectExtraDoubleOutput ||
-             experimentalDirectSkewness || experimentalDirectSort) &&
+             (experimentalDirectSkewness && !automaticAdmission) ||
+             (experimentalDirectSort && !automaticAdmission)) &&
             las && !runtimeFacts)
         {
             const std::size_t freeDeviceBytes =
@@ -3151,6 +3510,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             runtimeFacts.emplace();
             runtimeFacts->inputPointCount = las->pointCount;
             runtimeFacts->inputPointFormat = las->pointFormat;
+            runtimeFacts->inputCompressed = las->compressedReader;
+            runtimeFacts->outputCompressed = las->compressedWriter;
             runtimeFacts->inputRecordBytes = las->recordBytes;
             runtimeFacts->outputRecordBytes =
                 experimentalDirectExtraDoubleOutput
@@ -3170,7 +3531,6 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         }
 
         ExecutionObservationScope observation;
-        std::optional<std::size_t> validationBudgetOverride;
         std::optional<DirectResidentLasResult> direct;
         if (runtime.available())
             direct =
@@ -3184,6 +3544,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             return std::nullopt;
         if (!direct && runtime.available() && runtimeFacts && profile &&
             !exactDirectRadiusAssignExecutor &&
+            !runtimeFacts->directNeighborClassifierBoundaryExecutor &&
+            !runtimeFacts->directHagNnBoundaryExecutor &&
+            !runtimeFacts->directHagDelaunayBoundaryExecutor &&
+            !runtimeFacts->directSkewnessBoundaryExecutor &&
+            !runtimeFacts->directSortBoundaryExecutor &&
             !exactDirectOutlierNnDistanceExecutor &&
             !exactDirectRadiusOutlierRadialDensityExecutor &&
             residentPointViewExecutorSupports(*pipelineText, plan))
@@ -3204,6 +3569,9 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         if (automaticEigenFamily &&
             !selectedAutomaticEigenFamilyPlacement(runtime))
             return std::nullopt;
+        if (automaticAdmission && requireAutomaticNormalCovariance &&
+            !selectedAutomaticNormalCovariancePlacement(runtime))
+            return std::nullopt;
         if (automaticRankOptimal &&
             !selectedAutomaticRankOptimalPlacement(runtime))
             return std::nullopt;
@@ -3216,6 +3584,52 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         if (automaticRadiusAssign &&
             !selectedAutomaticRadiusAssignPlacement(runtime))
             return std::nullopt;
+        const bool selectedAutomaticNeighborClassifier =
+            automaticNeighborClassifier && runtimeFacts &&
+            runtimeFacts->directNeighborClassifierBoundaryExecutor &&
+            selectedAutomaticNeighborClassifierPlacement(runtime);
+        if (requireAutomaticNeighborClassifier &&
+            !selectedAutomaticNeighborClassifier)
+            return std::nullopt;
+        if (selectedAutomaticNeighborClassifier)
+        {
+            directNeighborClassifierOutput = true;
+            directClassificationOutput = true;
+        }
+        const bool selectedAutomaticHagNnCountOne =
+            automaticHagNnCountOne && runtimeFacts &&
+            runtimeFacts->directHagNnBoundaryExecutor &&
+            selectedAutomaticHagNnCountOnePlacement(runtime);
+        if (automaticHagNnCountOne && !selectedAutomaticHagNnCountOne)
+            return std::nullopt;
+        if (requireAutomaticHagNn && !selectedAutomaticHagNnCountOne)
+            return std::nullopt;
+        const bool selectedAutomaticHagDelaunayCountThree =
+            automaticHagDelaunayCountThree && runtimeFacts &&
+            runtimeFacts->directHagDelaunayBoundaryExecutor &&
+            selectedAutomaticHagDelaunayCountThreePlacement(runtime);
+        if (automaticHagDelaunayCountThree &&
+            !selectedAutomaticHagDelaunayCountThree)
+            return std::nullopt;
+        if (requireAutomaticHagDelaunay &&
+            !selectedAutomaticHagDelaunayCountThree)
+            return std::nullopt;
+        const bool selectedAutomaticSkewness =
+            automaticSkewness && runtimeFacts &&
+            runtimeFacts->directSkewnessBoundaryExecutor &&
+            selectedAutomaticSkewnessPlacement(runtime);
+        if (automaticSkewness && !selectedAutomaticSkewness)
+            return std::nullopt;
+        if (requireAutomaticSkewness && !selectedAutomaticSkewness)
+            return std::nullopt;
+        const bool selectedAutomaticSort =
+            automaticSort && runtimeFacts &&
+            runtimeFacts->directSortBoundaryExecutor &&
+            selectedAutomaticSortPlacement(runtime);
+        if (automaticSort && !selectedAutomaticSort)
+            return std::nullopt;
+        if (requireAutomaticSort && !selectedAutomaticSort)
+            return std::nullopt;
         if (automaticApproximateCoplanar &&
             !selectedAutomaticApproximateCoplanarPlacement(runtime))
             return std::nullopt;
@@ -3225,7 +3639,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         // branch, and the public planner remains authoritative otherwise.
         const bool exactDirectCalibratedClassificationExecutor =
             exactDirectOutlierNnDistanceExecutor ||
-            exactDirectRadiusOutlierRadialDensityExecutor;
+            exactDirectRadiusOutlierRadialDensityExecutor ||
+            selectedAutomaticNeighborClassifier;
         const bool forceDirectClassificationOutput =
             directClassificationOutput &&
             (!exactDirectCalibratedClassificationExecutor ||
@@ -3235,8 +3650,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         const bool forceDirectResidentComposition =
             forceDirectClassificationOutput ||
             experimentalDirectRadialDensityAssign ||
-            experimentalDirectExtraDoubleOutput || experimentalDirectSkewness ||
-            experimentalDirectSort;
+            (experimentalDirectExtraDoubleOutput &&
+             !selectedAutomaticHagNnCountOne &&
+             !selectedAutomaticHagDelaunayCountThree) ||
+            (experimentalDirectSkewness && !selectedAutomaticSkewness) ||
+            (experimentalDirectSort && !selectedAutomaticSort);
         if (forceDirectResidentComposition && runtimeFacts &&
             !validationBudgetOverride)
         {
@@ -3402,6 +3820,7 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
         bool nnDistanceAssignmentDeviceColumnReuse = false;
         bool knnGatherReuse = false;
         bool residentAssignmentExecuted = false;
+        bool hagDelaunayCudaUsed = false;
         std::unique_ptr<MappedInput> directSourceMapping;
         std::unique_ptr<pdg::las::FileView> directSourceFile;
         if (direct)
@@ -3496,10 +3915,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             // it can never run against a compressed reader however the route
             // was requested.
             const bool tryDirectResidentLasSource =
-                !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") &&
-                las && !las->compressedReader &&
-                (automaticAdmission || requireDirectResidentLasSource ||
-                 experimentalDirectSkewness || experimentalDirectSort ||
+                !std::getenv("PDG_DISABLE_DIRECT_LAS_RESIDENT_SOURCE") && las &&
+                !las->compressedReader &&
+                (automaticAdmission || automaticHagNnCountOne ||
+                 automaticHagDelaunayCountThree ||
+                 requireDirectResidentLasSource || experimentalDirectSkewness ||
+                 experimentalDirectSort ||
                  std::getenv("PDG_EXPERIMENTAL_DIRECT_LAS_RESIDENT_SOURCE") !=
                      nullptr);
             if (tryDirectResidentLasSource && directResidentLasOutput && las &&
@@ -3575,6 +3996,17 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             if (automaticRadiusOutlierRadialDensity && !directResidentLasSource)
                 return std::nullopt;
             if (automaticRadiusAssign && !directResidentLasSource)
+                return std::nullopt;
+            if (selectedAutomaticNeighborClassifier && !directResidentLasSource)
+                return std::nullopt;
+            if (selectedAutomaticHagNnCountOne && !directResidentLasSource)
+                return std::nullopt;
+            if (selectedAutomaticHagDelaunayCountThree &&
+                !directResidentLasSource)
+                return std::nullopt;
+            if (selectedAutomaticSkewness && !directResidentLasSource)
+                return std::nullopt;
+            if (selectedAutomaticSort && !directResidentLasSource)
                 return std::nullopt;
 
             std::optional<pdal::pdg_detail::ResidentExecutionScope>
@@ -3674,6 +4106,15 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                            std::holds_alternative<NnDistanceProgram>(
                                plan.stages()[stageId].payload);
                 });
+            const bool selectedLof = std::any_of(
+                rewrite.selectedStageIds.begin(),
+                rewrite.selectedStageIds.end(),
+                [&](std::size_t stageId)
+                {
+                    return stageId < plan.stages().size() &&
+                           std::holds_alternative<LofProgram>(
+                               plan.stages()[stageId].payload);
+                });
             if ((requireNnDistanceDeviceRepair ||
                  requireNnDistanceParallelRepair) &&
                 (!residentScope || !selectedNnDistance))
@@ -3685,6 +4126,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 throw pdal::pdal_error(
                     "required statistical-outlier device repair path was "
                     "not selected");
+            if ((requireLofParallelRepair || requireLofCoordinateCache) &&
+                (!residentScope || !selectedLof))
+                throw pdal::pdal_error(
+                    "required LOF repair path was not selected");
             if (!residentScope)
             {
                 if (automaticAdmission)
@@ -3693,6 +4138,11 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             if (requireAutomaticEigenFamily &&
                 (!automaticEigenFamily || directResidentLasOutput ||
                  !residentScope))
+                return std::nullopt;
+            if (requireAutomaticNormalCovariance &&
+                (!automaticAdmission || directResidentLasOutput ||
+                 !selectedAutomaticNormalCovariancePlacement(runtime) ||
+                 !residentScope || rewrite.selectedRegions.size() != 1U))
                 return std::nullopt;
             if (requireAutomaticRankOptimal &&
                 (!automaticRankOptimal || directResidentLasOutput ||
@@ -3709,6 +4159,35 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             if (requireAutomaticRadiusAssign &&
                 (!automaticRadiusAssign || !directResidentLasOutput ||
                  !residentScope))
+                return std::nullopt;
+            if (requireAutomaticNeighborClassifier &&
+                (!selectedAutomaticNeighborClassifier ||
+                 !directResidentLasOutput || !directResidentLasSource ||
+                 !residentScope || rewrite.selectedRegions.size() != 1U))
+                return std::nullopt;
+            if (requireAutomaticHagNn &&
+                (!selectedAutomaticHagNnCountOne || !directResidentLasOutput ||
+                 !directExtraDoubleOutput || !directResidentLasSource ||
+                 !residentScope || rewrite.selectedRegions.size() != 1U ||
+                 !rewrite.executable))
+                return std::nullopt;
+            if (requireAutomaticHagDelaunay &&
+                (!selectedAutomaticHagDelaunayCountThree ||
+                 !directResidentLasOutput || !directExtraDoubleOutput ||
+                 !directResidentLasSource || !residentScope ||
+                 rewrite.selectedRegions.size() != 1U || !rewrite.executable))
+                return std::nullopt;
+            if (requireAutomaticSkewness &&
+                (!selectedAutomaticSkewness || !directResidentLasOutput ||
+                 !directPermutedClassificationOutput ||
+                 !directResidentLasSource || !residentScope ||
+                 rewrite.selectedRegions.size() != 1U || !rewrite.executable))
+                return std::nullopt;
+            if (requireAutomaticSort &&
+                (!selectedAutomaticSort || !directResidentLasOutput ||
+                 !directPermutedSortOutput || !directResidentLasSource ||
+                 !residentScope || rewrite.selectedRegions.size() != 1U ||
+                 !rewrite.executable))
                 return std::nullopt;
             if (requireAutomaticApproximateCoplanar &&
                 (!automaticApproximateCoplanar || !directResidentLasOutput ||
@@ -3753,7 +4232,10 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
             if (!manager.hasReader())
                 throw pdal::pdal_error(
                     "Pipeline does not start with a reader.");
-            committed = true;
+            if (!selectedAutomaticHagNnCountOne &&
+                !selectedAutomaticHagDelaunayCountThree &&
+                !selectedAutomaticSkewness && !selectedAutomaticSort)
+                committed = true;
             if (residentScope)
             {
                 // Ordinary resident execution uses physical rows. The bounded
@@ -3816,6 +4298,8 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     knnGatherReuse = directSourceScope->knnGatherReuseUsed();
                     residentAssignmentExecuted =
                         directSourceScope->residentAssignmentExecuted();
+                    hagDelaunayCudaUsed =
+                        directSourceScope->hagDelaunayCudaUsed();
                 }
                 if (directResidentLasSource &&
                     (!directSourceScope || !directSourceScope->used()))
@@ -3914,6 +4398,83 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                             "automatic radiusassign resident execution "
                             "proof failed");
                 }
+                if (selectedAutomaticNeighborClassifier)
+                {
+                    const ExecutionStatsSnapshot proof = observation.snapshot();
+                    const std::size_t observedIndexBuilds =
+                        proof
+                            .totals[static_cast<std::size_t>(
+                                ExecutionEventKind::IndexBuild)]
+                            .count;
+                    if (!directResidentLasOutput || !directResidentLasSource ||
+                        !directSourceScope || !directSourceScope->used() ||
+                        !directLasRecordSummary || directLasHostXyzMirror ||
+                        observedIndexBuilds != 1U ||
+                        std::getenv("PDG_TEST_AUTOMATIC_NEIGHBORCLASSIFIER_"
+                                    "PROOF_FAILURE"))
+                        throw pdal::pdal_error(
+                            "automatic neighborclassifier resident execution "
+                            "proof failed");
+                }
+                if (selectedAutomaticHagNnCountOne)
+                {
+                    const ExecutionStatsSnapshot proof = observation.snapshot();
+                    const std::size_t observedIndexBuilds =
+                        proof
+                            .totals[static_cast<std::size_t>(
+                                ExecutionEventKind::IndexBuild)]
+                            .count;
+                    const bool selectedOnlyHagNn =
+                        rewrite.selectedRegions.size() == 1U &&
+                        rewrite.selectedStageIds.size() == 1U &&
+                        rewrite.selectedStageIds.front() == 1U;
+                    if (!rewrite.executable || !selectedOnlyHagNn ||
+                        !directResidentLasOutput || !directExtraDoubleOutput ||
+                        !experimentalDirectExtraDoubleHagNn ||
+                        !directResidentLasSource || !directSourceScope ||
+                        !directSourceScope->used() || !directLasRecordSummary ||
+                        directLasHostXyzMirror || observedIndexBuilds != 1U ||
+                        !residentOutputPointCount || !las ||
+                        *residentOutputPointCount != las->pointCount ||
+                        !residentSchedule ||
+                        residentSchedule->itemCount != las->pointCount ||
+                        residentSchedule->configuredLaneCount != 1U ||
+                        residentSchedule->activeLaneCount != 1U ||
+                        std::getenv("PDG_TEST_AUTOMATIC_HAG_NN_PROOF_FAILURE"))
+                        throw pdal::pdal_error(
+                            "automatic HAG-NN count-one resident execution "
+                            "proof failed");
+                }
+                if (selectedAutomaticHagDelaunayCountThree)
+                {
+                    const ExecutionStatsSnapshot proof = observation.snapshot();
+                    const std::size_t observedIndexBuilds =
+                        proof
+                            .totals[static_cast<std::size_t>(
+                                ExecutionEventKind::IndexBuild)]
+                            .count;
+                    const bool selectedOnlyHagDelaunay =
+                        rewrite.selectedRegions.size() == 1U &&
+                        rewrite.selectedStageIds.size() == 1U &&
+                        rewrite.selectedStageIds.front() == 1U;
+                    if (!rewrite.executable || !selectedOnlyHagDelaunay ||
+                        !directResidentLasOutput || !directExtraDoubleOutput ||
+                        !experimentalDirectExtraDoubleHagDelaunay ||
+                        !directResidentLasSource || !directSourceScope ||
+                        !directSourceScope->used() || !directLasRecordSummary ||
+                        directLasHostXyzMirror || observedIndexBuilds != 1U ||
+                        !hagDelaunayCudaUsed || !residentOutputPointCount ||
+                        !las || *residentOutputPointCount != las->pointCount ||
+                        !residentSchedule ||
+                        residentSchedule->itemCount != las->pointCount ||
+                        residentSchedule->configuredLaneCount != 1U ||
+                        residentSchedule->activeLaneCount != 1U ||
+                        std::getenv(
+                            "PDG_TEST_AUTOMATIC_HAG_DELAUNAY_PROOF_FAILURE"))
+                        throw pdal::pdal_error(
+                            "automatic HAG-Delaunay count-three resident "
+                            "execution proof failed");
+                }
                 if (automaticApproximateCoplanar)
                 {
                     const ExecutionStatsSnapshot proof = observation.snapshot();
@@ -3996,12 +4557,23 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                                       ResidentCommandClock::time_point>(
                                       ResidentCommandClock::now())
                                 : std::nullopt;
+                    // The automatic global-order exactness proofs are
+                    // data-dependent.
+                    // Its rewritten graph has no writer and the direct
+                    // publisher is atomic, so ties, non-finite keys, or a
+                    // rejected destination can still return to the unchanged
+                    // host pipeline. Commit only after execution, route
+                    // proofs, and successful publication.
                     publishDirectResidentLasOutput(
                         plan, **outputViews.begin(),
                         directRadiusAssign || directNeighborClassifierOutput ||
                             directStandaloneOutlierOutput,
                         directPermutedClassificationOutput,
                         directPermutedSortOutput);
+                    if (selectedAutomaticHagNnCountOne ||
+                        selectedAutomaticHagDelaunayCountThree ||
+                        selectedAutomaticSkewness || selectedAutomaticSort)
+                        committed = true;
                     if (publicationStarted)
                         commandPhases->canonicalLasPublication =
                             elapsedSeconds(*publicationStarted);
@@ -4071,6 +4643,17 @@ std::optional<int> tryAutomaticResidentLasPipeline(int argc, char** argv)
 {
     if (argc != 3 || std::string_view(argv[1]) != "pipeline")
         return std::nullopt;
+    // B0239's exact r2 selector belongs to the complete measured hybrid
+    // workflow. The generic resident probe otherwise prepares and executes
+    // the unchanged host pipeline before the hybrid selector is reached,
+    // hiding both the route proof and the measured win.
+    if (std::getenv("PDG_INTERNAL_AUTOMATIC_R2_HYBRID"))
+    {
+        if (std::getenv("PDG_DEBUG_HYBRID"))
+            std::cerr << "pdg: automatic resident probe declined for r2 "
+                         "hybrid\n";
+        return std::nullopt;
+    }
     char residentCommand[] = "resident";
     std::array<char*, 4> residentArguments{argv[0], residentCommand, argv[2],
                                            nullptr};

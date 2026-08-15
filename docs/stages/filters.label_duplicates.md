@@ -1,8 +1,9 @@
 # `filters.label_duplicates`
 
-Status: exact host and CUDA implementations for the unconditioned stage;
-automatic standalone CUDA selection is disabled because the measured complete
-pipelines do not beat pinned PDAL.
+Status: exact host and CUDA implementations for the unconditioned stage.
+Standalone and resident automatic selection remain disabled; B0233
+automatically selects only one measured label/NNDistance/assignment hybrid
+composition.
 
 ## Exact compatibility status
 
@@ -38,7 +39,7 @@ that differ. Coordinate columns use their checked logical binary64 decode.
 Every launch is stream ordered, CUDA errors are checked, and the stage is
 covered by one NVTX range.
 
-Standalone execution is available only through the experimental/required
+Standalone execution remains available only through the experimental/required
 hybrid controls. In a selected resident plan, the stage can create a
 whole-view device product without uploading XYZ or constructing an index,
 publish `Duplicate`, and retain that device column for a following assign or
@@ -55,6 +56,32 @@ therefore dominated by stage/runtime and host-device publication boundaries,
 so no standalone placement model or performance claim is accepted. B0020 and
 D0082 record the raw evidence and decision.
 
+B0233 accepts a separate complete-composition selector for exactly:
+
+```text
+readers.las
+  -> filters.label_duplicates(dimensions=Classification)
+  -> filters.nndistance(k=10)
+  -> filters.assign(value="UserData = Duplicate")
+  -> writers.las
+```
+
+The root, stages, and option sets must be literal; endpoints must be lowercase
+`.las`. Input must be uncompressed LAS 1.4 format 7 with a 375-byte point
+offset, 36-byte records, zero VLRs/EVLRs, no trailing bytes, and 250K--16M
+points. Automatic selection is limited to the qualified RTX 4090/SM89/CUDA
+13.3/driver 610.43.03 profile. The label, NNDistance, and assignment bridge
+each carry an internal automatic marker, and a proof gate verifies actual CUDA
+use rather than selection alone.
+
+The current exact forced-hybrid ladder loses at 50K (0.893x pinned PDAL) and
+wins from 250K through 16M (3.261x--12.190x). Final option-free public medians
+are 2.846x pinned PDAL at 250K and 6.392x at 1M. A current resident probe is
+exact but 4.3% slower than the hybrid at 1M, so it remains rejected. Every
+neighboring graph, layout, count, or profile uses the unchanged host pipeline;
+a recoverable label CUDA failure uses the exact host label operation before
+writer execution.
+
 ## Verification
 
 Host units pin adjacent binary64 comparisons, wide-integer rounding, NaNs,
@@ -67,11 +94,22 @@ downstream point program without a rebuild. Empty selected resident regions
 also remain exact no-ops through both label-to-assign and label-to-kNN
 compositions while the terminal stage closes the region normally.
 
-The complete process matrix covers 15 host cases and 10 CUDA-admitted cases:
+The original complete process matrix covers 15 host cases and 10 CUDA-admitted cases:
 defaults, comma and array StringList forms, repeated and empty dimensions,
 adjacency with and without explicit stable sorting, special values, empty and
 multi-batch inputs, conditional fallbacks, malformed and missing dimensions,
 and self-referential output. Host Debug and leak-disabled ASan/UBSan each pass
-348 registrations; physical CUDA Release passes 513 registrations. The
-focused primitive, wrapper, and resident tests report zero findings under
-memcheck, initcheck, racecheck, and synccheck.
+their maintained aggregates, as does physical CUDA Release. The focused
+primitive, wrapper, and resident tests report zero findings under memcheck,
+initcheck, racecheck, and synccheck.
+
+B0233 adds an option-free public matrix at the 250K floor. It proves exact
+default and required-route selection; 50K, format-6, header-padding,
+VLR/EVLR, trailing-byte, record-stride, uppercase-reader/writer,
+disabled/unavailable CUDA, and injected recoverable failure fallback; strict
+root/stage/option default differentials and required refusals; and oracle-
+identical existing-output, input/output-alias, and symlink behavior.
+The final Host Debug and leak-disabled ASan/UBSan aggregates pass 407/409, and
+physical CUDA Release passes 599/601; only the two documented optional-corpus
+cases skip. Compute Sanitizer memcheck and racecheck are clean on the actual
+250K automatic process.

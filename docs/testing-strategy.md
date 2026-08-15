@@ -1495,6 +1495,29 @@ row must still take pinned KD3. The measured 1M fixture leaves one such row and
 therefore no 5--10% complete-process gain; prototype code is reverted and no
 performance or automatic-selection category changes.
 
+B0231 promotes only B0098's already-exact direct-boundary route. Its placement
+calibration must retain the seven-row 50K--16M ladder, use the separately fitted
+`neighborclassifier-direct-compose` model, and keep the measured 50K loss
+outside the 250K floor. Runtime units must prove exact model coefficients,
+25-byte upload, one-byte spill, zero packing, 112-byte shared-index accounting,
+one lane, the 16M cap, and isolation from the ordinary `neighborclassifier`
+model. Changed stage count/order, `k`, LAS format, record width, compression,
+or index facts must remain host-selected.
+
+The automatic process matrix must exercise the public `pdg pipeline` command,
+not only an explicit resident subcommand. Positive 250K and 1M cases require
+the selected placement, executable rewrite, mapped LAS source, direct
+Classification output, record-summary index configuration, no host XYZ mirror,
+one selected region/index, and exact output/diagnostics/status/order. A 50K
+control plus disabled-source and injected-preflight negatives must decline
+before commitment with status 124 and no output when the automatic route is
+required. Format, `k`, compression, and writer-option drift follow that same
+pre-commit refusal. The injected post-execution proof failure is different: it
+must exit 1 with the exact proof diagnostic and no publication, never retrying
+the already-executed pipeline on the host. Memcheck and racecheck run the 250K
+floor; expansion requires another complete layout/cardinality ladder rather
+than borrowing the ordinary stage model.
+
 B0100 began with a clean current-binary pinned-PDAL/PDG pair for the existing
 `filters.radialdensity(radius=1.01)` 1M complete pipeline and an output-bound
 profile reproducing the exact LAS and diagnostics. Only if that profile shows
@@ -2210,6 +2233,668 @@ All product CUDA translation units pin `--fmad=false`, `--ftz=false`,
 contraction/denormal variability but do not replace the physical matrix:
 libdevice, Eigen device code, and CCCL policies remain toolkit- and
 architecture-sensitive exactness surfaces.
+
+## Fourteen-workload reference suite (D0239/B0240)
+
+`bench/pipelines/reference/manifest.json` is the closed headline membership
+contract. Validation requires exactly r1-r14 in order, one weight each,
+declared fixture provenance, cold/warm cache states, materialization policy,
+artifact/oracle/profile/test requirements, and repository-contained pipeline
+paths. Supporting r10/r14 variants must declare weight zero. Run the bounded
+infrastructure contracts with:
+
+```sh
+python3 tests/differential/reference_runner_test.py \
+  --runner scripts/pdg/benchmark_reference.py
+python3 tests/differential/reference_suite_test.py \
+  --runner scripts/pdg/reference_suite.py \
+  --manifest bench/pipelines/reference/manifest.json --repo-root .
+```
+
+The reference runner scrubs ambient `PDG_*`, rejects externally supplied
+internal markers, recursively substitutes named inputs and dynamic parameters,
+discovers deterministic single/multi-output artifact sets, and removes them
+before each process. A failed process, missing output pattern, differing
+artifact name/count/size/hash, nondeterministic repeat, stdout/stderr drift, or
+status drift returns nonzero. It never publishes a timing from an inexact run.
+
+Raster artifacts add `gdalinfo -json -checksum` after the timed process. Remove
+only role-specific `description` and `files` paths; compare and retain every
+other field, including driver, dimensions, complete geotransform, CRS, corner
+and WGS84 extents, metadata domains, nodata, band count/types, blocks,
+checksums, masks, and overviews. Byte identity remains mandatory. Point-cloud
+byte identity covers header/VLR/EVLR bytes, encoded order, and point records;
+on a difference, the ordinary LAS diagnostic must still report the first byte
+and decoded responsible field.
+
+Warm and cold cache are separate runs and aggregates. Warm cache records the
+number of untimed warmups. Cold mode must successfully apply
+`POSIX_FADV_DONTNEED` to every used input before every oracle and candidate
+process; otherwise it fails instead of labeling an uncontrolled run cold.
+This is file-scoped cache eviction, not a claim that every system cache is
+globally empty. Reports record complete wall and a 2 ms `/proc` sample of the
+summed public-process/descendant resident set, plus used input/output bytes,
+points/s, MiB/s, compression ratio, and peak RSS.
+
+`reference_suite.py run` authenticates fixture sizes/hashes, serially invokes
+all fourteen headlines, and aggregates only after every report is exact.
+`--variants-only` runs the zero-weight companion matrix; `--workload ID`
+supports bounded reruns and deliberately suppresses a partial aggregate. For
+each cache state report:
+
+- equal-workload geometric mean
+  `exp(mean(log(median(PDAL_i) / median(PDG_i))))`;
+- total-wall speedup
+  `sum(median(PDAL_i)) / sum(median(PDG_i))`; and
+- aligned suite-round ratios from the sum of all fourteen oracle/candidate
+  process walls at each measured iteration.
+
+Missing, malformed, failed, or inexact inputs make the aggregate incomplete;
+never omit or renormalize them. B0240's test-first runner caught nondeterminism
+in the initial COPC variants: the pinned writer's default random sampling and
+concurrent COPC reader changed bytes between repeats. The retained references
+use `fixed_seed=true,threads=1` for `writers.copc` and `requests=1` for
+`readers.copc`. Removing those options requires a new deterministic oracle
+proof, not a semantic-only blessing.
+
+The checked-in fixture recipe may write only derived files below the selected
+build directory. It verifies the retained AHN LAZ hash before generating the
+LAS, RGB raster, or heterogeneous merge pair. Corpus redistribution remains
+unasserted and no source corpus file may be modified, moved, or committed.
+
+The definition contract also pins the literal r7-r14 stage sequences and
+surface policy, RGB band/SRS interaction, multipolygon/hole materialization,
+all six decimation companions, the external-model-free classification chain,
+tile origin/output pattern, ordered heterogeneous merge inputs, and every
+conversion direction. A mutated headline weight or malformed manifest is a
+refusal test. Stage-specific boundary and malformed behavior reuses upstream
+colorization/crop/grid-decimation/neighborclassifier/splitter/merge tests and
+the fork's returns/merge, divider/splitter, COPC-reader, LAS-writer, SMRF,
+outlier, sample, voxel, reprojection, and raster-writer matrices; the reference
+runner adds repeated complete-process differential and determinism checks.
+
+### B0241 r11 and optional-KD3 regression gates
+
+The first measured follow-up keeps r11 on the public host path. Its warm proof
+uses nine alternating pairs to resolve the B0240 loss; cold retains three
+file-evicted pairs. Both require the same LAZ bytes, metadata, point order,
+stdout, stderr, and status. The fourteen-workload aggregate replaces only the
+aligned three-pair r11 report; the nine-pair report is retained separately as
+the stronger parity-resolution evidence.
+
+Optional KD3 backing is tested as two construction-time specializations. The
+cached and uncached indexes must return identical point IDs and squared
+distances; an injected cached build failure must not publish a partial index;
+and four concurrent cached readers must reproduce a serial result. Run these
+gates in Host Debug, leak-disabled ASan/UBSan, and TSan. The physical 4M LOF
+process proof must additionally require both cached backing and parallel exact
+repair, then compare the complete public artifact and diagnostics against the
+pinned oracle. Because no CUDA translation unit changes in this slice, that
+physical regression does not create a new Compute Sanitizer claim.
+
+### B0247 corrected r9 polygon contract and negative selection
+
+The reference-runner contract must materialize EPSG:4326 WKT with longitude as
+X and latitude as Y. Its bounded infrastructure regression parses the emitted
+vertices and requires the Dutch longitude/latitude domain; a byte-exact empty
+crop is a failed workload definition, not a baseline. The corrected headline
+must emit the measured 473,825-point artifact and continue to compare complete
+LAS bytes/metadata/order, stdout, stderr, and status.
+
+The manifest pins that cardinality explicitly. The benchmark runner decodes
+the authoritative LAS fixed-header count for every LAS/LAZ artifact, and the
+aggregate rejects any measured oracle or candidate r9 record that is missing
+the named artifact or differs from 473,825. It also requires one immutable
+oracle hash and one immutable candidate hash across all fourteen reports, so a
+replacement-row mixture cannot become a headline aggregate. Each report is
+also bound to its baseline schema, workload label, and requested cache state.
+Mutation tests reject every one of those drifts, while bounded runner tests
+exercise LAS 1.2 legacy counts, LAS 1.4 extended counts, and malformed or
+short-header omission.
+
+`pdg_r9_polygon_process_matrix_host_exact` generates a deterministic bounded
+LAS below the build directory and runs simple polygon,
+multipolygon-with-hole/disjoint-member, boundary/hole, and geometry-SRS
+reprojection differentials. Missing geometry SRS, malformed WKT, malformed
+SRS, and a repeated determinism case freeze refusal and stability behavior.
+It uses the pinned oracle and does not modify or redistribute corpus data.
+
+The literal corrected headline must classify to the engine in both dispatcher
+unit and real process-boundary tests. B0247's direct-exec and private
+in-process CLI reports remain negative performance evidence: both are exact
+but resolve slower than pinned PDAL over 21 warm pairs. A future positive r9
+route must repeat the bounded refusal/malformed/configured-child matrix and
+clear pinned-oracle plus same-final warm and cold gates before selection.
+Corrected all-headline aggregates replace, rather than coexist with, claims
+containing the old empty r9 row.
+
+### B0248 r7 DSM direct-host contract and clock isolation
+
+`pdg_r7_dsm_process_matrix_host_exact` builds deterministic bounded LAS and
+compressed LAZ fixtures below the build directory. Its selected-route cases
+use the complete literal r7 grammar and materialized AHN-domain bounds; its
+fallback cases cover legal return/writer policy drift. The eight-case matrix
+also covers malformed return groups, malformed bounds, selected and fallback
+repeat determinism, exact artifact/stream/status comparison, and complete
+normalized `gdalinfo -json -checksum` equality. The selected raster contract
+requires GTiff, 1,500 x 77, EPSG:28992, the complete geotransform, one Float64
+`max` band, nodata -9999, checksum, and byte identity. It runs in Host Debug,
+CUDA Release, and leak-disabled ASan/UBSan; no corpus data is modified.
+
+Dispatcher unit tests pin the complete option types and values. The real
+process boundary proves the literal graph reaches the configured oracle,
+preserves its status/stdout/stderr, remains direct under the preload-only clock
+input, and returns to the engine for CLI modifiers, `PDG_*` controls, or graph
+drift. Because both paths execute unchanged PDAL stages, the grammar gate is a
+performance envelope rather than a semantic fixture identity gate.
+
+The deterministic preload consumes `PDAL_TEST_FROZEN_EPOCH`, not a product
+`PDG_*` control. `benchmark_reference.py` scrubs ambient instances, rejects
+explicit `--environment` injection, injects the value only when a frozen-time
+library is supplied, and records `freeze_environment` plus `freeze_epoch` in
+every report. The preload retains `PDG_FROZEN_EPOCH` only for historical manual
+replay; that spelling correctly forces the engine through the launcher's
+fail-closed `PDG_*` rule. Environment-contract tests freeze both behaviors.
+
+### B0249 r10 decimation direct-host contract
+
+`pdg_r10_decimation_process_matrix_host_exact` builds deterministic dense,
+sparse, and empty compressed-LAZ inputs below the build directory. Its
+selected cases use the complete literal r10 grammar: lowercase non-COPC LAZ,
+`filters.voxelcentroidnearestneighbor` with numeric `cell:2.5`, and lowercase
+LAZ output with the string option `compression:"true"`. The nine cases cover
+selected dense/sparse/empty and malformed input, legal `cell:1.0` and boolean
+compression drift, invalid string-cell refusal, the pinned oracle's accepted
+numeric zero-cell behavior, and selected repeat determinism. Every case
+compares artifact bytes, LAS point order/count, stdout, stderr, and exit
+status; the repeat case compares both candidate and oracle artifacts across
+runs.
+
+Dispatcher unit tests freeze exact option types/values and reject neighboring
+root, topology, stage, extension, option, and malformed forms. The real
+process boundary proves the literal graph reaches the configured oracle and
+preserves its observables, while CLI modifiers and any product `PDG_*` control
+return to the engine. Both accepted and refused paths execute unchanged PDAL
+stages; this is a performance-envelope grammar gate, not fixture-dependent
+semantic substitution.
+
+The final gate requires separate nine-pair public-versus-pinned and
+same-final-engine-versus-public reports in warm and file-scoped cold-cache
+states. The retained route resolves only against the engine path, at
+1.041226x warm and 1.034230x cold with 9/9 wins; pinned-PDAL rows are retained
+as unresolved. Host Debug, focused CUDA Release, and leak-disabled Host
+ASan/UBSan run the selected/fallback matrix plus dispatcher unit and process
+boundaries. No CUDA implementation changed, so this contract adds no Compute
+Sanitizer requirement or GPU-native claim.
+
+### B0250 r14 conversion/compression contract
+
+`pdg_r14_conversion_process_matrix_host_exact` creates one deterministic
+12-point LAS 1.4 format-7 fixture, then derives compressed LAZ and fixed-seed,
+single-thread COPC inputs below the build directory with the frozen pinned
+oracle. Its 12 semantic cases execute 19 differentials: LAS -> LAZ, LAZ ->
+LAS, LAZ recompression, LAS/LAZ -> COPC, and COPC -> LAS/LAZ each run twice;
+truncated LAS, malformed LAZ/COPC, an unsupported writer, and the pinned
+writer's accepted odd compression-string behavior complete the bounded
+matrix.
+
+Every positive compares full bytes, stdout, stderr, and status, then parses
+both artifacts to require the expected point count, LAS compression flag, and
+COPC info VLR. Repeated reports compare both oracle and candidate artifact
+maps, covering deterministic names, sizes, and hashes. Full byte identity also
+freezes header, VLR, EVLR, semantic point order, and compression payload. The
+dispatcher unit and real process boundary record that r14 uses the existing
+generic two-stage oracle delegation, supported PDAL CLI modifiers remain with
+that delegation, and any product `PDG_*` control still fails closed to the
+engine. No r14-specific matcher exists.
+
+Reader-worker tuning uses a separate no-product prototype that appends only
+`--readers.las.threads=N` after the materialized pipeline. Counts 1/2/4/6/8
+receive exact three-pair warm and file-scoped cold screens. Only a setting that
+clears both states may advance; one worker receives nine-pair confirmation and
+is rejected because its cold paired interval spans parity. Host Debug, focused
+CUDA Release, and leak-disabled Host ASan/UBSan run the route and matrix gates.
+No CUDA implementation changed, so no Compute Sanitizer claim follows.
+
+### B0251 exact parallel LAZ compression contract
+
+`LazChunkCompression.IndependentFormatSevenChunksMatchSequentialPayload`
+compares the complete sequential and independently compressed lazperf payload
+and chunk table for deterministic format-7 records at empty, last-point,
+50K-boundary, and multi-chunk counts. The maintained
+`pdg_laz_chunk_compression_benchmark` invokes the production compressor with
+one and two workers in alternating order, requires complete payload-byte
+identity outside the timed comparison, refuses report overwrite, and records
+all samples plus the exact payload size.
+
+The r14 matrix adds a repeated 1M generated LAS case, bringing the contract to
+13 semantic cases/21 full process differentials. Before execution it parses
+and requires every automatic-admission fact: file size, point count, LAS
+version, offsets, compression bit/format, record width, scales, offsets, and
+XYZ extrema. `differential.py --candidate-env` applies the test-only writer
+assertion only to the candidate; the public process fails unless its real
+`LasWriter` observes two workers, while the forked host oracle remains serial.
+Full bytes, metadata/header, point order, stdout, stderr, status, and repeated
+determinism remain mandatory.
+
+Dispatcher unit and process tests separately freeze the literal grammar,
+point/layout refusals, CLI-modifier refusal, and external-thread-control
+refusal. Final qualification requires nine alternating public/pinned pairs in
+warm and file-scoped cold states plus a fresh exact fourteen-headline
+aggregate. Host Debug, CUDA Release, and leak-disabled Host ASan/UBSan run the
+byte proof, activation matrix, and route tests. The implementation is host
+only; no Compute Sanitizer result is inferred.
+
+B0252/D0251 add the retained environment-boundary regression. External
+product-control refusal is evaluated before automatic command eligibility,
+and an external `PDG_LAZ_COMPRESSION_THREADS` value is removed before engine
+execution. The activation assertion is source-compiled only when
+`PDG_BUILD_TESTS` is enabled. `differential.py` removes ambient assertion and
+CTest-only sanitizer-preload transport variables before constructing either
+product environment, then applies explicit candidate-only assignments. The
+leak-disabled ASan/UBSan matrix is required to exercise this transport path;
+the final launcher must then receive a fresh public gate, profile, and full
+aggregate rather than inheriting the first B0251 hashes.
+
+B0253/D0252 add a direct production-factory decode contract before changing
+the existing reader. Deterministic formats 6, 7, and 8 include four Extra
+Bytes, all scanner channels, 1/2/50K point counts, two complete decodes, and a
+bounded callback that must reject a one-byte truncated chunk. The maintained
+primitive constructs 20 `build_las_decompressor` instances and separately
+constructs and decodes twenty 50K format-7 chunks per sample; every decoded
+record byte must match. Reader-worker and codec-setup experiments cannot alter
+public selection unless this seam passes and r10 resolves against pinned PDAL
+in both warm and file-scoped cold states. B0253's wider pools are slower and
+its mode-gated setup warm interval spans parity, so the production prototypes
+are removed and no cold promotion is claimed.
+
+B0254/D0253 complete the reader-worker screen at 4/6/8/10/12 around the
+seven-worker default. Selection requires a fresh 21-pair final-binary r7 gate
+in both warm and file-scoped cold states, exact complete TIFF metadata and
+bytes, stdout, stderr, status, and route/refusal coverage. The
+process boundary must prove that only the admitted r7 command receives
+`--readers.las.threads=4`; r10, count/layout/grammar drift, CLI modifiers, and
+external `PDG_*` controls must not receive it. A positive warm r10 result does
+not qualify because its cold interval spans parity. Focused CUDA Release and
+leak-disabled ASan/UBSan run the selector, process boundary, r7/r10 matrices,
+and bounded decoder tests; no Compute Sanitizer inference is allowed because
+no CUDA source changes.
+
+### B0256 r11 shared-index qualification
+
+The r11 process matrix is a deterministic generated 144-point LAZ contract
+with eight cases/nine executions: the literal SMRF/statistical-outlier/
+neighbor-classifier chain, legal Classification-domain drift, legal outlier
+and neighbor count drift, invalid `k`, a missing domain dimension, an invalid
+outlier multiplier, a cached-index/coordinate-mutation boundary, and two
+identical determinism executions. The boundary runs `filters.normal` to build
+a PointView KD3 product, generic `filters.assign` to set X to zero, then
+statistical outlier. Each case uses
+the central differential to compare artifact bytes, decoded LAS metadata and
+point order, stdout, stderr, and exit status; failure cases must not publish an
+output.
+
+The selected implementation changes only index ownership after a fresh build.
+Statistical outlier must call `invalidateProducts()` at entry, then build the
+existing exact nanoflann tree through the PointView cache. This preserves its
+historical behavior even when an upstream coordinate mutator left a stale
+product, while the adjacent neighbor classifier observes the newly built
+XYZ/order generation. Radius outlier keeps its private local index. Existing
+standalone outlier and SMRF matrices are required alongside the composed
+matrix.
+
+Performance qualification requires alternating final-public-process runs
+against pinned PDAL in both warm and file-scoped cold states. B0255's reports
+are superseded because they bind the unsafe library. Corrected nine-pair warm
+and cold runs must both resolve with exact artifacts and process observables;
+the three-pair aggregate is not a substitute. Focused
+Host Debug, CUDA Release, and leak-disabled Host ASan/UBSan cover the composed
+and standalone matrices plus planner/index lifecycle tests. No Compute
+Sanitizer result is inferred because no CUDA source changes.
+
+## B0232 automatic direct-sort qualification
+
+The automatic sort gate is a complete-process proof, not a primitive radix
+sort test. Its hash-pinned inputs are uncompressed LAS 1.4 format 7 with
+36-byte records and finite comparator-unique logical Z. The accepted graph is
+exactly option-free LAS -> `sort(Z,ASC,NORMAL)` -> LAS `extra_dims=all`; the
+automatic cardinality envelope is 600K--16M on the pinned SM89 profile.
+
+The process matrix must prove:
+
+- exact public and required-route output, stdout, stderr, status, metadata, and
+  order at 600K and 1M, plus required refusal at 550K;
+- host fallback before publication for duplicate, signed-zero-equivalent, and
+  non-finite keys, and for source/preflight/execution-proof injection;
+- fail-closed neighboring dimensions, directions, algorithms, options,
+  compression, formats, record widths, and topology;
+- oracle-identical default behavior for existing, aliased, and symlink output
+  destinations, while the required route returns 124 without mutation; and
+- memory acceptance at exactly 64 bytes/point and refusal one byte below it.
+
+The device-memory figure is independently guarded by a tracking
+`MemoryResource` around the actual double-key ordering call. It counts the
+planned key, caller and alternate permutations, both materialized key buffers,
+CUB temporary storage, and the duplicate flag. The measured requested-byte
+high-water is 33,769,475 at 600K and 900,275,715 at 16M; the planner and
+resident preflight both reserve 64 bytes/point. Persistent-column accounting
+alone is not an acceptable substitute for this allocation-lifetime test.
+
+Runtime-placement units freeze the separate direct model, literal graph and
+layout facts, 8-byte upload/download, zero packing/index work, one lane, 64N
+memory, and the 600K/16M bounds. The compiled placement audit must construct
+the same direct facts and match every calibration direction; the raw verifier
+must authenticate every referenced report. The physical aggregate, automatic
+process matrix, Compute Sanitizer memcheck/racecheck at 600K, Host Debug, and
+leak-disabled Host ASan/UBSan are required before the selector is called
+qualified. The existing broader sort matrix and all-four primitive sanitizer
+evidence remain applicable to the implementation but do not widen automatic
+admission.
+
+## B0233 automatic label/NNDistance hybrid qualification
+
+The automatic label-duplicates gate is a complete five-stage composition
+proof, not a standalone adjacent-comparison benchmark and not a resident-
+placement claim. The accepted graph is exactly option-free LAS ->
+`label_duplicates(dimensions=Classification)` -> `nndistance(k=10)` ->
+`assign(value="UserData = Duplicate")` -> option-free LAS. Input must be
+uncompressed LAS 1.4 format 7 with a 375-byte point offset, 36-byte records,
+zero VLRs/EVLRs, no trailing bytes, and 250K--16M points on the pinned SM89
+profile.
+
+The calibration ladder must include the measured 50K loss and the exact
+positive 250K, 1M, 2M, 4M, 8M, and 16M rows. Fit this complete hybrid with its
+own host/device affine curves; do not borrow the ordinary label or NNDistance
+resident models. Recheck a disposable resident implementation before choosing
+the executor and retain it only if it beats the hybrid end to end. B0233's
+resident probe remains 4.3% slower and is reverted.
+
+The public process matrix must prove:
+
+- exact option-free and required-route output, stdout, stderr, status,
+  metadata, and order at the 250K floor;
+- host fallback at 50K, on format/layout drift, with CUDA disabled or
+  unavailable, and after an injected recoverable label-device failure;
+- selection refusal for root/stage/option/value/writer grammar drift, with no
+  output under the required-route proof;
+- actual CUDA use by the label, NNDistance, and assignment bridge rather than
+  selection alone; and
+- oracle-identical default and required-route status, streams, and filesystem
+  state for existing, input/output-aliased, and symlink destinations.
+
+Unit tests freeze the literal matcher, the independent model's decision at the
+250K floor and 16M cap, fact-free graph preservation, all three automatic
+markers, and experimental-mode isolation. The append-only B0233 record freezes
+the fitted coefficients and source-report hashes. Header probes fail closed
+unless all measured layout facts agree. The resident automatic selector must
+decline this literal grammar before device/profile probing so it neither
+preempts nor adds failed-placement startup to the faster hybrid.
+
+Run the full Host Debug, leak-disabled Host ASan/UBSan, and physical CUDA unit
+aggregates; the focused host process and benchmark-runner gates; the public
+automatic matrix; and Compute Sanitizer memcheck/racecheck on the actual 250K
+automatic process. Authenticate all retained reports. This selector is
+complete-process calibration outside the ordinary resident placement manifest,
+so it must not silently alter resident model counts or inherit a resident
+calibration claim.
+
+## B0234 automatic skewness direct-composition qualification
+
+B0234 promotes only the exact literal
+`readers.las -> filters.skewnessbalancing -> writers.las(extra_dims=all)`
+composition. Admission tests pin the one-key object root, exact stage and
+option sets, lowercase `.las` endpoints, uncompressed LAS 1.4 format 7,
+36-byte input/output records, mapped-source identity, no source extra
+dimensions, finite comparator-unique physical Z, the 450K--16M count envelope,
+and the exact SM89 profile. Nearby grammar, options, capitalization, layout,
+compression, source, count, device, and profile facts must refuse selection.
+
+The calibration suite contains an exact 50K--16M direct ladder. Rows through
+300K are explicit loss controls; 350K does not clear the 10% margin. A separate
+nine-pair public 400K control also fails the margin at 1.065118x. Required-route
+public positives at 450K and 1M prove exact bytes, metadata, point order,
+stdout, stderr, status, route selection, successful rewrite, and actual CUDA
+ordering use. A bounded 16M case freezes the calibrated cap without creating
+an open-ended large test. A deterministic 16,000,001-point derivative at
+SHA-256 `1b40ab4052fe89c17c9ea0b6be33d83f25be42b510f1a805cfc058a433f764bb`
+proves ordinary oracle fallback and required-route 124/no-output immediately
+above it.
+
+Placement and runtime preflight use the same conservative 65-byte/point peak.
+The process matrix accepts exactly `65*N` bytes and rejects `65*N - 1`.
+Tie, signed-zero-equivalent, and non-finite fixtures positively prove the
+data-dependent fallback. Injected source/preflight/execution-proof failures
+prove that a selected but unexecutable route is not reported as success.
+Existing-output, input/output-alias, and symlink cases compare status, stdout,
+stderr, destination state, and side effects with the pinned oracle; the direct
+publisher commits only after successful publication.
+
+Focused placement/model units, benchmark-runner proof mutations, and the
+automatic process matrix accompany the existing skewness wrapper, ordering,
+publisher, and resident tests. The final compiled placement audit is 190/190
+and raw calibration verification is 196/196. Host Debug and leak-disabled
+ASan/UBSan each pass 496 tests with four optional skips. The physical CUDA
+Release runnable set passes with 17 optional skips after the unrelated outlier
+matrix's stale timeout is corrected and its isolated 122.17-second run passes.
+The actual required 450K route reports zero memcheck errors and zero racecheck
+hazards, errors, or warnings.
+
+## B0235 automatic HAG-NN count-one direct-composition qualification
+
+B0235 promotes only the literal
+`readers.las -> filters.hag_nn(count=1) -> writers.las(extra_dims=all)`
+composition. Admission tests pin the single-key object root, exact stage and
+option sets, lowercase `.las` endpoints, uncompressed LAS 1.4 format 7,
+40-byte input records with exactly one unsigned-32 `OffsetTime` Extra Bytes
+descriptor, 48-byte output records, mapped-source identity, the
+450K--16,000,002 count envelope, one planner-owned 2D kNN index/region/lane,
+and the exact RTX 4090/SM89/CUDA 13.3/driver 610.43.03 profile. Nearby grammar,
+options, capitalization, layout, compression, source, count, device, and
+profile facts must refuse selection.
+
+The calibration manifest contains an exact 50,001--16,000,002 direct ladder.
+The 50,001, 100,002, 250,002, and 350,001 rows lose; 300,000 is effectively
+parity at 1.006644x. The 400,002 row reaches only 1.104286x, so the selector
+retains the safer 450K floor rather than treating the first marginal direction
+as sufficient public evidence. Required-route public positives at 450K,
+1,000,002, and the measured cap prove exact bytes, metadata, point order,
+stdout, stderr, status, route selection, executable rewrite, one selected HAG
+region/index/lane, the mapped-source/direct-double publisher, and actual CUDA
+execution. A deterministic 16,000,003-point derivative at SHA-256
+`e2c7985b4a7c45fc39738e8583b55812ba0133d1f7ad7069fe5a0fed0718d042`
+proves ordinary oracle fallback and required-route 124/no-output immediately
+above the cap.
+
+Runtime placement and resident preflight use the same conservative
+160-byte/point peak; the stage-local count-one executor scratch remains 15
+bytes/point. The process matrix accepts exactly `160*N` bytes and rejects
+`160*N - 1`. The placement proof separately freezes the 25-byte/point upload,
+8-byte/point spill, zero packing, 112-byte/point planner-owned index, and two
+synchronizations. Missing source Extra Bytes, `count=2`, stage/writer option
+drift, array root, uppercase endpoints, disabled mapped source, injected
+preflight failure, and injected execution-proof failure all retain the
+unchanged public host path.
+
+Existing-output, input/output-alias, and symlink cases compare status, stdout,
+stderr, destination state, and side effects with the pinned oracle. All such
+refusals remain before commitment, and the required form exits 124 without
+output. The compiled placement audit is 201/203: the only disagreements are
+the deliberate conservative 300K/parity and 400,002/marginal-win refusals;
+every admitted row and losing control agrees. Host Debug, leak-disabled
+ASan/UBSan, and physical CUDA Release focused/aggregate gates pass with only
+the two documented optional-corpus skips. The actual required 450K public
+route reports zero memcheck errors and zero racecheck hazards, errors, or
+warnings.
+
+## Exact `extra_dims=all` LAS sink
+
+D0222 admits only an uncompressed `writers.las` whose only non-routing option
+is the literal `extra_dims=all`. Planner units must prove that envelope native
+and keep compressed LAZ, named extra dimensions, and every additional writer
+option non-native. They must also cover an exact ordering/skewness producer
+whose spill has no columns but whose descriptor declares one 64-bit
+permutation entry per input point; a fixed-size product, a different width, or
+an order-preserving descriptor is invalid for that publication contract.
+
+The complete-process gate compares candidate and pinned oracle artifact bytes,
+stdout, stderr, status, and LAS point-record stride. The physical selection
+matrix includes `normal(knn=8) -> covariancefeatures(knn=8,
+Dimensionality) -> extra_dims=all` through the public `pdg pipeline` command.
+The measured compressed format-7, 1M-point, 36 -> 100-byte case sets
+`PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`, requires an all-native
+plan, verifies that placement's output width equals the emitted stride, and
+requires the `planner_resident_shared_index` executor. A separate format-7
+source with carried Extra Bytes must remain artifact/stdout/stderr/status exact
+while placement reports `mixed_calibration_models` and selects
+`pdal_standard_host`. A public proof mutation combines the required-route
+switch with `PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE=1` and must exit 124
+without creating an output, proving that placement alone cannot satisfy the
+route contract after rewrite or resident preflight declines. The strict
+direct-sort and direct-skewness CUDA processes
+remain mandatory because their permutation-only publication exposed the
+original zero-column failure. Run the focused planner and process cases under
+Host ASan/UBSan. No new Compute Sanitizer run is implied when this host/planner
+contract changes without a CUDA translation-unit change.
+
+B0224/D0223 extend that gate only for exact `.laz + extra_dims=all`. Planner
+units must admit implicit compression and boolean/string true with no other
+writer option, while refusing `compression=false`, named dimensions, and any
+additional option. Runtime-placement units must prove the measured 1M,
+compressed format-7, 36 -> 100-byte normal/covariance row selects device and
+must use eigen-family and rank/optimal negative controls to prove no older
+composition model inherits the compressed sink.
+
+The physical matrix must exercise the public required route separately for
+implicit, boolean, and string compression spellings. For each, candidate and
+oracle artifact/stdout/stderr/status/order must match; the separately observed
+resident stats must report an all-native plan, the actual output stride, and
+`planner_resident_shared_index`. The post-placement preflight mutation remains
+mandatory and must exit 124 without output. The current matrix has twenty
+cases. The checked-in r6 benchmark and its frozen-time full profile are the
+only performance evidence for compressed `all`; other counts, layouts, and
+compositions retain host selection.
+
+B0225/D0224 is the negative control for named r2 publication. The checked-in
+r2 reference benchmark must compare the complete public command, not a writer
+microbenchmark: its current five-pair result is exact at 0.988063x median and
+0.986717x +/- 0.004381 paired. Explicit resident stats must continue to expose
+the named writer plus the two independently uncalibrated SMRF/HAG regions.
+Named `HeightAboveGround=float32` admission may advance only together with a
+complete exact stage candidate that beats pinned PDAL; writer exactness alone
+is insufficient under D0208.
+
+## Exact r1 direct-delegation gate
+
+B0226/D0225 adds a thin-dispatcher gate, not a stage implementation. Unit tests
+must positively require the literal r1 root, stage order/options, materialized
+bounds, SRS pair, LAZ spelling, and measured 1M input facts. Negative controls
+must vary count, compressed layout, bounds, root keys, stage options/order,
+SRS, and compression spelling while supplying otherwise-valid facts.
+
+The process-boundary test builds a bounded synthetic public header with the
+measured file-size/layout facts and proves direct oracle selection. It must
+also change the count and compression bit independently and observe engine
+selection, pass a pipeline CLI modifier and an engine behavior override and
+observe `pdg-engine`, and point `PDG_ORACLE_PDAL` at a failing wrapper to
+compare stdout, stderr, and exit status across the direct exec boundary. The
+final complete-process benchmark remains the authority for real data: nine
+alternating pairs against pinned PDAL plus a separate paired `pdg-engine`
+control, with artifact, diagnostic, and materialized-pipeline hashes recorded.
+Expanding the header-calibrated dispatch envelope requires a new measured row.
+
+## Exact r5 direct-delegation gate
+
+B0228/D0227 adds a second thin-dispatcher gate, not a COPC or stats
+implementation. Unit tests must require the literal single-key root, exact
+COPC/stats/LAS stage order and option sets, materialized bounds, floating
+resolution 1.0, integer one request, lowercase `.copc.laz` input, and lowercase
+uncompressed `.las` output. Negative controls vary root form, endpoint,
+bounds, numeric representation, request count, stats options, and stage order.
+
+The process-boundary test proves the plain public invocation selects the
+oracle and that a pipeline CLI modifier or request drift selects the engine.
+The final complete-process authority is nine alternating pairs against pinned
+PDAL plus a separate paired `pdg-engine` control, with artifacts, diagnostics,
+status, order, pipeline hashes, and binary hashes recorded. No input identity
+gate is required because either route executes the identical pinned-oracle
+pipeline and only fixed engine process work is removed. Expanding beyond this
+literal grammar requires a new measured row.
+
+## Exact r3 direct-delegation gate
+
+B0229/D0228 adds a thin-dispatcher gate, not an SMRF, range, or GDAL
+implementation. Unit tests must require the literal single-key root, exact
+LAS/SMRF/range/GDAL stage order and option sets, lowercase non-COPC `.laz`
+input, option-free SMRF, literal `Classification[2:2]`, and lowercase `.tif`
+output with floating resolution 1.0 and IDW output type. Negative controls
+vary root form, endpoint spelling/type, numeric representation, SMRF/range/
+writer options, and stage order. Both lowercase and mixed-case COPC suffixes
+must fail closed.
+
+The process-boundary test proves the plain public invocation selects the
+oracle and that a pipeline CLI modifier, an engine environment override, or
+range drift selects the engine. The final complete-process authority is nine
+alternating pairs against pinned
+PDAL plus a separate paired `pdg-engine` control, with artifacts, diagnostics,
+status, order, pipeline hashes, and binary hashes recorded. No input identity
+gate is required because either route executes the identical pinned-oracle
+pipeline and only fixed engine process/control-plane work is removed.
+Expanding beyond this literal grammar requires a new measured row.
+
+## Exact r2 direct-delegation gate
+
+B0230/D0229 adds a thin-dispatcher gate, not an SMRF, HAG-NN, named-writer, or
+LAZ implementation. Unit tests must require the literal single-key root, exact
+LAS/SMRF/HAG-NN/LAS stage order and option sets, lowercase non-COPC `.laz`
+endpoints, option-free SMRF and HAG-NN, string compression true, and exact
+`HeightAboveGround=float32` publication. Negative controls vary root form,
+endpoint spelling/type, case-insensitive COPC suffix, stage options/order,
+compression type, named layout, and additional writer options.
+
+The process-boundary test proves the plain public invocation selects the
+oracle and that a pipeline CLI modifier, an engine environment override, or
+named-layout drift selects the engine. The final complete-process authority is
+nine alternating pairs against pinned PDAL plus a separate paired
+`pdg-engine` control, with artifacts, diagnostics, status, order, pipeline
+hashes, and binary hashes recorded. A hashed `/bin/true`-oracle trace must show
+structural refusal before point work. No input identity gate is required
+because either route executes the identical pinned-oracle pipeline and only
+fixed engine process/control-plane work is removed. D0224's native named-writer
+prohibition remains unchanged. Expanding beyond this literal grammar requires
+a new measured row.
+
+## Exact r4 automatic hybrid-outlier gate
+
+B0227/D0226 adds automatic performance selection around an existing exact CUDA
+executor; it does not add a sample implementation. Test-first rewrite units
+must require the literal root, five-stage order, outlier/range/sample values,
+string compression spelling, lowercase LAZ endpoints, 1M count, measured
+header summary, and the full-file FNV-1a-64 fingerprint. Negative controls must
+vary root form, endpoint, count, layout, extent, and one payload byte,
+each stage's option grammar, compression type, and experimental substitution.
+Unselected fact-free and neighboring-fact passes must not rewrite outlier or
+the adjacent range.
+
+The public proof sets `PDG_REQUIRE_AUTOMATIC_R4_OUTLIER_CUDA=1`. Success
+requires both the final automatic rewrite and actual CUDA use inside the
+outlier plugin; recoverable CUDA fallback must fail the proof. Run it only on
+the exact calibrated RTX 4090/SM89/CUDA 13.3/driver 610.43.03 profile. The
+focused physical lane also runs the dispatcher boundary and exact statistical-
+outlier and fused-range CUDA differentials.
+
+The committed `pdg_automatic_r4_outlier_cuda_exact` process lane uses the real
+reference LAZ through the public dispatcher for the positive proof and exact
+differential. Its refusal controls mutate point count, extent, and one payload
+byte independently, use an uppercase endpoint, and inject a recoverable CUDA
+failure; each must exit one with no output and the relevant selected/used proof
+diagnostic.
+
+Performance acceptance is the materialized complete checked-in r4 pipeline,
+not an outlier microbenchmark: warm each executable, run at least nine
+alternating public pairs, and compare artifacts, stdout, stderr, status, order,
+and materialized-pipeline hashes. Profile exact-repair rows before widening the
+count because the 4M hybrid path has a known repair cliff. Any new count,
+layout, grammar, device, toolkit, or driver is a distinct calibration row.
 
 ## Experimental direct resident LAS publication
 
@@ -3275,6 +3960,154 @@ physical CUDA aggregates pass with their documented skips, and all four
 Compute Sanitizer tools are clean across the nine-test focused lane. No
 automatic model, HAG Delaunay `count >= 4`, HAG-NN `count >= 4`,
 `filters.hag_dem`, or complete HAG-family claim follows.
+
+B0237/D0236 supersedes only B0034's no-automatic-model conclusion for the
+strict count-three direct composition and corrects B0236's admitted minimum.
+Automatic process coverage uses hash-pinned 1,000,002- and 16,000,002-point
+sources plus deterministic 400,002-, 450,000-, 500,000-, and 500,001-point
+prefixes. It must positively select the 500,001 floor, 1,000,002 reference
+row, and cap; reject 400,002, 450,000, 500,000, and cap-plus-one; and freeze
+the 184-byte/point memory boundary at exactly 184*N versus 184*N - 1.
+
+The automatic grammar matrix must reject missing or wider counts, explicit
+class or extrapolation options even when semantically equal to the default,
+writer-option drift, array roots, uppercase endpoints, missing source Extra
+Bytes, same-stride semantic descriptor drift, compression/layout drift,
+disabled mapping, preflight injection, execution-proof injection, and injected
+device decline after selection. Required refusals exit 124 without output.
+Existing, aliased, and symlink destinations must compare status, stdout,
+stderr, and final filesystem state with the pinned oracle.
+
+Data-dependent automatic coverage uses a single isolated ambiguous query in
+an otherwise calibrated 500,001-point source for tie repair and another
+isolated query for forced incomplete-grid repair; do not construct an all-query
+repair stress case in the correctness lane. The no-ground case compares the public
+diagnostic and the pinned 2.10.0 SIGSEGV status directly and does not impose a
+required-route sentinel over oracle behavior. Successful rows must prove one
+selected Delaunay stage/region, one planner-owned index build, mapped-source
+record-summary use, no complete host XYZ mirror, direct binary64 publication,
+matching output cardinality, exactly one active lane, calibrated placement/
+executor agreement, and observed successful CUDA execution before commitment.
+
+Performance acceptance requires the separate 50,001--16,000,002 explicit
+ladder, a conservative composition model, and final ordinary public commands
+with one warmup and nine alternating pairs. A fresh B0237 review run measures
+450K at only 1.093356x, below the predeclared 10% margin, so the selector
+starts at 500,001. Final public medians are 1.245213x at 500,001 and 2.049354x
+at 1,000,002, with both paired lower bounds above the margin. A same-final-
+binary proof-bearing stats run and a separate final automatic Nsight profile
+are required. The placement audit and raw report verifier remain release gates
+for this envelope; the current results are 214/218 and 224/224.
+
+B0238/D0237 retains the exact LOF closure algorithm but parallelizes large
+repair lists over the one compatibility KD3 index and optionally materializes
+that index's immutable binary64 XYZ backing. Correctness coverage must compare
+cached and uncached kNN ids and squared-distance bits, compare both LOF repair
+states to pinned upstream bits, prove that a fixed 16,384-point closure crosses
+the parallel/cache threshold, and prove that the compact small closure remains
+serial. The shared-index concurrency unit runs fixed queries through four
+threads and must pass TSan; ASan/UBSan and the full host unit aggregate remain
+required. Worker-count perturbation may not change output bits.
+
+The public performance proof uses B0043's exact 4M
+`LOF(minpts=10) -> UserData assign -> default LAS` endpoint, one warmup, and
+nine alternating pinned-PDAL/candidate pairs. Engine-owned
+`PDG_REQUIRE_LOF_PARALLEL_REPAIR` and
+`PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE` assert the implementation but may not
+alter it; a separate option-free public run proves natural selection. The
+benchmark runner must scrub both assertions, the cache-disable control, and
+`PDG_NATIVE_WORKERS`, plus the kNN shell/prefilter/backend and neighborhood
+row-boundary tuning controls,
+from the ambient environment and inject proof variables only into candidate
+processes. Terminal public guards must reject either assertion when automatic
+selection declines. A same-final-binary disable/require comparison,
+repair-phase telemetry, exact artifact hash, and peak-RSS delta are acceptance
+evidence. Current results are 1.840449x cached versus uncached, 0.504710 seconds
+of natural cached exact repair, 18.300959x pinned PDAL in the nine-pair proof,
+18.550858x option-free, and a 103,224-KiB observed RSS increase for the 96 MB
+payload. Cached build failure must leave PointView without a published index,
+retry uncached for ordinary execution, and fail when the cache proof is set.
+This changes neither the B0043 selector nor GPU-native coverage. Because no
+CUDA translation unit changes, B0238 adds physical SM89 LOF exactness but no
+new Compute Sanitizer claim.
+
+B0239/D0238 qualifies only the fingerprinted 1M r2 endpoint. Its process
+matrix must prove the complete public `LAZ -> option-free SMRF -> option-free
+HAG-NN -> named HeightAboveGround LAZ` command against pinned PDAL with exact
+artifact bytes, metadata, point order, stdout, stderr, and exit status. The
+positive row requires both automatic-selection and selective-repair proofs.
+Wrong point count, measured header/extent, full-file fingerprint, endpoint
+case, grammar, layout, device profile, rewrite, or execution must refuse before
+output and retain the direct pinned-oracle path when proofs are absent. The
+engine must independently reject an externally injected internal marker on a
+neighboring grammar/layout. A test-only post-selection CUDA decline with both
+proofs must exit nonzero without an artifact; full host recomputation is not a
+valid proof success.
+
+The broader HAG-NN matrix remains the arithmetic authority for equal-distance
+ties, incomplete searches, empty/ground-domain cases, unsupported options, and
+diagnostics. A selected r2 run repairs only the compact rejected ids through
+one planner-owned compatibility ground view/KD2 product, publishes each
+repaired binary64 value into the retained resident column, and may reach the
+named writer only
+after every repair succeeds. Unit coverage must first force a rejected exact
+GPU result, then prove a deterministic equal-distance repair against upstream
+bits. Phase telemetry may attribute scan, partition, index, submit, wait,
+status, and repair costs but may not change behavior.
+
+Performance acceptance is one warmup and nine alternating complete public
+pairs on the same machine and frozen epoch, plus a separate oracle/candidate
+complete-process profile. Record the exact rejected full-host-recompute probe
+and any failed selector attempt as negative evidence. The retained B0239 row
+is 1.270989x median with 9/9 wins; the final profile moves the limiter to LAZ
+decode and remaining host/I/O/startup work. Focused physical CUDA and host
+differentials, leak-disabled ASan/UBSan, and Compute Sanitizer memcheck and
+racecheck are required because the changed resident HAG path executes CUDA.
+The reference harness must scrub ambient `PDG_*` controls, reject public
+`PDG_INTERNAL_*` injection, apply proof overrides to the candidate only, and
+persist the effective override map in the raw report.
+
+B0243 adds a launcher-wide environment invariant for all thin direct routes.
+The process test must run an otherwise eligible direct r1 graph with both a
+current engine-only proof (`PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT`) and an
+unlisted future `PDG_*` name and observe the engine wrapper. Unit coverage must
+prove the prefix rule, the sole `PDG_ORACLE_PDAL` exception, and an unrelated
+non-PDG environment name. The launcher snapshots the real startup environment;
+tests may not validate only a maintained list of known names.
+
+The same matrix freezes r8 as a negative selection after the exact direct
+prototype failed its corrected-final performance gate. The literal measured
+five-stage graph and matching 1M format-7/36-byte header must still route to
+the engine. B0243's 21-pair direct-versus-forced-engine report is required
+negative evidence; because its interval spans parity, it cannot support an
+automatic route even though artifacts and process observables match.
+
+B0244/B0245 freezes r13 as a negative selection. The attempted literal matcher,
+full-file calibration fingerprint, proof variable, and one-reader-worker
+override were removed after the corrected-final 41-pair cold interval spanned
+parity. The 21-pair warm and 41-pair file-evicted cold reports remain required
+negative evidence; a future attempt must reintroduce its bounded positive,
+modifier, content-drift, malformed-input, configured-child, and exact
+artifact/metadata/order/stream/status process matrix before selection. Until
+then, the checked-in reference-suite differential and merge/fallback matrices
+prove the unchanged engine/PDAL host path. Warm-only resolution must never be
+used to qualify a cache-agnostic route.
+
+B0246 freezes r12 as a negative selection. The literal fixed-origin splitter
+graph must classify to the engine at both the dispatcher unit boundary and the
+real launcher process boundary. The 21-pair warm and 41-pair cold
+direct-sibling, integrated-public, and same-final forced-engine reports remain
+negative evidence: complete artifact membership/names/bytes, LAS metadata and
+point order, stdout, stderr, status, and determinism are exact, but no route
+clears both pinned-oracle and same-final performance gates. The exact
+1/2/4/6/8 worker sweep likewise permits no reader override. Future r12 work
+must start with a different profiled algorithmic or codec/publication
+hypothesis and repeat warm/cold exact gates before selection.
+
+The reference runner must reject a writer that aliases a registered input
+fixture and must reject duplicate materialized output artifact patterns before
+starting either executable. It may not silently deduplicate a collision: doing
+so would make an incomplete multi-output publication appear exact.
 
 This is not the P3 mosaic gate. Before SMRF, PMF, ELM, or another grid stage is called
 scalable/resident, add named core/halo tiles that hit every edge and corner,

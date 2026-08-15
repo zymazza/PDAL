@@ -1,5 +1,7 @@
 #pragma once
 
+#include <pdg/stages/Ordering.hpp>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -19,8 +21,17 @@ struct SkewnessResult
     std::size_t otherPoints = 0U;
 };
 
+// The exact skewness device prefix is the same one-key ordering allocation
+// used by the direct sort route: one planned binary64 Z column, the caller
+// permutation, the alternate permutation, two radix-key buffers, CUB scratch,
+// and the duplicate flag. Scratch stays tied to the measured ordering
+// high-water; the whole-view peak additionally carries the planner's logical
+// binary64 Z and byte Classification columns.
 inline constexpr std::size_t SkewnessExactDeviceScratchBytesPerPoint =
-    sizeof(double) + sizeof(std::uint64_t);
+    OrderingExactDeviceScratchBytesPerPoint;
+inline constexpr std::size_t SkewnessExactDevicePeakBytesPerPoint =
+    SkewnessExactDeviceScratchBytesPerPoint + sizeof(double) +
+    sizeof(std::uint8_t);
 
 [[nodiscard]] bool
 skewnessProgramValid(const SkewnessProgram& program) noexcept;

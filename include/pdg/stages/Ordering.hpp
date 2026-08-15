@@ -41,10 +41,17 @@ struct OrderingResult
     bool exact = true;
 };
 
-// The bounded whole-view exact lane stages one binary64 key and retains one
-// uint64 output-position -> input-position permutation on device.
-inline constexpr std::size_t OrderingExactDeviceScratchBytesPerPoint =
-    sizeof(double) + sizeof(std::uint64_t);
+// The bounded whole-view exact lane's plan already owns one binary64 key
+// column.  Its stage-local reservation additionally covers the caller-owned
+// permutation, the alternate permutation, two materialized binary64 key
+// buffers, CUB radix-sort temporary storage, and the duplicate flag.  On the
+// pinned CUDA 13.3 / SM 89 lane the requested-allocation high-water was
+// 33,769,475 bytes at 600K and 900,275,715 bytes at 16M (56.283 and 56.267
+// bytes/point including the planned key).  Reserve 64 bytes/point across the
+// calibrated envelope rather than treating only the persistent columns as
+// the peak.
+inline constexpr std::size_t OrderingExactDeviceScratchBytesPerPoint = 56U;
+inline constexpr std::size_t OrderingExactDevicePeakBytesPerPoint = 64U;
 
 // Checks the static CUDA envelope. A successful check may still produce
 // OrderingResult::exact == false when a normal/multi-key final dimension has

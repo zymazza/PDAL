@@ -1,9 +1,11 @@
-# Reference pipelines — the speed target (D0208)
+# Reference pipelines — the speed target (D0208, D0239)
 
-These six end-to-end workflows are the product's release criterion. Each is
-measured as a complete process, cold and warm cache, against the pinned PDAL
-oracle on identical hardware. Wall-clock time here — not native CUDA stage
-count — defines progress.
+These fourteen equal-weight end-to-end workflows are the product's release
+criterion. Each is measured as a complete process, cold and warm cache,
+against the pinned PDAL oracle on identical hardware. Wall-clock time here —
+not native CUDA stage count — defines progress. The canonical membership,
+fixture hashes, materialization policies, exactness requirements, supporting
+variants, and aggregate formulas live in `manifest.json`.
 
 The single-stage pipelines in the parent directory remain useful for
 attributing cost inside a workflow, but they are not the goal.
@@ -16,6 +18,14 @@ attributing cost inside a workflow, but they are not the goal.
 | `r4-denoise-thin` | LAZ -> outlier -> range -> sample -> LAZ | cleanup/reduction over an already-fast neighborhood path |
 | `r5-copc-query` | COPC bounds+resolution query -> stats | cloud-native access, range reads, pushdown |
 | `r6-features` | LAZ -> normal + covariance features -> LAZ | ML feature extraction; where the shared kNN gather pays |
+| `r7-dsm` | first/only returns -> maximum-Z GeoTIFF | explicit one-metre DSM surface policy and raster publication |
+| `r8-colorize` | 28992 points -> 3857 RGB raster sample -> 28992 LAZ | orthophoto colorization, CRS interaction, GDAL cache, and uncovered points |
+| `r9-polygon-clip` | EPSG:4326 multipolygon/hole -> reprojected crop -> LAZ | standalone production AOI clipping, holes, boundaries, geometry CRS, and explicit longitude/latitude WKT axis order |
+| `r10-decimate` | voxel-centroid nearest original record -> LAZ | spatially uniform 3D reduction while retaining complete source records |
+| `r11-classify-refine` | SMRF -> statistical outlier -> neighbor vote -> LAZ | realistic built-in classification/refinement without an external model |
+| `r12-tile` | fixed-origin splitter -> seven named LAZ outputs | unique boundary ownership, deterministic naming/order, and publication |
+| `r13-merge` | heterogeneous LAS 1.4/format 7 + LAS 1.2/format 3 -> LAZ | multi-input layout/header/order assembly and mosaic compression |
+| `r14-convert-compress` | LAS -> LAZ | compression-only throughput; companions cover LAZ/LAS/COPC directions |
 
 `REPLACE_*` bounds placeholders are substituted by the harness from the
 fixture's actual extent so the crop and query select a meaningful subset
@@ -23,4 +33,93 @@ rather than everything or nothing.
 
 Fixtures are built from the retained uncompressed LAS bench data by
 recompressing with the pinned oracle, so no new source data is introduced and
-the existing hash-pinned inputs remain authoritative.
+the existing hash-pinned inputs remain authoritative. The local fixture recipe
+also creates the deterministic EPSG:3857 RGB raster and heterogeneous merge
+pair without modifying the source corpus:
+
+```sh
+python3 scripts/pdg/prepare_reference_fixtures.py \
+  --oracle build/pdal-upstream-tests/bin/pdal \
+  --source-laz build/bench-data/reference/ref-1m.laz \
+  --output-dir build/bench-data/reference \
+  --frozen-time-library build/pdg-cuda-release/lib/libpdg_frozen_time.so
+```
+
+Validate membership without executing data:
+
+```sh
+python3 scripts/pdg/reference_suite.py validate \
+  --manifest bench/pipelines/reference/manifest.json --repo-root .
+```
+
+`reference_suite.py run` verifies every fixture byte count/hash, invokes the
+complete-process benchmark for each headline, and writes an aggregate only if
+all fourteen are exact. Use `--cache-state warm` and `--cache-state cold` as
+separate invocations. Cold mode uses file-scoped `POSIX_FADV_DONTNEED` before
+every process and records that method. `--variants-only` executes the
+zero-weight r10/r14 companion matrix without changing headline membership.
+Materialization refuses output aliases to registered input fixtures, output
+paths outside the role-specific artifact directory, and duplicate artifact
+patterns before either measured process starts.
+
+The aggregate reports both the equal-workload geometric mean and the ratio of
+summed median walls for one execution of every headline. See
+`OPPORTUNITY.md` for the current measured priority ledger.
+
+Current r14 result: B0251/D0250 extend B0250's all-direction matrix to 13
+cases/21 executions and select exact two-worker lazperf compression only for
+the literal 1M LAS -> LAZ headline layout. The production primitive reproduces
+the full sequential payload/table and measures 1.735238x. B0252/D0251 correct
+the fail-closed environment boundary and keep the activation hook test-only;
+corrected final public results are 1.515827x warm and 1.504457x cold with 9/9
+wins and exact bytes, metadata, order, streams, and status. Every
+grammar/layout/count/control drift and all six companion directions remain
+serial host-selected. Current single-binary suite claims are
+1.262824x/1.260608x warm/cold equal-workload geometric mean and
+1.641092x/1.634768x total-wall speedup. The next measured slice tests
+B0253/D0252 confirm that the reader already performs ordered chunk-parallel
+decode, reject 10/12 workers as slower on r7/r10, and reject a Point14 setup
+cleanup whose exact 1.014837x primitive gain leaves public r10 unresolved at
+1.012374x warm. The product reader remains unchanged. The next measured slice
+uses the retained formats-6--8 production-factory test/benchmark to evaluate
+one exact lazperf integer-decode hot-loop improvement before any public gate.
+
+B0254/D0253 reject that forced-inline hot-loop experiment at only 1.010245x,
+then complete the worker screen. Four workers are retained only for the exact
+plain 1M compressed format-7/36-byte r7 DSM headline; final 21-pair public
+results are 1.031858x warm and 1.020398x cold with complete TIFF metadata/
+bytes, streams, status, and refusals exact. r10 remains default-reader because
+its integrated cold interval is unresolved. B0254 single-binary suite claims
+are 1.267318x/1.262102x warm/cold equal-workload geometric mean and
+1.642633x/1.632910x total-wall speedup. The next slice returns to measured r11
+classification/refinement attribution; no external model dependency is added.
+
+B0256/D0255 correct and complete that first r11 reuse slice. Prefix
+measurements show the two neighborhood consumers dominate. B0255's initial
+cache adoption is superseded because a generic XYZ assignment can leave an
+incoming stale product. Statistical outlier now invalidates incoming products,
+builds its unchanged fresh exact nanoflann tree through the PointView cache,
+and lets the adjacent upstream neighbor classifier reuse it. Corrected final
+nine-pair public results are 1.029892x warm and 1.037311x cold with exact bytes,
+metadata, order, streams, and status. The route and CUDA/native coverage do not
+change. Current single-binary suite claims are 1.267705x/1.278088x warm/cold
+equal-workload geometric mean and 1.656538x/1.665729x total-wall speedup. The
+next measured r11 hypothesis is an allocation-free vote tally bounded to the literal
+Classification/k=7 semantics; generic shapes remain unchanged.
+
+## Reused upstream and fork coverage
+
+The workload definitions intentionally compose maintained PDAL stages instead
+of inventing benchmark-only implementations. The initial inventory reused the
+upstream `test/data/pipeline/{colorize,crop-hole,decimate,merge,splitter}.json.in`
+pipelines, `doc/pipeline.md`, the rasterization/colorization/clipping/thinning
+workshop pipelines, and the COPC/GDAL tindex example. It also reuses the
+upstream colorization, polygon-reprojection crop, grid-decimation, neighbor
+classifier, splitter, and merge unit fixtures; the fork's exact returns/merge
+and divider/splitter process matrices; its COPC reader and LAS writer
+differential coverage; and the existing SMRF, statistical-outlier, sample,
+voxel, reprojection, and raster-writer stage coverage. The new suite contracts
+add end-to-end composition, named-fixture materialization, multi-output
+publication, complete raster comparison, cold-cache control, and aggregate
+refusal on top of that stage-level inventory. They do not relabel a host
+fallback as native or performance-qualified.

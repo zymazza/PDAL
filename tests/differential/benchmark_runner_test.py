@@ -8,7 +8,9 @@ import hashlib
 import importlib.util
 import json
 import os
+import struct
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -25,6 +27,66 @@ if SPEC is None or SPEC.loader is None:
     raise RuntimeError(f"unable to import benchmark runner: {ARGS.runner}")
 RUNNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RUNNER)
+
+
+def minimal_las_header(point_count: int = 0) -> bytes:
+    header = bytearray(375)
+    header[0:4] = b"LASF"
+    header[24] = 1
+    header[25] = 4
+    header[105:107] = struct.pack("<H", 28)
+    header[104] = 2
+    header[107:111] = struct.pack("<I", point_count)
+    header[247:255] = struct.pack("<Q", point_count)
+    return bytes(header)
+
+
+def temporary_program(path: Path, source: str) -> None:
+    path.write_text(source, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def make_validation_arguments(
+        root: Path, with_pipeline: bool = False) -> argparse.Namespace:
+    oracle = root / "oracle"
+    candidate = root / "candidate"
+    oracle.write_bytes(b"#!/usr/bin/env python3\n")
+    candidate.write_bytes(b"#!/usr/bin/env python3\n")
+    os.chmod(oracle, 0o755)
+    os.chmod(candidate, 0o755)
+    input_path = root / "input.las"
+    input_path.write_bytes(minimal_las_header())
+    frozen = root / "frozen-time.so"
+    frozen.write_bytes(b"")
+    work_dir = root / "work-dir"
+    work_dir.mkdir()
+    report = root / "report.json"
+    pipeline = root / "pipeline.json"
+    if with_pipeline:
+        pipeline.write_text(json.dumps({
+            "pipeline": [
+                {"type": "readers.las", "filename": "input.las"},
+                {"type": "writers.las", "filename": "output.las"},
+            ]
+        }) + "\n", encoding="utf-8")
+    argv = [
+        str(ARGS.runner),
+        "--oracle", str(oracle),
+        "--candidate", str(candidate),
+        "--input", str(input_path),
+        "--input-label", "validation",
+        "--work-dir", str(work_dir),
+        "--report", str(report),
+        "--frozen-time-library", str(frozen),
+    ]
+    if with_pipeline:
+        argv.extend(["--pipeline", str(pipeline)])
+    previous_argv = sys.argv
+    sys.argv = argv
+    try:
+        return RUNNER.parse_args()
+    finally:
+        sys.argv = previous_argv
 
 
 class BenchmarkOutputTest(unittest.TestCase):
@@ -533,6 +595,7 @@ stats.write_text(json.dumps({
         names = (
             "PDG_EXPERIMENTAL_DIRECT_SORT_COMPOSITION",
             "PDG_REQUIRE_DIRECT_SORT_COMPOSITION",
+            "PDG_REQUIRE_AUTOMATIC_SORT_RESIDENT",
             "PDG_TEST_DIRECT_SORT_PROOF_FAILURE",
             "PDG_TEST_DIRECT_SORT_PREFLIGHT_FAILURE",
         )
@@ -550,6 +613,626 @@ stats.write_text(json.dumps({
                     os.environ[name] = value
         for name in names:
             self.assertNotIn(name, clean)
+
+    def test_lof_parallel_repair_environment_is_scrubbed(self) -> None:
+        names = (
+            "PDG_REQUIRE_LOF_PARALLEL_REPAIR",
+            "PDG_NATIVE_WORKERS",
+        )
+        previous = {name: os.environ.get(name) for name in names}
+        for name in names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in names:
+            self.assertNotIn(name, clean)
+
+    def test_lof_kd3_coordinate_cache_environment_is_scrubbed(self) -> None:
+        names = (
+            "PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE",
+            "PDG_DISABLE_LOF_KD3_COORDINATE_CACHE",
+            "PDG_TEST_KD3_CACHE_BUILD_FAILURE",
+        )
+        previous = {name: os.environ.get(name) for name in names}
+        for name in names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in names:
+            self.assertNotIn(name, clean)
+
+    def test_lof_knn_tuning_environment_is_scrubbed(self) -> None:
+        names = (
+            "PDG_KNN_DEVICE_SHELL_BUDGET",
+            "PDG_DISABLE_KNN_DISTANCE_PREFILTER",
+            "PDG_FORCE_MORTON_BVH",
+            "PDG_FORCE_UNIFORM_GRID",
+            "PDG_DISABLE_NEIGHBORHOOD_ROW_BOUNDARY",
+            "PDG_REQUIRE_NEIGHBORHOOD_ROW_BOUNDARY",
+        )
+        previous = {name: os.environ.get(name) for name in names}
+        for name in names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in names:
+            self.assertNotIn(name, clean)
+
+    def test_automatic_skewness_environment_is_scrubbed(self) -> None:
+        name = "PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT"
+        previous = os.environ.get(name)
+        os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            if previous is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = previous
+        self.assertNotIn(name, clean)
+
+    def test_automatic_hag_nn_environment_is_scrubbed(self) -> None:
+        proof_names = (
+            "PDG_REQUIRE_AUTOMATIC_HAG_NN_RESIDENT",
+            "PDG_TEST_AUTOMATIC_HAG_NN_PROOF_FAILURE",
+            "PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE",
+            "PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR",
+            "PDG_INTERNAL_AUTOMATIC_R2_HYBRID",
+            "PDG_TEST_AUTOMATIC_R2_HAG_NN_DEVICE_DECLINE",
+        )
+        previous = {name: os.environ.get(name) for name in proof_names}
+        for name in proof_names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in proof_names:
+            self.assertNotIn(name, clean)
+
+    def test_automatic_hag_delaunay_environment_is_scrubbed(self) -> None:
+        proof_names = (
+            "PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT",
+            "PDG_TEST_AUTOMATIC_HAG_DELAUNAY_PROOF_FAILURE",
+        )
+        previous = {name: os.environ.get(name) for name in proof_names}
+        for name in proof_names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in proof_names:
+            self.assertNotIn(name, clean)
+
+    def test_validate_paths_rejects_lof_parallel_repair_without_pipeline(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=False)
+            args.require_lof_parallel_repair = True
+            with self.assertRaisesRegex(
+                RUNNER.BenchmarkError,
+                "--require-lof-parallel-repair requires a pipeline and "
+                "default or resident candidate mode",
+            ):
+                RUNNER.validate_paths(args)
+
+    def test_validate_paths_rejects_lof_parallel_repair_for_incompatible_mode(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=True)
+            args.require_lof_parallel_repair = True
+            args.candidate_mode = "hybrid-host"
+            with self.assertRaisesRegex(
+                RUNNER.BenchmarkError,
+                "--require-lof-parallel-repair requires a pipeline and "
+                "default or resident candidate mode",
+            ):
+                RUNNER.validate_paths(args)
+
+    def test_validate_paths_rejects_lof_parallel_repair_with_low_worker_count(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=True)
+            args.candidate_mode = "default"
+            args.require_lof_parallel_repair = True
+            args.candidate_native_workers = 1
+            with self.assertRaisesRegex(
+                RUNNER.BenchmarkError,
+                "--require-lof-parallel-repair requires "
+                "--candidate-native-workers >= 2",
+            ):
+                RUNNER.validate_paths(args)
+
+    def test_validate_paths_rejects_lof_kd3_coordinate_cache_without_pipeline(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=False)
+            args.require_lof_kd3_coordinate_cache = True
+            with self.assertRaisesRegex(
+                RUNNER.BenchmarkError,
+                "--require-lof-kd3-coordinate-cache requires a pipeline and "
+                "default or resident candidate mode",
+            ):
+                RUNNER.validate_paths(args)
+
+    def test_validate_paths_rejects_lof_kd3_coordinate_cache_for_incompatible_mode(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=True)
+            args.require_lof_kd3_coordinate_cache = True
+            args.candidate_mode = "hybrid-host"
+            with self.assertRaisesRegex(
+                RUNNER.BenchmarkError,
+                "--require-lof-kd3-coordinate-cache requires a pipeline and "
+                "default or resident candidate mode",
+            ):
+                RUNNER.validate_paths(args)
+
+    def test_validate_paths_allows_lof_kd3_coordinate_cache_with_default_candidate_mode(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=True)
+            args.candidate_mode = "default"
+            args.require_lof_kd3_coordinate_cache = True
+            RUNNER.validate_paths(args)
+
+    def test_validate_paths_allows_lof_kd3_coordinate_cache_with_resident_mode(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=True)
+            args.candidate_mode = "resident"
+            args.require_lof_kd3_coordinate_cache = True
+            RUNNER.validate_paths(args)
+
+    def test_validate_paths_allows_lof_parallel_repair_with_default_candidate_mode(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=True)
+            args.candidate_mode = "default"
+            args.require_lof_parallel_repair = True
+            RUNNER.validate_paths(args)
+
+    def test_validate_paths_allows_lof_parallel_repair_with_resident_mode_and_workers(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            args = make_validation_arguments(Path(root), with_pipeline=True)
+            args.candidate_mode = "resident"
+            args.require_lof_parallel_repair = True
+            args.candidate_native_workers = 2
+            RUNNER.validate_paths(args)
+
+    def test_run_once_wires_automatic_skewness_requirement(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            program = directory / "skewness-default-candidate"
+            program.write_text(
+                """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+if os.environ.get("PDG_REQUIRE_AUTOMATIC_SKEWNESS_RESIDENT") != "1":
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+""",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            output = directory / "output.las"
+            pipeline = {"pipeline": [
+                {"type": "readers.las", "filename": "input.las"},
+                {"type": "filters.skewnessbalancing"},
+                {"type": "writers.las", "filename": "output.las",
+                 "extra_dims": "all"},
+            ]}
+            result = RUNNER.run_once(
+                "candidate", program, source, output,
+                {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                False, False, False, False, None,
+                require_automatic_skewness_resident=True,
+            )
+            self.assertEqual(result["output_sha256"], RUNNER.sha256_bytes(
+                b"exact"))
+
+    def test_run_once_wires_automatic_hag_nn_requirement(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            program = directory / "hag-nn-default-candidate"
+            program.write_text(
+                """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+if os.environ.get("PDG_REQUIRE_AUTOMATIC_HAG_NN_RESIDENT") != "1":
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+""",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            output = directory / "output.las"
+            pipeline = {"pipeline": [
+                {"type": "readers.las", "filename": "input.las"},
+                {"type": "filters.hag_nn"},
+                {"type": "writers.las", "filename": "output.las"},
+            ]}
+            result = RUNNER.run_once(
+                "candidate", program, source, output,
+                {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                False, False, False, False, None,
+                require_automatic_hag_nn_resident=True,
+            )
+            self.assertEqual(result["output_sha256"], RUNNER.sha256_bytes(
+                b"exact"))
+
+
+    def test_run_once_wires_automatic_hag_delaunay_requirement(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            program = directory / "hag-delaunay-default-candidate"
+            program.write_text(
+                """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+if os.environ.get("PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT") != "1":
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+""",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            output = directory / "output.las"
+            pipeline = {
+                "pipeline": [
+                    {"type": "readers.las", "filename": "input.las"},
+                    {"type": "filters.hag_nn"},
+                    {"type": "writers.las", "filename": "output.las"},
+                ]
+            }
+            result = RUNNER.run_once(
+                "candidate", program, source, output,
+                {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                False, False, False, False, None,
+                require_automatic_hag_delaunay_resident=True,
+            )
+            self.assertEqual(result["output_sha256"], RUNNER.sha256_bytes(
+                b"exact"))
+
+    def test_automatic_hag_delaunay_proof_is_default_mode_candidate_only(
+            self) -> None:
+        proof_names = (
+            "PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT",
+            "PDG_TEST_AUTOMATIC_HAG_DELAUNAY_PROOF_FAILURE",
+        )
+        previous = {name: os.environ.get(name) for name in proof_names}
+        for name in proof_names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in proof_names:
+            self.assertNotIn(name, clean)
+
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            script = """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+candidate = Path(sys.argv[0]).name == "candidate"
+if sys.argv[1] != "pipeline":
+    raise SystemExit(8)
+proof = os.environ.get(
+    "PDG_REQUIRE_AUTOMATIC_HAG_DELAUNAY_RESIDENT")
+if proof != ("1" if candidate else None):
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+"""
+            candidate = directory / "candidate"
+            oracle = directory / "oracle"
+            candidate.write_text(script, encoding="utf-8")
+            oracle.write_text(script, encoding="utf-8")
+            candidate.chmod(0o755)
+            oracle.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            pipeline = {
+                "pipeline": [
+                    {"type": "readers.las", "filename": "input.las"},
+                    {"type": "writers.las", "filename": "output.las"},
+                ]
+            }
+            for label, program in (("candidate", candidate),
+                                   ("oracle", oracle)):
+                result = RUNNER.run_once(
+                    label, program, source, directory / f"{label}.las",
+                    {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                    False, False, False, False, None,
+                    require_automatic_hag_delaunay_resident=True,
+                )
+                self.assertEqual(result["output_sha256"], hashlib.sha256(
+                    b"exact").hexdigest())
+
+
+    def test_run_once_wires_automatic_sort_requirement(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            program = directory / "sort-default-candidate"
+            program.write_text(
+                """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+if os.environ.get("PDG_REQUIRE_AUTOMATIC_SORT_RESIDENT") != "1":
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+""",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            output = directory / "output.las"
+            pipeline = {"pipeline": [
+                {"type": "readers.las", "filename": "input.las"},
+                {"type": "filters.sort", "dimension": "Z",
+                 "order": "ASC", "algorithm": "NORMAL"},
+                {"type": "writers.las", "filename": "output.las",
+                 "extra_dims": "all"},
+            ]}
+            result = RUNNER.run_once(
+                "candidate", program, source, output,
+                {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                False, False, False, False, None,
+                require_automatic_sort_resident=True,
+            )
+            self.assertEqual(result["output_sha256"], RUNNER.sha256_bytes(
+                b"exact"))
+
+    def test_run_once_wires_lof_parallel_repair_and_native_workers_candidate_only(
+            self) -> None:
+        ambient = {
+            "PDG_REQUIRE_LOF_PARALLEL_REPAIR": "ambient",
+            "PDG_NATIVE_WORKERS": "ambient",
+        }
+        previous = {name: os.environ.get(name) for name in ambient}
+        for name, value in ambient.items():
+            os.environ[name] = value
+        try:
+            with tempfile.TemporaryDirectory(
+                    prefix="pdg-benchmark-unit-") as root:
+                directory = Path(root)
+                program = """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+candidate = Path(sys.argv[0]).name == "candidate"
+if candidate:
+    if os.environ.get("PDG_REQUIRE_LOF_PARALLEL_REPAIR") != "1":
+        raise SystemExit(9)
+    if os.environ.get("PDG_NATIVE_WORKERS") != "7":
+        raise SystemExit(10)
+else:
+    if os.environ.get("PDG_REQUIRE_LOF_PARALLEL_REPAIR") is not None:
+        raise SystemExit(11)
+    if os.environ.get("PDG_NATIVE_WORKERS") is not None:
+        raise SystemExit(12)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+"""
+                candidate = directory / "candidate"
+                oracle = directory / "oracle"
+                candidate.write_text(program, encoding="utf-8")
+                oracle.write_text(program, encoding="utf-8")
+                candidate.chmod(0o755)
+                oracle.chmod(0o755)
+                source = directory / "input.las"
+                source.write_bytes(b"source")
+                pipeline = {
+                    "pipeline": [
+                        {"type": "readers.las", "filename": "input.las"},
+                        {"type": "writers.las", "filename": "output.las"},
+                    ]
+                }
+                for label, binary in (("candidate", candidate),
+                                     ("oracle", oracle)):
+                    result = RUNNER.run_once(
+                        label, binary, source, directory / f"{label}.las",
+                        {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                        False, False, False, False, None,
+                        candidate_native_workers=7,
+                        require_lof_parallel_repair=True,
+                    )
+                    self.assertEqual(result["output_sha256"], RUNNER.sha256_bytes(
+                        b"exact"))
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_run_once_wires_lof_kd3_coordinate_cache_candidate_only(
+            self) -> None:
+        ambient = {
+            "PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE": "ambient",
+            "PDG_DISABLE_LOF_KD3_COORDINATE_CACHE": "ambient",
+        }
+        previous = {name: os.environ.get(name) for name in ambient}
+        for name, value in ambient.items():
+            os.environ[name] = value
+        try:
+            with tempfile.TemporaryDirectory(
+                    prefix="pdg-benchmark-unit-") as root:
+                directory = Path(root)
+                program = """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+candidate = Path(sys.argv[0]).name == "candidate"
+if candidate:
+    if os.environ.get("PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE") != "1":
+        raise SystemExit(9)
+else:
+    if os.environ.get("PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE") is not None:
+        raise SystemExit(10)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding=\"utf-8\"))
+Path(pipeline[\"pipeline\"][-1][\"filename\"]).write_bytes(b\"exact\")
+"""
+                candidate = directory / "candidate"
+                oracle = directory / "oracle"
+                candidate.write_text(program, encoding="utf-8")
+                oracle.write_text(program, encoding="utf-8")
+                candidate.chmod(0o755)
+                oracle.chmod(0o755)
+                source = directory / "input.las"
+                source.write_bytes(b"source")
+                pipeline = {
+                    "pipeline": [
+                        {"type": "readers.las", "filename": "input.las"},
+                        {"type": "writers.las", "filename": "output.las"},
+                    ]
+                }
+                for label, binary in (("candidate", candidate),
+                                     ("oracle", oracle)):
+                    result = RUNNER.run_once(
+                        label, binary, source, directory / f"{label}.las",
+                        {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                        False, False, False, False, None,
+                        require_lof_kd3_coordinate_cache=True,
+                    )
+                    self.assertEqual(result["output_sha256"], RUNNER.sha256_bytes(
+                        b"exact"))
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_label_nndistance_environment_is_scrubbed(self) -> None:
+        names = (
+            "PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID",
+            "PDG_TEST_LABEL_NNDISTANCE_RECOVERABLE_CUDA_FAILURE",
+        )
+        previous = {name: os.environ.get(name) for name in names}
+        for name in names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in names:
+            self.assertNotIn(name, clean)
+
+    def test_run_once_wires_automatic_label_nndistance_requirement(
+            self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            program = directory / "label-nndistance-default-candidate"
+            program.write_text(
+                """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+if os.environ.get("PDG_REQUIRE_AUTOMATIC_LABEL_NNDISTANCE_HYBRID") != "1":
+    raise SystemExit(9)
+pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+""",
+                encoding="utf-8",
+            )
+            program.chmod(0o755)
+            source = directory / "input.las"
+            source.write_bytes(b"source")
+            output = directory / "output.las"
+            pipeline = {"pipeline": [
+                {"type": "readers.las", "filename": "input.las"},
+                {"type": "filters.label_duplicates",
+                 "dimensions": "Classification"},
+                {"type": "filters.nndistance", "k": 10},
+                {"type": "filters.assign", "value": "UserData = Duplicate"},
+                {"type": "writers.las", "filename": "output.las"},
+            ]}
+            result = RUNNER.run_once(
+                "candidate", program, source, output,
+                {"PATH": os.environ["PATH"]}, pipeline, "default", None,
+                False, False, False, False, None,
+                require_automatic_label_nndistance_hybrid=True,
+            )
+            self.assertEqual(result["output_sha256"], RUNNER.sha256_bytes(
+                b"exact"))
 
     def test_approximate_coplanar_repair_proof_fails_closed(self) -> None:
         valid = {
@@ -1019,6 +1702,142 @@ Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
                                         "boundary accounting did not match"):
                 RUNNER.validate_resident_stats(
                     stats, None, True, True, True, True, True, True)
+
+    def test_main_records_lof_parallel_repair_requirements(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            pipeline = directory / "pipeline.json"
+            pipeline.write_text(json.dumps({
+                "pipeline": [
+                    {"type": "readers.las", "filename": "input.las"},
+                    {"type": "writers.las", "filename": "output.las"},
+                ]
+            }) + "\n", encoding="utf-8")
+            oracle = directory / "oracle"
+            candidate = directory / "candidate"
+            script = """#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+if len(sys.argv) > 1 and sys.argv[1] == "version":
+    print("benchmark-runner-test")
+    raise SystemExit(0)
+
+if sys.argv[1] == "translate":
+    Path(sys.argv[3]).write_bytes(b"exact")
+    raise SystemExit(0)
+
+if sys.argv[1] == "pipeline":
+    pipeline = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    Path(pipeline["pipeline"][-1]["filename"]).write_bytes(b"exact")
+    raise SystemExit(0)
+
+raise SystemExit(1)
+"""
+            oracle.write_text(script, encoding="utf-8")
+            candidate.write_text(script, encoding="utf-8")
+            oracle.chmod(0o755)
+            candidate.chmod(0o755)
+            input_path = directory / "input.las"
+            input_path.write_bytes(minimal_las_header())
+            frozen = directory / "frozen-time.so"
+            frozen.write_bytes(b"")
+            work_dir = directory / "work-dir"
+            work_dir.mkdir()
+            report = directory / "report.json"
+            previous_argv = sys.argv
+            sys.argv = [
+                str(ARGS.runner),
+                "--oracle", str(oracle),
+                "--candidate", str(candidate),
+                "--input", str(input_path),
+                "--input-label", "validation",
+                "--work-dir", str(work_dir),
+                "--report", str(report),
+                "--frozen-time-library", str(frozen),
+                "--pipeline", str(pipeline),
+                "--candidate-mode", "default",
+                "--require-lof-parallel-repair",
+                "--candidate-native-workers", "4",
+                "--runs", "1",
+                "--warmups", "0",
+            ]
+            try:
+                self.assertEqual(RUNNER.main(), 0)
+            finally:
+                sys.argv = previous_argv
+            result = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(result["candidate"]["native_workers"], 4)
+            self.assertTrue(result["candidate"][
+                "lof_parallel_repair_required"])
+
+    def test_main_records_lof_kd3_coordinate_cache_requirements(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pdg-benchmark-unit-") as root:
+            directory = Path(root)
+            pipeline = directory / "pipeline.json"
+            pipeline.write_text(json.dumps({
+                "pipeline": [
+                    {"type": "readers.las", "filename": "input.las"},
+                    {"type": "writers.las", "filename": "output.las"},
+                ]
+            }) + "\n", encoding="utf-8")
+            oracle = directory / "oracle"
+            candidate = directory / "candidate"
+            script = """#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+if len(sys.argv) > 1 and sys.argv[1] == "version":
+    print("benchmark-runner-test")
+    raise SystemExit(0)
+
+if sys.argv[1] == "translate":
+    Path(sys.argv[3]).write_bytes(b"exact")
+    raise SystemExit(0)
+
+if sys.argv[1] == "pipeline":
+    pipeline = json.loads(Path(sys.argv[2]).read_text(encoding=\"utf-8\"))
+    Path(pipeline[\"pipeline\"][-1][\"filename\"]).write_bytes(b\"exact\")
+    raise SystemExit(0)
+
+raise SystemExit(1)
+"""
+            oracle.write_text(script, encoding="utf-8")
+            candidate.write_text(script, encoding="utf-8")
+            oracle.chmod(0o755)
+            candidate.chmod(0o755)
+            input_path = directory / "input.las"
+            input_path.write_bytes(minimal_las_header())
+            frozen = directory / "frozen-time.so"
+            frozen.write_bytes(b"")
+            work_dir = directory / "work-dir"
+            work_dir.mkdir()
+            report = directory / "report.json"
+            previous_argv = sys.argv
+            sys.argv = [
+                str(ARGS.runner),
+                "--oracle", str(oracle),
+                "--candidate", str(candidate),
+                "--input", str(input_path),
+                "--input-label", "validation",
+                "--work-dir", str(work_dir),
+                "--report", str(report),
+                "--frozen-time-library", str(frozen),
+                "--pipeline", str(pipeline),
+                "--candidate-mode", "default",
+                "--require-lof-kd3-coordinate-cache",
+                "--runs", "1",
+                "--warmups", "0",
+            ]
+            try:
+                self.assertEqual(RUNNER.main(), 0)
+            finally:
+                sys.argv = previous_argv
+            result = json.loads(report.read_text(encoding="utf-8"))
+            self.assertTrue(result["candidate"][
+                "lof_kd3_coordinate_cache_required"])
 
 
 if __name__ == "__main__":

@@ -9806,3 +9806,1595 @@ of the verdict through the existing failure check.
 - The remaining B0183--B0220 planner, reader, dispatch, refusal, diagnostic,
   and measurement-harness changes remain subject to their narrow tests and
   claims; this review does not promote them beyond the recorded envelopes.
+
+## D0222 — Publish reorder products explicitly and admit the proved uncompressed `extra_dims=all` sink
+
+D0218 derived `outputRecordBytes` from the prepared writer layout and B0191
+measured the 100-byte feature record correctly, but general writer admission
+was reverted because a terminal `filters.sort` region appeared to have a
+zero-byte spill. B0192/B0193 established why: sort writes no point column. It
+publishes an output-position-to-input-position permutation, and the direct LAS
+publisher combines that permutation with the mapped source record. Treating
+the empty column set as the entire publication contract discarded that
+separately declared product.
+
+**Decision.** An uncompressed `writers.las` is native with
+`extra_dims=all` only when the literal value is `all` and the object contains
+no options beyond `type`, `filename`, `tag`, `inputs`, and `extra_dims`.
+Runtime placement may consume D0218's prepared-writer layout for this exact
+shape. Compressed LAZ, a named extra-dimension list, and every additional
+writer option remain non-native.
+
+**Decision.** Functional native admission is not a performance qualification.
+The existing normal/covariancefeatures composition model may select this wider
+sink automatically only for the measured compressed format-7 source at exactly
+1,000,000 points with a 36-byte input record and 100-byte output record. Other
+cardinalities, point formats, compression states, and carried source Extra
+Bytes decline the mixed calibration and retain the exact host path. The public
+proof switch is `PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`.
+
+**Decision.** When a direct resident LAS terminal boundary follows the exact
+ordering or skewness producer, its declared result is the logical publication
+even if the column spill is empty. The product must be one 64-bit permutation
+entry per point, declare no fixed-size bytes, and mark the producer
+non-order-preserving; otherwise the route fails closed. The existing strict
+direct-source/layout/publication gates remain authoritative, and this rule does
+not authorize raw access to a compressed source or sink.
+
+**Rationale.** This states what the engine already publishes instead of
+inventing a synthetic point column or weakening the zero-transfer refusal.
+The mapped source retains every untouched standard and extra field, while the
+permutation supplies the only missing information: output order. Ordinary
+column-producing stages continue to use the planner's declared spill columns.
+
+**Consequences.**
+
+- The public 1M normal/covariancefeatures composition with an uncompressed
+  `extra_dims=all` sink is byte-, stdout-, stderr-, order-, and status-exact at
+  6.267794x median pinned PDAL, and reports the actual 100-byte output stride.
+- The physical selection matrix covers that sink directly, while the strict
+  direct sort and skewness process gates prove their permutation-only paths did
+  not regress. A carried-source-Extra-Bytes case proves byte-exact host
+  selection outside the measured layout. An injected post-placement resident
+  preflight refusal makes the required public route exit 124 without output,
+  proving the switch cannot be satisfied by placement alone. The maintained
+  Host Debug preset is 403/403 and the physical CUDA Release aggregate is
+  776/776, with their
+  documented optional and calibration-identity skips; focused Host ASan/UBSan
+  is clean under the maintained `detect_leaks=0` setting.
+- This narrowly supersedes D0221's continued refusal for the now-proved
+  uncompressed `all` envelope. It does not unlock the r2 or r6 reference
+  writers: both are compressed LAZ, and r2 also uses a named extra dimension.
+- No CUDA kernel, allocation, index, or arithmetic contract changes. B0223's
+  exact public-shape profile supersedes B0071 as the endpoint evidence: 20
+  launches total 24.495008 ms/1.821009% of candidate wall, and the
+  L2/memory-limited `knnGather` accounts for 87.607467% of kernel time. B0187's
+  broader plain-writer ladder does not qualify other `extra_dims=all` layouts.
+
+## D0223 — Admit only the measured exact LAZ `extra_dims=all` publication row
+
+D0222 proved that the prepared writer layout and explicit publication product
+are sufficient for an exact uncompressed `extra_dims=all` sink. B0152 had
+already proved `.laz` and redundant `compression=true` spellings equivalent,
+while B0188 showed that LAZ encode adds material endpoint cost. Functional
+equivalence therefore permits a native writer, but performance selection still
+requires evidence for the compressed endpoint and cannot inherit B0187's
+plain-writer ladder.
+
+**Decision.** A `.laz` `writers.las` with literal `extra_dims=all` is native
+only when its object contains no non-routing writer option except omitted
+compression or compression true as either a boolean or case-insensitive
+string. `compression=false`, named extra dimensions, and any additional writer
+option remain non-native. Raw direct LAS source/output paths remain forbidden
+for compressed records.
+
+**Decision.** Runtime facts carry input and output compression independently.
+The normal/covariance composition may automatically select compressed
+`extra_dims=all` publication only for B0224's measured row: 1,000,000 points,
+point format 7, compressed input, 36-byte input records, and 100-byte compressed
+output records. Every other compressed `extra_dims=all` graph fails the mixed
+calibration closed. In particular, eigen-family, rank/optimal, and ordinary
+per-stage models may not inherit the new native writer merely because their
+older stage arithmetic is calibrated. D0222's separately proved uncompressed
+and direct-output envelopes are unchanged.
+
+**Decision.** `PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1` is a public
+route proof, not a placement-only assertion. It requires the measured model,
+one selected region, an executable rewrite, accepted resident preflight, and
+the resident scope; any later rewrite or preflight decline returns to the
+dispatcher before output and makes the public command exit 124.
+
+**Rationale.** The full checked-in r6 reference is the relevant product gate.
+Five alternating same-machine pairs measure pinned PDAL at 9.165000 seconds
+median and `pdg` at 2.023623 seconds, or 4.529005x, while preserving the exact
+61,789,134-byte LAZ, stdout, stderr, status, and order. This qualifies one
+compressed publication row without pretending that encode cost is independent
+of layout, count, or an unrelated composition model.
+
+**Consequences.**
+
+- r6 is now automatically accelerated under the exact measured facts. r2
+  remains delegated because `HeightAboveGround=float32` is a named layout.
+- The twenty-case physical matrix covers string, boolean, and implicit
+  compression spellings through the public dispatcher and separately verifies
+  the resident executor and emitted stride. It also proves wider carried Extra
+  Bytes remain host-selected and that an injected post-placement preflight
+  decline creates no output. Runtime-placement units supply the distinct
+  eigen/rank negative controls.
+- Maintained Host Debug and ASan/UBSan presets pass 403/403; the physical CUDA
+  Release aggregate exits cleanly across 776 registrations. The documented
+  unrelated unfiltered Host HAG-Delaunay prefix defect remains 487/488.
+- No CUDA translation unit changes. B0224's exact full profile records 20
+  launches/24.428000 ms, 1.207142% of candidate wall; the L2/memory-limited
+  `knnGather` remains 87.522253% of kernel time. No kernel or Compute Sanitizer
+  claim follows from this host/planner/publication slice.
+
+## D0224 — Do not admit r2's named sink without a profitable SMRF/HAG route
+
+B0224 leaves one tempting sink-coverage item: r2 writes compressed LAZ with
+`HeightAboveGround=float32`. Treating it as another writer spelling would be
+mechanically possible, but D0208 makes wall-clock speed—not native-stage
+count—the acceptance criterion.
+
+**Decision.** Retain exact pinned-host delegation for r2's named writer. Do not
+make it native, add a writer-only calibration, or present it as an acceleration
+until a complete exact SMRF/HAG candidate wins on the checked-in r2 reference.
+At that point the named float32 publication layout must be proved and measured
+as part of the same vertical slice.
+
+**Rationale.** B0225's final-binary five-pair public benchmark is exact but
+resolvably slower: 1.558436 seconds pinned PDAL versus 1.577263 seconds `pdg`,
+or 0.988063x median and 0.986717x +/- 0.004381 paired, with 0/5 candidate wins.
+Resident stats show the writer is not the only blocker: SMRF and HAG-NN occupy
+two separate device-preferred regions and both have empty placement models.
+Writer admission would expose, not solve, those uncalibrated regions.
+
+B0217/B0218 already measured the plausible substitution and rejected it. The
+fork's exact SMRF+HAG path is 350.7 ms +/- 38.5 slower on r2's shape; its host
+HAG-NN alone is about 36% slower than upstream, while its faster CUDA route
+requires planner facts no automatic model supplies. D0221 also forbids device
+SMRF because its void-fill tie behavior is known inexact. Repeating those
+facts behind a newly native writer would widen coverage without increasing
+speed.
+
+**Consequences.** r2 remains functionally supported and byte/diagnostic/order/
+status exact through the pinned host. The next r2 work is a measured complete
+stage-route improvement—host threading/algorithm work or a newly calibrated
+exact resident composition—not named-writer admission in isolation. No product
+code, test count, CUDA, or sanitizer claim changes in B0225.
+
+## D0225 — Direct-delegate only the header-calibrated r1 reference route
+
+The r1 reference contains one engine candidate, `filters.crop`, followed by
+`filters.reprojection`, which the engine cannot execute. B0196 attributed the
+fixed refusal cost to loading the CUDA-linked engine image, B0199 measured the
+hybrid crop substitution losing on r1, and B0226 reproduces the complete public
+deficit at 0.938267x +/- 0.007951. The engine ultimately execs the same pinned
+oracle after paying that cost.
+
+**Decision.** The thin dispatcher directly execs the pinned oracle for the
+literal measured r1 route. This is not a general reprojection rule. Admission
+requires the exact root/stage/option grammar, materialized crop bounds,
+`EPSG:28992` -> `EPSG:3857`, lowercase LAZ endpoints, string
+`compression="true"`, and fixed-header input facts matching the measured 1M
+compressed LAS 1.4 format-7/36-byte reference layout, byte size, coordinate
+encoding, and extent. The gate is header-calibrated, not a claim of input
+content identity. Missing or drifted facts remain in-engine.
+
+**Decision.** Engine-affecting PDG environment variables and every pipeline
+CLI modifier continue to preempt this route. `PDG_ORACLE_PDAL` selects the same
+direct oracle and does not force the engine. Direct exec must preserve argv,
+stdout, stderr, and exit status exactly.
+
+**Rationale.** The accepted direct route is at parity with pinned PDAL rather
+than claimed faster: 1.002029x +/- 0.009677 spans parity. The conservative
+paired control against `pdg-engine` is resolvably 1.075614x +/- 0.011503 faster
+in 9/9 pairs, proving the removed engine path is the gain. The output artifact
+and diagnostics are exact by construction and measurement; the report also
+records the materialized pipeline hash consumed by the matcher.
+
+**Consequences.** r1 remains host/oracle functional coverage and gains no
+GPU-native stage. The rule does not generalize to other bounds, counts,
+layouts, SRS pairs, option spellings, CLI modes, or reprojection pipelines.
+Unit and process tests pin those refusals and the configured-oracle diagnostic
+boundary. Expanding the rule requires a separate same-machine complete-process
+envelope; an exact profitable native reprojection may supersede it later.
+
+## D0226 — Admit only the measured r4 hybrid-outlier reference route
+
+B0164 measured statistical outlier at about 80.5% of r4 wall while sample was
+about 9.8%. B0167 already supplied an exact fast hybrid outlier executor, but
+no automatic calibration selected it, and the unsupported sample stage caused
+the engine to delegate the original pipeline. B0227's forced public probe
+shows that leaving sample upstream while replacing outlier is sufficient:
+3.777769x +/- 0.127607 paired with exact output in 3/3 pairs.
+
+**Decision.** Automatically request exact CUDA outlier only for the literal
+checked-in r4 grammar and measured 1M input facts. Admission requires the exact
+root and five-stage order, statistical `mean_k=8`/`multiplier=2.0`, literal
+`Classification![7:7]`, sample radius 1, string `compression="true"`, lowercase
+LAZ endpoints, and the measured compressed LAS 1.4 format-7/36-byte file size,
+selected header summary, coordinate encoding, and extent. A streaming full-file
+FNV-1a-64 fingerprint additionally restricts selection to the measured
+compressed-byte fingerprint; the tested payload-byte mutation fails closed.
+This is a calibration/drift key, not a cryptographic integrity claim. Pipeline
+CLI modifiers, experimental substitution, missing facts, and every neighboring
+shape also fail closed.
+
+**Decision.** Performance qualification is device-specific: automatic
+selection additionally requires RTX 4090/SM89, CUDA toolkit 13.3, and NVIDIA
+driver 610.43.03. The hidden automatic marker may select CUDA only on that
+profile. `PDG_REQUIRE_AUTOMATIC_R4_OUTLIER_CUDA=1` is a proof control: the
+public invocation must have the selected final rewrite and the plugin must
+report actual CUDA use, so a declined rewrite or recoverable device fallback
+is a failure rather than a false pass.
+
+**Rationale.** The final fingerprinted nine-pair public result is 3.686747x
+median and 3.715180x +/- 0.055459 paired, with 9/9 wins and exact artifact,
+diagnostics, status, order, and metadata-sensitive bytes. A phase profile has zero
+incomplete rows and negligible exact repair; it does not inherit the known 4M
+repair cliff. Restricting the rule to its measured shape and machine honors
+the speed-first and evidence requirements without waiting for a native sample
+implementation that contributes little to this route's wall time.
+
+**Consequences.** `filters.outlier` gains automatic performance-qualified CUDA
+selection only inside this r4 envelope. The adjacent range uses the existing
+exact point program; `filters.sample` and LAZ I/O remain upstream, so this does
+not add native sample coverage or claim generalized outlier placement. New
+input bytes, counts, layouts, option forms, devices, toolkits, or drivers
+require a separate complete-process calibration and exactness result.
+
+## D0227 — Direct-delegate only the literal measured r5 reference grammar
+
+The r5 reference enters the engine because `filters.stats` is a candidate, but
+the engine cannot consume `readers.copc`; it ultimately execs the unchanged
+pipeline in pinned PDAL. B0202 attributed the complete deficit to the unused
+engine image, and B0228 reproduces it at 0.930792x +/- 0.011642 paired.
+
+**Decision.** The thin dispatcher directly execs pinned PDAL only for the
+literal measured r5 grammar: a single-key object root; lowercase `.copc.laz`
+reader; exact materialized bounds; floating `resolution=1.0`; integer
+`requests=1`; option-free `filters.stats`; and lowercase uncompressed `.las`
+writer. Stage order and option sets are exact. Any neighboring grammar remains
+in-engine.
+
+**Decision.** Every pipeline CLI modifier and engine-affecting PDG environment
+preempts this route. No input header or content identity gate is added. Direct
+and engine-delegated execution both run the identical pinned-oracle pipeline;
+the removed engine load is fixed process work, not a data-dependent algorithm
+whose performance or exactness could change with COPC contents.
+
+**Rationale.** The accepted public route is at parity with pinned PDAL:
+1.001303x +/- 0.003425 paired spans parity. A direct-versus-`pdg-engine`
+control is resolvably 1.047266x +/- 0.016446 faster in 9/9 pairs, proving the
+removed image load is the gain. Every measured artifact, diagnostic, status,
+and order is exact.
+
+**Consequences.** r5 remains host/oracle functional coverage; this adds no
+native COPC, stats, or LAS stage. Bounds, numeric representation, options,
+root, stage order, endpoint spelling, CLI, and environment drift all fail
+closed. A future native COPC pushdown must beat this direct-host baseline end
+to end and preserve the compatibility contract before it can supersede the
+route.
+
+## D0228 — Direct-delegate only the literal measured r3 DTM grammar
+
+The r3 reference enters the engine because `filters.smrf` and `filters.range`
+are candidates, but exact automatic SMRF replacement is disabled under D0221.
+The unchanged SMRF stage makes the adjacent range rewrite order-unstable, and
+the GDAL sink is outside every native/resident LAS endpoint. The engine
+therefore discards its admission work and execs the unchanged pipeline in
+pinned PDAL. B0229 reproduces the public deficit at 0.966556x +/- 0.006223
+paired.
+
+**Decision.** The thin dispatcher directly execs pinned PDAL only for the
+literal measured r3 grammar: a single-key object root; lowercase non-COPC
+`.laz` reader; option-free SMRF; exact `Classification[2:2]` range; and a
+lowercase `.tif` GDAL writer with floating `resolution=1.0` and
+`output_type=idw`. Stage order and option sets are exact. Any neighboring
+grammar remains in-engine.
+
+**Decision.** Every pipeline CLI modifier and engine-affecting PDG environment
+preempts this route. No input header or content identity gate is added. Direct
+and engine-delegated execution both run the identical pinned-oracle pipeline;
+the removed engine work is fixed process/control-plane work, not a
+data-dependent algorithm whose performance or exactness could change with
+input contents.
+
+**Rationale.** The accepted public route is at parity with pinned PDAL:
+0.996610x +/- 0.009240 paired spans parity. A direct-versus-`pdg-engine`
+control is resolvably 1.027780x +/- 0.005196 faster in 9/9 pairs, proving the
+removed engine path is the gain. A hashed `/bin/true`-oracle trace records
+plan-structure refusal before the unchanged oracle exec. Every measured
+artifact, diagnostic, status, and order is exact.
+
+**Consequences.** r3 remains host/oracle functional coverage; this adds no
+native SMRF, range, or GDAL stage. Root, numeric representation, options,
+stage order, endpoint spelling, CLI, and environment drift all fail closed.
+A future native SMRF/GDAL route or host-side stage optimization must beat this
+direct-host baseline end to end and preserve the compatibility contract before
+it can supersede the route.
+
+## D0229 — Direct-delegate only the literal measured r2 reference grammar
+
+The r2 reference enters the engine because SMRF and HAG-NN are candidates, but
+its literal named `HeightAboveGround=float32` writer is outside native
+publication. Plan-structure admission refuses before placement or point work,
+then the engine execs the unchanged pipeline in pinned PDAL. B0230 reproduces
+the public deficit at 0.973432x +/- 0.011569 paired, while direct engine versus
+pinned PDAL spans parity.
+
+**Decision.** The thin dispatcher directly execs pinned PDAL only for the
+literal measured r2 grammar: a single-key object root; lowercase non-COPC
+`.laz` reader; option-free SMRF; option-free HAG-NN; and a lowercase non-COPC
+`.laz` writer with string `compression="true"` and exact
+`extra_dims="HeightAboveGround=float32"`. Stage order and option sets are
+exact. Any neighboring grammar remains in-engine.
+
+**Decision.** Every pipeline CLI modifier and engine-affecting PDG environment
+preempts this route. No input header or content identity gate is added. Direct
+and engine-delegated execution both run the identical pinned-oracle pipeline;
+the removed engine work is fixed process/control-plane work, not a
+data-dependent algorithm whose performance or exactness could change with
+input contents.
+
+**Rationale.** The accepted public route is at parity with pinned PDAL:
+1.008753x +/- 0.010559 paired spans parity. A direct-versus-`pdg-engine`
+control is resolvably 1.014563x +/- 0.005922 faster in 9/9 pairs, proving the
+removed process path is the gain. A hashed `/bin/true`-oracle trace records
+plan-structure refusal before unchanged oracle execution. Every measured
+artifact, diagnostic, status, and order is exact.
+
+**Consequences.** D0224 remains in force: this does not admit the named writer,
+fit a writer model, or add native SMRF/HAG execution. r2 remains host/oracle
+functional coverage. Root, option type/value, stage order, endpoint spelling,
+COPC suffix, CLI, and environment drift all fail closed. A future native or
+host-optimized SMRF/HAG route must beat this direct-host baseline end to end
+and preserve the compatibility contract before it can supersede the route.
+
+## D0230 — Automatically select only the measured direct neighbor-classifier envelope
+
+B0098 proved an exact mapped-LAS-source/direct-Classification
+`filters.neighborclassifier(k=7)` executor, but deliberately left it opt-in
+without a placement model. B0231 repeats the exact route across 50K--16M
+points. It loses at 50K (0.684973x pinned PDAL), wins from 250K through 16M,
+and shows that the direct boundary itself is resolvably faster than the former
+resident boundary at 1M (1.150355x +/- 0.024677, 9/9 pairs).
+
+**Decision.** Add a separate `neighborclassifier-direct-compose` placement
+model rather than widening or borrowing the ordinary `neighborclassifier`
+model. Fit the host curve through the origin over the positive 250K--16M rows.
+Fit a nonnegative device residual after the planner-owned 239.214 ms startup,
+two synchronizations, 25-byte/point upload, one-byte/point spill, zero packing,
+and 112-byte/point shared-index terms. Use a hard 250K floor and 16M cap. The
+conservative model overpredicts the 250K device row by 15.79% and cannot invert
+any measured winner.
+
+**Decision.** Automatic admission requires the literal three-stage
+`readers.las -> filters.neighborclassifier(k=7) -> writers.las` grammar,
+uncompressed format-7 36-byte input and output records, the mapped LAS source,
+direct Classification publication, one selected region and lane, the measured
+112-byte/point index build, and the exact SM89 placement profile. Compression,
+other layouts, options, topology, `k`, cardinality outside the ladder, index
+facts, profile, preflight, or post-execution proof drift fails closed before
+publication. A required-route proof checks the final executable rewrite and
+actual execution evidence, not merely an earlier placement prediction.
+
+**Rationale.** The final ordinary public 1M process is byte-, stdout-, stderr-,
+status-, and order-exact at 4.033570x median pinned PDAL (3.619967 seconds
+versus 0.897460). The route reuses the planner-owned spatial index and the
+existing exact tie/incomplete repair; no private index or relaxed arithmetic is
+introduced. The measured 50K loss and layout-sensitive boundary costs make a
+bounded direct-composition model necessary under the speed-first policy.
+
+**Consequences.** `filters.neighborclassifier` becomes automatically selected
+only inside this measured direct envelope. This does not generalize the
+ordinary stage model, remove exact KD3 repair, qualify compressed or wider
+records, or claim automatic support on another device/toolkit/driver. Any
+expansion requires a new same-machine complete-process ladder, exact public
+selection/execution proof, and updated calibration record.
+
+## D0231 — Automatically select only the measured direct Z-sort envelope
+
+B0130 rejected automatic selection of the ordinary standalone sort boundary:
+at 4M the exact host wrapper was faster than CUDA, and at 21.97M the device
+edge was only about 0.7%. B0131 nevertheless proved a much faster strict
+composition that maps the LAS source, uploads one binary64 Z key, downloads
+one source permutation, and atomically republishes complete source records.
+B0232 repeats that complete direct route from 50K through 16M and measures its
+public-boundary attribution before changing selection.
+
+**Decision.** Add a separate `sort-direct-compose` placement model; do not
+widen or borrow the ordinary `sort` model. Fit the accepted host curve through
+the origin at 793.782365 ns/point and use the maximum nonnegative measured
+device residual, 58.74206627340533 ns/point, after existing startup, transfer,
+and synchronization terms. Charge exactly one 8-byte/point upload and one
+8-byte/point download, with zero packing and indexes. Use a hard 600K floor and
+16M cap. Although the explicit device route is positive at 500K, its 500K and
+550K direct-versus-public intervals span parity; 600K is the first resolvable
+public-boundary win.
+
+**Decision.** Automatic admission requires the literal three-stage
+option-free `readers.las -> filters.sort(Z,ASC,NORMAL) ->
+writers.las(extra_dims=all)` grammar, uncompressed LAS 1.4 format-7 36-byte
+input and output records, one whole-view region/lane, finite comparator-unique
+binary64 Z, the measured cardinality envelope, exact direct boundary facts,
+and the pinned SM89 profile. Any topology, option, compression, layout,
+cardinality, profile, memory, preflight, source, or execution-proof drift
+returns to the unchanged host pipeline before output side effects.
+
+**Decision.** Reserve 64 CUDA bytes per point for this executor. Requested
+allocation high-water is 33,769,475 bytes at 600K and 900,275,715 at 16M,
+including the planned key, caller and alternate permutations, two materialized
+keys, CUB temporary storage, and duplicate flag. The former 24-byte/point
+estimate described only persistent/simplified columns and is not a valid peak.
+Placement and resident preflight must agree on the 64-byte reservation, and
+the required-route process gate freezes acceptance at `64*N` and refusal at
+`64*N - 1`.
+
+**Decision.** Data-dependent exactness and side-effect-free publication
+refusals remain precommit. Duplicate, signed-zero-equivalent, or non-finite
+keys discard the device result and execute the original pipeline. Existing,
+aliased, symlink, or otherwise rejected destinations also fall back while the
+atomic publisher has made no output change. Commitment occurs only after
+successful publication; later failures remain errors and are never retried.
+
+**Rationale.** Final ordinary public runs are byte-, metadata-, order-,
+stdout-, stderr-, and status-exact. Nine alternating pairs measure 1.842475x
+median pinned PDAL at the 600K floor and 3.267173x at 1M, with all candidate
+samples faster. The retained B0131 profile puts all kernels at only 0.080351%
+of direct wall, so selection and boundary removal—not a new kernel—are the
+measured win.
+
+**Consequences.** `filters.sort` is automatically selected only inside this
+strict direct envelope. Ordinary sort, stable/descending/multi-key forms,
+ties, other layouts or cardinalities, compressed I/O, and other hardware
+profiles remain exact and host-selected. Expansion requires a new exact
+complete-process ladder, public attribution, allocation high-water proof, and
+updated placement/calibration evidence.
+
+## D0232 — Automatically select the measured label/NNDistance hybrid, not the resident prototype
+
+B0020 showed that standalone `filters.label_duplicates` CUDA loses end to end.
+B0116 later found a useful exact composition:
+`label_duplicates(Classification) -> nndistance(k=10) ->
+assign(UserData = Duplicate)`. A current 50K--16M ladder reproduces the forced
+hybrid result: 50K loses at 0.893x, while 250K through 16M win at
+3.261x--12.190x. A current disposable resident probe is exact but remains 4.3%
+slower than the hybrid at 1M, so residency is not the speed-first answer for
+this shape.
+
+**Decision.** Add a separate complete-process hybrid selector rather than
+widening either ordinary stage placement model or reviving B0117's rejected
+resident model. Fit independent host and device affine curves over the exact
+positive 250K, 1M, 2M, 4M, 8M, and 16M rows. Use a hard 250K floor and 16M cap;
+the measured 50K loss remains host-selected. The selector chooses only when
+the fitted device curve beats the fitted host curve inside that measured
+envelope.
+
+**Decision.** Automatic admission requires a single-key object root and the
+literal five-stage grammar: option-free lowercase `.las` reader;
+`filters.label_duplicates(dimensions=Classification)`;
+`filters.nndistance(k=10)`; exact string
+`filters.assign(value="UserData = Duplicate")`; and option-free lowercase
+`.las` writer. Input facts must be uncompressed LAS 1.4 format 7 with a
+375-byte point offset, 36-byte records, zero VLRs and EVLRs, no trailing
+bytes, and a count in the measured envelope. The device promise is restricted
+to the exact RTX 4090/SM89/CUDA 13.3/driver 610.43.03 profile.
+
+**Decision.** The automatic route marks the label, neighborhood, and point-
+program bridge separately and requires actual CUDA use. Selection, input, or
+device-profile refusal delegates the unchanged public pipeline. A recoverable
+label-device failure executes the exact host label operation before any writer
+work; the proof control rejects that fallback instead of reporting a false
+CUDA success. Filesystem behavior remains owned by the ordinary PDAL writer;
+existing, input/output-aliased, and symlink destinations must match the pinned
+oracle in status, streams, and final state. The resident automatic selector
+declines this literal graph before device/profile probing so it cannot preempt
+or tax the measured winner.
+
+**Rationale.** Final option-free public runs are byte-, metadata-, order-,
+stdout-, stderr-, and status-exact. Nine alternating pairs measure 2.846286x
+median pinned PDAL at the 250K floor and 6.391572x at 1M, with all candidate
+samples faster and paired intervals clear of parity. This promotes the fastest
+measured exact executor while preserving the standalone negative and rejected
+resident conclusions.
+
+**Consequences.** `filters.label_duplicates` gains automatic selection only as
+part of this strict five-stage hybrid composition. This does not qualify the
+standalone boundary, generalize NNDistance options, add a resident model, or
+admit compressed, wider, VLR-bearing, differently spelled, or differently
+ordered pipelines. Any expansion requires another exact complete-process
+ladder and public selection/execution proof on the target profile.
+
+## D0233 — Automatically select only the measured direct skewness composition
+
+B0128 established an exact CUDA ordering substep for
+`filters.skewnessbalancing`, but its forced hybrid complete process was only
+1.192843x pinned PDAL at 1M. B0129 then proved a faster mapped-source/direct-
+permutation composition at 2.887507x without changing the pinned sequential
+moment/sign-crossing recurrence. D0190 deliberately kept that route explicit:
+it had no separate placement model, public automatic measurement, or
+cardinality ladder capable of excluding losses.
+
+A current exact direct ladder closes that evidence gap. The route loses from
+50K through 300K, reaches only 1.059448x at 350K, and wins from 400K through
+16M. A separate ordinary public nine-pair 400K run is only 1.065118x, below
+the predeclared 10% acceptance margin. The first accepted public size is 450K
+at 1.200177x; 1M reaches 3.091007x. The accepted direct ladder continues
+monotonically through the measured 16M cap.
+
+**Decision.** Add a separate `skewness-direct-compose` placement model rather
+than widening the ordinary skewness stage model. Its conservative terms are a
+zero-intercept 953.993317777778 ns/point host slope and a
+290.879214148791 ns/point device slope after the existing direct-boundary cold
+start, one 8-byte/point upload, one 8-byte/point download, and two
+synchronizations. Evaluate it only inside the hard 450K--16M evidence
+envelope. The 400K public loss-margin control and every smaller row remain
+host-selected.
+
+**Decision.** Automatic admission requires a single-key object root and the
+literal three-stage grammar: an option-free lowercase `.las` reader; an
+option-free `filters.skewnessbalancing`; and a lowercase `.las` writer whose
+only additional option is `extra_dims=all`. Runtime facts must prove an
+uncompressed LAS 1.4 format-7 mapped source, 36-byte input and output records,
+no carried source extra dimensions, finite comparator-unique physical Z, and
+a point count in the measured envelope. Selection is restricted to the exact
+RTX 4090/SM89/CUDA 13.3/driver 610.43.03 profile.
+
+**Decision.** Placement and resident preflight both reserve 65 bytes/point:
+56 bytes/point for the established direct double-key ordering high-water plus
+the concurrently retained binary64 Z and byte Classification columns. The
+required-route process gate freezes acceptance at exactly `65*N` bytes and
+refusal at `65*N - 1`; persistent-column size alone is not a valid peak.
+
+**Decision.** All data-dependent and filesystem refusals remain precommit.
+Comparator ties, signed-zero-equivalent keys, non-finite Z, preflight or
+execution-proof failure, and existing, aliased, symlink, or otherwise rejected
+destinations discard the candidate and run the unchanged public pipeline.
+Commitment occurs only after successful atomic publication. A selected route
+must prove successful rewrite and actual CUDA ordering use; selection alone is
+not sufficient evidence.
+
+**Rationale.** Final ordinary public runs are byte-, metadata-, point-order-,
+stdout-, stderr-, and status-exact. Nine alternating pairs measure 1.200177x
+median pinned PDAL at the 450K floor and 3.091007x at 1M, with all 18
+candidate samples faster. The existing B0129 profile records only 0.260192 ms
+across 13 launches, so the accepted win comes from the already-proved direct
+boundary rather than a new kernel claim.
+
+**Consequences.** `filters.skewnessbalancing` is automatically selected only
+inside this strict direct envelope. Its recurrence remains host code; the
+ordinary stage boundary, other options, layouts, compression, cardinalities,
+data, devices, and profiles remain exact and host-selected. Any expansion
+requires a new exact complete-process ladder, public attribution, allocation
+proof, and updated calibration evidence.
+
+## D0234 — Automatically select only the measured count-one HAG-NN direct composition
+
+D0094 established an exact data-dependent `filters.hag_nn,count=1` lane on the
+planner-owned masked 2D index. B0123 later qualified the named explicit
+forced-hybrid and mapped-source/direct-double-output routes at 1.442969x and
+2.518270x pinned PDAL, but D0184 kept them explicit because there was no
+cardinality ladder, distinct placement model, or automatic public proof.
+
+A current exact direct ladder closes that evidence gap. It loses at 50,001,
+100,002, 250,002, and 350,001 points; 300,000 is effectively parity at
+1.006644x. The 400,002-point row reaches only 1.104286x. The first deliberately
+accepted public size is therefore 450K, whose final nine-pair route reaches
+1.216823x; 1,000,002 points reaches 2.461791x. The accepted ladder continues
+through the measured 16,000,002-point cap.
+
+**Decision.** Add a separate `hag-nn-count1-direct-compose` placement model
+rather than widening the ordinary HAG-NN stage model. Use a zero-intercept
+923.5390448076193 ns/point host slope and a zero-intercept
+229.06845240043793 ns/point device residual after charging the existing cold
+start and two synchronizations plus a 25-byte/point upload, 8-byte/point spill,
+zero packing, and full 112-byte/point planner-owned index. Evaluate it only
+inside the hard 450,000--16,000,002 evidence envelope. The marginal 400,002
+direction and all smaller rows remain host-selected.
+
+**Decision.** Automatic admission requires a single-key object root and the
+literal three-stage grammar: an option-free lowercase `.las` reader;
+`filters.hag_nn` with unsigned integer `count=1` and no other option; and a
+lowercase `.las` writer whose only additional option is `extra_dims=all`.
+Runtime facts must prove an uncompressed LAS 1.4 format-7 mapped source with
+40-byte records containing exactly one unsigned-32 `OffsetTime` Extra Bytes
+descriptor, a 48-byte output record, one 2D kNN index/region/lane, and a point
+count in the measured envelope. Selection is restricted to the exact RTX
+4090/SM89/CUDA 13.3/driver 610.43.03 profile.
+
+**Decision.** Placement and resident preflight both reserve a conservative
+160 bytes/point for the complete executor high-water; the count-one stage's
+local scratch remains 15 bytes/point. The required-route process gate freezes
+acceptance at exactly `160*N` bytes and refusal at `160*N - 1`. A selected
+route must prove the executable rewrite, one selected HAG region and shared
+index, mapped-source/direct-extra-double execution, correct output
+cardinality/record summary, and actual device use. Selection alone is not
+sufficient evidence.
+
+**Decision.** All recoverable and filesystem refusals remain precommit.
+Grammar, source, layout, count, budget, profile, rewrite, preflight, execution-
+proof, existing-output, alias, or symlink refusal discards the candidate and
+runs the unchanged public pipeline. The required form exits 124 without
+output. The existing exact HAG repair semantics remain unchanged; this slice
+adds selection and proof, not a new kernel or relaxed answer.
+
+**Rationale.** Final ordinary public runs are byte-, metadata-, point-order-,
+stdout-, stderr-, and status-exact. Nine alternating pairs measure 1.216823x
+median pinned PDAL at the 450K floor and 2.461791x at 1,000,002 points, with
+all 18 candidate samples faster and both paired intervals clear of parity. A
+201/203 placement audit is intentionally conservative: its only disagreements
+are refusals at the 300K parity row and 400,002 marginal-win row; every
+admitted row and every measured losing control agrees.
+
+**Consequences.** `filters.hag_nn,count=1` is automatically selected only
+inside this strict direct envelope. Counts 2--64 remain exact GPU-native only
+inside their explicit envelopes, and all other options, layouts, compression,
+cardinalities, devices, and profiles remain exact but explicit or host-
+selected. Expansion requires a new exact complete-process ladder, public
+selection/execution proof, full allocation accounting, and updated calibration
+evidence.
+
+## D0235 — Automatically select only the measured count-three HAG-Delaunay direct composition
+
+D0096 established an exact data-dependent filters.hag_delaunay,count=3 lane on
+the planner-owned masked 2D index. B0112 and B0113 proved the forced and
+mapped-source/direct-double-output mechanisms, and B0132 qualified the named
+1,000,002-point explicit route at 2.204694x pinned PDAL. They did not provide
+a cardinality ladder, distinct placement model, or public automatic proof, so
+the route correctly remained explicit.
+
+A current exact direct ladder loses from 50,001 through 350,001 points. The
+400,002 row is only 1.068195x, below D0190's predeclared 10% acceptance
+margin. The first accepted public size is 450K: nine alternating pairs reach
+1.121367x median pinned PDAL, with a 1.118491x +/- 0.013647 paired interval.
+At 1,000,002 points the public route reaches 2.106454x. The accepted direct
+ladder continues through the measured 16,000,002-point cap.
+
+**Decision.** Add a separate hag-delaunay-count3-direct-compose placement
+model rather than widening any ordinary HAG stage model. Use a zero-intercept
+823.250610498779 ns/point host slope and a zero-intercept
+185.91405462266016 ns/point device residual after charging the existing cold
+start and two synchronizations plus a 25-byte/point upload, 8-byte/point spill,
+zero packing, and full 112-byte/point planner-owned index. Evaluate it only
+inside the hard 450,000--16,000,002 evidence envelope.
+
+**Decision.** Automatic admission requires a single-key object root and the
+literal three-stage grammar: an option-free lowercase .las reader;
+filters.hag_delaunay with unsigned integer count=3 and no other option; and a
+lowercase .las writer whose only additional option is extra_dims=all. Runtime
+facts must prove an uncompressed LAS 1.4 format-7 mapped source with 40-byte
+records containing exactly one unsigned-32 OffsetTime Extra Bytes descriptor,
+a 48-byte output record, one 2D kNN index/region/lane, and a point count in the
+measured envelope. Selection is restricted to the exact RTX
+4090/SM89/CUDA 13.3/driver 610.43.03 profile.
+
+**Decision.** Placement and resident preflight both reserve a conservative
+184 bytes/point for the complete executor high-water. Stage-local count-three
+scratch remains 39 bytes/point: three status bytes and three ordered
+uint32/binary64 neighbor pairs. The required-route process gate freezes
+acceptance at exactly 184*N bytes and refusal at 184*N - 1. A selected route
+must prove the executable rewrite, only the HAG-Delaunay stage/region, one
+shared index, mapped-source/direct-extra-double execution, record summary,
+output cardinality, one active lane, and actual device use.
+
+**Decision.** Grammar, source, layout, count, budget, profile, rewrite,
+preflight, execution proof, and rejected destinations remain precommit
+refusals. Tie and incomplete-search rows retain the existing exact pinned-host
+repair before publication. The public no-ground row intentionally preserves
+the pinned 2.10.0 diagnostic and SIGSEGV status; a test-only required-route
+sentinel may not supersede oracle behavior. This slice changes bounded
+selection and proof, not the kernel, interpolation recurrence, repair
+semantics, or public error contract.
+
+**Rationale.** Both final public rows are byte-, metadata-, point-order-,
+stdout-, stderr-, and status-exact, with all 18 candidate samples faster. The
+placement audit matches 215/218 directions; its new disagreement is only the
+deliberately refused 400,002 marginal-win row, while every admitted Delaunay
+row and every measured loss matches. Raw provenance authenticates 224/224
+unique reports.
+
+**Consequences.** filters.hag_delaunay,count=3 is automatically selected only
+inside this strict direct envelope. Default/count-four and wider local
+triangulations, explicit option variants, other Extra Bytes layouts,
+compression, cardinalities, devices, and profiles remain exact but explicit
+or host-selected. Expansion requires another exact complete-process ladder,
+public selection/execution proof, allocation accounting, and updated
+calibration evidence.
+
+## D0236 — Correct the HAG-Delaunay proof and raise its automatic floor
+
+D0235 admitted 450K after a final nine-pair median cleared 1.10, but independent
+review found four proof defects: the calibrated estimate could be overwritten
+by a generic forced-composition estimate; the required-route sentinel proved
+selection without proving successful CUDA execution; the automatic matrix did
+not reject an incompatible same-stride Extra Bytes descriptor; and there was
+no final same-route profile/provenance proof. A fresh review-time nine-pair
+public 450K run then measured only 1.093356x median, with a 1.094401x +/-
+0.022493 paired interval. Its lower bound does not clear the predeclared 10%
+automatic-selection margin.
+
+**Decision.** Supersede D0235's 450,000-point minimum with 500,001. Retain its
+model slopes, cost terms, exact grammar/layout/profile predicates,
+184-byte/point reservation, repair semantics, and 16,000,002-point ceiling.
+The next measured ladder row is the first admissible row: final current-binary
+public runs reach 1.245213x median at 500,001 points and 2.049354x at
+1,000,002, with paired lower bounds of 1.221150 and 2.015534 respectively.
+The 450K row becomes a deliberate host selection even though its point
+estimate remains above parity.
+
+**Decision.** Preserve the selected `hag-delaunay-count3-direct-compose`
+calibration through rewrite; the generic forced-composition estimate may not
+replace it. Calibration telemetry must recognize the HAG-Delaunay region and
+report that the selected calibration matches the executor. The diagnostic
+`resident --stats` form may activate this literal automatic selector only
+under the engine-owned required-route environment, so it can prove the same
+placement and executor without broadening ordinary CLI admission.
+
+**Decision.** Selection and executable rewrite remain necessary but are not
+sufficient. Before atomic publication, the selected public route must observe
+successful exact HAG-Delaunay CUDA execution from the active mapped-source
+scope. A selected route whose device lane declines is recoverable before
+publication: the ordinary public invocation runs the unchanged host pipeline,
+while the required form exits 124 without output. The required success proof
+also freezes one selected HAG-Delaunay stage/region/index/lane, 40 -> 48-byte
+record summary, `184*N` peak, boundary agreement, direct publication, and no
+complete host XYZ mirror.
+
+**Decision.** The source Extra Bytes predicate is semantic, not merely a
+stride check. Automatic selection requires exactly the unsigned-32
+`OffsetTime` descriptor calibrated by the ladder. A different name, type,
+width, count, or descriptor set retains the unchanged host path even if the
+physical point-record stride is also 40 bytes.
+
+**Rationale.** The correction makes the public performance gate reproducible
+and fail-closed. A same-final-binary proof report is output-exact and observes
+the calibrated direct resident executor; a separate final automatic Nsight
+profile records the expected 20 launches and identifies the shared kNN gather
+as the limiter. The process matrix covers device decline and semantic
+descriptor drift. The placement audit is intentionally 214/218 after adding
+the 450K refusal, and raw provenance remains complete at 224/224.
+
+**Consequences.** B0237/D0236 supersedes only D0235's accepted minimum,
+final-code performance figures, and incomplete route-proof claims. The exact
+kernel, pinned repair/fallback behavior, model coefficients, memory accounting,
+and measured direct ladder remain valid. Automatic `count=3` selection is now
+limited to 500,001--16,000,002 points in the same literal format-7/40 ->
+48-byte SM89 envelope; every neighboring cardinality, layout, option, device,
+or profile remains exact but explicit or host-selected.
+
+## D0237 — Cache immutable KD3 coordinates and parallelize large exact LOF repair
+
+B0043's exact automatic 4M LOF pipeline spent 2.329585210 seconds in host
+closure repair, and B0046 later confirmed that this dominated its resident
+manager wall. B0039 rejected a device substitute because the current GPU
+index does not reproduce the pinned KD3 tie order. The remaining compatible
+surface is therefore the pinned host repair itself. Profiling showed that most
+of its time was not the 40,982 repaired rows: it was constructing and querying
+the one full compatibility KD3 index through repeated PointView field
+indirection.
+
+**Decision.** Preserve nanoflann's pinned tree, traversal, result order, and
+squared-distance arithmetic. Add an opt-in KD3 backing that materializes the
+immutable logical binary64 XYZ values into one contiguous array before the
+same index is built. The original `KD3Index(PointView)` and
+`PointView::build3dIndex()` entry points remain uncached, so ordinary upstream
+stages and small repairs keep their prior behavior and memory. LOF requests
+the cached backing only when its exact factor-repair closure contains at least
+4,096 rows. This remains the single PointView-owned compatibility index; no
+private tree or second spatial product is permitted.
+
+**Decision.** Large LOF closure repair uses deterministic compact point-id
+lists and fixed contiguous chunks. Worker joins are strict dependency barriers
+between k-distance, density, and factor passes. Each worker owns its query
+buffers and disjoint output rows; the built KD3 index and input coordinates are
+read-only. Small closures remain serial. `PDG_NATIVE_WORKERS`, when present,
+is a positive cap rather than a request to oversubscribe useful work. Worker
+exceptions are captured, all threads are joined, and the first failure is
+re-thrown through the existing prepublication stage boundary.
+
+**Decision.** The cache costs exactly 24 bytes per input point, or 96,000,000
+payload bytes on the qualified 4M case. Allocation and every repair pass occur
+before publication. PointView builds into a local owner and publishes the
+index only after success. An ordinary cache allocation/build failure therefore
+retries the same exact KD3 index uncached; a cache-proof invocation fails
+closed. Engine-owned assertion variables independently require parallel repair
+and the cached backing, while an engine-owned disable variable supplies the
+same-final-binary control. Terminal public proof guards also reject any
+automatic selector, preflight, or device decline before oracle delegation.
+
+**Rationale.** Three alternating current-final-binary public pairs are exact
+and improve from a 3.728858155-second uncached median to 2.026059035 seconds,
+or 1.840449x, with every pair between 1.791923x and 1.840449x. Matched stats
+reduce exact host repair from 2.183796292 to 0.504709589 seconds while
+retaining one planner-owned index, 12,716 ambiguous rows, one incomplete row,
+and 40,982 factor repairs. The final nine-pair public proof is exact at
+18.300959x pinned PDAL: 35.860210317 seconds versus 1.959471607 seconds. A
+separate option-free three-pair run is exact at 18.550858x. Peak RSS rises by
+103,224 KiB in the matched diagnostic, consistent with the deliberate 96 MB
+payload plus allocator/process variation.
+
+**Consequences.** This is a host-side performance improvement inside the
+existing exact LOF route. Functional support, GPU-native stage coverage,
+placement coefficients, automatic grammar, and fallback semantics do not
+change. Cached and uncached kNN results and LOF outputs at one, two, and four
+workers are bit-identical; cached-build failure is exception-atomic; four
+concurrent readers pass TSan; the full host and ASan/UBSan aggregates are
+clean; and the physical SM89 LOF matrix remains exact. No CUDA translation
+unit changed, so this decision adds no new Compute Sanitizer claim.
+
+## D0238 — Qualify selective exact HAG-NN repair for the measured r2 endpoint
+
+B0225/D0224 rejected r2's named LAZ writer as a writer-only optimization, and
+B0230/D0229 restored public parity by dispatching the literal reference graph
+straight to pinned PDAL. A complete-process profile subsequently showed that
+HAG-NN, not SMRF, was the largest removable stage cost. Forcing the existing
+exact CUDA HAG implementation still lost because 347 equal-distance rows made
+the wrapper discard the entire device column and rerun HAG-NN on all one
+million points.
+
+**Decision.** Keep option-free SMRF, LAZ decode/encode, and the named
+`HeightAboveGround=float32` writer on their exact host implementations. Execute
+only option-free HAG-NN through the planner-owned two-dimensional resident
+index, collect every tie/incomplete status, and repair only those compact rows
+with the existing pinned ground KD2 compatibility index and upstream HAG
+arithmetic. Publish the resident binary64 HAG column to the unchanged named
+writer only after all repairs succeed. This compatibility repair index is not
+a second device spatial product and may not be reused to broaden GPU-native
+coverage.
+
+**Decision.** Automatic admission is a workload-specific endpoint, not a
+general HAG or terrain model. It requires the checked-in literal object-root
+`r2-ground-normalize` grammar, exactly 1,000,000 compressed format-7 points,
+the measured header/extent and complete-file fingerprint, the exact named LAZ
+layout, and the RTX 4090/SM89/CUDA 13.3/driver 610.43.03 profile. The dispatcher
+arms an engine-owned internal marker only after those facts match. The generic
+resident route must decline that marker so the intended hybrid can evaluate;
+the wrapper must request the exact CUDA HAG lane. Any neighboring source,
+cardinality, case, option, layout, profile, fingerprint, rewrite, or execution
+state delegates before output side effects.
+
+**Decision.** Engine-owned proof variables independently require successful
+automatic selection and observed selective repair. They assert the naturally
+selected behavior and never widen it. An ordinary decline preserves B0230's
+direct pinned-oracle path. Required refusals fail without output. The full
+HAG-NN output remains subject to pinned byte, metadata, order, stdout, stderr,
+and status comparison; no tolerance or relaxed arithmetic is introduced.
+
+**Rationale.** Five-pair attribution improves from an exact 0.819971x when all
+HAG rows are recomputed on host to 1.267276x when only 347 rejected rows are
+repaired. The final public nine-pair route is exact at 1.278607x pinned PDAL,
+with a 1.291345x +/- 0.015572 paired mean and 9/9 wins. The earlier 0.918077x
+automatic attempt is retained as negative evidence: it exposed resident-route
+preemption and a missing CUDA request before qualification. The final profile
+places the next r2 limiter in lazperf decode and remaining host/I/O work, not
+the HAG projection kernel.
+
+**Consequences.** B0239/D0238 supersedes B0225's measured r2 deferral and
+B0230's direct-host performance selection only for the exact fingerprinted 1M
+reference endpoint. It does not qualify SMRF, a general named-layout writer,
+another HAG count, another fixture, or another device. Focused host, physical
+CUDA, ASan/UBSan, memcheck, and racecheck gates are clean. Expansion requires
+a new complete-process fixture ladder and exact/refusal/profile evidence.
+
+**Independent-review correction.** The inherited internal marker is a routing
+hint, never authority. The engine must freshly parse the original JSON and
+revalidate the literal object root, exact stage order/options, lowercase
+non-COPC LAZ endpoints, and named writer before enabling either replacement;
+it must then validate the complete source fingerprint. An external marker
+paired with any grammar/layout drift fails before execution.
+
+The selective-repair proof is terminal: if the selected wrapper does not
+execute CUDA and observe at least one rejected row, it throws before the named
+writer rather than running full host HAG. A test-only post-selection decline
+freezes this behavior. The exact ground-domain view and its pinned KD2 tree are
+now a lazily acquired, exception-atomic field of the planner-scoped resident
+neighborhood product and are built at most once per region; the stage wrapper
+does not own a private index. This is an explicitly planner-owned compatibility
+product beside the shared device index, not a new independently managed stage
+tree.
+
+Finally, qualification reports must scrub ambient `PDG_*` variables and inject
+recorded candidate-only proof values through the reference harness. The
+corrected final row remains exact at 1.270989x median with 9/9 wins. B0239's v3
+report and same-final-binary profile, not the pre-review v2 row, are the
+acceptance evidence.
+
+## D0239 — Expand the speed target from six to fourteen production workflows
+
+D0208 correctly made measured end-to-end speed the product goal, but its six
+references omitted several common production jobs. Optimizing only that set
+could improve the reported aggregate while leaving raster colorization,
+standalone geometry clipping, decimation, classification, publication tiling,
+multi-file assembly, and format-only throughput unmeasured.
+
+**Decision.** The release/reference suite is the ordered fourteen-workload
+manifest in `bench/pipelines/reference/manifest.json`: r1-r6 unchanged, then
+r7 DSM, r8 orthophoto colorization, r9 polygon clipping with geometry
+reprojection, r10 decimation, r11 PDAL-native classification/refinement, r12
+tiling, r13 merge/mosaic, and r14 conversion/compression. Every headline has
+weight one. Ordinal, radius, grid, voxel-center, density-aware, and additional
+LAS/LAZ/COPC direction pipelines are zero-weight supporting variants; they do
+not give decimation or conversion extra influence on the headline.
+
+**Decision.** Dynamic inputs, bounds, raster paths, tile origins, and the
+EPSG:4326 multipolygon/hole WKT are materialized by the benchmark harness from
+hash-pinned fixtures and source metadata. The retained AHN-derived LAS/LAZ/COPC
+files remain immutable local corpus. A checked-in recipe derives the
+uncompressed input, an EPSG:3857 three-band raster, and two merge inputs that
+differ in order, LAS version, point format, layout, and header. No corpus file
+is committed, renamed, or modified. COPC conversion variants set a fixed
+writer seed/single writer thread and one reader request because the pinned
+writer's default random sampling and concurrent reader otherwise make its own
+bytes vary between repeats.
+
+**Decision.** Exactness is fail-closed at the complete-process boundary.
+Artifact bytes, names/membership, metadata, point order, stdout, stderr, and
+exit status must match. Raster reports additionally retain and compare the
+complete normalized `gdalinfo -json -checksum` document: driver, dimensions,
+geotransform, CRS, nodata, bands/types, blocks, checksums, masks, overviews,
+and metadata. A missing artifact or workload, nondeterministic oracle/candidate
+run, malformed report, or inexact comparison makes the suite incomplete and
+no performance aggregate is emitted. Slower or unproved native paths remain
+host-selected.
+
+**Decision.** Warm and cold cache are separate reports. Warm uses explicit
+untimed warmups; cold applies file-scoped `POSIX_FADV_DONTNEED` to every used
+input before every process and records the method. Reports include complete
+wall, sampled descendant-tree peak RSS, input/output throughput, output size,
+and compression ratio. Profiles follow the public command and all descendants
+and attribute reader, transformation/stage, writer/compression, transfer, I/O,
+and startup as available; an instrumentation gap is recorded rather than
+filled with an inferred number.
+
+**Decision.** Two aggregates are mandatory for each cache state. For workload
+speedups `S_i = median(PDAL_i) / median(PDG_i)`, equal-workload speed is
+`exp(mean(log(S_i)))`. Total-wall speed is
+`sum(median(PDAL_i)) / sum(median(PDG_i))`. The report also sums the aligned
+oracle and candidate walls for each measured suite round. There is no silent
+omission, imputation, or renormalization.
+
+**Rationale.** B0240's first exact three-pair baseline measures 1.211602x warm
+and 1.206003x cold equal-workload geometric mean, plus 1.563923x warm and
+1.554365x cold total-wall speedup. The gain is concentrated in r2/r4/r6; all
+new headlines remain at or below parity. At 6.983998 seconds pinned PDAL and
+7.735668 seconds PDG warm, r11 is both the largest remaining reference wall
+and the largest absolute loss. Its existing exact standalone neighborhood
+lanes make a composition attribution/prototype the next smallest measured
+slice, but no automatic selection follows from that hypothesis.
+
+**Consequences.** D0208 remains the speed-first policy but its six-workload
+membership is superseded by this manifest. No later optimization may claim an
+aggregate from r1-r6 alone or choose among the new workflows by intuition.
+Functional, GPU-native, performance-qualified, and automatically selected
+remain separate categories. The current new-workload paths remain exact host
+fallbacks until a complete measured vertical slice proves a faster backend.
+
+## D0240 — Specialize optional KD3 backing at construction and retain r11 host selection
+
+B0240 identified r11 as the largest remaining headline wall and a roughly ten
+percent public-process loss. Its literal five-stage graph contains a
+domain-qualified neighbor-classifier outside the current exact CUDA envelope,
+and no existing composition matcher covers the graph. A test-first direct
+delegate to the sibling forked-PDAL CLI preserved exact output but measured
+only 0.901714x pinned PDAL with 0/9 wins, disproving process routing as the
+cause and preventing that route from shipping.
+
+**Decision.** Preserve B0238's opt-in contiguous immutable KD3 coordinate
+backing and pinned nanoflann algorithm. Choose cached or uncached backing once
+when the `KD3Index` is constructed, using separate compile-time
+specializations. The uncached specialization reads the `PointView` through
+the original branch-free point and distance callbacks. The cached
+specialization reads the same logical binary64 XYZ values from its contiguous
+backing. Both keep the same tree parameters, traversal, result ordering,
+squared-distance arithmetic, and tie behavior.
+
+**Decision.** Do not add an r11 dispatcher shortcut, automatic matcher,
+resident region, or native-coverage claim. Its exact host graph remains the
+fastest measured backend. Cache selection remains explicit and fail-closed:
+ordinary `KD3Index` construction is uncached, the qualified large LOF repair
+requests the cached specialization, and cached build publication remains
+exception-atomic.
+
+**Rationale.** The optional-cache implementation had left a cache-state branch
+inside every nanoflann point and distance callback, including ordinary
+uncached uses. Construction-time specialization removes that tax. Nine warm
+public r11 pairs are exact at 1.000990x median with a paired mean of 0.999961x
++/- 0.003881, and three cold pairs are exact at 1.003846x; both are unresolved
+oracle parity rather than an acceleration. The retained physical 4M LOF proof
+remains exact at 20.295840x pinned PDAL, so the prior qualified cache win is
+not sacrificed.
+
+**Consequences.** B0241 closes the r11 regression without changing functional,
+GPU-native, performance-qualified, or automatic selection scope. Cached and
+uncached results, failure atomicity, and concurrent readers pass Host Debug,
+ASan/UBSan, and TSan; the complete 508-test Host Debug suite passes with only
+four documented optional corpus skips. No CUDA translation unit changed. The
+updated fourteen-workload aggregates are 1.220209x warm and 1.215129x cold
+equal-workload geometric mean, plus 1.632359x warm and 1.627712x cold
+total-wall speedup. The next measured slice is r8 complete-process
+colorization attribution.
+
+## D0241 — Direct-host the measured r8 endpoint before implementing new stages
+
+B0240/B0241 made r8 the largest remaining unaccelerated headline wall. The
+literal graph contains two `filters.reprojection` stages and one
+`filters.colorization`; none has an engine implementation. The LAS endpoints
+nevertheless caused the thin launcher to start the full engine, which then
+started sibling PDAL to execute every stage unchanged. A no-op oracle handoff
+measures 19--23 ms of engine-only work against B0240's 15--17 ms r8 deficit.
+
+**Decision.** Send only the measured r8 endpoint directly from the thin
+launcher to sibling PDAL. Admission requires the literal object root, exact
+five-stage order and option sets, lowercase non-COPC LAZ endpoints, `.tif`
+raster suffix, EPSG:28992-to-3857 and reverse SRS pairs, the exact RGB
+dimensions string, string-valued `compression=true`, one million points, and
+the measured compressed format-7/36-byte layout. Supported CLI modifiers and
+every engine-owned environment control retain the engine route. Grammar,
+count, or header/layout drift also stays in-engine.
+
+**Decision.** This is a host-dispatch selection, not native reprojection,
+colorization, raster, reader, writer, or CUDA coverage. It executes the
+original pipeline before any pipeline output side effect and preserves the
+configured oracle/sibling process's artifact bytes, metadata, order,
+diagnostics, and status. Future native work must beat this lower-overhead
+endpoint and add a separately measured matcher; this route is not evidence to
+generalize by stage name.
+
+**Rationale.** A test-first direct-sibling control is exact and resolves at
+1.005962x pinned PDAL over nine pairs. The final public warm/cold rows are exact
+at unresolved 1.005180x/1.004458x pinned-oracle parity. More importantly, a
+same-final-binary A/B measures the selected public route at 1.624616676 seconds
+and the forced former engine route at 1.640871976 seconds: **1.010006x** by
+medians, with the public/engine paired ratio resolving below parity. The final
+profile contains one sibling-PDAL descendant instead of engine plus sibling,
+and all PROJ/GDAL/lazperf/writer work remains in that unchanged child.
+
+**Consequences.** r8's fastest exact measured backend is now automatically
+selected without adding a stage implementation. Unit refusals cover count,
+layout, SRS, raster suffix, dimensions, writer option, and extra-option drift;
+the process boundary proves selection/refusal and configured-oracle stream and
+status preservation. Complete warm/cold artifacts remain exact. Host Debug is
+509/509, focused ASan/UBSan is clean, and pinned upstream colorization and
+reprojection units pass. The fourteen-workload aggregate is now 1.219925x warm
+and 1.216985x cold equal-workload geometric mean plus 1.631658x warm and
+1.630957x cold total-wall speedup. r13 heterogeneous merge is next by the
+measured opportunity ledger.
+
+## D0242 — Supersede r8 direct selection after corrected-final measurement
+
+Independent review found two proof weaknesses in D0241. First, direct routing
+depended on an enumerated environment-control list and could bypass a newly
+added engine-only proof variable. Second, the selected route's performance
+gate had to survive that correction on the final binary rather than inherit an
+earlier positive sample.
+
+**Decision.** Every startup environment name with the `PDG_` prefix requires
+engine ownership except `PDG_ORACLE_PDAL`, which only identifies the equivalent
+sibling oracle. This is a prefix policy over the actual process environment,
+not an allowlist. The r2 internal marker is added only after startup capture,
+so internal dispatch still works while external internal/future controls fail
+closed. Keep the known-control array only as a reviewable inventory, never as
+the routing authority.
+
+**Decision.** Remove the r8 direct-delegation matcher and supersede D0241's
+automatic-selection consequence. A corrected-final 21-pair direct-versus-
+forced-engine control is exact but unresolved at 0.995822x +/- 0.004522 in
+report orientation; direct is only 1.000950x faster by inverse medians. The
+same direct prototype is 0.994289x warm and a resolved 0.988765x cold against
+pinned PDAL. Earlier positive samples do not establish a stable final-binary
+win. Under D0208 and the fail-closed rule, exact but unproved work stays on the
+existing host/engine path.
+
+**Consequences.** B0243 records the rejected prototype append-only and freezes
+the literal r8 graph as an engine-route refusal. r8 remains functional host
+fallback with no GPU-native, performance-qualified, or automatic-selection
+claim. The retained three-pair aggregates are 1.220823x warm and 1.214832x cold
+equal-workload geometric mean plus 1.633139x warm and 1.627446x cold total-wall
+speedup. The environment change strengthens every direct route's diagnostic
+contract without broadening any pipeline grammar. r13 merge remains next.
+
+## D0243 — Select one reader worker only for the immutable r13 merge endpoint
+
+B0244 profiles r13 as sequential heterogeneous LAZ decode plus compressed LAS
+publication; the streaming `filters.merge` itself is effectively free. A
+direct-sibling control was exact but unresolved, while forcing one
+`readers.las` worker resolved faster. Keeping the engine in that route erased
+the gain and resolved slower, so that implementation was rejected.
+
+**Decision.** Directly exec sibling PDAL with
+`--readers.las.threads=1` only for the literal checked-in r13 graph and both
+immutable fixture calibration fingerprints. Admission freezes
+stage/root/option/tag/input order, lowercase non-COPC LAZ endpoints, full file
+bytes through a runtime
+CRC32, and exact size/count/version/raw-format/header/offset/record-length
+facts. The fixture manifest's SHA-256 remains authoritative provenance; the
+CRC is a non-cryptographic runtime calibration key, not a corpus identity. All malformed,
+drifted, option-rich, differently ordered, or unmatched inputs retain the
+ordinary engine route before output.
+
+**Decision.** This is reader scheduling for one measured complete workflow,
+not generalized `readers.las`, `filters.merge`, `writers.las`, host-native, or
+GPU-native coverage. The direct route may bypass the engine only with the
+startup controls `PDG_ORACLE_PDAL`, `PDG_FROZEN_EPOCH`, and the r13 proof;
+every other current or future `PDG_*` name remains engine-owned under D0242.
+The proof fails with status 124 when the exact route is not selected.
+
+**Rationale.** The final public route is byte/metadata/order/stream/status
+exact and resolves at 1.018691x over 21 warm pairs and 1.004013x over 41 cold
+pairs. Its profile contains only launcher and sibling PDAL, with the appended
+option visible before the child performs unchanged decode, merge, and writer
+work. The rejected engine-retained variant is 0.978435x and remains recorded.
+
+**Consequences.** r13 gains one bounded performance-qualified automatic host
+selection but no stage or CUDA implementation. The final all-headline physical
+GPU aggregates are 1.206488x warm and 1.207186x cold equal-workload geometric
+mean plus 1.626512x warm and 1.628676x cold total-wall speedup. Host Debug is
+510/510 with four optional corpus skips and focused leak-disabled ASan/UBSan is
+clean. The refreshed complete-workload ledger selects r12 deterministic tiling
+as the next smallest vertical slice.
+
+## D0244 — Supersede r13 automatic selection after corrected-final cold refusal
+
+Independent review found that D0243's initial implementation admitted
+supported pipeline modifiers outside its documented plain-invocation scope and
+omitted portable dynamic-loader linkage. Both defects were corrected and a
+registered-fixture positive process boundary was added before remeasurement.
+
+**Decision.** Remove the r13 matcher, fingerprint, proof variable, reader
+override, and direct route. The corrected final binary resolves faster over 21
+warm pairs, but its 41-pair file-evicted cold interval spans parity. A public
+route cannot know cache state, and the expanded workload contract requires
+both warm and cold evidence. Warm-only resolution therefore cannot qualify a
+cache-agnostic selection under D0208's fail-closed rule.
+
+**Decision.** Retain the reader-worker sweep and both rejected implementations
+as negative opportunity evidence. Do not generalize one-worker scheduling by
+stage, input count, format, or size, and do not retain a dormant CRC-based
+fixture identity surface. Any future attempt needs a new final-binary warm and
+cold gate and a complete process test before selection.
+
+**Consequences.** Removing the prototype restores the byte-identical B0243
+launcher and engine binaries, so B0243's all-headline aggregates remain the
+current claims: 1.220823x/1.214832x warm/cold equal-workload geometric mean and
+1.633139x/1.627446x total-wall speedup. r13 remains exact engine/host fallback
+with no GPU-native, performance-qualified, or automatic-selection entry. r12
+deterministic tiling remains the next measured vertical slice. Host Debug
+passes 510/510 with four optional corpus skips, and the negative r13 route
+freeze passes focused leak-disabled ASan/UBSan.
+
+## D0245 — Reject r12 dispatcher and reader-scheduling prototypes
+
+B0246 profiles the deterministic seven-output tiling reference as LAZ
+decode-shaped host work behind launcher and engine processes. Complete output
+publication is exact, but the profile and timing do not identify a qualified
+splitter, compressor, or filesystem replacement.
+
+**Decision.** Do not add a literal r12 direct route. The direct sibling alone
+is unresolved versus pinned PDAL in both cache states. The integrated public
+prototype resolves slower than pinned PDAL warm and cold, while the required
+same-final direct-versus-forced-engine A/B spans parity in both states and
+changes direction. Remove the matcher, input probe, plain-invocation rule, and
+positive route tests; retain a literal unit/process negative-selection freeze.
+
+**Decision.** Keep the default seven LAS reader workers for r12. One, two,
+six, and eight workers resolve slower in the bounded exact sweep; four workers
+is unresolved. Do not generalize reader scheduling from r13 or retain an r12
+override. The existing splitter CUDA path also remains explicit-only because
+its prior complete-process qualification is slower than PDAL and B0246 finds
+no new evidence for automatic selection.
+
+**Consequences.** r12 remains exact engine/PDAL host execution with no new
+host-native, GPU-native, performance-qualified, or automatic-selection claim.
+The restored launcher and engine are byte-identical to B0243/B0245, so current
+aggregate claims remain 1.220823x/1.214832x warm/cold equal-workload geometric
+mean and 1.633139x/1.627446x total-wall speedup. The prioritized ledger moves
+to r9 polygon clipping. A future r12 attempt must present a new exact
+algorithmic or codec/publication hypothesis plus resolved same-final warm and
+cold gates; repeating wrapper removal or reader-count sampling is insufficient.
+
+## D0246 — Correct r9's axis order and reject startup-only selection
+
+B0247 proves that the original r9 reference was not representative. PROJ's
+EPSG:4326 authority-axis output was inserted directly into traditional X/Y
+WKT, swapping longitude and latitude and producing an empty crop. Determinism
+and byte equality did not make that zero-work endpoint acceptable.
+
+**Decision.** Materialize the r9 geometry with longitude as WKT X and latitude
+as WKT Y, and test the resulting coordinate domain. The corrected headline
+must contain the documented multipolygon, hole, disjoint member, and geometry
+CRS reprojection and must emit a substantive deterministic artifact. Treat the
+old r9 row and every aggregate containing it as historical and superseded;
+never preserve a headline claim merely because an invalid workload was fast.
+
+**Decision.** Do not add an r9 direct or embedded-oracle route. Same-final
+controls confirm that unused engine startup is removable, but the complete
+public direct-exec prototype resolves at only 0.957175x pinned PDAL and the
+private in-process PDAL CLI prototype resolves at only 0.951883x. Both are
+exact losses over 21 warm pairs, so the warm gate alone is sufficient to
+reject them. Remove the matcher, module, application entry point, build and
+install rules, and positive route tests. Retain a literal unit/process
+negative-selection freeze and the ordinary engine/PDAL host fallback.
+
+**Consequences.** Corrected r9 emits 473,825 points in a 3,205,857-byte exact
+LAZ and gains an eight-case differential/refusal/malformed/determinism matrix.
+It remains functionally exact host execution with no new host-native,
+GPU-native, performance-qualified, or automatic-selection entry. Corrected
+all-headline aggregates are fresh same-binary executions, not replacement-row
+splices: 1.205506x/1.206910x warm/cold equal-workload geometric mean and
+1.617787x/1.615619x total-wall speedup. Aggregation now fails closed on mixed
+oracle/candidate hashes, report schema/label/cache-slot drift, or any measured
+r9 artifact other than 473,825 points. The ledger moves to r7 DSM. Any future
+r9 attempt must improve measured decode, startup, or a reusable end-to-end host
+path and clear both cache-state gates; repeating wrapper removal or embedding
+the unchanged CLI is insufficient.
+
+## D0247 — Retain bounded r7 direct-host dispatch and separate benchmark controls
+
+B0248 profiles r7 as unchanged PDAL LAZ decode plus a small maximum-Z GeoTIFF
+sink behind an engine process that performs no productive stage work. A direct
+sibling control is at pinned-PDAL parity, and the final public direct route is
+exact while resolving 1.058781x warm and 1.049022x cold against the same-final
+engine path. Against pinned PDAL, the launcher remains a resolved 0.986187x
+paired warm loss and unresolved 0.996456x cold result; those rows are retained
+explicitly and are not an algorithmic acceleration claim.
+
+**Decision.** Retain direct host delegation only for the complete literal r7
+reference grammar: non-COPC lowercase LAZ with `override_srs=EPSG:28992`,
+`filters.returns(groups=first,only)`, and the exact one-metre Float64
+maximum-Z writer policy, nodata, and materialized full bounds. Require the
+plain pipeline invocation. Every root/stage/option/type/extension/SRS/bounds
+drift, supported CLI modifier, malformed graph, and startup `PDG_*` product
+control remains engine-owned. The accepted and refused implementations both
+execute unchanged PDAL stages, so fixture fingerprinting is unnecessary for
+semantic identity; the matcher is a performance envelope, not a native-stage
+substitution. Do not generalize it to other return groups, surface policies,
+rasters, bounds, SRSs, formats, or DSM graphs without new complete-process
+evidence.
+
+**Decision.** Reserve `PDG_*` for product behavior and diagnostics. The
+deterministic clock preload and maintained benchmark/fixture/differential
+harnesses use `PDAL_TEST_FROZEN_EPOCH`; the benchmark runner scrubs ambient
+instances, rejects explicit injection, injects it only with the named preload,
+and records the actual variable in its report. Keep `PDG_FROZEN_EPOCH` only as
+a compatibility input inside the preload library. Because the launcher must
+continue failing closed on every present `PDG_*` name except
+`PDG_ORACLE_PDAL`, using the historical spelling in a manual command will
+still select the engine. Do not weaken the launcher's prefix rule to make
+instrumentation convenient.
+
+**Consequences.** B0247's aggregate was collected with the old engine-forcing
+clock name and is historical. Fresh single-binary all-headline results are
+1.223460x/1.227305x warm/cold equal-workload geometric mean and
+1.600366x/1.621301x total-wall speedup. r7 remains functionally exact PDAL
+host execution, adds a bounded performance-qualified automatic direct-host
+route, and adds no host-native or GPU-native stage. Its deterministic process
+matrix freezes maximum-Z/first-or-only behavior, full raster metadata/bytes,
+refusals, malformed inputs, and repeat stability. The next measured vertical
+slice is r10 decimation; prefer reusable decode/I/O work over an r7-specific
+raster kernel because the final r7 profile remains lazperf-decode shaped.
+
+## D0248 — Retain bounded r10 direct-host dispatch; do not port the voxel stage
+
+B0249 profiles the r10 headline as unchanged PDAL LAZ decode plus a very small
+voxel-centroid-nearest-original-record selection behind an engine process that
+performs no productive stage work. Format-7 point decode accounts for 0.302 of
+0.430 sampled CPU seconds, while the filter accounts for only 0.002 seconds
+inclusive. Direct sibling PDAL is at unresolved pinned-oracle parity, and the
+final literal route is exact while resolving 1.041226x warm and 1.034230x cold
+against the same-final engine path with 9/9 wins in both cache states. Against
+pinned PDAL, public warm and cold results remain unresolved at 1.002615x and
+0.993073x median speedup.
+
+**Decision.** Retain direct host delegation only for the complete literal r10
+headline grammar: a three-stage root, lowercase non-COPC `.laz` input and
+output, numeric `filters.voxelcentroidnearestneighbor` `cell:2.5`, and writer
+string `compression:"true"`. Require the plain pipeline invocation. Every
+root, topology, stage, option name/type/value, extension, supported CLI
+modifier, malformed graph, and startup `PDG_*` product control remains
+engine-owned. The accepted and refused implementations both execute unchanged
+PDAL stages, so fixture fingerprinting is unnecessary for semantic identity;
+the grammar is a bounded performance envelope, not a native-stage
+substitution. Do not generalize it to the ordinal, radius, grid, voxel-center,
+density-aware, or other decimation variants without new complete-process
+evidence.
+
+**Decision.** Do not implement an r10-specific host-native or CUDA voxel path
+for this endpoint. The measured filter contribution is below the useful
+end-to-end opportunity, while reusable LAZ decode/I/O dominates. A future
+native path must first prove exact centroid accumulation, nearest-original
+record tie ownership, input order, layout/metadata, and LAZ publication, then
+clear both cache-state public gates. Stage coverage cannot be inferred from
+this dispatcher route.
+
+**Consequences.** r10 remains functionally exact unchanged-PDAL host
+execution, gains one bounded performance-qualified automatic direct-host
+dispatch, and adds no host-native or GPU-native stage. Its nine-case
+generated-fixture matrix freezes dense, sparse, empty, malformed, legal and
+invalid option drift, numeric zero-cell oracle behavior, exact bytes/order/
+streams/status, and repeat determinism. Fresh single-binary all-headline
+results are 1.235323x/1.237401x warm/cold equal-workload geometric mean and
+1.631522x/1.633568x total-wall speedup. The next measured vertical slice is
+r14 conversion/compression; prioritize reusable codec/I/O work and keep it
+host-selected unless a complete exact warm/cold gate qualifies a change.
+
+## D0249 — Close r14 without reader tuning; test exact chunk compression next
+
+B0250 confirms that the r14 LAS -> LAZ headline already takes the previously
+qualified generic two-stage LAS-family direct delegation. The launcher has no
+engine child to remove, and all six zero-weight conversion directions likewise
+execute unchanged PDAL. A complete child profile records about 0.535 seconds,
+37.324 MB read, and 6.748 MB written, but its descendant clock timer is reset;
+the resulting 0.030 sampled CPU seconds are not sufficient for a function-level
+percentage claim.
+
+**Decision.** Keep the existing generic direct-host route unchanged. Do not
+add an r14-specific matcher, fixture fingerprint, or automatic selector. The
+new all-direction matrix is a compatibility and workload proof, not evidence
+that LAS, LAZ, COPC, their readers/writers, or compression are host-native or
+GPU-native.
+
+**Decision.** Reject automatic reader-worker tuning. Counts 2/4/6/8 are
+unresolved or slower in their bounded screens. One worker is exact and
+resolves 1.017714x warm over nine pairs, but its cold result is unresolved at
+1.001577x +/- 0.014533. Its lower peak RSS is useful diagnostic evidence but
+does not satisfy the speed-first two-cache gate. Preserve the pinned reader's
+default worker count.
+
+**Decision.** Make exact parallel LAZ chunk compression the next feasibility
+slice. Before integrating anything into `LasWriter`, prove that independent
+lazperf compression reproduces every chunk payload and the assembled chunk
+table, header, VLR/EVLR, point order, timestamp, and diagnostics byte-for-byte.
+Bound task queues and peak memory. Require a primitive benchmark and same-
+machine warm/cold complete-process r14 gate. A byte mismatch or unresolved/
+slower endpoint closes the attempt and preserves the sequential writer.
+
+**Consequences.** r14 gains a 12-case/19-execution generated-fixture matrix for
+all seven supported directions, repeated determinism, malformed/truncated
+inputs, unsupported writer behavior, and complete artifacts/process
+observables. It remains functionally exact unchanged-PDAL host execution with
+no new host-native, GPU-native, performance-qualified, or automatic-selection
+entry. The product binary and aggregate are unchanged at 1.235323x/1.237401x
+warm/cold equal-workload geometric mean and 1.631522x/1.633568x total-wall
+speedup. All eight expanded headlines now have a complete first measured
+vertical slice.
+
+## D0250 — Select bounded exact two-worker LAZ compression for r14
+
+B0251 satisfies D0249's feasibility gate. Independent fixed-50K lazperf chunks
+produce the complete sequential payload and chunk table byte-for-byte across
+empty, boundary, and multi-chunk counts. The production worker pool owns moved
+raw chunks, retains at most one outstanding result per worker, and publishes
+future results on the writer thread in source order. The maintained primitive
+is exact and 1.735238x faster at one million format-7 records. Final public
+same-machine gates resolve at 1.510422x warm and 1.497653x cold, with exact
+artifacts, streams, status, and 9/9 wins in both states.
+
+**Decision.** Retain two-worker compression only for the complete measured r14
+LAS -> LAZ envelope: plain pipeline invocation; exact literal lowercase
+reader/writer grammar and string compression spelling; one million points;
+36,000,375-byte LAS 1.4 input with point offset 375, uncompressed format 7,
+36-byte records, and the reference scales, offsets, and XYZ extrema. The gate
+is structural, not a fixture hash: a second highly compressible admitted shape
+also clears both cache states. Do not infer qualification for other counts,
+layouts, formats, bounds, filenames, options, graphs, or conversion directions.
+
+**Decision.** Keep `PDG_LAZ_COMPRESSION_THREADS` internal. The launcher sets it
+only after the startup environment snapshot. Any externally supplied current
+or future `PDG_*` variable except the oracle locator continues to select the
+engine, so users cannot silently widen this compatibility envelope. Invalid
+internal values fail explicitly, and the serial writer remains the default for
+every unselected path. The candidate-only `PDAL_TEST_REQUIRE_...` assertion is
+a differential proof hook, not a performance or public tuning option.
+
+**Consequences.** r14 gains one bounded, performance-qualified exact
+host-native compression backend within `writers.las`, but no new standalone or
+GPU-native stage. Its six zero-weight companion directions remain unchanged
+serial host execution. The all-direction matrix is now 13 cases/21 executions
+and proves the real selected writer as well as output identity. Fresh
+all-headline aggregates are 1.268754x/1.261640x warm/cold equal-workload
+geometric mean and 1.644949x/1.629571x total-wall speedup. Ordered
+chunk-parallel LAZ decode is the next reusable measured hypothesis because r7,
+r10, and several r14 directions remain decode-shaped; it must preserve exact
+reader diagnostics/order and clear warm and cold complete-process gates before
+automatic selection.
+
+## D0251 — Preserve r14 selection behind the corrected environment boundary
+
+Independent review after D0250 found two proof-boundary defects in its first
+launcher: automatic r14 command eligibility was evaluated before refusal of an
+external product-control environment, and the candidate-only writer activation
+assertion was present in production builds. B0252 corrects both and binds new
+public, profile, aggregate, sanitizer, and full-host evidence to launcher
+`366729409ed19872a5992568591d4cc5e139018493af3ed3ab408183e922a6eb`.
+
+**Decision.** Preserve D0250's exact two-worker r14 selection, but make the
+startup environment refusal precede every automatic command route. Any
+external `PDG_*` value except the oracle locator remains engine-owned. Remove
+an external `PDG_LAZ_COMPRESSION_THREADS` before entering that engine so the
+internal writer channel cannot be user-controlled through fallback. Arm two
+workers only after the accepted launcher's environment snapshot. Compile the
+`PDAL_TEST_REQUIRE_LAZ_COMPRESSION_THREADS` observation hook only in
+test-enabled builds, and remove harness-only ambient assertion/preload
+transport variables before constructing either compared product environment.
+
+**Decision.** Supersede only B0251's first-final-binary measurements and
+hashes with B0252. The retained final public medians are 1.515827x warm and
+1.504457x cold with 9/9 paired wins and exact artifacts/process observables.
+The retained complete-suite claims are 1.262824x/1.260608x warm/cold
+equal-workload geometric mean and 1.641092x/1.634768x total-wall speedup.
+D0250's worker count, narrow structural envelope, six serial companion
+directions, primitive evidence, and next decode hypothesis remain unchanged.
+
+**Consequences.** External environment drift now fails closed before route
+activation, the engine cannot consume a forged internal worker value, and the
+production writer contains no assertion-only behavior. The four focused gates
+pass Host Debug, CUDA Release, and leak-disabled Host ASan/UBSan; all 520 Host
+Debug registrations pass with four documented optional skips. Ordered
+chunk-parallel LAZ decode remains the next measured target.
+
+Traceability correction: the retained selector and its three test comments
+cite B0251/D0250 and B0252/D0251. The provisional `B0254` label had no
+corresponding evidence or decision entry and is removed. This changes no
+selection rule or executable.
+
+## D0252 — Preserve the existing LAZ reader after two decode rejections
+
+B0253 audits the production path before adding another scheduler. The existing
+`LasReader` already queues one lazperf decode task per chunk with seven workers
+and consumes completed tiles by source chunk index. A separate local decoder
+under `src/io/las` has no production caller and is not an acceptable seam for
+a performance claim.
+
+**Decision.** Reject 10- and 12-worker reader schedules. Both counts are
+slower for r7 and r10 in exact warm screens, lose every pair, and raise peak
+RSS. Do not run cold confirmation or introduce a product control after that
+failed first gate. Preserve the upstream default schedule and ordered
+publication path.
+
+**Decision.** Reject the Point14 mode-gated setup prototype. Avoiding the
+unused opposite-mode integer-model bank improves factory construction
+1.661797x, but complete construction plus one million decoded records improves
+only 1.014837x. The final public r10 warm result is exact at 1.012374x median
+but unresolved at paired 1.009303x +/- 0.013219. The production patch is
+removed, and cold/r7 qualification is not promoted after a warm interval that
+spans parity.
+
+**Decision.** Retain the deterministic production-factory unit and primitive
+benchmark. They cover complete bytes/order for formats 6--8, Extra Bytes, all
+scanner channels, repeat determinism, and bounded truncated input without
+widening public selection. A later decode optimization must improve the hot
+integer-decode loop itself, pass this seam, and then independently clear warm
+and cold complete-process gates.
+
+**Consequences.** No reader option, launcher route, automatic envelope,
+functional coverage, host-native coverage, or GPU-native coverage changes.
+B0252's exact selected binary and fourteen-workload aggregate remain current.
+No CUDA source changed, so no Compute Sanitizer result is inferred.
+
+## D0253 — Select four LAZ reader workers only for the measured r7 DSM shape
+
+B0254 completes the reader-worker screen that B0253 began. Four workers are
+resolved positive for r7 in both cache states on the final public binary, but
+r10's integrated cold interval spans parity. Six workers are unresolved,
+eight workers are slower, and B0253 already rejected ten and twelve. A forced-
+inline integer decoder improves the primitive only 1.010245x and is removed.
+This legitimate new B0254 is distinct from the provisional label misuse that
+B0252/D0251 recorded and corrected before this slice existed.
+
+**Decision.** Retain four ordered `readers.las` workers only for the exact
+measured r7 headline envelope: plain `pdg pipeline FILE`; literal lowercase
+LAS reader, `filters.returns(groups=first,only)`, and maximum-Z GDAL-writer
+grammar; one million compressed LAS 1.4 format-7 points with 36-byte records
+and the reference input facts. The launcher appends the existing upstream
+reader option only after environment and structural admission. Count, layout,
+grammar, stage-option, CLI-modifier, and external product-control drift must
+fail closed before the option is supplied.
+
+**Decision.** Do not select four workers for r10 or infer a general LAZ-reader
+default. Preserve B0249's exact r10 direct-host route with the ordinary reader
+because B0254's 21-pair cold interval is unresolved. Preserve the existing
+engine/default-reader path for all other workloads. The selector is a bounded
+complete-workload tuning, not a new reader implementation or stage.
+
+**Decision.** Accept the final r7 results of 1.031858x warm and 1.020398x cold
+median, paired 1.028621x +/- 0.007070 and 1.016676x +/- 0.009502, only with
+their exact TIFF metadata/bytes, streams, status, route/refusal matrices,
+profile, and pinned-PDAL reports. Retain the decoder unit/benchmark but remove
+the forced-inline prototype. The next target is the largest remaining measured
+whole-suite loss, r11 classification/refinement, rather than another LAZ
+micro-optimization with no resolved public endpoint.
+
+**Consequences.** r7 gains one narrow performance-qualified direct-host
+schedule while functional, host-native-stage, and GPU-native-stage coverage do
+not change. r10 and every neighboring shape remain on their prior exact paths.
+Fresh exact warm/cold equal-workload geometric means are 1.267318x/1.262102x;
+one execution of every reference pipeline improves 1.642633x/1.632910x by
+summed medians. The focused selector/decode tests pass CUDA Release and leak-
+disabled Host ASan/UBSan, and every enabled test in the 522-registration Host
+Debug suite passes with the same four optional fixture skips. No CUDA source
+changed, so no Compute Sanitizer result is inferred.
+
+## D0254 — Reuse the statistical-outlier host index on the same PointView
+
+B0255's complete-process prefix attribution assigns roughly 3.65 seconds to
+statistical outlier and another 2.53 seconds to the downstream neighbor-
+classification tail of r11. The statistical stage built and discarded an
+upstream nanoflann `KD3Index`; the immediately adjacent upstream neighbor
+classifier then requested an equivalent index from the unchanged PointView.
+Statistical outlier writes Classification only, so XYZ and point order remain
+valid for reuse.
+
+**Decision.** Build statistical outlier's existing exact nanoflann index via
+`PointView::build3dIndex()` and let later consumers on that same view reuse it.
+Do not change the kNN implementation, query order, distance/threshold
+recurrences, classification writes, options, or diagnostics. Preserve the
+private local build for radius outlier, which has no measured qualifying
+composition in this slice. Rely on the existing PointView product lifetime:
+coordinate, point-set, and order mutators invalidate cached products before a
+later neighborhood consumer can use them.
+
+**Decision.** Accept the general semantics-preserving host implementation but
+make only the literal r11 reference process a performance claim. Its final
+nine-pair public results are exact at 1.037596x warm and 1.036983x cold, with
+paired 1.035692x +/- 0.004605 and 1.039730x +/- 0.008657 and 9/9 wins in both
+states. Preserve the first noisy nine-pair warm report as unresolved; do not
+discard it or use its median as selection evidence. A seven-case/eight-
+execution r11 differential plus existing outlier/SMRF matrices freezes legal
+drift, malformed input/options, determinism, all bytes, metadata, order,
+streams, and status.
+
+**Decision.** Do not infer a new automatic route, native stage, CUDA envelope,
+or placement model. r11 remains upstream host execution inside the existing
+engine/delegate path, without an external model dependency. Its domain-
+qualified neighbor classifier remains outside the standalone GPU-native
+envelope. No CUDA source changed, so no Compute Sanitizer result is inferred.
+
+**Consequences.** Final exact fourteen-headline geometric means are
+1.271378x warm and 1.278556x cold. One execution of every headline improves
+1.639635x warm and 1.669959x cold by summed medians. Host Debug enumerates 523
+registrations and every enabled test passes; focused CUDA Release and leak-
+disabled Host ASan/UBSan gates pass. r11 remains the largest absolute headline wall,
+and its final profile still identifies neighborhood search and classification
+as the limiting region. The next smallest hypothesis is an allocation-free,
+ascending-key vote tally bounded to r11's Classification/k=7 semantics; the
+generic map path and every unproved option shape must remain unchanged unless
+both warm and cold complete-process gates resolve.
+
+## D0255 — Require a fresh statistical-outlier tree before downstream reuse
+
+Independent review of D0254 found that its PointView lifetime premise was not
+enforceable for all valid upstream graphs. `filters.normal` can populate the
+cached KD3 product, and generic `filters.assign` can later modify X/Y/Z without
+invalidating it. D0254's first implementation could therefore consume stale
+topology where pinned PDAL's private statistical-outlier index was fresh.
+
+**Decision.** Correct and supersede D0254's lifetime rule. Statistical outlier
+must invalidate incoming PointView products before building its exact
+nanoflann KD3 tree. It then publishes that newly built tree for downstream
+reuse on the same XYZ/order state. This preserves the former always-fresh
+stage semantics without requiring every existing upstream mutator to have
+perfect invalidation behavior. Radius outlier remains unchanged.
+
+**Decision.** Supersede B0255's library-bound performance, profile, aggregate,
+and matrix claims with B0256. The corrected final r11 process is exact and
+resolves 1.029892x warm / 1.037311x cold by medians, paired 1.035463x +/-
+0.009249 and 1.039144x +/- 0.008688 with 9/9 wins. The expanded matrix directly
+exercises cached-index construction, a generic X mutation, and statistical
+outlier before publication, in addition to the r11 option/malformed/
+determinism boundary.
+
+**Decision.** Preserve D0254's scope restrictions. This is exact host product
+reuse and no automatic route, grammar, native stage, CUDA envelope, placement
+model, or external model dependency is added. Performance qualification is
+only for the literal r11 reference process; the semantics-preserving fresh
+build applies generally.
+
+**Consequences.** Corrected exact headline aggregates are 1.267705x warm and
+1.278088x cold geometric mean, and 1.656538x warm / 1.665729x cold summed-wall
+speedup. Host Debug enumerates 523 registrations with every enabled test
+passing; focused CUDA Release and leak-disabled Host ASan/UBSan pass. The next
+measured r11 hypothesis remains an allocation-free ascending-key
+Classification/k=7 vote tally, with the generic map path retained for every
+unproved shape.

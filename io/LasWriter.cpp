@@ -41,7 +41,10 @@
 #include "private/las/Utils.hpp"
 #include "private/las/Vlr.hpp"
 
+#include <charconv>
 #include <climits>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
@@ -755,9 +758,43 @@ void LasWriter::validateHeader()
 
 void LasWriter::readyCompression()
 {
+    std::size_t compressionThreads = 1;
+    if (const char *value = std::getenv(
+            "PDG_LAZ_COMPRESSION_THREADS"))
+    {
+        unsigned int parsed = 0;
+        const char *end = value + std::strlen(value);
+        const std::from_chars_result result =
+            std::from_chars(value, end, parsed);
+        if (result.ec != std::errc() || result.ptr != end ||
+                parsed < 1 || parsed > 32)
+            throwError("Invalid PDG LAZ compression thread count '" +
+                std::string(value) + "'.");
+        compressionThreads = parsed;
+    }
+
+#if defined(PDG_ENABLE_TEST_HOOKS)
+    if (const char *value = std::getenv(
+            "PDAL_TEST_REQUIRE_LAZ_COMPRESSION_THREADS"))
+    {
+        unsigned int required = 0;
+        const char *end = value + std::strlen(value);
+        const std::from_chars_result result =
+            std::from_chars(value, end, required);
+        if (result.ec != std::errc() || result.ptr != end ||
+                required < 1 || required > 32)
+            throwError("Invalid required LAZ compression thread count '" +
+                std::string(value) + "'.");
+        if (compressionThreads != required)
+            throwError("Required LAZ compression thread count " +
+                std::to_string(required) + ", observed " +
+                std::to_string(compressionThreads) + ".");
+    }
+#endif
+
     deleteVlr(las::LaszipUserId, las::LaszipRecordId);
     m_compressor = new LazPerfVlrCompressor(*m_ostream, d->header.pointFormat(),
-        d->header.ebCount());
+        d->header.ebCount(), 50000, compressionThreads);
     std::vector<char> lazVlrData = m_compressor->vlrData();
     std::vector<char> vlrdata(lazVlrData.begin(), lazVlrData.end());
     addVlr(las::LaszipUserId, las::LaszipRecordId, "http://laszip.org", vlrdata);

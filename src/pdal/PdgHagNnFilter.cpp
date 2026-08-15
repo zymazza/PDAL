@@ -253,12 +253,20 @@ private:
         const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
         const bool requestCuda =
             !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
-            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID"));
+            (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+             std::getenv("PDG_INTERNAL_AUTOMATIC_R2_HYBRID"));
+        const bool injectAutomaticR2Decline =
+            std::getenv("PDG_INTERNAL_AUTOMATIC_R2_HYBRID") &&
+            std::getenv("PDG_TEST_AUTOMATIC_R2_HAG_NN_DEVICE_DECLINE");
         const bool usedCuda = requestCuda && eligible &&
+                              !injectAutomaticR2Decline &&
                               pdg_detail::tryCudaHagNnColumn(
                                   view, program, m_region, requireCuda);
         if (requireCuda && !usedCuda)
             throwError("required exact CUDA hybrid hag_nn path was not used");
+        if (std::getenv("PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR") && !usedCuda)
+            throwError(
+                "required HAG selective exact repair did not execute");
         if (!usedCuda)
             computeExact(view);
     }

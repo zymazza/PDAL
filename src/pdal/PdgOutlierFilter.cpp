@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,6 +69,9 @@ private:
                  2.0);
         args.add("class", "Class to use for noise points", m_class,
                  ClassLabel::LowPoint);
+        args.add("pdg_auto_cuda", "Internal automatic CUDA selection marker",
+                 m_autoCuda, false)
+            .setHidden();
         args.add("pdg_region_id", "Internal resident-region identifier",
                  m_region.id, std::uint64_t(0))
             .setHidden();
@@ -252,6 +256,9 @@ private:
             return false;
         try
         {
+            if (std::getenv("PDG_TEST_R4_OUTLIER_RECOVERABLE_CUDA_FAILURE"))
+                throw std::runtime_error(
+                    "injected recoverable r4 outlier CUDA failure");
             if (pdg::cudaDevices().empty())
                 return false;
             // B0172: coarse phase timing for this hybrid lane. It is
@@ -446,8 +453,14 @@ private:
         if (Utils::iequals(m_method, "statistical"))
         {
             const bool requireCuda = std::getenv("PDG_REQUIRE_CUDA_HYBRID");
+            const bool requireAutomatic =
+                std::getenv("PDG_REQUIRE_AUTOMATIC_R4_OUTLIER_CUDA");
+            const bool automaticCuda =
+                m_autoCuda && pdg::automaticR4OutlierCudaDeviceQualified();
             const bool requestCuda =
-                requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID");
+                !std::getenv("PDG_DISABLE_CUDA_HYBRID") &&
+                (requireCuda || std::getenv("PDG_EXPERIMENTAL_CUDA_HYBRID") ||
+                 automaticCuda);
             std::vector<double> distances(
                 static_cast<std::size_t>(view->size()));
             std::vector<std::uint8_t> status(
@@ -458,6 +471,10 @@ private:
             if (requireCuda && !usedCuda)
                 throwError(
                     "required exact CUDA hybrid outlier path was not used");
+            if (requireAutomatic && (!m_autoCuda || !usedCuda))
+                throwError(
+                    "required automatic exact CUDA r4 outlier path was not "
+                    "used");
             indices = usedCuda ? classifyStatistical(distances)
                                : processStatisticalKd(view);
         }
@@ -519,6 +536,7 @@ private:
     int m_meanK = 8;
     double m_multiplier = 2.0;
     std::uint8_t m_class = ClassLabel::LowPoint;
+    bool m_autoCuda = false;
     bool m_residentContext = false;
     std::uint64_t m_executionRegion = 0U;
     pdg_detail::CudaNeighborhoodRegion m_region;
