@@ -60,6 +60,12 @@ struct CudaNeighborhoodRegion
     bool indexRequired = true;
     bool reuseExpected = false;
     bool last = true;
+    // True only when the planner proved that nothing after this region can
+    // consume a PointView KD3 product (the region is followed by the terminal
+    // writer alone). The exact host tie repair may then use a private
+    // cached-coordinate tree instead of building and publishing an uncached
+    // one nobody reads (D0262/B0262). Never inferred at runtime.
+    bool terminalSink = false;
 };
 
 struct CudaNeighborhoodResults

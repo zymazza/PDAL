@@ -283,6 +283,42 @@ TEST(ResidentPipeline, MaterializesASharedIndexNeighborhoodRegion)
               neighborhood.at("pdg_region_id"));
     EXPECT_TRUE(consumer.at("pdg_neighborhood_region_last").get<bool>());
     EXPECT_EQ(document.at("pipeline").at(4U).at("pdg_boundary_kind"), "spill");
+    // D0262: the region is followed by the terminal writer alone, so no later
+    // stage can consume a PointView KD3 product; the wrapper's exact tie
+    // repair may keep its compatibility tree private.
+    EXPECT_TRUE(neighborhood.at("pdg_region_terminal_sink").get<bool>());
+}
+
+TEST(ResidentPipeline, TerminalSinkMarkerIsFalseBeforeAHostConsumer)
+{
+    // The r11-like tail: a host neighbor classifier follows the resident
+    // region, so a published KD3 product could be observed and the marker
+    // must stay false (the repair keeps publishing the uncached tree).
+    constexpr std::string_view Pipeline = R"({"pipeline":[
+      {"type":"readers.las","filename":"in.las"},
+      {"type":"filters.normal","knn":8},
+      {"type":"filters.assign","value":"X = X * 3"},
+      {"type":"filters.neighborclassifier","k":7,"domain":"Classification[1:1]"},
+      {"type":"writers.las","filename":"out.las"}
+    ]})";
+    const pdg::Plan plan = compile(Pipeline);
+    ASSERT_GE(plan.summary().residentRegions, 1U);
+    const pdg::ResidentPipelineRewrite rewritten =
+        pdg::rewriteResidentPlacement(Pipeline, plan, selectAll(plan));
+    if (!rewritten.executable)
+        GTEST_SKIP() << "graph not resident-executable: " << rewritten.reason;
+    const Json document = Json::parse(rewritten.json);
+    bool sawNormal = false;
+    for (const Json& stage : document.at("pipeline"))
+    {
+        if (stage.contains("type") &&
+            stage.at("type") == pdg::HybridNormalStage)
+        {
+            sawNormal = true;
+            EXPECT_FALSE(stage.at("pdg_region_terminal_sink").get<bool>());
+        }
+    }
+    EXPECT_TRUE(sawNormal);
 }
 
 TEST(ResidentPipeline, MaterializesAdjacentLabelingWithoutAPrivateIndex)

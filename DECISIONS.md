@@ -11655,3 +11655,42 @@ a measured record-exact/stream-inexact optimization is admitted under it.
 routes and marker stripping; the runner contract test covers the comparator.
 `docs/fast-mode.md` and `spec.md` carry the contract. No performance claim is
 attached.
+
+## D0262 — Private cached tie-repair tree only for terminal-sink eigen regions; arm r2 on the engine route
+
+B0260 found that r6's largest remaining cost was building a full uncached
+nanoflann tree to repair a few thousand eigen tie rows, and D0260 established
+that a *published* PointView KD3 product must stay uncached so a later
+consumer after a non-invalidating coordinate mutator observes pinned
+nanoflann's stale-tree/live-coordinate behavior.
+
+**Decision.** The resident rewrite emits `pdg_region_terminal_sink` for a
+neighborhood region only when the terminal writer alone follows it; the
+planner-proved marker is never inferred at runtime. Under that marker the
+eigen-family exact tie repair builds a private cached-coordinate
+`KD3Index(view, true)` and publishes nothing, because no later stage can
+observe a product. Every other graph keeps building and publishing the
+uncached tree. This is exact by construction: the only difference is a
+product no stage reads. Peak RSS rises by 24 bytes per point during the
+stage.
+
+**Decision.** Accept r6 at 8.648309x warm / 8.664582x cold (9/9, exact) and
+the aggregates 1.633482x/1.624540x geometric mean and 2.924049x/2.894853x
+total wall.
+
+**Decision.** The launcher arms the automatic r2 hybrid marker on the engine
+route as well as the command-classified route. B0243's external-`PDG_*`
+fail-closed rule had silently stopped arming it under proof environments, so
+`pdg_automatic_r2_ground_normalize_cuda_exact` failed from B0243 until this
+entry with no CUDA aggregate having been run in between. Marker arming stays
+an engine-route hint that the engine revalidates against the literal grammar,
+so external injection still cannot widen the selector.
+
+**Consequences.** Every neighborhood wrapper filter accepts the hidden
+marker; a wrapper that did not would make preparation fail and silently
+select the host executor, which the resident selection matrix exposes.
+Functional coverage, GPU-native coverage, routes, grammar, placement models,
+and automatic envelopes do not change. The full physical CUDA aggregate
+(827/827) and Host Debug (524/524) pass. A rule follows for future slices:
+run the complete CUDA aggregate at least once per session before claiming
+the tree green.

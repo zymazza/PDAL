@@ -17092,3 +17092,92 @@ within noise and total wall identical.
   concurrency, byte-proof unit) and TSan (r11/outlier matrices, KD3
   concurrency) pass.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is made.
+
+## B0262 — Private cached tie-repair tree for terminal-sink eigen regions (r6), plus the r2 marker fix
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0261. Scope
+decision: D0262. Final launcher `pdg` `c39183f5...`, engine `a795f1a7...`,
+shared library `d8a9ace1...` (unchanged from B0261).
+
+### Change under test
+
+B0260 attributed 0.47 s of r6's 1.24 s uncompressed wall to building a full
+uncached nanoflann tree over 1,000,000 points to repair 2,343 eigen tie rows.
+The exact repair needs pinned nanoflann's tree over the whole view, and a
+*published* tree must stay uncached so a later consumer sees exactly what
+pinned PDAL leaves it (D0260). The resident rewrite therefore now emits
+`pdg_region_terminal_sink = true` only when the neighborhood region is
+followed by the terminal writer alone (`regionEnd + 1 == stages` and that
+stage's role is Writer): no later stage can observe a PointView KD3 product,
+so `repairAmbiguousEigenSystems` builds a **private** cached-coordinate
+`KD3Index(view, true)` (identical tree, traversal, tie order; D0237) instead
+of `view.build3dIndex()`. Every other graph keeps the published uncached
+tree. All fifteen neighborhood wrapper filters accept the hidden marker (a
+wrapper that did not would make preparation fail and silently fall back to
+the host executor, which the resident selection matrix caught during
+development). The `CudaNeighborhoodRegion` gains `terminalSink`, never
+inferred at runtime.
+
+Sources: `src/pdal/PdgNeighborhood.cpp` `e352e8a4...`,
+`src/pdal/PdgNeighborhood.hpp` `98fe7449...`,
+`src/plan/ResidentPipeline.cpp` `979b35a4...`,
+`tests/unit/resident_pipeline_test.cpp` `61102926...`. The r6 stats now
+report `ambiguous_repair 0.142 s` (index build 0.093 s, rows 0.004 s) instead
+of 0.525 s; the engine's uncompressed r6 falls from about 1.29 s to about
+0.95 s and the compressed r6 from about 1.37 s to about 1.04 s, byte-identical
+(`c10ce109...`).
+
+### Latent test failure fixed
+
+The first full physical CUDA aggregate of this session showed
+`pdg_automatic_r2_ground_normalize_cuda_exact` failing on the *unchanged*
+B0261 build: since B0243 the launcher routes every external `PDG_*` control
+to the engine before command classification, so the test's
+`PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE` environment skipped arming the
+r2 hybrid marker and the engine reported "required ... hybrid path was not
+selected". No CUDA aggregate had been run since B0243. The launcher now arms
+the r2 marker on the engine route as well (`src/cli/DispatchMain.cpp`
+`5112de19...`); the marker is an engine-route hint the engine independently
+revalidates, so external injection still cannot widen the selector.
+
+### Final-binary qualification
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r6 warm | 9.217814952 s | 1.065851752 s | **8.648309x** | **8.768803x +/- 0.204930** | 9/9 | 230,158,336 / 583,852,032 B |
+| r6 cold | 9.138486032 s | 1.054694341 s | **8.664582x** | **8.766690x +/- 0.172000** | 9/9 | 230,109,184 / 583,507,968 B |
+
+Same 61,789,134-byte artifact `af3eee9a343583d2...`, exact metadata, order,
+stdout, stderr, status (B0259: 6.316372x/6.387622x). Reports hash to
+`058796c45648469aec7609deb3aab1ffeffc708c3f429d3488982b5589009451` (warm) and
+`0f141814c95360157d83b1e848180800104c7482b0c95752fa466dbdbaab07a4` (cold).
+Peak RSS rises by about 24 MiB (the private 24-byte-per-point backing).
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.633482x** | 27.897299 s | 9.540641 s | **2.924049x** |
+| Cold | **1.624540x** | 28.153412 s | 9.725333 s | **2.894853x** |
+
+Warm aligned-suite ratios are 2.911385x, 2.928525x, and 2.951138x; cold
+2.914917x, 2.907256x, and 2.871871x. Reports hash to
+`97d4ce7161d63a55be51fb845de755150a8b88ad34dcd9baed7899c841c0719c` and
+`d836e4bc47dd36ab7e8ab618a1e96026b6b206b61a08bbdaf1930b2e23c086e6`. The r6
+rows are 8.707023x/8.388311x; every other row is within three-pair noise of
+B0261.
+
+### Validation
+
+- The full physical CUDA Release aggregate is **827/827 passed** (569 s) with
+  the documented optional skips, the first complete CUDA aggregate of this
+  session; the r2 automatic case passes after the launcher fix.
+- The full serialized Host Debug aggregate is **524/524 passed** (the r11
+  matrix's pinned-oracle cases included) with the four documented optional
+  skips; focused leak-disabled Host ASan/UBSan (72 tests: resident-rewrite
+  and dispatcher units, dispatcher process boundary, r11/outlier/r14
+  matrices, runner contracts) passes.
+- Resident-rewrite units prove the marker is true only when the terminal
+  writer alone follows the region and false before a host consumer. No CUDA
+  translation unit changed, so no new Compute Sanitizer claim is made.

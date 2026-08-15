@@ -784,14 +784,26 @@ text/status, header/VLR metadata, and metadata JSON (maintainer's choice);
 `benchmark_reference.py --contract fast` compares ordered record digests.
 No route changes yet (see `docs/fast-mode.md`).
 
-**Next vertical slice.** D0259 option 2 (cached-coordinate KD3 as the
-`build3dIndex()` default with a refresh-at-reuse rule) remains the largest
-measured host lever (r6 eigen repair -0.4 s; classifier/normal/eigen host
-paths 3--4x cheaper) but needs a mutation signal because some callers call
-`build3dIndex()` per point; design and prove it with a producer/mutator/
-consumer pinned-oracle matrix before adoption. Other candidate walls: r8
-1.50 s, r6 1.49 s, r4 1.26 s, r2 1.11 s. Cheap forced/controlled prototype
-first, every time.
+**D0262/B0262 terminal-sink private repair tree: complete and selected.**
+The resident rewrite marks a neighborhood region followed by the terminal
+writer alone; the eigen-family exact tie repair then keeps a private
+cached-coordinate tree instead of publishing an uncached one nobody reads
+(0.525 s -> 0.142 s at 1M). r6 is **8.648309x/8.664582x** warm/cold;
+aggregates **1.633482x/1.624540x** geometric mean and **2.924049x/2.894853x**
+total wall, all exact. The same entry fixes launcher r2-marker arming on the
+engine route (latent since B0243) and records the session's first full
+physical CUDA aggregate, 827/827.
+
+**Next vertical slice.** Remaining warm candidate walls: r8 1.52 s (host
+PROJ/GDAL/LAZ decode; direct shortcut rejected by B0243), r11 1.37 s
+(classifier's uncached published tree 0.30 s + pass 0.25 s; the shared-device
+composition or D0259 option 2 would take it), r4 1.23 s, r2 1.06 s, r6 1.05 s
+(reader 0.15, preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns
+0.13). D0259 option 2 (cached KD3 as the published default with a
+mutation-signalled refresh) remains the largest general host lever but needs
+the mutation signal and a producer/mutator/consumer pinned-oracle matrix.
+Cheap forced/controlled prototype first, every time; run the full CUDA
+aggregate once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

@@ -137,6 +137,13 @@ semantics on the exact cached-coordinate backing. r11 is **5.207843x warm /
 **1.592353x/1.595639x** warm/cold equal-workload geometric mean and
 **2.794157x/2.794157x** total-wall speedup, all exact.
 
+B0262/D0262 then cut r6's exact eigen tie repair from 0.525 s to 0.142 s
+with a planner-proved terminal-sink marker that lets the repair keep a private
+cached-coordinate tree: r6 **8.648309x warm / 8.664582x cold** over nine
+pairs. Current single-binary suite claims are **1.633482x/1.624540x**
+warm/cold equal-workload geometric mean and **2.924049x/2.894853x** total-wall
+speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

@@ -1234,7 +1234,8 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
                                  PointView& view,
                                  CachedCudaEigenSystems& cached,
                                  std::uint32_t neighbors,
-                                 EigenRepairAttribution attribution)
+                                 EigenRepairAttribution attribution,
+                                 bool terminalSink)
 {
     const cudaStream_t stream =
         static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
@@ -1300,7 +1301,20 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
     downloadTimer.finish();
     ResidentEigenFamilyDetailTimer indexTimer(
         &ResidentEigenFamilyDetailSeconds::ambiguousRepairIndexBuild);
-    KD3Index& index = view.build3dIndex();
+    // The exact repair needs pinned nanoflann's tree, traversal, and tie
+    // order over the whole view. When the planner proved that only the
+    // terminal writer follows this region, no later stage can observe a
+    // PointView KD3 product, so a private cached-coordinate tree (identical
+    // results, about 4x cheaper to build and query; D0237/B0260) replaces the
+    // published uncached one. Every other graph keeps publishing the uncached
+    // tree so a later consumer sees exactly what pinned PDAL leaves it.
+    std::unique_ptr<KD3Index> privateIndex;
+    if (terminalSink)
+    {
+        privateIndex = std::make_unique<KD3Index>(view, true);
+        privateIndex->build();
+    }
+    KD3Index& index = privateIndex ? *privateIndex : view.build3dIndex();
     indexTimer.finish();
     if (attributeApproximateCoplanar && phases)
         ++phases->approximateCoplanarKd3Uses;
@@ -2080,7 +2094,8 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
                 ResidentEigenFamilyDetailTimer timer(
                     &ResidentEigenFamilyDetailSeconds::ambiguousRepair);
                 repairAmbiguousEigenSystems(*resident, view, *entry, neighbors,
-                                            repairAttribution);
+                                            repairAttribution,
+                                            region.terminalSink);
             }
             cached = resident->eigenSystems.emplace(neighbors, std::move(entry))
                          .first;

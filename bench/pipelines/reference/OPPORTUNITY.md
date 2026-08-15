@@ -59,12 +59,17 @@ r2 1.02 s, r3 0.66 s.
 B0261 restores pinned outlier semantics on the cached backing after B0260's
 defect finding: r11 5.207843x/5.267489x warm/cold; other rows within noise.
 
-Current aggregate results (B0261):
+B0262 makes r6's exact tie repair keep a private cached tree when the planner
+proves the writer alone follows the region: r6 8.648309x/8.664582x warm/cold.
+Remaining warm candidate walls: r8 1.52 s, r11 1.37 s, r4 1.23 s, r2 1.06 s,
+r6 1.05 s, r3 0.66 s.
 
-- warm equal-workload geometric mean: **1.592353x**;
-- warm total-wall speedup: **2.794157x** (28.004063 / 10.022364 s);
-- cold equal-workload geometric mean: **1.595639x**;
-- cold total-wall speedup: **2.794157x** (27.838905 / 9.963258 s).
+Current aggregate results (B0262):
+
+- warm equal-workload geometric mean: **1.633482x**;
+- warm total-wall speedup: **2.924049x** (27.897299 / 9.540641 s);
+- cold equal-workload geometric mean: **1.624540x**;
+- cold total-wall speedup: **2.894853x** (28.153412 / 9.725333 s).
 
 The large current wins are r2, r4, r6, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report

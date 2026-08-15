@@ -223,6 +223,31 @@ lasInputFacts(std::string_view filename)
         points, measuredReferenceLayout, measuredR14ReferenceLayout};
 }
 
+// B0243 routes every external PDG_* control to the engine before command
+// classification, which silently skipped arming the r2 hybrid marker for
+// engine-owned proof runs (B0262 finding: pdg_automatic_r2_ground_normalize
+// failed since B0243). The marker is an engine-route hint that the engine
+// independently revalidates, so arming it on the engine route is safe.
+void armAutomaticR2MarkerIfMatched(int argc, char** argv)
+{
+    if (argc < 2 || std::string_view(argv[1]) != "pipeline")
+        return;
+    const std::optional<std::string> pipeline =
+        readClassifiablePipeline(argc, argv);
+    if (!pipeline)
+        return;
+    std::optional<pdg::cli::DispatchInputFacts> inputFacts;
+    if (const std::optional<std::string> filename =
+            pdg::cli::dispatchPointCountProbeFilename(*pipeline))
+        inputFacts = lasInputFacts(*filename);
+    if (pdg::cli::dispatchUsesAutomaticR2Hybrid(*pipeline, inputFacts))
+    {
+        ::setenv("PDG_INTERNAL_AUTOMATIC_R2_HYBRID", "1", 1);
+        if (std::getenv("PDG_DEBUG_HYBRID"))
+            std::cerr << "pdg: armed automatic r2 hybrid dispatch\n";
+    }
+}
+
 bool commandRequiresEngine(int argc, char** argv,
                            bool& useAutomaticR7ReaderThreads)
 {
@@ -280,6 +305,7 @@ int main(int argc, char** argv, char** environmentPointers)
         // default exact contract.
         ::unsetenv("PDG_LAZ_COMPRESSION_THREADS");
         ::unsetenv(pdg::cli::FastModeMarker.data());
+        armAutomaticR2MarkerIfMatched(argc, argv);
         return runEngine(argc, argv);
     }
     // `pdg --fast <command> ...` (D0261): the leading flag is consumed here,

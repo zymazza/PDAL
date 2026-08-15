@@ -297,6 +297,12 @@ emitNeighborhoodRegion(const Plan& plan, const Json& pipeline,
                     plan.stages()[index].descriptor.index.dimensions;
             replacement["pdg_region_reuse"] = false;
             replacement["pdg_region_last"] = index + 1U == regionEnd;
+            // Only the terminal writer follows this region: no later stage can
+            // read a PointView KD3 product, so the wrapper's exact tie repair
+            // may keep its compatibility tree private (D0262).
+            replacement["pdg_region_terminal_sink"] =
+                regionEnd + 1U == plan.stages().size() &&
+                plan.stages()[regionEnd].role == StageRole::Writer;
             replacement["pdg_resident_context"] = true;
             replacement["pdg_execution_region"] =
                 static_cast<std::uint64_t>(region);

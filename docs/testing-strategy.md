@@ -2620,6 +2620,20 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0262 terminal-sink repair tree and full-aggregate rule
+
+The resident rewrite's `pdg_region_terminal_sink` marker is unit-tested both
+ways: true when the terminal writer alone follows the region, false before a
+host consumer (an r11-like tail). Every neighborhood wrapper must accept the
+hidden marker; the resident selection matrix is the process-level guard
+because a wrapper that rejects an unknown hidden option silently falls back
+to the host executor. The r6 nine-pair warm/cold gates and the fourteen-
+headline aggregates qualify the change; the private tree's bytes are proven
+identical through the unchanged r6 artifact hash. Because the r2 automatic
+CUDA case had failed since B0243 without anyone running the CUDA aggregate,
+each session must run the complete physical CUDA aggregate at least once
+before claiming the tree green (827/827 at B0262).
+
 ### B0259 default LAZ chunk-compression workers
 
 The writer default moves from serial to `min(4, hardware threads)` workers;

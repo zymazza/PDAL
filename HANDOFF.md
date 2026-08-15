@@ -19,9 +19,80 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0261/D0260)
+#### Final session stop — 2026-08-15 UTC (B0262/D0262, D0261)
 
-**This subsection is the authoritative resume point.** B0260's alert (below,
+**This subsection is the authoritative resume point.** Since the B0261 stop:
+`--fast` shipped as a behavior-neutral record-exact contract (D0261,
+`docs/fast-mode.md`); r6's exact tie repair keeps a private cached tree when
+the planner proves the writer alone follows the region (B0262/D0262, r6
+**8.648309x / 8.664582x**); the launcher's r2 marker arming was repaired
+(latent CUDA test failure since B0243); the first full physical CUDA
+aggregate of the session is 827/827 and Host Debug is 524/524. No build,
+test, benchmark, profiler, or delegated review is left running.
+
+##### Retained exact performance state
+
+Fourteen-headline aggregates (final binaries, all exact): **1.633482x warm /
+1.624540x cold** equal-workload geometric mean; **2.924049x / 2.894853x**
+total wall (27.897299 / 9.540641 s warm; 28.153412 / 9.725333 s cold).
+Nine-pair final gates: r6 8.648309x/8.664582x (B0262), r11
+5.207843x/5.267489x (B0261), r13 1.437716x/1.434382x and r1
+1.081819x/1.101200x (B0259).
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `c39183f569fc280f778b457c76b84d29c8626f57324b9ff220429620232dbfd5` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `a795f1a7db003421ea9349260a1d38a154a4e2da50a3e9a59239d0ac329d9bfc` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `d8a9ace152b8118e989fdc37c2ad85e815d9fc6fccf374a3adb76f263e6ef8cd` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r6 warm / cold | `build/benchmarks/b0262-r6-terminal-sink-repair-final-{warm,cold}.json` | `058796c4...` / `0f141814...` |
+| warm / cold aggregate | `build/benchmarks/b0262-suite-{warm,cold}.json` | `97d4ce71...` / `d836e4bc...` |
+| neighborhood wrapper source | `src/pdal/PdgNeighborhood.cpp` | `e352e8a4cada733d13b3cead10a565c9852916a7c229eebce83bb0bdf837174f` |
+| resident rewrite | `src/plan/ResidentPipeline.cpp` | `979b35a4de59d148484f014181af16601c6bd7daf68b4684a1abbca98379d29d` |
+| launcher main | `src/cli/DispatchMain.cpp` | `5112de19f94885f76991f5c910fa3a15a97f0ac85bd218c9a5ae05c826130e0a` |
+
+##### Validation completed at this boundary
+
+Physical CUDA Release aggregate 827/827 (documented optional skips); Host
+Debug 524/524 (four optional skips); focused leak-disabled ASan/UBSan (72
+tests) passes; resident-rewrite marker units both ways. No CUDA translation
+unit changed in any slice this session.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint terminal-sink repair tree, r2 arming fix, through B0262`.
+`git status --short` must be empty at handoff. Earlier checkpoints this
+session: `3610e61ef` (--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260),
+`d01139f0a` (B0259), `a20cf3d29` (B0258).
+
+##### Open direction items and next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm candidate
+walls r8 1.52 s, r11 1.37 s, r4 1.23 s, r2 1.06 s, r6 1.05 s. D0259 option 2
+(cached KD3 as the published default with a mutation-signalled refresh) is
+the largest general host lever and needs a mutation signal plus a
+producer/mutator/consumer pinned-oracle matrix. `--fast` is behavior-neutral
+until a record-exact/stream-inexact optimization is measured. Run the full
+CUDA aggregate once per session.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0262/D0262, D0261, B0261/D0260, and
+this subsection. Verify the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0261/D0260) — retained; superseded by B0262 above
+
+**This subsection was the authoritative resume point before B0262.** B0260's alert (below,
 retained) was resolved on its exactness-mandatory part: the statistical
 outlier again has pinned private-index semantics, on the exact cached
 backing, and a pinned-oracle differential lane now pins the defect. The
@@ -77,10 +148,9 @@ and TSan lanes; no CUDA translation unit changed.
 
 ##### Workspace checkpoint
 
-Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+(Historical: at the B0261 stop the checkpoint `834f3abdb`, subject
 `Checkpoint pinned outlier semantics and the pinned-oracle lane through
-B0261`. `git status --short` must be empty at handoff. Earlier checkpoints:
-B0260 `d7f37fc63`, B0259 `d01139f0a`, B0258 `a20cf3d29`.
+B0261`, was `HEAD`.)
 
 ##### Open direction items and next slice
 

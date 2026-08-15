@@ -596,6 +596,17 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0262/D0262 cut r6's exact eigen tie repair from 0.525 s to 0.142 s: when
+the planner proves the terminal writer alone follows a neighborhood region
+(`pdg_region_terminal_sink`), the repair builds a private cached-coordinate
+nanoflann tree instead of publishing an uncached one nobody reads. r6 is
+**8.648309x warm / 8.664582x cold** (from 6.32x/6.39x); aggregates are
+1.633482x/1.624540x geometric mean and 2.924049x/2.894853x total wall. Every
+other graph keeps the published uncached tree; coverage labels do not change.
+The same entry fixes launcher r2-marker arming on the engine route (a latent
+CUDA test failure since B0243) and records the first full physical CUDA
+aggregate of the session at 827/827.
+
 B0260/B0261 and D0259/D0260 withdraw B0256's reuse claim: the published
 statistical-outlier tree was byte-inexact against pinned PDAL once a
 coordinate mutator preceded a later KD3 consumer (found and pinned by a new

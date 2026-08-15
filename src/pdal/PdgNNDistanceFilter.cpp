@@ -96,6 +96,10 @@ private:
         args.add("pdg_region_last", "Internal resident-region final marker",
                  m_region.last, true)
             .setHidden();
+        args.add("pdg_region_terminal_sink",
+                 "Internal resident-region terminal-sink marker",
+                 m_region.terminalSink, false)
+            .setHidden();
         args.add("pdg_resident_context",
                  "Internal planner-owned resident execution marker",
                  m_residentContext, false)
