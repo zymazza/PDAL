@@ -2620,6 +2620,29 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0268 parallel LAS record packing
+
+`writers.las` record packing is proven only against the pinned oracle
+(`pdg_las_writer_pack_matrix_pinned_exact`, 23 cases; the candidate
+delegates to the forked sibling and forces three pack workers on 30,000-row
+fixtures so three streaming batches and one ~1 MB standard block cross the
+parallel threshold): formats 1/3/6/7/8, LAS and LAZ, `extra_dims=all`,
+legacy flag packing, upstream `filters.range` skips (compacted rows), the
+`where` and `discard_high_return_numbers` serial declines, auto scale/offset
+in both modes, PDRF < 6 per-point warnings that must reach stderr in pinned
+order (the deferred serial repeat), the identical unconvertible-scale
+diagnostic and status raised from inside a parallel batch/block, the
+disable control, and the natural policy. The header summary (bounds, counts,
+return histogram) is compared through the artifact bytes; a unit test
+(`LasSummaryMerge`) proves the slot-ordered `las::Summary::merge` fold equals
+the serial fold at every slot count including signed-zero ties, NaN, and
+empty slots. Test builds honor `PDAL_TEST_TRACE_LAS_PACK=1`, which prints
+each parallel run's outcome (`committed`/`deferred`/`threw`) so a matrix
+case proves which path it took instead of inferring it. Any writer that
+packs records on workers must decline (not emulate) every option that can
+change record count or order, defer per-record diagnostics to a serial
+repeat, and commit nothing before every slot has succeeded.
+
 ### B0267 sample filter data-structure change
 
 `filters.sample` is proven only against the pinned oracle

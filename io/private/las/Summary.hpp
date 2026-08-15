@@ -53,6 +53,11 @@ public:
 
     void clear();
     void addPoint(double x, double y, double z, int returnNumber);
+    // D0268: fold another summary in. BOX3D::grow(const BOX3D&) applies the
+    // same strict comparisons as the per-point grow, so merging per-worker
+    // partial summaries in point order reproduces the serial summary
+    // bit-for-bit (first-seen among equal extremes, NaN never enters).
+    void merge(const Summary& other);
     point_count_t getTotalNumPoints() const
         { return m_totalNumPoints; }
     BOX3D getBounds() const;

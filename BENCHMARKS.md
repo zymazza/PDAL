@@ -17702,3 +17702,138 @@ are 5.232617x/5.270118x; every other row is within three-pair noise of B0266.
   ASan/UBSan and TSan runs of the sample matrix pass.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is
   made.
+
+## B0268 — Parallel `writers.las` record packing in streaming and standard modes
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0267. Scope
+decision: D0268. Final launcher `879fdccc...` (unchanged), engine
+`14cc478bcbef00e39d9ca15d74cd59cf3bf50464195d715d44f2efd54a1f5fbe`, shared
+library `cf2f3d9a9f296dc6571b06bc64cf6101ba4ec0385c912ad2d240c69413f7810e`.
+
+### Attribution and change under test
+
+After B0267 every LAS/LAZ-writing headline still packed its point records on
+one thread: `LasWriter::fillPointBuf` (scale/offset conversion with the
+int32 range check, flag packing, extra dimensions, and the per-point
+`las::Summary` fold) ran in the streaming per-point loop and in the
+standard ~1 MB block loop, and B0259 had only parallelized the compression
+that follows. `writers.las` now packs records on a fixed-slot
+`hostworkers::HostSlotPool` (at most eight slots, `rowWorkerCount` policy,
+2,048-row minimum) in both modes: the block path and a new
+`Streamable::processStreamBatch` override that first compacts the surviving
+(non-skipped) rows in order. Each slot packs a contiguous run of fixed-size
+records at their fixed offsets into its own `las::Summary`, and the
+summaries are merged in slot order (`las::Summary::merge`; strict-comparison
+`BOX3D::grow` folds and count sums reproduce the serial fold bit-for-bit).
+Nothing is committed until every slot succeeds: a slot that would log a
+per-point warning (PDRF < 6 Overlap-with-Classification or Classification
+> 31) raises a deferred flag and stops, and any flag or exception discards
+the run (no summary merged, no bytes written or compressed) and repeats the
+same records with the serial loop, which logs and throws exactly where pinned
+PDAL does. `discard_high_return_numbers`, `where`, the streaming first-point
+auto-offset setup, and small runs stay serial; the pool is released with the
+file. Sources `io/LasWriter.cpp` `a70a14184f634e0d...`, `io/LasWriter.hpp`
+`04e965f01253ceed...`, `io/private/las/Summary.{hpp,cpp}`
+`b2b9210016514a1f...`/`39e3673c8412e4c6...`,
+`tests/differential/las_writer_pack_matrix.py` `2fb471c9c178075b...`,
+`tests/unit/las_summary_merge_test.cpp` `723b205d2befc12c...`.
+
+### Same-binary probes (five warm pairs, `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS=1` as the serial control)
+
+| Workload | Pinned median | PDG serial control | PDG packed | Control speedup | Packed speedup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| r14-convert-compress | 0.444 s | 0.3016 s | 0.2132 s | 1.468195x | **2.083341x** |
+| r13-merge | 0.502 s | 0.3495 s | 0.2615 s | 1.439029x | **1.916982x** |
+| r12-tile | 0.482 s | 0.3936 s | 0.3268 s | 1.226288x | **1.473197x** |
+| r6-features | 9.178 s | (B0267 8.648309x) | 0.9812 s | — | **9.353822x** |
+| r1-translate | 0.488 s | (B0266 1.487025x) | 0.3101 s | — | **1.571976x** |
+
+All 40 probe runs are exact (reports `b29c1a37...`, `24edff65...`,
+`58215d9e...`, `7eafefd2...`, `4881eaf7...`, `1da17e7b...`, `02fe1861...`,
+`9bea3172...`). The r6/r1 controls are not isolated because the same control
+also serializes their reprojection and repair workers, so their prior final
+results are the comparison.
+
+### Test-first exactness proof
+
+A new pinned-oracle writer matrix (`pdg_las_writer_pack_matrix_pinned_exact`,
+23 cases; candidate delegating to the forked sibling; three forced pack
+workers on 30,000-row fixtures so three streaming batches and one ~1 MB
+block cross the parallel threshold): formats 1/3/6/7/8, LAS and LAZ,
+`extra_dims=all`, legacy flag packing, upstream `filters.range` skips, the
+`where`/`discard_high_return_numbers` declines, auto scale/offset in both
+modes, PDRF < 6 per-point warnings that must reach stderr in pinned order,
+the identical unconvertible-scale diagnostic and status raised from inside a
+parallel batch/block, the disable control, and the natural policy — all
+exact against pinned PDAL. A test-only `PDAL_TEST_TRACE_LAS_PACK=1` trace
+proved which path each fixture takes (`committed`, `deferred`, `threw`, or
+declined) rather than inferring it. `LasSummaryMerge` unit tests prove the
+slot-ordered merge equals the serial fold at every slot count including
+signed-zero ties, NaN, and empty slots.
+
+### Final-binary qualification (nine pairs per state)
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r14 warm | 0.444656750 s | 0.213354629 s | **2.084120x** | **2.073492x +/- 0.010295** | 9/9 | 83,005,440 / 90,054,656 B |
+| r14 cold | 0.449072749 s | 0.219244815 s | **2.048271x** | **2.061597x +/- 0.035684** | 9/9 | 82,956,288 / 91,885,568 B |
+| r13 warm | 0.501847801 s | 0.257474530 s | **1.949116x** | **1.940798x +/- 0.027207** | 9/9 | 119,230,464 / 135,655,424 B |
+| r13 cold | 0.511136347 s | 0.260292122 s | **1.963703x** | **1.961474x +/- 0.023654** | 9/9 | 119,263,232 / 136,871,936 B |
+| r12 warm | 0.479657311 s | 0.329254748 s | **1.456797x** | **1.452790x +/- 0.010120** | 9/9 | 174,145,536 / 172,675,072 B |
+| r12 cold | 0.480726210 s | 0.329296005 s | **1.459860x** | **1.457460x +/- 0.012138** | 9/9 | 173,404,160 / 173,674,496 B |
+| r6 warm | 9.167459440 s | 1.003368679 s | **9.136681x** | **9.218436x +/- 0.142824** | 9/9 | 230,088,704 / 584,794,112 B |
+| r6 cold | 9.140647183 s | 1.004994858 s | **9.095218x** | **9.148578x +/- 0.217243** | 9/9 | 230,146,048 / 582,795,264 B |
+| r1 warm | 0.487462556 s | 0.309758671 s | **1.573685x** | **1.581896x +/- 0.016547** | 9/9 | 136,052,736 / 149,504,000 B |
+| r1 cold | 0.491970777 s | 0.311337296 s | **1.580186x** | **1.578691x +/- 0.023309** | 9/9 | 134,303,744 / 150,999,040 B |
+
+r14 was 1.515827x/1.504457x (B0252), r13 1.437716x/1.434382x (B0259), r12
+1.200103x/1.215635x (B0259 suite), r6 8.648309x/8.664582x (B0262), r1
+1.487025x/1.458954x (B0266). Every artifact is unchanged and exact with
+metadata, order, streams, and status: r14 6,747,641-byte `c3ef7f7979c559c2...`,
+r13 8,237,980-byte `d82fdba13fffe8ae...`, r12's seven tiles
+`8d2675c8...`/`b00c6ed6...`/`9450e2b0...`/`165995c1...`/`1615712c...`/
+`943f68c6...`/`9cbc36ab...`, r6 61,789,134-byte `af3eee9a343583d2...`, r1
+2,023,765-byte `6da62be829fd342e...`. Reports hash to `14e14e3b...`,
+`d7d7e6ff...`, `4909387d...`, `6ebc82c7...`, `7dc72c24...`, `71334add...`,
+`8e8d2e9e...`, `292aeaa8...`, `f31d05e9...`, `26747348...`. Peak RSS rises
+by at most about 17 MB (r13/r1: the pool's stacks and the streaming pack
+buffer); r12 is unchanged.
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **2.133083x** | 27.890024 s | 6.863143 s | **4.063740x** |
+| Cold | **2.122241x** | 27.958932 s | 6.939592 s | **4.028901x** |
+
+Warm aligned-suite ratios are 4.087582x, 4.113693x, and 4.076073x; cold
+4.028648x, 4.095713x, and 4.024445x. Reports hash to
+`4a6b2f1c2f530a3c6cb00bc84abd9304502870a7533ed314f9c1cae6254ea10e` and
+`133ac0e2dca02e01322ddb16521ec10991521db57fb931ac00d1aba329c32417`. Warm
+rows: r1 1.603522x, r2 1.782547x, r3 1.347647x, r4 5.409154x, r5 1.031665x,
+r6 8.928355x, r7 0.999974x, r8 2.416117x, r9 1.350758x, r10 1.144750x, r11
+9.389170x, r12 1.460212x, r13 1.963410x, r14 2.091837x; cold rows: r1
+1.636621x, r2 1.747703x, r3 1.346332x, r4 5.338233x, r5 1.016086x, r6
+8.675699x, r7 0.999177x, r8 2.432650x, r9 1.357857x, r10 1.111086x, r11
+9.703224x, r12 1.429395x, r13 1.970370x, r14 2.070075x. Every LAZ-writing
+row (r1, r2, r4, r6, r8, r9, r10, r11, r12, r13, r14) moves up; r3, r5, and
+r7 are within three-pair noise of B0267. The twelve zero-weight r10/r14
+supporting variants also pass three warm exact pairs (`--variants-only`,
+`build/benchmarks/b0268-variants-reports`): LAZ-writing directions gain
+(laz-recompress 2.108996x, laz-to-las 1.495179x, copc-to-laz 1.382519x),
+COPC-writing directions are unchanged at parity (`writers.copc` is a
+different writer), and the r10 decimation variants keep their D0239
+startup-dominated ratios.
+
+### Validation
+
+- Full serialized Host Debug aggregate **531/531 passed** (535 registered;
+  four optional skips) including the new writer matrix and `LasSummaryMerge`
+  units; focused leak-disabled Host ASan/UBSan and TSan runs of the writer
+  matrix, `LasSummaryMerge`, the r14 conversion matrix, and
+  `LazChunkCompression` pass (6/6 each); CUDA-tree focused lane 74/74.
+- Full physical CUDA aggregate with the KD3 snapshot verifier armed:
+  **838/838 passed** (21 documented optional skips), 487.58 s.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is
+  made.

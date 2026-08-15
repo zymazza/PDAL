@@ -11839,3 +11839,42 @@ jittered lattices, marker and origins) plus the automatic r4 CUDA lane.
 
 **Consequences.** Functional coverage, GPU-native coverage, routes, grammar,
 placement models, and automatic envelopes do not change.
+
+## D0268 — Parallel LAS record packing with slot-ordered summaries and serial repeats
+
+After B0267 the LAS/LAZ-writing headlines shared one remaining serial cost:
+`writers.las` packs every point record on one thread (`fillPointBuf`,
+scale/offset conversion, flag packing, extra dimensions, and the per-point
+`las::Summary` fold), in the streaming per-point loop and in the standard
+~1 MB block loop alike. B0259 parallelized only the compression that follows.
+
+**Decision.** Pack records on a fixed-slot pool (at most eight slots,
+`hostworkers::rowWorkerCount` policy, `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS`
+and `PDG_NATIVE_WORKERS` controls) in both modes: the standard block path and
+a new `Streamable::processStreamBatch` override (surviving rows compacted in
+order first). Each slot packs a contiguous run of fixed-size records at their
+fixed offsets into its own `las::Summary`; the summaries are merged in slot
+order, which reproduces the serial fold bit-for-bit because `BOX3D::grow` is
+a strict-comparison fold (first-seen among equal extremes, NaN never enters)
+and the counts are sums.
+
+**Decision.** Commit nothing before every slot succeeds. Per-point warnings
+(PDRF < 6 Overlap-with-Classification and Classification > 31) are not
+logged from workers: a slot that would warn raises a deferred flag and stops;
+any flag or any exception discards the run (no summary merged, no bytes
+written or compressed) and the same records are repeated with the serial
+loop, which logs and throws exactly where pinned PDAL does. Options that can
+change record count or order (`discard_high_return_numbers`, `where`), the
+streaming first-point auto-offset setup, and runs below 2,048 rows stay
+serial. The pool is released with the file.
+
+**Decision.** Accept the final nine-pair gates recorded in B0268 (r14, r13,
+r12, r6, r1 warm and cold, all exact) and the fourteen-headline aggregates.
+The exactness proof is the new pinned-oracle writer matrix (23 cases, both
+modes, formats 1/3/6/7/8, LAS/LAZ, extra dimensions, skips, declines,
+warnings, unconvertible scale, controls) with a test-only path trace, plus
+the `LasSummaryMerge` unit tests.
+
+**Consequences.** This is exact host-native writer behavior for every
+pipeline that writes LAS/LAZ. Functional coverage, GPU-native coverage,
+routes, grammar, placement models, and automatic envelopes do not change.

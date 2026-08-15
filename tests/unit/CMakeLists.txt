@@ -43,6 +43,10 @@ target_sources(pdg_unit_tests PRIVATE robust_test.cpp)
 target_sources(pdg_unit_tests PRIVATE scheduler_test.cpp)
 target_sources(pdg_unit_tests PRIVATE placement_test.cpp)
 target_sources(pdg_unit_tests PRIVATE smrf_test.cpp)
+# D0268: las::Summary is a private (unexported) writer helper; the merge
+# test compiles it directly.
+target_sources(pdg_unit_tests PRIVATE las_summary_merge_test.cpp
+    ${PROJECT_SOURCE_DIR}/io/private/las/Summary.cpp)
 target_compile_features(pdg_unit_tests PRIVATE cxx_std_20)
 target_link_libraries(pdg_unit_tests PRIVATE
     PDG::core PDAL::PDAL pdg_dispatch

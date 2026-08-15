@@ -178,6 +178,16 @@ B0267/D0267 hash the `filters.sample` voxel table and prune its probes: r4
 claims are **1.902538x/1.894000x** warm/cold equal-workload geometric mean
 and **3.697978x/3.657649x** total-wall speedup, all exact.
 
+B0268/D0268 pack `writers.las` point records on a fixed-slot pool in both
+streaming and standard modes (slot-ordered `las::Summary` merges; any
+deferred per-point warning or exception repeats the run serially so streams
+and diagnostics stay pinned): r14 **2.084120x warm / 2.048271x cold** (from
+1.52x), r13 **1.949116x / 1.963703x** (from 1.44x), r12 **1.456797x /
+1.459860x** (from 1.20x), r6 **9.136681x / 9.095218x** (from 8.65x), r1
+**1.573685x / 1.580186x** (from 1.49x). Current single-binary suite claims
+are **2.133083x/2.122241x** warm/cold equal-workload geometric mean and
+**4.063740x/4.028901x** total-wall speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

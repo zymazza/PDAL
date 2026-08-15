@@ -62,6 +62,15 @@ void Summary::addPoint(double x, double y, double z, int returnNumber)
 }
 
 
+void Summary::merge(const Summary& other)
+{
+    m_totalNumPoints += other.m_totalNumPoints;
+    m_bounds.grow(other.m_bounds);
+    for (std::size_t index = 0; index < m_returnCounts.size(); ++index)
+        m_returnCounts[index] += other.m_returnCounts[index];
+}
+
+
 BOX3D Summary::getBounds() const
 {
     return m_bounds;

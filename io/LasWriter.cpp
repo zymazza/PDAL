@@ -59,6 +59,8 @@
 #include <pdal/util/Inserter.hpp>
 #include <pdal/util/OStream.hpp>
 #include <pdal/util/Utils.hpp>
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
+#include <pdal/private/HostSlotPool.hpp>
 #include <pdal/util/ProgramArgs.hpp>
 
 #include "private/las/Geotiff.hpp"
@@ -926,6 +928,13 @@ void LasWriter::writeLazPerfBuf(char *pos, size_t pointLen, point_count_t numPts
 
 bool LasWriter::fillPointBuf(PointRef& point, LeInserter& ostream)
 {
+    return fillPointBuf(point, ostream, d->summary);
+}
+
+
+bool LasWriter::fillPointBuf(PointRef& point, LeInserter& ostream,
+    las::Summary& summary, bool* deferredWarning)
+{
     bool has14PointFormat = d->header.has14PointFormat();
     static const size_t maxReturnCount = d->header.maxReturnCount();
 
@@ -1045,6 +1054,11 @@ bool LasWriter::fillPointBuf(PointRef& point, LeInserter& ostream)
                 // we're writing to PDRF < 6 and can't support Overlap=1
                 // alongside another Classification.  Keep the Classification
                 // and we'll lose the Overlap bit.
+                if (deferredWarning)
+                {
+                    *deferredWarning = true;
+                    return false;
+                }
                 log()->get(LogLevel::Warning)
                     << "Point is marked as Overlap but also has a Classification - "
                     << "ignoring overlap for LAS "
@@ -1058,6 +1072,11 @@ bool LasWriter::fillPointBuf(PointRef& point, LeInserter& ostream)
             // Source file is PDRF 6+, which supports classification values up
             // to 255, but we're writing to PDRF < 6 and can't write values
             // over 31.
+            if (deferredWarning)
+            {
+                *deferredWarning = true;
+                return false;
+            }
             log()->get(LogLevel::Warning)
                 << "The source file Classification " << (int)classification
                 << " can't be written to LAS with Point Data Record Format "
@@ -1128,10 +1147,123 @@ bool LasWriter::fillPointBuf(PointRef& point, LeInserter& ostream)
     double xConverted = m_scaling.m_xXform.fromScaled(x);
     double yConverted = m_scaling.m_yXform.fromScaled(y);
     double zConverted = m_scaling.m_zXform.fromScaled(z);
-    d->summary.addPoint(xConverted, yConverted, zConverted, returnNumber);
+    summary.addPoint(xConverted, yConverted, zConverted, returnNumber);
     return true;
 }
 
+
+// D0268/B0268: point records are packed in parallel on a fixed-slot pool.
+// Every record is a fixed pointSize bytes at a known offset, each slot owns
+// a contiguous run of records and its own las::Summary, and the summaries
+// are merged in slot order (identical strict-comparison folds), so the bytes
+// and the header summary equal the serial loop's. Nothing is committed from
+// a run in which any slot raised the deferred per-point warning flag or
+// threw: the writer's summary is untouched and no bytes have reached the
+// stream or compressor, so the caller simply repeats the same records with
+// the serial loop, which logs and throws exactly where pinned PDAL does.
+// discard_high_return_numbers can drop records and shift the buffer, so it
+// always keeps the serial loop.
+struct LasWriter::PackWorkers
+{
+    hostworkers::HostSlotPool pool;
+    std::vector<las::Summary> summaries;
+    std::vector<char> deferred;
+
+    explicit PackWorkers(std::size_t slots) :
+        pool(slots), summaries(slots), deferred(slots, 0)
+    {}
+
+    // Packs rows [0, rows) through `pack(slot, offset, summary, deferred)`
+    // where offset ranks the row within the run. Returns false when the run
+    // must be repeated serially; nothing is merged in that case.
+    template <typename Pack>
+    bool run(std::size_t rows, las::Summary& into, Pack&& pack)
+    {
+        const std::size_t slotCount = pool.slots();
+        for (std::size_t slot = 0; slot < slotCount; ++slot)
+        {
+            summaries[slot].clear();
+            deferred[slot] = 0;
+        }
+        try
+        {
+            pool.run([&](std::size_t slot)
+            {
+                std::size_t begin = 0U;
+                std::size_t end = 0U;
+                hostworkers::slotRange(rows, slotCount, slot, begin, end);
+                bool warn = false;
+                for (std::size_t offset = begin; offset < end; ++offset)
+                {
+                    if (!pack(slot, offset, summaries[slot], &warn))
+                    {
+                        deferred[slot] = 1;
+                        return;
+                    }
+                }
+            });
+        }
+        catch (...)
+        {
+            trace(rows, "threw");
+            return false;
+        }
+        for (std::size_t slot = 0; slot < slotCount; ++slot)
+        {
+            if (deferred[slot])
+            {
+                trace(rows, "deferred");
+                return false;
+            }
+        }
+        for (const las::Summary& summary : summaries)
+            into.merge(summary);
+        trace(rows, "committed");
+        return true;
+    }
+
+    // Test-only trace of every parallel run's outcome (D0268), so the
+    // matrices can prove which path a case took instead of inferring it.
+    void trace(std::size_t rows, const char* outcome) const
+    {
+#if defined(PDG_ENABLE_TEST_HOOKS)
+        if (std::getenv("PDAL_TEST_TRACE_LAS_PACK"))
+            std::cerr << "las pack: rows=" << rows << " slots=" <<
+                pool.slots() << " " << outcome << std::endl;
+#else
+        (void)rows;
+        (void)outcome;
+#endif
+    }
+};
+
+namespace
+{
+constexpr std::size_t PackWorkerCap = 8U;
+constexpr std::size_t PackMinimumRows = 2048U;
+} // unnamed namespace
+
+LasWriter::PackWorkers* LasWriter::packWorkers(std::size_t rows)
+{
+    if (rows < PackMinimumRows || d->opts.discardHighReturnNumbers ||
+        hostworkers::rowWorkerCount(rows) <= 1U)
+        return nullptr;
+    if (!m_packWorkers)
+    {
+        const std::size_t slots = (std::min)(PackWorkerCap,
+            hostworkers::rowWorkerCount(
+                PackWorkerCap * hostworkers::MinimumRowsPerWorker));
+        if (slots <= 1U)
+            return nullptr;
+        m_packWorkers.reset(new PackWorkers(slots));
+    }
+    return m_packWorkers.get();
+}
+
+void LasWriter::releasePackWorkers()
+{
+    m_packWorkers.reset();
+}
 
 point_count_t LasWriter::fillWriteBuf(const PointView& view,
     PointId startId, std::vector<char>& buf)
@@ -1139,6 +1271,23 @@ point_count_t LasWriter::fillWriteBuf(const PointView& view,
     point_count_t blocksize = buf.size() / d->header.pointSize;
     blocksize = (std::min)(blocksize, view.size() - startId);
     PointId lastId = startId + blocksize;
+
+    PackWorkers* workers = packWorkers(blocksize);
+    if (workers)
+    {
+        const std::size_t pointSize = d->header.pointSize;
+        const bool packed = workers->run(blocksize, d->summary,
+            [&](std::size_t, std::size_t offset, las::Summary& summary,
+                bool* deferred)
+        {
+            LeInserter ostream(buf.data() + offset * pointSize, pointSize);
+            PointRef point = (const_cast<PointView&>(view)).point(
+                startId + offset);
+            return fillPointBuf(point, ostream, summary, deferred);
+        });
+        if (packed)
+            return blocksize;
+    }
 
     LeInserter ostream(buf.data(), buf.size());
     PointRef point = (const_cast<PointView&>(view)).point(0);
@@ -1150,9 +1299,49 @@ point_count_t LasWriter::fillWriteBuf(const PointView& view,
     return blocksize;
 }
 
+bool LasWriter::processStreamBatch(StreamPointTable& table,
+    point_count_t pointLimit, const expr::ConditionalExpression* where)
+{
+    // The first point's auto-offset setup and `where` stay on the serial
+    // per-point path.
+    if (where || m_firstPoint)
+        return false;
+    // Rows that survive to the writer, in order; their count decides the
+    // packed size and each row's output offset.
+    std::vector<PointId> rows;
+    rows.reserve(pointLimit);
+    for (PointId idx = 0; idx < pointLimit; ++idx)
+        if (!table.skip(idx))
+            rows.push_back(idx);
+    PackWorkers* workers = packWorkers(rows.size());
+    if (!workers)
+        return false;
+
+    const std::size_t pointSize = d->header.pointSize;
+    if (m_pointBuf.size() < rows.size() * pointSize)
+        m_pointBuf.resize(rows.size() * pointSize);
+    const bool packed = workers->run(rows.size(), d->summary,
+        [&](std::size_t, std::size_t offset, las::Summary& summary,
+            bool* deferred)
+    {
+        LeInserter ostream(m_pointBuf.data() + offset * pointSize, pointSize);
+        PointRef point(table, rows[offset]);
+        return fillPointBuf(point, ostream, summary, deferred);
+    });
+    if (!packed)
+        return false;
+    if (d->opts.compression == las::Compression::True)
+        writeLazPerfBuf(m_pointBuf.data(), pointSize, rows.size());
+    else
+        m_ostream->write(m_pointBuf.data(),
+                         static_cast<std::streamsize>(rows.size() * pointSize));
+    return true;
+}
+
 
 void LasWriter::doneFile()
 {
+    releasePackWorkers();
     finishOutput();
     Utils::writeProgress(m_progressFd, "DONEFILE", d->curFilename);
     getMetadata().addList("filename", d->curFilename);

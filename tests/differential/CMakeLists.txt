@@ -651,6 +651,22 @@ set_tests_properties(pdg_sample_process_matrix_pinned_exact
     PROPERTIES LABELS
         "differential;host;exact;sample;pinned;matrix")
 
+# D0268: exact parallel LAS record packing (stream batch hook and standard
+# blocks) against pinned PDAL, including the deferred-warning and thrown
+# serial repeats, discard/where/skip declines, and the disable control.
+add_test(NAME pdg_las_writer_pack_matrix_pinned_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/las_writer_pack_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        ${PDG_REPROJECTION_PINNED_ORACLE_ARGS})
+set_tests_properties(pdg_las_writer_pack_matrix_pinned_exact
+    PROPERTIES LABELS
+        "differential;host;exact;las;writer;pinned;matrix;fallback")
+
 set(PDG_SMRF_PINNED_ORACLE_ARGS)
 if (PDG_PINNED_ORACLE_EXECUTABLE)
     set(PDG_SMRF_PINNED_ORACLE_ARGS

@@ -41,6 +41,8 @@
 #include <pdal/FlexWriter.hpp>
 #include <pdal/Streamable.hpp>
 
+#include <memory>
+
 #include "private/las/Vlr.hpp"
 
 namespace pdal
@@ -57,6 +59,7 @@ namespace las
     struct Vlr;
     struct Evlr;
     struct ExtraDim;
+    class Summary;
 }
 
 struct VlrOptionInfo
@@ -125,6 +128,20 @@ private:
     void fillHeader();
     void validateHeader();
     bool fillPointBuf(PointRef& point, LeInserter& ostream);
+    // With `deferredWarning` set (parallel packing), a point that would log
+    // a per-point warning is not packed: the flag is raised and false is
+    // returned so the caller repeats the run serially with the log intact.
+    bool fillPointBuf(PointRef& point, LeInserter& ostream,
+        las::Summary& summary, bool* deferredWarning = nullptr);
+    // D0268/B0268: fixed-slot pool that packs point records in parallel
+    // (standard-mode blocks and streaming batches); created lazily,
+    // released with the file. Per-slot summaries are merged in order.
+    struct PackWorkers;
+    std::unique_ptr<PackWorkers> m_packWorkers;
+    PackWorkers* packWorkers(std::size_t rows);
+    void releasePackWorkers();
+    virtual bool processStreamBatch(StreamPointTable& table,
+        point_count_t pointLimit, const expr::ConditionalExpression* where);
     point_count_t fillWriteBuf(const PointView& view, PointId startId,
         std::vector<char>& buf);
     bool writeLasZipBuf(PointRef& point);

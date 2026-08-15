@@ -19,9 +19,99 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0267/D0267)
+#### Final session stop — 2026-08-15 UTC (B0268/D0268)
 
-**This subsection is the authoritative resume point.** Since the B0266 stop:
+**This subsection is the authoritative resume point.** Since the B0267 stop:
+`writers.las` packs point records on a fixed-slot pool in both execution
+modes (B0268/D0268: standard blocks and a `processStreamBatch` override,
+slot-ordered `las::Summary` merges, and a serial repeat whenever any slot
+would have logged a per-point warning or threw, so streams, diagnostics,
+and partial output stay pinned): r14 **2.084120x / 2.048271x**, r13
+**1.949116x / 1.963703x**, r12 **1.456797x / 1.459860x**, r6 **9.136681x /
+9.095218x**, r1 **1.573685x / 1.580186x**; aggregates **2.133083x /
+2.122241x** geometric mean and **4.063740x / 4.028901x** total wall, all
+exact, twelve zero-weight variants exact. Host Debug 531/531 (535 registered,
+four optional skips); focused ASan/UBSan and TSan pass; the full physical CUDA aggregate
+is 838/838 with the KD3 verifier armed (21 documented optional skips).
+No build, test, benchmark, profiler, or delegated review is left running.
+
+##### Session summary (B0257 -> B0268)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x |
+| B0268/D0268 | parallel LAS record packing (stream + standard) | r14 2.08x, r13 1.95x, r12 1.46x, r6 9.14x, r1 1.57x; suite 2.13x GM, 4.06x total |
+
+Suite trajectory this session: 1.267705x/1.278088x geometric mean and
+1.656538x/1.665729x total wall (B0256) -> **2.133083x/2.122241x** and
+**4.063740x/4.028901x** (B0268), all fourteen headlines exact throughout.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `879fdccc598872e393cd65c345b8291808441834cec260c6474da7cdc95f921b` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `14cc478bcbef00e39d9ca15d74cd59cf3bf50464195d715d44f2efd54a1f5fbe` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `cf2f3d9a9f296dc6571b06bc64cf6101ba4ec0385c912ad2d240c69413f7810e` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r14 / r13 / r12 / r6 / r1 nine-pair gates | `build/benchmarks/b0268-{r14-convert-compress,r13-merge,r12-tile,r6-features,r1-translate}-pack-final-{warm,cold}.json` | `14e14e3b...`/`d7d7e6ff...`, `4909387d...`/`6ebc82c7...`, `7dc72c24...`/`71334add...`, `8e8d2e9e...`/`292aeaa8...`, `f31d05e9...`/`26747348...` |
+| warm / cold aggregate | `build/benchmarks/b0268-suite-{warm,cold}.json` | `4a6b2f1c...` / `133ac0e2...` |
+| LAS writer | `io/LasWriter.cpp` / `.hpp` | `a70a1418...` / `04e965f0...` |
+| writer matrix | `tests/differential/las_writer_pack_matrix.py` | `2fb471c9...` |
+
+##### Validation completed at this boundary
+
+Host Debug 531/531 (535 registered, four optional skips) including the new
+writer matrix and `LasSummaryMerge` units; focused leak-disabled ASan/UBSan
+and TSan runs of the writer matrix, `LasSummaryMerge`, the r14 conversion
+matrix, and `LazChunkCompression` pass; CUDA-tree focused lane 74/74;
+full physical CUDA aggregate **838/838** with the KD3 snapshot verifier
+armed (21 documented optional skips, 487.58 s).
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint parallel LAS record packing through B0268`. `git status --short`
+must be empty at handoff. Earlier checkpoints this session: `159a45aec`
+(B0267), `101135c5c` (B0266), `942a4e285` (B0265), `1ab13243b` (B0264),
+`f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef` (--fast), `834f3abdb`
+(B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259), `a20cf3d29` (B0258).
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r6
+1.02 s, r2 0.88 s, r4 0.85 s, r11 0.76 s, r8 0.69 s, r3 0.49 s. Candidates:
+LAZ decode (present in every LAZ workload); r6's CUDA startup/preflight fixed
+costs; colorization's GDAL sampling; remaining serial per-point streaming
+host passes through the batch hook. `--fast` stays behavior-neutral until
+measured.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0268/D0268 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'Kd3|Smrf|LasSummaryMerge|pdg_las_writer_pack|pdg_reprojection|pdg_sample|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0267/D0267) — retained; superseded by B0268 above
+
+**This subsection was the authoritative resume point before B0268.** Since the B0266 stop:
 `filters.sample`'s voxel table is hashed, its candidate lists are read in
 place, and unreachable neighbor voxels are pruned (B0267/D0267): r4
 **5.306974x / 5.271122x**; aggregates **1.902538x / 1.894000x** geometric

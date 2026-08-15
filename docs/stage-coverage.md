@@ -596,6 +596,21 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0268/D0268 pack `writers.las` point records in parallel in both execution
+modes: the standard block path and a new `processStreamBatch` override run
+`fillPointBuf` on a fixed-slot pool (at most eight slots), each slot packing
+a contiguous run of records at their fixed offsets into its own
+`las::Summary`, merged in slot order (identical strict-comparison folds). A
+run in which any slot would have logged a per-point warning (PDRF < 6
+Overlap/Classification > 31) or threw is discarded before anything is
+committed and repeated with the serial loop, so stderr, diagnostics, and
+partial output are pinned; `discard_high_return_numbers`, `where`, the
+streaming first-point setup, and small runs stay serial. Every LAZ/LAS
+writing headline gains (r14 2.08x from 1.47x, r13 1.92x from 1.44x, r12
+1.47x from 1.23x, r6 9.35x from 8.65x, r1 1.57x from 1.49x on five-pair
+probes); final numbers are recorded in B0268. This is exact host-native
+writer behavior; coverage labels do not change.
+
 B0267/D0267 replace `filters.sample`'s ordered voxel map with a hashed table,
 read candidate lists in place, and prune neighbor voxels that cannot contain
 a violating coordinate; every greedy decision is unchanged and proven by a

@@ -14,12 +14,12 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 
 | Priority | Workload | Warm PDAL / PDG | Cold PDAL / PDG | Current direction |
 | ---: | --- | ---: | ---: | --- |
-| closed | `r14-convert-compress` | corrected final 0.424352 / 0.279947 s (**1.515827x**) | corrected final 0.434776 / 0.288992 s (**1.504457x**) | B0251 selects exact two-worker fixed-50K chunk compression only for the literal 1M format-7 reference layout; B0252 requalifies the fail-closed final launcher. The production primitive is 1.735238x; 13 cases/21 executions prove bytes, activation, refusals, and determinism. Six variants remain serial host-selected. |
+| closed | `r14-convert-compress` | B0268 final 9-pair 0.444657 / 0.213355 s (**2.084120x**) | B0268 final 9-pair 0.449073 / 0.219245 s (**2.048271x**) | B0251 selects exact two-worker fixed-50K chunk compression only for the literal 1M format-7 reference layout; B0252 requalifies the fail-closed final launcher. The production primitive is 1.735238x; 13 cases/21 executions prove bytes, activation, refusals, and determinism. Six variants remain serial host-selected. B0268 packs the writer's records in parallel in the streaming batch hook (from 1.52x). |
 | closed | `r10-decimate` | final public 0.382460 / 0.381463 s (1.002615x) | final public 0.385262 / 0.387949 s (0.993073x) | B0249 retains the literal direct-host route because it resolves 1.041226x/1.034230x warm/cold against the same-final engine path. B0254's four-worker prototype resolves warm but is unresolved cold at paired 1.002292x +/- 0.009367, so r10 retains the default reader; format-7 decode, not voxel selection, dominates. |
 | closed | `r7-dsm` | final 21-pair 0.212821 / 0.206251 s (**1.031858x**) | final 21-pair 0.214952 / 0.210655 s (**1.020398x**) | B0254 retains four ordered reader workers only for the literal 1M compressed format-7/36-byte r7 route. Complete TIFF metadata/bytes, streams, status, and refusals are exact; every neighboring shape keeps its prior path. |
 | closed | `r9-polygon-clip` | B0259 suite 0.355118 / 0.295919 s (**1.200050x**) | B0259 suite 0.356040 / 0.297947 s (**1.194978x**) | B0247 fixed the axis-swapped empty workload and rejected direct-delegation prototypes; the exact host route stayed a 0.94x/0.95x loss until B0259 made four-worker LAZ chunk compression the writer default, which turns r9 positive without a route. |
-| closed | `r12-tile` | B0259 suite 0.470843 / 0.392335 s (**1.200103x**) | B0259 suite 0.479617 / 0.394540 s (**1.215635x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. |
-| closed | `r13-merge` | B0259 final 9-pair 0.496668 / 0.345456 s (**1.437716x**) | B0259 final 9-pair 0.501876 / 0.349891 s (**1.434382x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. |
+| closed | `r12-tile` | B0268 final 9-pair 0.479657 / 0.329255 s (**1.456797x**) | B0268 final 9-pair 0.480726 / 0.329296 s (**1.459860x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. B0268 parallel record packing for all seven tiles (from 1.20x). |
+| closed | `r13-merge` | B0268 final 9-pair 0.501848 / 0.257475 s (**1.949116x**) | B0268 final 9-pair 0.511136 / 0.260292 s (**1.963703x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. B0268 parallel record packing (from 1.44x). |
 | closed | `r8-colorize` | B0266 final 9-pair 1.659275 / 0.788347 s (**2.104750x**) | B0266 final 9-pair 1.665351 / 0.795523 s (**2.093405x**) | B0243 rejected the exact direct-delegation prototype. B0266 attributes the wall to two per-point PROJ reprojections and makes `filters.reprojection` exact and parallel in streaming and standard modes (fixed-slot pool, cloned transformations, scratch-then-commit with serial fallback on any failure); colorization and LAZ I/O are unchanged. |
 | active | `r11-classify-refine` | B0263 final 9-pair 7.136874 / 0.968046 s (**7.372457x**) | B0263 final 9-pair 7.101922 / 0.974657 s (**7.286586x**) | B0258 fixed-chunk host worker passes; B0259 default four-worker LAZ compression; B0261 pinned private-index outlier on cached backing; B0263 cached-coordinate KD3 as the published default with a mutation epoch (classifier tree/pass 3--4x cheaper). Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition remains the recorded device candidate. |
 
@@ -85,12 +85,19 @@ B0267 hashes the sample filter's voxel table (r4 5.306974x/5.271122x).
 Remaining warm candidate walls: r6 1.08 s, r2 0.95 s, r4 0.89 s, r11 0.84 s,
 r8 0.81 s, r3 0.49 s.
 
-Current aggregate results (B0267):
+B0268 packs `writers.las` records in parallel in both modes (r14
+2.084120x/2.048271x, r13 1.949116x/1.963703x, r12 1.456797x/1.459860x, r6
+9.136681x/9.095218x, r1 1.573685x/1.580186x; every LAZ-writing row gains).
+Remaining warm candidate walls (B0268 suite medians): r6 1.02 s, r2 0.88 s,
+r4 0.85 s, r11 0.76 s, r8 0.69 s, r3 0.49 s, r10 0.35 s, r12 0.33 s, r1
+0.30 s.
 
-- warm equal-workload geometric mean: **1.902538x**;
-- warm total-wall speedup: **3.697978x** (28.096663 / 7.597846 s);
-- cold equal-workload geometric mean: **1.894000x**;
-- cold total-wall speedup: **3.657649x** (28.343355 / 7.749064 s).
+Current aggregate results (B0268):
+
+- warm equal-workload geometric mean: **2.133083x**;
+- warm total-wall speedup: **4.063740x** (27.890024 / 6.863143 s);
+- cold equal-workload geometric mean: **2.122241x**;
+- cold total-wall speedup: **4.028901x** (27.958932 / 6.939592 s).
 
 The large current wins are r1, r2, r3, r4, r6, r8, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report

@@ -837,14 +837,28 @@ many-failure fixtures, `error_on_failure`) is registered.
 **3.697978x/3.657649x** total wall, all exact; an 8-case pinned-oracle sample
 matrix is registered.
 
-**Next vertical slice.** Remaining warm candidate walls: r6 1.08 s (reader
-0.15, preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns 0.13), r2
-0.95 s, r4 0.89 s (CUDA outlier route + range + hashed sample 0.27 s + LAZ),
-r11 0.84 s, r8 0.81 s, r3 0.49 s. Candidate directions: (a) LAZ decode
-(0.15--0.19 s in every LAZ workload; seven decode workers today) and the
-LAS writer's per-point host path; (b) r6's CUDA startup/preflight fixed
-costs; (c) `filters.colorization`'s GDAL sampling. Cheap forced/controlled
-prototype first, every time; run the full CUDA aggregate once per session.
+**D0268/B0268 parallel LAS record packing: complete and selected.**
+`writers.las` packs records on a fixed-slot pool in the standard block path
+and a new `processStreamBatch` override (slot-ordered `las::Summary` merges;
+any deferred per-point warning or exception discards the run before commit
+and repeats it serially; discard/where/first-point/small runs stay serial).
+r14 **2.084120x/2.048271x**, r13 **1.949116x/1.963703x**, r12
+**1.456797x/1.459860x**, r6 **9.136681x/9.095218x**, r1
+**1.573685x/1.580186x**; aggregates **2.133083x/2.122241x** geometric mean
+and **4.063740x/4.028901x** total wall, all exact; a 23-case pinned-oracle
+writer matrix with a test-only path trace and `LasSummaryMerge` units are
+registered.
+
+**Next vertical slice.** Remaining warm candidate walls (B0268 suite): r6
+1.02 s (reader 0.15, preflight/CUDA init 0.18, LAZ encode, repair 0.14,
+columns 0.13), r2 0.88 s, r4 0.85 s (CUDA outlier route + range + hashed
+sample 0.27 s + LAZ), r11 0.76 s, r8 0.69 s, r3 0.49 s. Candidate
+directions: (a) LAZ decode (0.15--0.19 s in every LAZ workload; seven decode
+workers today); (b) r6's CUDA startup/preflight fixed costs; (c)
+`filters.colorization`'s GDAL sampling; (d) the remaining serial per-point
+host paths (`filters.range`/`filters.assign` style streaming passes) through
+the same batch hook. Cheap forced/controlled prototype first, every time; run
+the full CUDA aggregate once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit
