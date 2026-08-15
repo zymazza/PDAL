@@ -126,8 +126,16 @@ on every headline through a same-binary engine probe first. Every LAZ-writing
 workload gains (r6 6.316372x/6.387622x, r13 1.437716x/1.434382x, r1
 1.081819x/1.101200x warm/cold over nine pairs; r9, r12, r8, r2, r11 also
 improve), non-LAZ workloads are unchanged, and all outputs stay exact.
-Current single-binary suite claims are **1.597555x/1.589241x** warm/cold
-equal-workload geometric mean and **2.792319x/2.772361x** total-wall speedup.
+B0259 single-binary suite claims were 1.597555x/1.589241x warm/cold
+equal-workload geometric mean and 2.792319x/2.772361x total-wall speedup.
+
+B0260/B0261 (D0259/D0260) then found, pinned by a new pinned-oracle
+differential lane, that B0256's published outlier tree was byte-inexact
+against pinned PDAL after a coordinate mutator, and restored pinned private
+semantics on the exact cached-coordinate backing. r11 is **5.207843x warm /
+5.267489x cold** over nine pairs. Current single-binary suite claims are
+**1.592353x/1.595639x** warm/cold equal-workload geometric mean and
+**2.794157x/2.794157x** total-wall speedup, all exact.
 
 ## Reused upstream and fork coverage
 

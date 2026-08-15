@@ -280,6 +280,19 @@ target_link_libraries(${PDAL_LIB_NAME}
         ${WINSOCK_LIBRARY}
 )
 
+# The process matrices compare the public candidate against the forked host
+# CLI, which shares the candidate's library. Fork-side changes to upstream
+# stage code can therefore only be exposed by the separately built pinned
+# oracle (preset pdal-upstream-tests). When it exists, differential matrices
+# that mark cases pinned_oracle compare those cases against it (D0260).
+set(PDG_PINNED_ORACLE_EXECUTABLE "" CACHE FILEPATH
+    "pinned upstream PDAL executable for pinned-oracle differential cases")
+if (NOT PDG_PINNED_ORACLE_EXECUTABLE AND
+        EXISTS "${PROJECT_SOURCE_DIR}/build/pdal-upstream-tests/bin/pdal")
+    set(PDG_PINNED_ORACLE_EXECUTABLE
+        "${PROJECT_SOURCE_DIR}/build/pdal-upstream-tests/bin/pdal")
+endif()
+
 if (PDG_BUILD_TESTS)
     set_property(SOURCE io/LasWriter.cpp filters/OutlierFilter.cpp
         filters/NeighborClassifierFilter.cpp APPEND PROPERTY

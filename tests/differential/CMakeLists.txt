@@ -525,6 +525,11 @@ set_tests_properties(pdg_r10_decimation_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;fallback;exact;decimation;voxel;reference")
 
+set(PDG_R11_PINNED_ORACLE_ARGS)
+if (PDG_PINNED_ORACLE_EXECUTABLE)
+    set(PDG_R11_PINNED_ORACLE_ARGS
+        --pinned-oracle ${PDG_PINNED_ORACLE_EXECUTABLE})
+endif()
 add_test(NAME pdg_r11_classification_process_matrix_host_exact
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/r11_classification_matrix.py
@@ -532,7 +537,8 @@ add_test(NAME pdg_r11_classification_process_matrix_host_exact
         --candidate $<TARGET_FILE:pdg_cli>
         --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
         --work-dir ${PROJECT_BINARY_DIR}/tests/differential
-        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        ${PDG_R11_PINNED_ORACLE_ARGS})
 set_tests_properties(pdg_r11_classification_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;fallback;exact;classification;smrf;outlier;neighborclassifier;reference")

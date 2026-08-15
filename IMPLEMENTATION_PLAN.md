@@ -768,16 +768,27 @@ symmetrically, `producer -> mutator -> outlier -> consumer`), because pinned
 PDAL's outlier neither invalidates nor publishes a product. The r11 graph has
 no mutator and stays exact; B0258/B0259 are not implicated.
 
-**Next vertical slice (pending maintainer direction, D0259).** Fix the
-defect first, choosing between (1) restoring pinned outlier semantics
-(private fresh index, no invalidation, no publication) and (2) making
-cached-coordinate KD3 backing the `build3dIndex()` default with a
-refresh-at-reuse rule so stale reuse queries live coordinates exactly as
-pinned nanoflann does, proven by a producer/mutator/consumer differential
-matrix. Then let the r6 eigen repair use cached backing (about -0.4 s), and
-retest r11 with cached backing (about -0.6 s of its 1.47 s). Other candidate
-walls remain r8 1.48 s (host PROJ/GDAL), r4 1.21 s, r2 1.02 s. Cheap
-forced/controlled prototype first, every time.
+**D0260/B0261 pinned outlier semantics restored; pinned-oracle lane: complete.**
+The statistical outlier again builds a private fresh index and neither reads,
+invalidates, nor publishes the PointView product, on the exact
+cached-coordinate backing (24 transient bytes/point). A new pinned-oracle
+differential lane (`PDG_PINNED_ORACLE_EXECUTABLE`, `differential.py
+--candidate-oracle`, `pinned_oracle` r11 cases) was shown to fail on the
+defective library and pass on the fix. r11 is **5.207843x/5.267489x**
+warm/cold over nine pairs; aggregates **1.592353x/1.595639x** geometric mean
+and **2.794157x/2.794157x** total wall, all exact.
+
+**Next vertical slice.** D0259 option 2 (cached-coordinate KD3 as the
+`build3dIndex()` default with a refresh-at-reuse rule) remains the largest
+measured host lever (r6 eigen repair -0.4 s; classifier/normal/eigen host
+paths 3--4x cheaper) but needs a mutation signal because some callers call
+`build3dIndex()` per point; design and prove it with a producer/mutator/
+consumer pinned-oracle matrix before adoption. Meanwhile the `--fast` mode the
+maintainer requested (byte-exact point records; relaxed diagnostics/metadata)
+needs its contract fixed first: which fields may differ, whether point order
+is part of "records", and how the harness compares. Other candidate walls:
+r8 1.50 s, r6 1.49 s, r4 1.26 s, r2 1.11 s. Cheap forced/controlled prototype
+first, every time.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

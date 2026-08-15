@@ -19,9 +19,96 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0260/D0259) — STOPPED TO ALERT THE MAINTAINER
+#### Final session stop — 2026-08-15 UTC (B0261/D0260)
 
-**This subsection is the authoritative resume point.** After the two accepted
+**This subsection is the authoritative resume point.** B0260's alert (below,
+retained) was resolved on its exactness-mandatory part: the statistical
+outlier again has pinned private-index semantics, on the exact cached
+backing, and a pinned-oracle differential lane now pins the defect. The
+maintainer's D0259 option-2 choice (cached KD3 as the published default with
+refresh-at-reuse) and the requested `--fast` contract are the open direction
+items. No build, test, benchmark, profiler, or delegated review is left
+running.
+
+##### What changed in B0261
+
+- `filters/OutlierFilter.cpp`: private fresh `KD3Index(view, true)`; no
+  `invalidateProducts()`, no publication (`c60a2287...`).
+- `CMakeLists.txt`: `PDG_PINNED_ORACLE_EXECUTABLE` (default
+  `build/pdal-upstream-tests/bin/pdal` when present);
+  `tests/differential/CMakeLists.txt` passes it to the r11 matrix.
+- `scripts/pdg/differential.py --candidate-oracle` (`a2c2d104...`): the
+  candidate's `PDG_ORACLE_PDAL` can differ from the comparison oracle and is
+  recorded in the report.
+- `tests/differential/r11_classification_matrix.py` (`ae52856b...`): 23
+  cases/24 executions incl. four `pinned_oracle` cases on a 3,600-point
+  lattice; the two nndistance cases fail on the B0259 library and pass now.
+- Records B0261/D0260; plan, coverage, testing strategy, outlier stage page,
+  README, and ledger updated.
+
+##### Retained exact performance state
+
+r11 **5.207843x warm / 5.267489x cold** (paired 5.232794x +/- 0.052059 and
+5.220376x +/- 0.076892, 9/9), artifact `16eba4857103d13f...`; aggregates
+**1.592353x / 1.595639x** warm/cold equal-workload geometric mean and
+**2.794157x / 2.794157x** total wall, all fourteen exact. r6 6.32x/6.39x,
+r13 1.44x/1.43x, r1 1.08x/1.10x nine-pair gates from B0259 stand.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `d8a9ace152b8118e989fdc37c2ad85e815d9fc6fccf374a3adb76f263e6ef8cd` |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `2ee86751ecedc525a80b735f40276b0826c9cb577db4fd66ef29026f1e8532e1` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `43127cf0fdbc39df3a525c5ce9dc0b2fca3b0ee2a1eead76e4161dcd3d8df724` |
+| sibling PDAL | `build/pdg-cuda-release/bin/pdal` | `7096f614005b26488871a9db2f60b52499e812e6bca2cccfa95c1c7b90d653b9` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| outlier source | `filters/OutlierFilter.cpp` | `c60a2287c63393ae9853005f999692463a09b5edd2af7ab060be814c81549d84` |
+| r11 matrix | `tests/differential/r11_classification_matrix.py` | `ae52856bd97e273a91133a960a8446a9ef2d7a16cb45229e104a2f331201e2c8` |
+| differential runner | `scripts/pdg/differential.py` | `a2c2d10476283b24113e96e74ed59f1f27838e653f9eb68995aeb708d8825c09` |
+| warm / cold r11 | `build/benchmarks/b0261-r11-private-cached-outlier-final-{warm,cold}.json` | `c8dc8340...` / `7672f657...` |
+| warm / cold aggregate | `build/benchmarks/b0261-suite-{warm,cold}.json` | `be6b585e...` / `b0b8aa59...` |
+
+##### Validation completed at this boundary
+
+Host Debug 523/523 (four optional skips); CUDA Release r11/outlier/SMRF/r14
+matrices and hybrid/automatic outlier lanes; focused leak-disabled ASan/UBSan
+and TSan lanes; no CUDA translation unit changed.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint pinned outlier semantics and the pinned-oracle lane through
+B0261`. `git status --short` must be empty at handoff. Earlier checkpoints:
+B0260 `d7f37fc63`, B0259 `d01139f0a`, B0258 `a20cf3d29`.
+
+##### Open direction items and next slice
+
+1. `--fast` mode (maintainer request): byte-exact point records, relaxed
+   diagnostics/metadata; the contract (which header/VLR fields, streams,
+   status, point order, harness comparison) must be fixed before design.
+2. D0259 option 2: cached KD3 as the published default with a
+   refresh-at-reuse rule; needs a mutation signal (per-point
+   `build3dIndex()` callers exist) and a producer/mutator/consumer
+   pinned-oracle matrix. Payoff: r6 eigen repair -0.4 s and every host kNN
+   consumer 3--4x cheaper.
+3. Remaining walls: r8 1.50 s, r6 1.49 s, r4 1.26 s, r2 1.11 s.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0261/D0260, B0260/D0259, and this
+subsection. Verify the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0260/D0259) — retained; the alert below was resolved by B0261
+
+**This subsection was the authoritative resume point before B0261.** After the two accepted
 slices below (B0258 host worker passes, B0259 default LAZ compression
 workers), attribution work for the next slice uncovered a **P1 exactness
 defect in B0256** that contradicts the plan's assumption that r11's shared
@@ -85,9 +172,9 @@ path recorded inside them; edit the `filename` before running elsewhere).
 
 ##### Workspace checkpoint
 
-The B0260 diagnostic and records are committed locally on
-`p3-skewness-resident` (not pushed) as `HEAD`, subject `Checkpoint B0260
-attribution diagnostic and the B0256 exactness alert`. `git status --short`
+(Historical: at the B0260 stop the checkpoint `d7f37fc63`, subject
+`Checkpoint B0260 attribution diagnostic and the B0256 exactness alert`, was
+`HEAD`.) `git status --short`
 must be empty at handoff. The B0259 checkpoint is `d01139f0a`; B0258 is
 `a20cf3d29`. Do not reset, clean, stash, or discard paths.
 

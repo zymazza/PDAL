@@ -2594,6 +2594,29 @@ forced experimental CUDA statistical-outlier probe on the same graph is
 recorded as negative evidence. No CUDA translation unit changes, so no
 Compute Sanitizer result is inferred.
 
+### B0261 pinned-oracle differential lane and outlier semantics
+
+Every registered process matrix compares the public candidate against the
+forked host CLI (`$<TARGET_FILE:pdal>`), and `differential.py` sets the
+candidate's `PDG_ORACLE_PDAL` to that same oracle. Both hide fork-side changes
+to upstream stage code: the oracle shares the candidate's library, and any
+delegated route becomes the oracle. B0260's B0256 defect was invisible to
+every such test and was only found by hand against the pinned binary.
+
+Rules from B0261/D0260: (1) `PDG_PINNED_ORACLE_EXECUTABLE` names the pinned
+upstream build (default `build/pdal-upstream-tests/bin/pdal` when present);
+(2) `differential.py --candidate-oracle` keeps the candidate delegating to the
+forked sibling while `--oracle` is pinned; (3) a matrix that covers a fork
+change under `filters/`, `io/`, or `pdal/` must include `pinned_oracle` cases
+that exercise the changed code and its adjacent producers/consumers,
+including a coordinate mutator between them, on a fixture large enough for
+nanoflann's 100-point leaves to form a multi-level tree (the 144-point lattice
+cannot expose stale pruning); (4) such a case must be shown to fail on the
+defective library before the fix is accepted; (5) the lane skips with an
+explicit message when no pinned build exists. The r11 matrix now carries the
+outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
+nndistance cases plus the pinned headline (23 cases/24 executions).
+
 ### B0259 default LAZ chunk-compression workers
 
 The writer default moves from serial to `min(4, hardware threads)` workers;

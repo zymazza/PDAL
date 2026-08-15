@@ -596,6 +596,15 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0260/B0261 and D0259/D0260 withdraw B0256's reuse claim: the published
+statistical-outlier tree was byte-inexact against pinned PDAL once a
+coordinate mutator preceded a later KD3 consumer (found and pinned by a new
+pinned-oracle differential lane; the forked-host-CLI oracle and
+`PDG_ORACLE_PDAL` delegation had hidden it). The outlier is again private and
+fresh, now on the exact cached-coordinate backing; r11 is **5.207843x warm /
+5.267489x cold** and the aggregates are 1.592353x/1.595639x geometric mean
+and 2.794157x/2.794157x total wall. Coverage labels do not change.
+
 B0259/D0258 supersede D0250's serial-default LAZ writer. `writers.las` now
 compresses independent fixed-50K lazperf chunks on `min(4, hardware threads)`
 workers by default; the internal channel still lets the launcher keep its

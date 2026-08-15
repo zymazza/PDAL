@@ -38,6 +38,11 @@ class Case:
     assign_gpstime: bool = False
     candidate_env: tuple[str, ...] = ()
     candidate_only_failure: bool = False
+    mutator: str | None = None
+    mutator_after_outlier: bool = False
+    pinned_oracle: bool = False
+    consumer: str = "classifier"
+    side: int = 12
 
 
 CASES = (
@@ -89,6 +94,26 @@ CASES = (
         "PDG_NATIVE_WORKERS=2",
         "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=6",
         "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=6")),
+    # D0260/B0261: pinned PDAL's statistical outlier neither invalidates nor
+    # publishes a PointView KD3 product. A coordinate mutator between the
+    # outlier and a later KD3 consumer must therefore leave that consumer a
+    # fresh tree, and a mutator between an earlier producer and the outlier
+    # must leave the earlier (stale) product for later consumers, exactly as
+    # pinned PDAL does. These compare against the pinned oracle because the
+    # forked host CLI shares the candidate's library.
+    # The consumer is filters.nndistance (kth, k=7) writing NNDistance through
+    # extra_dims=all: any neighbor-set difference changes emitted doubles,
+    # whereas the 144-point vote can coincide by majority.
+    Case("outlier-mutator-nndistance-pinned", mutator="X = X * 3",
+         consumer="nndistance", mutator_after_outlier=True,
+         pinned_oracle=True, side=60),
+    Case("normal-mutator-outlier-nndistance-pinned", mutator="X = X * 3",
+         consumer="nndistance", precache_then_mutate_xyz=True,
+         pinned_oracle=True, side=60),
+    Case("outlier-mutator-classifier-pinned", mutator="X = X * 3",
+         domain="Classification[2:2]", mutator_after_outlier=True,
+         pinned_oracle=True, side=60),
+    Case("headline-pinned", pinned_oracle=True, side=60),
     # The default LAZ writer now compresses chunks on four workers (D0258);
     # the tiny single-chunk output must still be exact and the candidate must
     # observe that default without any launcher arming.
@@ -109,6 +134,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--work-dir", required=True, type=Path)
     parser.add_argument("--frozen-time-library", required=True, type=Path)
     parser.add_argument("--freeze-epoch", type=int, default=1_704_067_200)
+    parser.add_argument(
+        "--pinned-oracle", type=Path,
+        help="the pinned upstream PDAL executable; cases marked "
+             "pinned_oracle compare against it instead of the forked host "
+             "CLI, which shares the candidate's library and cannot expose "
+             "fork-side upstream-code divergences",
+    )
     return parser.parse_args()
 
 
@@ -129,14 +161,20 @@ def oracle_environment(args: argparse.Namespace) -> dict[str, str]:
     return environment
 
 
-def build_fixture(root: Path, args: argparse.Namespace) -> Path:
-    source = root / "r11-input.csv"
+def build_fixture(root: Path, args: argparse.Namespace,
+                  side: int = 12) -> Path:
+    # A side x side lattice with periodic spikes and ground labels. The
+    # 12-point side is the historical 144-point contract; the pinned-oracle
+    # mutator cases use a 60-point side (3,600 points) so nanoflann's
+    # 100-point leaves form a multi-level tree whose stale pruning is
+    # observable after a coordinate mutation.
+    source = root / f"r11-input-{side}.csv"
     lines = [
         "X,Y,Z,Intensity,Classification,ReturnNumber,NumberOfReturns"
     ]
-    for y in range(12):
-        for x in range(12):
-            point = y * 12 + x
+    for y in range(side):
+        for x in range(side):
+            point = y * side + x
             base = 100.0 + 0.02 * x + 0.01 * y
             elevation = base + (4.0 if point % 17 == 0 else 0.0)
             classification = 2 if point % 11 == 0 else 1
@@ -144,8 +182,8 @@ def build_fixture(root: Path, args: argparse.Namespace) -> Path:
                 f"{x},{y},{elevation:.2f},{point},{classification},1,1")
     source.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    target = root / "r11-input.laz"
-    pipeline = root / "r11-fixture.json"
+    target = root / f"r11-input-{side}.laz"
+    pipeline = root / f"r11-fixture-{side}.json"
     pipeline.write_text(json.dumps({"pipeline": [
         {"type": "readers.text", "filename": source.name},
         {"type": "writers.las", "filename": str(target),
@@ -182,13 +220,37 @@ def las_point_count(path: Path) -> int | None:
     return struct.unpack_from("<I", header, 107)[0]
 
 
+SKIPPED = Path("skipped")
+
+
+def consumer_stage(case: Case) -> dict[str, object]:
+    if case.consumer == "nndistance":
+        return {"type": "filters.nndistance", "mode": "kth", "k": case.k}
+    stage: dict[str, object] = {"type": "filters.neighborclassifier",
+                                "k": case.k}
+    if case.domain:
+        stage["domain"] = case.domain
+    return stage
+
+
+def writer_stage(case: Case) -> dict[str, object]:
+    stage: dict[str, object] = {"type": "writers.las",
+                                "filename": "output.laz",
+                                "compression": "true"}
+    if case.consumer == "nndistance":
+        stage["extra_dims"] = "all"
+    return stage
+
+
 def run_case(
     args: argparse.Namespace,
     root: Path,
     case: Case,
-    fixture: Path,
+    fixtures: dict[int, Path],
     suffix: str,
 ) -> Path | None:
+    fixture = fixtures[case.side]
+    expected_points = case.side * case.side
     name = f"r11-classification-{case.name}{suffix}"
     pipeline = root / f"{name}.json"
     stages: list[dict[str, object]] = [
@@ -197,16 +259,17 @@ def run_case(
     if case.precache_then_mutate_xyz:
         # Normal publishes a valid PointView KD3 product. Assign is an
         # upstream coordinate mutator that doesn't invalidate that product.
-        # Statistical outlier must still reproduce its historical fresh-tree
-        # behavior before publishing a reusable tree for the classifier.
+        # Statistical outlier must build its own fresh private tree, and a
+        # later classifier must observe exactly what pinned PDAL leaves it.
         stages.extend([
             {"type": "filters.normal", "knn": 8},
-            {"type": "filters.assign", "value": "X = 0"},
+            {"type": "filters.assign", "value": case.mutator or "X = 0"},
             {"type": "filters.outlier", "method": "statistical",
              "mean_k": case.mean_k, "multiplier": case.multiplier},
-            {"type": "writers.las", "filename": "output.laz",
-             "compression": "true"},
         ])
+        if case.mutator is not None:
+            stages.append(consumer_stage(case))
+        stages.append(writer_stage(case))
     else:
         classifier: dict[str, object] = {
             "type": "filters.neighborclassifier", "k": case.k,
@@ -222,21 +285,36 @@ def run_case(
             {"type": "filters.outlier", "method": "statistical",
              "mean_k": case.mean_k, "multiplier": case.multiplier},
         ])
+        if case.mutator_after_outlier:
+            stages.append({"type": "filters.assign", "value": case.mutator})
         if case.assign_gpstime:
             stages.append({"type": "filters.assign",
                            "value": "GpsTime = 3000000000"})
         stages.extend([
-            classifier,
-            {"type": "writers.las", "filename": "output.laz",
-             "compression": "true"},
+            classifier if case.consumer == "classifier" else
+            consumer_stage(case),
+            writer_stage(case),
         ])
     pipeline.write_text(json.dumps({"pipeline": stages}, indent=2,
                                    sort_keys=True) + "\n", encoding="utf-8")
 
+    oracle = args.oracle
+    extra: list[str] = []
+    if case.pinned_oracle:
+        if args.pinned_oracle is None:
+            print(f"{name}: skipped, no --pinned-oracle configured",
+                  file=sys.stderr)
+            return SKIPPED
+        oracle = args.pinned_oracle
+        # The candidate must keep delegating to the forked sibling pdal (its
+        # production default) while the comparison oracle is pinned PDAL;
+        # otherwise a delegated route silently becomes the oracle.
+        extra = ["--candidate-oracle", str(args.oracle.resolve())]
     command = [
         sys.executable,
         str(args.differential.resolve()),
-        "--oracle", str(args.oracle.resolve()),
+        *extra,
+        "--oracle", str(oracle.resolve()),
         "--candidate", str(args.candidate.resolve()),
         "--case", name,
         "--work-dir", str(args.work_dir.resolve()),
@@ -303,10 +381,11 @@ def run_case(
               file=sys.stderr)
         return None
     case_root = Path(report["case_root"])
-    if las_point_count(case_root / "oracle" / "output.laz") != 144:
+    if las_point_count(case_root / "oracle" / "output.laz") != expected_points:
         print(f"{name}: oracle output point count differs", file=sys.stderr)
         return None
-    if las_point_count(case_root / "candidate" / "output.laz") != 144:
+    if (las_point_count(case_root / "candidate" / "output.laz") !=
+            expected_points):
         print(f"{name}: candidate output point count differs", file=sys.stderr)
         return None
     return report_path
@@ -326,13 +405,15 @@ def main() -> int:
             dir=args.work_dir) as temporary:
         root = Path(temporary)
         try:
-            fixture = build_fixture(root, args)
+            fixtures = {side: build_fixture(root, args, side)
+                        for side in sorted({case.side for case in CASES})}
         except RuntimeError:
             return 1
+        skipped = 0
         for case in CASES:
             if case.repeat:
-                first = run_case(args, root, case, fixture, "-run-1")
-                second = run_case(args, root, case, fixture, "-run-2")
+                first = run_case(args, root, case, fixtures, "-run-1")
+                second = run_case(args, root, case, fixtures, "-run-2")
                 if first is None or second is None:
                     return 1
                 left = json.loads(first.read_text(encoding="utf-8"))
@@ -342,10 +423,16 @@ def main() -> int:
                     print("r11 classification candidate is not deterministic",
                           file=sys.stderr)
                     return 1
-            elif run_case(args, root, case, fixture, "") is None:
-                return 1
+            else:
+                result = run_case(args, root, case, fixtures, "")
+                if result is None:
+                    return 1
+                if result is SKIPPED:
+                    skipped += 1
 
-    print(f"exact r11 classification matrix: {len(CASES)} cases")
+    print(f"exact r11 classification matrix: {len(CASES)} cases"
+          f" ({skipped} pinned-oracle cases skipped)" if skipped else
+          f"exact r11 classification matrix: {len(CASES)} cases")
     return 0
 
 

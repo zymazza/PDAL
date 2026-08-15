@@ -17,6 +17,14 @@ from pathlib import Path
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--oracle", required=True, type=Path)
+    parser.add_argument(
+        "--candidate-oracle", type=Path,
+        help="PDAL executable the candidate delegates to (PDG_ORACLE_PDAL); "
+             "defaults to --oracle. Pass the forked sibling pdal here when "
+             "--oracle is the pinned upstream binary, so delegated fork "
+             "execution is compared against pinned PDAL instead of "
+             "silently becoming it (D0260)",
+    )
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--case", required=True)
     parser.add_argument("--work-dir", required=True, type=Path)
@@ -381,7 +389,8 @@ def main() -> int:
             preload += ":" + oracle_env["LD_PRELOAD"]
         oracle_env["LD_PRELOAD"] = preload
     candidate_env = environment(
-        args.oracle, args.frozen_time_library, args.freeze_epoch
+        args.candidate_oracle or args.oracle, args.frozen_time_library,
+        args.freeze_epoch
     )
     candidate_env.update(candidate_assignments)
     if args.candidate_preload:
@@ -402,6 +411,7 @@ def main() -> int:
         "command": args.command,
         "oracle": str(args.oracle.resolve()),
         "candidate": str(args.candidate.resolve()),
+        "candidate_oracle": str((args.candidate_oracle or args.oracle).resolve()),
         "freeze_epoch": args.freeze_epoch if args.frozen_time_library else None,
         "oracle_preload": [
             str(path.resolve()) for path in args.oracle_preload

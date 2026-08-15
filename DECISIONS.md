@@ -11584,3 +11584,43 @@ consumer follows it inside the automatic r6 envelope.
 **Consequences.** No product code changed in B0260 beyond stats-only
 diagnostics. `IMPLEMENTATION_PLAN.md`, `HANDOFF.md`, and the ledger mark r11's
 B0256 reuse as carrying an open exactness defect until one option is taken.
+
+## D0260 — Statistical outlier keeps pinned private-index semantics; pinned-oracle differential lane
+
+D0259 recorded B0256's published outlier tree as byte-inexact in mutator
+chains and offered two resolutions. Priority 1 requires the fix regardless of
+which broader direction is later chosen, and both options keep the outlier
+private, so B0261 takes the common part now.
+
+**Decision.** Supersede D0255's invalidation and publication. The statistical
+outlier builds a private fresh nanoflann index and neither reads,
+invalidates, nor publishes the PointView KD3 product, exactly as pinned PDAL
+does. Its private tree may use the exact cached-coordinate backing (D0237),
+because a private transient tree has no reuse lifetime and therefore no
+stale-snapshot risk; B0260/B0261 supply the memory/performance proof D0237
+required (24 bytes per point transient, 4x cheaper build, 3--4x cheaper
+worker passes, r11 5.207843x/5.267489x warm/cold, +27 MiB peak RSS).
+
+**Decision.** Published (`build3dIndex()`) trees stay uncached until a
+refresh-at-reuse rule or an equivalent proof exists (D0259 option 2). Reuse
+after a non-invalidating coordinate mutator must keep querying live
+coordinates through a stale tree exactly as pinned nanoflann does; a snapshot
+would diverge. Callers such as `RadiusAssignFilter` and `MathUtils` call
+`build3dIndex()` per point, so any refresh must be conditional on a mutation
+signal, which does not exist yet.
+
+**Decision.** Add a pinned-oracle differential lane. Registered process
+matrices compare against the forked host CLI, and `differential.py` made the
+candidate delegate to that same oracle; fork-side changes to upstream stage
+code were therefore never differentially tested against pinned PDAL inside
+CTest. `PDG_PINNED_ORACLE_EXECUTABLE`, `differential.py --candidate-oracle`,
+and `pinned_oracle` matrix cases (candidate delegating to the forked sibling,
+oracle pinned) close that gap for r11; other matrices should adopt the same
+pattern whenever a slice modifies code under `filters/`, `io/`, or `pdal/`.
+The lane skips, and says so, when no pinned build exists.
+
+**Consequences.** r11's B0256 reuse claim is withdrawn; the exact r11 result
+is B0261's. Functional coverage, GPU-native coverage, routes, grammar,
+placement models, and automatic envelopes do not change. The r6 eigen-repair
+tree remains uncached and published pending D0259's broader choice, because a
+cached published tree would carry the stale-snapshot risk in forced chains.

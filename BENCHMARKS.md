@@ -16996,3 +16996,99 @@ producer's stale product while the fork's consumer reuses the outlier's fresh
 republished tree. B0258's worker passes and B0259's writer default do not
 change results and are not implicated. The r11 reference graph has no
 mutator and remains exact. Resolution is deferred to the maintainer (D0259).
+
+## B0261 — Restore pinned private-index semantics in the statistical outlier, with cached backing
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0259/B0260. Scope
+decision: D0260 (supersedes D0255's publication and invalidation). Launcher
+`2ee86751...` and engine `43127cf0...` are unchanged from B0260; the changed
+shared library `libpdalcpp.so.20.0.0` hashes to
+`d8a9ace152b8118e989fdc37c2ad85e815d9fc6fccf374a3adb76f263e6ef8cd` and
+`filters/OutlierFilter.cpp` to
+`c60a2287c63393ae9853005f999692463a09b5edd2af7ab060be814c81549d84`.
+
+### Change under test
+
+`OutlierFilter::processStatistical` again builds a private fresh nanoflann
+index and neither reads, invalidates, nor publishes the PointView KD3 product,
+exactly as pinned PDAL does. The private tree uses D0237's exact
+cached-coordinate backing (`KD3Index(view, true)`): identical tree, traversal,
+squared-distance arithmetic, and tie order, but built and queried without
+per-callback PointView field indirection (B0260 measured 0.077 s versus
+0.307 s to build and 3--4x faster worker passes at 1M). Cost is a transient
+24 bytes per point during the stage. B0258's fixed-chunk worker pass is
+unchanged. The adjacent neighbor classifier once again builds its own
+uncached, published tree, as in pinned PDAL.
+
+### Test-first pinned-oracle proof
+
+Every process matrix in this repository compares the public candidate against
+the forked host CLI and, through `differential.py`, sets `PDG_ORACLE_PDAL` to
+that same oracle for the candidate. Both facts hide fork-side changes to
+upstream stage code: the oracle shares the candidate's library, and any
+delegated route silently *becomes* the oracle. B0260's defect was therefore
+invisible to every registered test. This entry adds:
+
+- `PDG_PINNED_ORACLE_EXECUTABLE` (top-level CMake), defaulting to
+  `build/pdal-upstream-tests/bin/pdal` when that evidence build exists;
+- `differential.py --candidate-oracle PATH`, which sets the candidate's
+  `PDG_ORACLE_PDAL` independently of `--oracle` and records it in the report;
+- four `pinned_oracle` r11-matrix cases compared against the pinned binary
+  while the candidate keeps delegating to the forked sibling `pdal`:
+  `outlier -> assign(X = X * 3) -> nndistance(kth, k=7)` and
+  `normal -> assign -> outlier -> nndistance` on a 3,600-point lattice
+  (nanoflann's 100-point leaves need a multi-level tree before stale pruning
+  is observable; the 144-point contract fixture and even the 3,600-point
+  classifier vote coincide by majority), the classifier form of the first,
+  and the pinned headline. Both nndistance cases **fail on the B0259
+  library** (candidate output `88d51abb...` versus pinned `d3a311eb...`)
+  and pass on the fixed library, so the defect is now pinned by a
+  registered test. The r11 matrix is 23 cases/24 executions.
+- The 50K reproduction from B0260 is exact on the fixed library
+  (`f5c49683...` on both sides).
+
+### Final-binary qualification
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| Warm | 7.154194843 s | 1.373734840 s | **5.207843x** | **5.232794x +/- 0.052059** | 9/9 | 194,306,048 / 223,539,200 B |
+| Cold | 7.085741574 s | 1.345183997 s | **5.267489x** | **5.220376x +/- 0.076892** | 9/9 | 198,832,128 / 220,332,032 B |
+
+Same 6,792,339-byte artifact `16eba4857103d13f...`; exact metadata, order,
+stdout, stderr, status. Reports hash to
+`c8dc8340bf007e23ab63a26a0e37f9bed86b1bad8f82c67d0b06d280c066402f` (warm) and
+`7672f6574eace17596c9d3a5cd181b704893dbaca17292306b2241b75eb542fa` (cold).
+Losing the shared tree cost nothing net: the private cached build and cached
+worker pass are cheaper than the former shared uncached build plus uncached
+pass, so r11 improves from B0259's 4.77x/4.75x suite rows to 5.21x/5.27x.
+Peak RSS rises by about 27 MiB (the transient 24-byte-per-point backing).
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.592353x** | 28.004063 s | 10.022364 s | **2.794157x** |
+| Cold | **1.595639x** | 27.838905 s | 9.963258 s | **2.794157x** |
+
+Warm aligned-suite ratios are 2.796006x, 2.810693x, and 2.840866x; cold
+2.788346x, 2.820148x, and 2.778657x. Reports hash to
+`be6b585e54615ed6db80cb969d98f6275530dc1c2cb4dfa0288de1d60aac6483` and
+`b0b8aa59d222843ae9b9eca7bfc4717134cc4c2a2ea9152e2715410baeb1bae2`. Relative
+to B0259 the r11 rows rise to 5.279653x/5.311198x while untouched workloads
+move within three-pair noise in both directions (this round's pinned medians
+are 2--3% slower across the board), leaving the geometric mean unchanged
+within noise and total wall identical.
+
+### Validation
+
+- CUDA Release: the 23-case r11 matrix (four pinned-oracle cases), standalone
+  outlier/SMRF/r14 matrices, hybrid/automatic outlier lanes, planner/resident
+  outlier units, and KD3 concurrency units pass.
+- The full serialized Host Debug aggregate is **523/523 passed** with the four
+  documented optional skips (the pinned-oracle cases ran because the local
+  pinned build exists).
+- Focused leak-disabled Host ASan/UBSan (r11/outlier/SMRF/r14 matrices, KD3
+  concurrency, byte-proof unit) and TSan (r11/outlier matrices, KD3
+  concurrency) pass.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is made.

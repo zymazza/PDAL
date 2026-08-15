@@ -98,12 +98,14 @@ Indices OutlierFilter::processRadius(PointViewPtr inView)
 
 Indices OutlierFilter::processStatistical(PointViewPtr inView)
 {
-    // Preserve the historical fresh-tree behavior even if an upstream stage
-    // changed XYZ without invalidating a previously cached product. Then
-    // publish this exact nanoflann index through PointView so an adjacent
-    // neighborhood consumer can reuse it.
-    inView->invalidateProducts();
-    KD3Index& index = inView->build3dIndex();
+    // Pinned PDAL builds a private, fresh nanoflann index here and neither
+    // reads nor publishes the PointView's KD3 product (D0260/B0261: B0256's
+    // publication was byte-inexact once a later consumer followed a
+    // coordinate mutator). The private tree uses the exact cached-coordinate
+    // backing (D0237): identical tree, traversal, and tie order, built and
+    // queried without per-callback PointView field indirection.
+    KD3Index index(*inView, true);
+    index.build();
 
     point_count_t np = inView->size();
 

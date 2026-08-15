@@ -21,7 +21,7 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 | closed | `r12-tile` | B0259 suite 0.470843 / 0.392335 s (**1.200103x**) | B0259 suite 0.479617 / 0.394540 s (**1.215635x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. |
 | closed | `r13-merge` | B0259 final 9-pair 0.496668 / 0.345456 s (**1.437716x**) | B0259 final 9-pair 0.501876 / 0.349891 s (**1.434382x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. |
 | closed | `r8-colorize` | B0259 suite 1.639654 / 1.480575 s (**1.107444x**) | B0259 suite 1.653031 / 1.491198 s (**1.108526x**) | B0243 rejected the exact direct-delegation prototype (unresolved same-final A/B). Reprojection, GDAL colorization, and LAZ decode remain host work; B0259 default four-worker LAZ compression moves r8 from 0.99x to 1.11x. |
-| active | `r11-classify-refine` | B0259 suite 7.016068 / 1.469670 s (**4.773908x**); B0258 final 9-pair 4.309167x | B0259 suite 7.006419 / 1.475576 s (**4.748259x**); B0258 final 9-pair 4.345954x | B0258/D0257 run the exact statistical-outlier and neighbor-classifier per-point kNN passes on fixed-chunk host workers (serial control 1.035408x); B0259 adds default four-worker LAZ compression. Forcing the CUDA statistical outlier alone is exact but slower. **B0260/D0259: B0256's published outlier tree is byte-inexact versus pinned PDAL in `outlier -> XYZ mutator -> consumer` chains (the r11 graph itself is exact); fix pending maintainer direction, after which cached-coordinate KD3 backing (about -0.6 s here, -0.4 s on r6) is the next measured slice.** |
+| active | `r11-classify-refine` | B0261 final 9-pair 7.154195 / 1.373735 s (**5.207843x**) | B0261 final 9-pair 7.085742 / 1.345184 s (**5.267489x**) | B0258 fixed-chunk host worker passes; B0259 default four-worker LAZ compression; B0261 restores pinned private-index outlier semantics (B0256's published tree was byte-inexact after a coordinate mutator, B0260) on the exact cached-coordinate backing. Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition and cached backing for the classifier/eigen repair (needs D0259 option 2) are the recorded candidates. |
 
 All eight added headlines now have a complete measured slice. B0254 completes
 the LAZ reader screen, rejects the forced-inline hot-loop prototype, selects
@@ -56,12 +56,15 @@ improve; non-LAZ workloads unchanged; all exact. Remaining candidate walls
 after B0259 (warm medians): r8 1.48 s, r11 1.47 s, r6 1.42 s, r4 1.21 s,
 r2 1.02 s, r3 0.66 s.
 
-Current aggregate results (B0259):
+B0261 restores pinned outlier semantics on the cached backing after B0260's
+defect finding: r11 5.207843x/5.267489x warm/cold; other rows within noise.
 
-- warm equal-workload geometric mean: **1.597555x**;
-- warm total-wall speedup: **2.792319x** (27.503016 / 9.849525 s);
-- cold equal-workload geometric mean: **1.589241x**;
-- cold total-wall speedup: **2.772361x** (27.613136 / 9.960152 s).
+Current aggregate results (B0261):
+
+- warm equal-workload geometric mean: **1.592353x**;
+- warm total-wall speedup: **2.794157x** (28.004063 / 10.022364 s);
+- cold equal-workload geometric mean: **1.595639x**;
+- cold total-wall speedup: **2.794157x** (27.838905 / 9.963258 s).
 
 The large current wins are r2, r4, r6, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report
