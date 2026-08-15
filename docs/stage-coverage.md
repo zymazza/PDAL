@@ -596,6 +596,17 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0264/D0264 run the exact host `filters.smrf` progressive-filter diamond
+morphology (pooled, eight workers), void-fill queries, classify-ground pass,
+and minimum-Z raster (per-worker partials merged under the serial rule) on
+fixed-chunk host workers with bit-identical results, proven by forced-worker
+repeats of the whole SMRF matrix and three pinned-oracle 240 x 240 lattice
+cases. SMRF at 1M falls from about 0.34 s to 0.17 s: r3 **1.352415x /
+1.338430x** (from parity) and r11 **8.867727x / 8.863616x**; aggregates
+**1.731986x/1.729459x** geometric mean and **3.185933x/3.147773x** total
+wall. r2's automatic route uses the fork's SMRF port and is unchanged.
+Coverage labels do not change.
+
 B0263/D0263 make D0237's exact cached-coordinate KD3 backing the
 `PointView::build3dIndex()` default for every published product, with a view
 coordinate epoch that refreshes a reused snapshot from live coordinates so

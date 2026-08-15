@@ -55,6 +55,7 @@
 namespace pdal
 {
 
+class ThreadPool;
 class BOX2D;
 class PointView;
 class SpatialReference;
@@ -202,6 +203,14 @@ Eigen::MatrixXd extendedLocalMinimum(const PointView& view, int rows,
 */
 void dilateDiamond(std::vector<double>& data, size_t rows, size_t cols, int iterations);
 
+// D0264: identical fold semantics (including the carried-over `out` start
+// values and NaN comparisons of the serial loop), evaluated per pass over
+// disjoint column ranges on a caller-owned pool. Each output cell depends only
+// on the pass's read-only input and its own start value, so any worker
+// count yields the serial bits. A null pool runs the serial loop.
+void dilateDiamond(std::vector<double>& data, size_t rows, size_t cols,
+    int iterations, pdal::ThreadPool* pool);
+
 /**
   Perform a morphological erosion of the input raster.
 
@@ -218,6 +227,8 @@ void dilateDiamond(std::vector<double>& data, size_t rows, size_t cols, int iter
   \return the morphological erosion of the input raster.
 */
 void erodeDiamond(std::vector<double>& data, size_t rows, size_t cols, int iterations);
+void erodeDiamond(std::vector<double>& data, size_t rows, size_t cols,
+    int iterations, pdal::ThreadPool* pool);
 
 /**
   Converts a PointView into an Eigen::MatrixXd.

@@ -26,6 +26,7 @@ These need no build and are often decisive.
 | Variable | Emits | Answers |
 | --- | --- | --- |
 | `PDG_DEBUG_ADMISSION_PHASES` | `clog`, one line per checkpoint | Where an automatic admission attempt gave up, and how long each phase took. Declines return before stats are written, so this is the only view of them. B0196 used it to refute a 100x-wrong estimate of the admission cost; B0205 used it to find ~172 ms of CUDA discovery spent on a plan-decidable refusal. |
+| `PDG_DEBUG_SMRF_PHASES` | `stderr`, one line per phase | Wall time of each phase of the exact host `filters.smrf` (segmentation, return scans, minimum-Z raster + fill, low/net/object masks, provisional DEM + fill, classify ground). B0264 used it to find that the progressive filter's 189 diamond passes and the two void fills dominated, not the point passes. |
 | `PDG_DEBUG_SMRF_FILL` | `clog`, one line per fill site | How many void cells each of the three `fillRaster` calls actually fills. Note there are **three** call sites (minimum, provisional, gradient) — reading only the last is how B0212 nearly recorded a false refutation. |
 | `PDG_DEBUG_SMRF_DUMP=<prefix>` | `<prefix><stage>.f64` | Each SMRF intermediate as raw little-endian doubles in the port's cell order (`cell = column * rows + row`). Pairs with upstream's `dir` output to localise a divergence to a stage. B0213 used it to pin pdg's SMRF disagreement to the provisional surface's void fill. |
 | `PDG_DEBUG_HYBRID` | `stderr` | Why the hybrid rewrite declined or which probe failed. |

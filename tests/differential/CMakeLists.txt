@@ -620,6 +620,11 @@ set_tests_properties(pdg_label_duplicates_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;label_duplicates;ordering;matrix;fallback")
 
+set(PDG_SMRF_PINNED_ORACLE_ARGS)
+if (PDG_PINNED_ORACLE_EXECUTABLE)
+    set(PDG_SMRF_PINNED_ORACLE_ARGS
+        --pinned-oracle ${PDG_PINNED_ORACLE_EXECUTABLE})
+endif()
 add_test(NAME pdg_smrf_process_matrix_host_exact
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/smrf_matrix.py
@@ -627,7 +632,8 @@ add_test(NAME pdg_smrf_process_matrix_host_exact
         --candidate $<TARGET_FILE:pdg_cli>
         --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
         --work-dir ${PROJECT_BINARY_DIR}/tests/differential
-        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>)
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        ${PDG_SMRF_PINNED_ORACLE_ARGS})
 set_tests_properties(pdg_smrf_process_matrix_host_exact
     PROPERTIES LABELS
         "differential;hybrid;host;exact;smrf;grid;matrix;fallback"

@@ -151,6 +151,13 @@ warm / 7.286586x cold** over nine pairs. Current single-binary suite claims
 are **1.672490x/1.663704x** warm/cold equal-workload geometric mean and
 **3.073590x/3.042106x** total-wall speedup, all exact.
 
+B0264/D0264 run the exact host SMRF's diamond morphology, void fills, and
+point passes on fixed-chunk workers (0.34 s -> 0.17 s at 1M): r3 **1.352415x
+warm / 1.338430x cold** (from parity) and r11 **8.867727x / 8.863616x** over
+nine pairs. Current single-binary suite claims are **1.731986x/1.729459x**
+warm/cold equal-workload geometric mean and **3.185933x/3.147773x** total-wall
+speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

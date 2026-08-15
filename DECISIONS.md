@@ -11740,3 +11740,33 @@ about 4x cheaper and queries 3--4x cheaper at 24 bytes per point. Functional
 coverage, GPU-native coverage, routes, grammar, placement models, and
 automatic envelopes do not change. The launcher inventory and both harness
 scrub lists carry the two new controls.
+
+## D0264 — Exact fixed-chunk host workers inside the upstream SMRF
+
+Host `filters.smrf` costs about 0.32 s at 1M points and sits in three
+reference workflows (r2, r3, r11). B0264's phase timer shows the cost is
+dominated by the progressive filter's diamond morphology passes and the void
+fills, with the per-point passes second.
+
+**Decision.** Parallelize only what is exact by construction and prove it
+against pinned PDAL: (1) each diamond erosion/dilation pass over disjoint
+column ranges with the identical fold, comparison, NaN behavior, and the
+serial code's carried-over start values, on a caller-owned pool capped at
+eight workers; (2) the void-fill query loop over disjoint column ranges;
+(3) the classify-ground point pass on fixed contiguous chunks; (4) the
+minimum-Z raster on fixed contiguous chunks with per-worker partial rasters
+merged in worker order under the serial rule (bounded to 256 MiB of partials).
+Everything else in SMRF — view segmentation, temp view construction, KD2
+builds, gradient/threshold rasters, diagnostics — is unchanged.
+
+**Decision.** Accept r3 at 1.352415x/1.338430x and r11 at 8.867727x/8.863616x
+(warm/cold, 9/9, exact) plus the fourteen-headline aggregates recorded in
+B0264. `PDG_DEBUG_SMRF_PHASES` is a retained opt-in diagnostic. The fork's own
+SMRF port used by r2's automatic route keeps serial morphology; giving it the
+same pooled passes is a recorded follow-up.
+
+**Consequences.** Functional coverage, GPU-native coverage, routes, grammar,
+placement models, and automatic envelopes do not change. The SMRF matrix
+repeats every tiny case with forced workers and adds three pinned-oracle
+lattice cases; Host Debug, focused ASan/UBSan and TSan, and CUDA-tree SMRF/
+hybrid lanes are recorded in B0264. No CUDA translation unit changed.

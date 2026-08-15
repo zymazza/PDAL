@@ -68,14 +68,19 @@ B0263 makes cached-coordinate KD3 the published default with refresh-at-reuse:
 r11 7.372457x/7.286586x warm/cold. Remaining warm candidate walls: r8 1.50 s,
 r4 1.21 s, r2 1.05 s, r6 1.04 s, r11 0.97 s, r3 0.67 s.
 
-Current aggregate results (B0263):
+B0264 runs the exact host SMRF's morphology, void fills, and point passes on
+fixed-chunk workers: r3 1.352415x/1.338430x (from parity), r11
+8.867727x/8.863616x. Remaining warm candidate walls: r8 1.49 s, r4 1.22 s,
+r6 1.04 s, r2 1.05 s (fork SMRF port still serial), r11 0.79 s, r3 0.49 s.
 
-- warm equal-workload geometric mean: **1.672490x**;
-- warm total-wall speedup: **3.073590x** (27.881272 / 9.071240 s);
-- cold equal-workload geometric mean: **1.663704x**;
-- cold total-wall speedup: **3.042106x** (27.855610 / 9.156685 s).
+Current aggregate results (B0264):
 
-The large current wins are r2, r4, r6, r11, r13, and r14. No aggregate may
+- warm equal-workload geometric mean: **1.731986x**;
+- warm total-wall speedup: **3.185933x** (27.821026 / 8.732457 s);
+- cold equal-workload geometric mean: **1.729459x**;
+- cold total-wall speedup: **3.147773x** (27.823470 / 8.839096 s).
+
+The large current wins are r2, r3, r4, r6, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report
 makes the suite incomplete. The three-pair aggregate's r11 rows are 4.297126x
 warm and 4.279659x cold; B0258's independent nine-pair final-binary warm/cold

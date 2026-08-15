@@ -805,16 +805,26 @@ nanoflann's stale-tree/live-coordinate reuse semantics hold bit-for-bit
 **7.372457x/7.286586x** warm/cold; aggregates **1.672490x/1.663704x**
 geometric mean and **3.073590x/3.042106x** total wall, all exact.
 
-**Next vertical slice.** Remaining warm candidate walls: r8 1.50 s (host
-PROJ reprojection + GDAL sampling + LAZ decode; direct shortcut rejected by
-B0243), r4 1.21 s (calibrated CUDA outlier route + host sample + LAZ), r2
-1.05 s (host SMRF + selective HAG repair + LAZ), r6 1.04 s (reader 0.15,
-preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns 0.13), r11 0.97 s
-(SMRF 0.31, reader, writer, worker passes), r3 0.67 s (host SMRF + GDAL DTM).
-SMRF (host, ~0.31 s at 1M) now appears in r2, r3, and r11; its exact host
-implementation is the next shared host lever to attribute. Cheap
-forced/controlled prototype first, every time; run the full CUDA aggregate
-once per session.
+**D0264/B0264 exact host workers inside the upstream SMRF: complete and
+selected.** `PDG_DEBUG_SMRF_PHASES` attributed SMRF's 0.34 s at 1M to the
+progressive filter's 189 diamond passes (0.134 s), two void fills, and the
+point passes. Pooled morphology (eight workers, identical fold), chunked
+void-fill queries, chunked classify-ground, and a merged minimum-Z raster
+bring SMRF to 0.17 s: r3 **1.352415x/1.338430x** (from parity), r11
+**8.867727x/8.863616x**; aggregates **1.731986x/1.729459x** geometric mean
+and **3.185933x/3.147773x** total wall, all exact. Proof: forced-worker
+repeats of the whole SMRF matrix and three pinned-oracle 240 x 240 lattice
+cases. r2's automatic route uses the fork's SMRF port and is unchanged.
+
+**Next vertical slice.** Remaining warm candidate walls: r8 1.49 s (host PROJ
+reprojection + GDAL sampling + LAZ decode; direct shortcut rejected by
+B0243), r4 1.22 s (calibrated CUDA outlier route + host sample + LAZ), r2
+1.05 s (fork SMRF port with serial morphology + selective HAG repair + LAZ),
+r6 1.04 s, r11 0.79 s, r3 0.49 s. Candidate directions: (a) give the fork's
+SMRF port (`src/stages/Smrf.cpp`, r2) the same pooled morphology and chunked
+passes; (b) attribute r8's PROJ/GDAL host work with an in-process timer;
+(c) r4's host `filters.sample` and LAZ decode. Cheap forced/controlled
+prototype first, every time; run the full CUDA aggregate once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

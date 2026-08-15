@@ -122,6 +122,14 @@ inline std::size_t neighborhoodWorkerCount(std::size_t rows)
     return workers;
 }
 
+// The same policy for any exact fixed-chunk row/cell pass (SMRF grid
+// morphology, B0264): the name of the disable control is historical and
+// covers every host worker pass governed by this header.
+inline std::size_t rowWorkerCount(std::size_t rows)
+{
+    return neighborhoodWorkerCount(rows);
+}
+
 // Runs `function(worker, begin, end)` over fixed contiguous [begin, end) row
 // ranges, ranked by worker. With one worker the caller's thread runs the
 // whole range as worker 0. Every worker's

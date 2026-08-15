@@ -17303,3 +17303,115 @@ library, reports `668a482d...`/`3be18e9d...`, read 1.650853x/1.647277x and
   r11/outlier matrices; 8 tests) pass.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is
   made.
+
+## B0264 — Exact fixed-chunk host workers inside the upstream SMRF (morphology, void fill, point passes)
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0263. Scope
+decision: D0264. Final launcher `879fdccc...` (unchanged), engine
+`86baa806...`, shared library
+`b5a1c8a17677bd6ef9a819d9d922bf43d58e563f74aa447146aa3c0d8ca50bc5`.
+
+### Attribution
+
+Host `filters.smrf` costs about 0.32 s at 1M points and appears in r2, r3,
+and r11. A new opt-in `PDG_DEBUG_SMRF_PHASES` stderr timer (D0215) attributes
+the pinned implementation on the reference fixture (1,500 x 77 cells):
+
+| Phase | Serial | After B0264 |
+| --- | ---: | ---: |
+| ignore ranges / class bits / return-zero scan / segment returns / reset / bounds | 0.038 s | 0.038 s (unchanged) |
+| createZImin point pass + void fill | 0.051 s | 0.036 s |
+| low mask (progressive filter, radius 1) | 0.003 s | 0.002 s |
+| net mask + ZInet | 0.000 s | 0.000 s |
+| **object mask (progressive filter: 18 erosion + 171 dilation passes)** | **0.134 s** | **0.040--0.043 s** |
+| ZIpro + void fill | 0.074 s | 0.025 s |
+| classify ground (gradient/threshold rasters + point pass) | 0.041 s | 0.027 s |
+| total | 0.34 s | 0.17 s |
+
+### Change under test
+
+- `pdal/private/MathUtils`: `dilateDiamond`/`erodeDiamond` gain overloads
+  taking a caller-owned `pdal::ThreadPool*`. Each pass evaluates the exact
+  serial fold — the same neighbor order, strict comparison, NaN behavior, and
+  the deliberately carried-over `out` start values after `data.swap(out)` —
+  over disjoint column ranges of at least 16,384 cells per task; grids below
+  32,768 cells stay serial. `progressiveFilter` and `createZInet` create one
+  pool per call capped at eight workers (measured: 4 workers 0.046 s, 6
+  0.041 s, 8 0.043 s, 12 0.049 s, 24 0.058 s versus 0.134 s serial; per-pass
+  synchronization dominates beyond eight). `PMFFilter` and the fork's SMRF
+  port keep the serial entry points.
+- `knnfill`: the void-cell query loop runs over disjoint column ranges on
+  fixed-chunk workers with the identical per-cell recurrence; the temp view
+  and its uncached KD2 build stay serial.
+- `classifyGround`: the per-point pass runs on fixed contiguous chunks; each
+  point writes only its own Classification and the ground/non-ground counts
+  are integer sums.
+- `createZImin`: fixed contiguous point chunks compute per-worker partial
+  minimum rasters with the serial rule (strict `<` keeps the first of equal
+  values, NaN transparent) and are merged in worker order with the same
+  rule, which reproduces the serial raster bit-for-bit; partial rasters are
+  bounded to 256 MiB, above which the pass stays serial.
+- The worker policy is `hostworkers::rowWorkerCount` (D0257's header; the
+  historical `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` name now covers every
+  fixed-chunk host row/cell pass).
+
+Sources: `filters/SMRFilter.cpp` `f059ff07...`, `pdal/private/MathUtils.cpp`
+`9d208126...`, `pdal/private/MathUtils.hpp` `429161ac...`,
+`pdal/private/HostNeighborhoodWorkers.hpp` `df7850f2...`,
+`tests/differential/smrf_matrix.py` `6153aca0...`.
+
+### Test-first exactness proof
+
+The SMRF matrix repeats every one of its 18 tiny cases with the test-only
+`PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=5` (chunked point passes, void-fill
+columns, and the createZImin merge versus the serial forked oracle) and adds
+three pinned-oracle 240 x 240 lattice cases (57,600 points; default `cell=1`,
+the custom morphology with `cut=5`, and `cell=0.5` at 230,400 cells) that
+exercise the pooled morphology passes and natural worker counts against the
+pinned binary while the candidate delegates to the forked sibling: 36 cases
+plus 3 pinned lattice cases, all exact. The r11 matrix's pinned headline
+(SMRF on the 3,600-point lattice) also passes.
+
+### Final-binary qualification
+
+| Workload | Cache | Pinned median | PDG median | Median speedup | Paired result | Wins |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| r3-dtm | warm | 0.660898342 s | 0.488680180 s | **1.352415x** | 1.347701x +/- 0.014345 | 9/9 |
+| r3-dtm | cold | 0.661346775 s | 0.494121177 s | **1.338430x** | 1.332199x +/- 0.009254 | 9/9 |
+| r11-classify-refine | warm | 7.105210375 s | 0.801243735 s | **8.867727x** | 8.903586x +/- 0.069452 | 9/9 |
+| r11-classify-refine | cold | 7.112691548 s | 0.802459323 s | **8.863616x** | 8.873469x +/- 0.052776 | 9/9 |
+
+r3 was at parity (0.99x) since B0229's direct dispatch; it is now a resolved
+win with the same 924,834-byte GeoTIFF `5dd276d0...` (exact bytes and complete
+raster metadata). r11's artifact remains `16eba4857103d13f...`. Reports hash
+to `556ce508...`/`fba7e949...` (r3) and `cb1e8dc3...`/`f3963df2...` (r11).
+r2 is unchanged because its automatic route uses the fork's own SMRF port
+(`src/stages/Smrf.cpp`), which keeps its serial morphology; the same
+treatment there is a recorded follow-up.
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.731986x** | 27.821026 s | 8.732457 s | **3.185933x** |
+| Cold | **1.729459x** | 27.823470 s | 8.839096 s | **3.147773x** |
+
+Warm aligned-suite ratios are 3.198997x, 3.225238x, and 3.157563x; cold
+3.168546x, 3.179107x, and 3.139203x. Reports hash to
+`b242eb714467c4a54f892976bd8aaaad65d2eb74594f0cbe32af19b7baa27269` and
+`8c4b2d633f37a25387201c9740adc83e41b6bfeab324ce343f0c7c3cd3415b22`. r3 rows
+are 1.333700x/1.338070x and r11 rows 9.030415x/8.825992x; r2 (fork SMRF
+port) and every other row are within three-pair noise of B0263.
+
+### Validation
+
+- CUDA Release tree: SMRF host/hybrid lanes, r11 matrix, automatic r2, and
+  hybrid matrices — 99 tests pass.
+- Full serialized Host Debug aggregate **528/528 passed** (four optional
+  skips), including the 36-case + 3-pinned-lattice SMRF matrix.
+- Focused leak-disabled Host ASan/UBSan (SMRF/r11/KD3 lanes, 15 tests) and
+  TSan (SMRF matrix with pooled and forced-worker cases, r11 matrix, KD3
+  units; 8 tests) pass.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is
+  made.

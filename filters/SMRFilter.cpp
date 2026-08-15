@@ -39,10 +39,20 @@
 
 #include "SMRFilter.hpp"
 
+#include <iostream>
+
+#include <iomanip>
+
+#include <cstdlib>
+
+#include <chrono>
+
 #include <pdal/KDIndex.hpp>
 #include <pdal/util/FileUtils.hpp>
 #include <pdal/util/ProgramArgs.hpp>
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
 #include <pdal/private/MathUtils.hpp>
+#include <pdal/util/ThreadPool.hpp>
 
 #include "private/DimRange.hpp"
 #include "private/Segmentation.hpp"
@@ -50,9 +60,14 @@
 #include <Eigen/Dense>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -184,8 +199,32 @@ void SMRFilter::ready(PointTableRef table)
         throwError("Output directory '" + m_args->m_dir + "' does not exist");
 }
 
+namespace
+{
+// Opt-in stderr phase timing for the exact host SMRF (D0215 diagnostic;
+// B0264). It changes no output and reads the clock only when armed.
+struct SmrfPhaseClock
+{
+    const bool armed = std::getenv("PDG_DEBUG_SMRF_PHASES") != nullptr;
+    std::chrono::steady_clock::time_point last =
+        std::chrono::steady_clock::now();
+    void mark(const char* phase)
+    {
+        if (!armed)
+            return;
+        const auto now = std::chrono::steady_clock::now();
+        std::cerr << "PDG_SMRF_PHASE " << phase << ' ' << std::fixed
+                  << std::setprecision(6)
+                  << std::chrono::duration<double>(now - last).count()
+                  << '\n';
+        last = now;
+    }
+};
+} // unnamed namespace
+
 PointViewSet SMRFilter::run(PointViewPtr view)
 {
+    SmrfPhaseClock clock;
     PointViewSet viewSet{view};
 
     // Segment input view into ignored/kept views.
@@ -197,10 +236,12 @@ PointViewSet SMRFilter::run(PointViewPtr view)
         Segmentation::ignoreDimRanges(m_args->m_ignored, view, keptView,
                                       ignoredView);
 
+    clock.mark("ignore_dim_ranges");
     PointViewPtr syntheticView = keptView->makeNew();
     PointViewPtr realView = keptView->makeNew();
     Segmentation::ignoreClassBits(keptView, realView, syntheticView,
                                   m_args->m_classbits);
+    clock.mark("ignore_class_bits");
 
     // Check for 0's in ReturnNumber and NumberOfReturns
     bool nrOneZero(false);
@@ -221,6 +262,7 @@ PointViewSet SMRFilter::run(PointViewPtr view)
             rnAllZero = false;
     }
 
+    clock.mark("return_zero_scan");
     if ((nrOneZero || rnOneZero) && !(nrAllZero && rnAllZero))
         throwError("Some NumberOfReturns or ReturnNumber values were 0, but "
                    "not all. Check that all values in the input file are >= "
@@ -242,6 +284,7 @@ PointViewSet SMRFilter::run(PointViewPtr view)
                                      m_args->m_returns);
     }
 
+    clock.mark("segment_returns");
     if (!inlierView->size())
         throwError("No returns to process.");
 
@@ -250,10 +293,12 @@ PointViewSet SMRFilter::run(PointViewPtr view)
         for (PointRef p : *inlierView)
             p.setField(Id::Classification, m_otherClass);
     }
+    clock.mark("reset_classification");
 
     m_srs = inlierView->spatialReference();
 
     inlierView->calculateBounds(m_bounds);
+    clock.mark("bounds");
     m_cols = static_cast<int>(
         ((m_bounds.maxx - m_bounds.minx) / m_args->m_cell) + 1);
     m_rows = static_cast<int>(
@@ -265,9 +310,11 @@ PointViewSet SMRFilter::run(PointViewPtr view)
 
     // Create raster of minimum Z values per element.
     std::vector<double> ZImin = createZImin(inlierView);
+    clock.mark("zimin_and_fill");
 
     // Create raster mask of pixels containing low outlier points.
     std::vector<int> Low = createLowMask(ZImin);
+    clock.mark("low_mask");
 
     // Create raster mask of net cuts. Net cutting is used to when a scene
     // contains large buildings in highly differentiated terrain.
@@ -275,20 +322,24 @@ PointViewSet SMRFilter::run(PointViewPtr view)
 
     // Apply net cutting to minimum Z raster.
     std::vector<double> ZInet = createZInet(ZImin, isNetCell);
+    clock.mark("net_mask_and_zinet");
 
     // Create raster mask of pixels containing object points. Note that we use
     // ZInet, the result of net cutting, to identify object pixels.
     std::vector<int> Obj = createObjMask(ZInet);
+    clock.mark("obj_mask");
 
     // Create raster representing the provisional DEM. Note that we use the
     // original ZImin (not ZInet), however the net cut mask will still force
     // interpolation at these pixels.
     std::vector<double> ZIpro =
         createZIpro(inlierView, ZImin, Low, isNetCell, Obj);
+    clock.mark("zipro_and_fill");
 
     // Classify ground returns by comparing elevation values to the provisional
     // DEM.
     classifyGround(inlierView, ZIpro);
+    clock.mark("classify_ground");
 
     return viewSet;
 }
@@ -346,49 +397,71 @@ void SMRFilter::classifyGround(PointViewPtr view, std::vector<double>& ZIpro)
         }
     }
 
+    // Each point's decision reads only the finished rasters and its own
+    // fields and writes only its own Classification, so fixed contiguous
+    // chunks on host workers reproduce the serial pass exactly; the counts
+    // are integer sums (B0264/D0264).
+    const std::size_t pointCount = static_cast<std::size_t>(view->size());
+    const std::size_t workers = hostworkers::rowWorkerCount(pointCount);
+    std::vector<point_count_t> ngPerWorker(workers, 0), gPerWorker(workers, 0);
+    hostworkers::forEachRowChunk(pointCount, workers,
+        [&](std::size_t worker, std::size_t begin, std::size_t end)
+    {
+        point_count_t ngLocal(0);
+        point_count_t gLocal(0);
+        PointRef p(*view, 0);
+        for (std::size_t id = begin; id < end; ++id)
+        {
+            p.setPointId(id);
+            double x = p.getFieldAs<double>(Id::X);
+            double y = p.getFieldAs<double>(Id::Y);
+            double z = p.getFieldAs<double>(Id::Z);
+
+            int c = static_cast<int>(floor((x - m_bounds.minx) / m_args->m_cell));
+            int r = static_cast<int>(floor((y - m_bounds.miny) / m_args->m_cell));
+
+            size_t cell = c * m_rows + r;
+
+            // TODO(chambbj): We don't quite do this by the book and yet it
+            // seems to work reasonably well:
+            // "The calculation requires that both elevation and slope are
+            // interpolated from the provisional DEM. There are any number of
+            // interpolation techniques that might be used, and even nearest
+            // neighbor approaches work quite well, so long as the cell size
+            // of the DEM nearly corresponds to the resolution of the LIDAR
+            // data. Based on these results, we find that a splined cubic
+            // interpolation provides the best results."
+            if (std::isnan(ZIpro[cell]))
+                continue;
+
+            if (std::isnan(gsurfs(r, c)))
+                continue;
+
+            // "The final step of the algorithm is the identification of
+            // ground/object LIDAR points. This is accomplished by measuring
+            // the vertical distance between each LIDAR point and the
+            // provisional DEM, and applying a threshold calculation."
+            if (std::fabs(ZIpro[cell] - z) > thresh(r, c))
+            {
+                ngLocal++;
+                if (!m_onlyGround)
+                    p.setField(Id::Classification, m_otherClass);
+            }
+            else
+            {
+                gLocal++;
+                p.setField(Id::Classification, m_groundClass);
+            }
+        }
+        ngPerWorker[worker] = ngLocal;
+        gPerWorker[worker] = gLocal;
+    });
     point_count_t ng(0);
     point_count_t g(0);
-    for (PointRef p : *view)
+    for (std::size_t worker = 0; worker < workers; ++worker)
     {
-        double x = p.getFieldAs<double>(Id::X);
-        double y = p.getFieldAs<double>(Id::Y);
-        double z = p.getFieldAs<double>(Id::Z);
-
-        int c = static_cast<int>(floor((x - m_bounds.minx) / m_args->m_cell));
-        int r = static_cast<int>(floor((y - m_bounds.miny) / m_args->m_cell));
-
-        size_t cell = c * m_rows + r;
-
-        // TODO(chambbj): We don't quite do this by the book and yet it seems to
-        // work reasonably well:
-        // "The calculation requires that both elevation and slope are
-        // interpolated from the provisional DEM. There are any number of
-        // interpolation techniques that might be used, and even nearest
-        // neighbor approaches work quite well, so long as the cell size of the
-        // DEM nearly corresponds to the resolution of the LIDAR data. Based on
-        // these results, we find that a splined cubic interpolation provides
-        // the best results."
-        if (std::isnan(ZIpro[cell]))
-            continue;
-
-        if (std::isnan(gsurfs(r, c)))
-            continue;
-
-        // "The final step of the algorithm is the identification of
-        // ground/object LIDAR points. This is accomplished by measuring the
-        // vertical distance between each LIDAR point and the provisional
-        // DEM, and applying a threshold calculation."
-        if (std::fabs(ZIpro[cell] - z) > thresh(r, c))
-        {
-            ng++;
-            if (!m_onlyGround)
-                p.setField(Id::Classification, m_otherClass);
-        }
-        else
-        {
-            g++;
-            p.setField(Id::Classification, m_groundClass);
-        }
+        ng += ngPerWorker[worker];
+        g += gPerWorker[worker];
     }
     double p(100.0 * double(ng) / double(view->size()));
     log()->floatPrecision(2);
@@ -481,18 +554,51 @@ std::vector<double> SMRFilter::createZImin(PointViewPtr view)
     std::vector<double> ZIminV(m_rows * m_cols,
                                std::numeric_limits<double>::quiet_NaN());
 
-    for (PointRef p : *view)
+    // The serial rule keeps the first point (in view order) among a cell's
+    // minimum Z values and treats NaN Z as transparent. Fixed contiguous
+    // point chunks compute per-worker partial rasters with the same rule and
+    // are merged in worker order with the same rule, which reproduces the
+    // serial raster bit-for-bit (B0264/D0264). Partial rasters are bounded to
+    // a fixed byte budget; larger grids stay serial.
+    const std::size_t cellCount = ZIminV.size();
+    const std::size_t pointCount = static_cast<std::size_t>(view->size());
+    constexpr std::size_t PartialRasterByteBudget = 256U << 20;
+    std::size_t workers = hostworkers::rowWorkerCount(pointCount);
+    if (workers > 1U &&
+        cellCount * sizeof(double) * workers > PartialRasterByteBudget)
+        workers = 1U;
+    std::vector<std::vector<double>> partials(
+        workers > 1U ? workers : 0U,
+        std::vector<double>(cellCount,
+                            std::numeric_limits<double>::quiet_NaN()));
+    hostworkers::forEachRowChunk(pointCount, workers,
+        [&](std::size_t worker, std::size_t begin, std::size_t end)
     {
-        double x = p.getFieldAs<double>(Id::X);
-        double y = p.getFieldAs<double>(Id::Y);
-        double z = p.getFieldAs<double>(Id::Z);
+        std::vector<double>& target = workers > 1U ? partials[worker] : ZIminV;
+        PointRef p(*view, 0);
+        for (std::size_t id = begin; id < end; ++id)
+        {
+            p.setPointId(id);
+            double x = p.getFieldAs<double>(Id::X);
+            double y = p.getFieldAs<double>(Id::Y);
+            double z = p.getFieldAs<double>(Id::Z);
 
-        int c = static_cast<int>(floor((x - m_bounds.minx) / m_args->m_cell));
-        int r = static_cast<int>(floor((y - m_bounds.miny) / m_args->m_cell));
+            int c = static_cast<int>(floor((x - m_bounds.minx) / m_args->m_cell));
+            int r = static_cast<int>(floor((y - m_bounds.miny) / m_args->m_cell));
 
-        size_t cell = c * m_rows + r;
-        if (z < ZIminV[cell] || std::isnan(ZIminV[cell]))
-            ZIminV[cell] = z;
+            size_t cell = c * m_rows + r;
+            if (z < target[cell] || std::isnan(target[cell]))
+                target[cell] = z;
+        }
+    });
+    for (const std::vector<double>& partial : partials)
+    {
+        for (std::size_t cell = 0; cell < cellCount; ++cell)
+        {
+            const double z = partial[cell];
+            if (z < ZIminV[cell] || std::isnan(ZIminV[cell]))
+                ZIminV[cell] = z;
+        }
     }
 
     // "...some grid points of ZImin will go unfilled. To fill these values, we
@@ -535,8 +641,15 @@ std::vector<double> SMRFilter::createZInet(std::vector<double> const& ZImin,
     {
         std::vector<double> dilated = ZImin;
         int v = ceil<int>(m_args->m_cut / m_args->m_cell);
-        math::erodeDiamond(dilated, m_rows, m_cols, 2 * v);
-        math::dilateDiamond(dilated, m_rows, m_cols, 2 * v);
+        constexpr std::size_t MorphologyPoolCap = 8U;
+        const std::size_t workers = (std::min)(MorphologyPoolCap,
+            hostworkers::rowWorkerCount(static_cast<std::size_t>(m_rows) *
+                                        static_cast<std::size_t>(m_cols)));
+        std::unique_ptr<ThreadPool> pool;
+        if (workers > 1U)
+            pool.reset(new ThreadPool(workers, -1, false));
+        math::erodeDiamond(dilated, m_rows, m_cols, 2 * v, pool.get());
+        math::dilateDiamond(dilated, m_rows, m_cols, 2 * v, pool.get());
         for (auto c = 0; c < m_cols; ++c)
         {
             for (auto r = 0; r < m_rows; ++r)
@@ -636,31 +749,39 @@ void SMRFilter::knnfill(PointViewPtr view, std::vector<double>& cz)
 
     // Where the raster has voids (i.e., NaN), we search for that cell's eight
     // nearest neighbors, and fill the void with the average value of the
-    // neighbors.
-    for (int c = 0; c < m_cols; ++c)
+    // neighbors. Each void depends only on the read-only index and the temp
+    // view's Z values, so disjoint column ranges run on fixed-chunk host
+    // workers with the identical per-cell recurrence (B0264/D0264).
+    const std::size_t columns = static_cast<std::size_t>(m_cols);
+    hostworkers::forEachRowChunk(columns,
+        hostworkers::rowWorkerCount(columns * static_cast<std::size_t>(m_rows)),
+        [&](std::size_t, std::size_t colBegin, std::size_t colEnd)
     {
-        for (int r = 0; r < m_rows; ++r)
+        for (std::size_t c = colBegin; c < colEnd; ++c)
         {
-            size_t cell = c * m_rows + r;
-            if (!std::isnan(cz[cell]))
-                continue;
-
-            double x = m_bounds.minx + (c + 0.5) * m_args->m_cell;
-            double y = m_bounds.miny + (r + 0.5) * m_args->m_cell;
-            const int k = 8;
-            PointIdList neighbors = kdi.neighbors(x, y, k);
-
-            double M1(0.0);
-            size_t j(0);
-            for (auto const& n : neighbors)
+            for (int r = 0; r < m_rows; ++r)
             {
-                j++;
-                double delta = temp->getFieldAs<double>(Id::Z, n) - M1;
-                M1 += (delta / j);
+                size_t cell = c * m_rows + r;
+                if (!std::isnan(cz[cell]))
+                    continue;
+
+                double x = m_bounds.minx + (c + 0.5) * m_args->m_cell;
+                double y = m_bounds.miny + (r + 0.5) * m_args->m_cell;
+                const int k = 8;
+                PointIdList neighbors = kdi.neighbors(x, y, k);
+
+                double M1(0.0);
+                size_t j(0);
+                for (auto const& n : neighbors)
+                {
+                    j++;
+                    double delta = temp->getFieldAs<double>(Id::Z, n) - M1;
+                    M1 += (delta / j);
+                }
+                cz[cell] = M1;
             }
-            cz[cell] = M1;
         }
-    }
+    });
 }
 
 // Iteratively open the estimated surface. progressiveFilter can be used to
@@ -677,6 +798,20 @@ std::vector<int> SMRFilter::progressiveFilter(std::vector<double> const& ZImin,
     std::vector<double> prevSurface = ZImin;
     std::vector<double> erosion = ZImin;
 
+    // B0264/D0264: the diamond passes are exact per cell, so a caller-owned
+    // pool evaluates each pass over disjoint column ranges. One pool serves
+    // every pass of this progressive filter; small grids stay serial.
+    // Measured on the 1M reference grid (1,500 x 77 cells, 189 passes):
+    // 4 workers 0.046 s, 6 0.041 s, 8 0.043 s, 12 0.049 s, 24 0.058 s versus
+    // 0.134 s serial; per-pass synchronization dominates beyond eight.
+    constexpr std::size_t MorphologyPoolCap = 8U;
+    const std::size_t workers = (std::min)(MorphologyPoolCap,
+        hostworkers::rowWorkerCount(static_cast<std::size_t>(m_rows) *
+                                    static_cast<std::size_t>(m_cols)));
+    std::unique_ptr<ThreadPool> pool;
+    if (workers > 1U)
+        pool.reset(new ThreadPool(workers, -1, false));
+
     // "...the radius of the element at each step [is] increased by one pixel
     // from a starting value of one pixel to the pixel equivalent of the maximum
     // value."
@@ -685,9 +820,9 @@ std::vector<int> SMRFilter::progressiveFilter(std::vector<double> const& ZImin,
     {
         // "On the first iteration, the minimum surface (ZImin) is opened using
         // a disk-shaped structuring element with a radius of one pixel."
-        math::erodeDiamond(erosion, m_rows, m_cols, 1);
+        math::erodeDiamond(erosion, m_rows, m_cols, 1, pool.get());
         std::vector<double> curOpening = erosion;
-        math::dilateDiamond(curOpening, m_rows, m_cols, radius);
+        math::dilateDiamond(curOpening, m_rows, m_cols, radius, pool.get());
 
         // "An elevation threshold is then calculated, where the value is equal
         // to the supplied slope tolerance parameter multiplied by the product

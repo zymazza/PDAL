@@ -2620,6 +2620,21 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0264 exact host workers inside SMRF
+
+Any worker pass added to upstream stage code must be proven two ways: the
+stage's process matrix repeats every case with
+`PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS`/`..._REQUIRE_...` on the candidate
+(chunked point/cell passes and any partial-result merge versus the serial
+forked oracle on the tiny contract fixture), and pinned-oracle cases on a
+fixture large enough to cross every natural threshold (SMRF: 240 x 240
+lattices at cell 1 and 0.5 so the pooled diamond passes run with 3--14 tasks)
+compare against the pinned binary while the candidate delegates to the
+forked sibling. Morphology pools are capped at eight workers by measurement;
+the minimum-Z merge is bounded to 256 MiB of partial rasters. Reference gates
+(r3, r11) and the fourteen-headline aggregates qualify performance; Host Debug,
+leak-disabled ASan/UBSan, and TSan run the matrix.
+
 ### B0263 cached KD3 default and the coordinate epoch
 
 A change to `PointView` product semantics must be proven three ways: (1)

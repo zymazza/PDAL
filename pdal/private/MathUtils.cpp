@@ -32,6 +32,7 @@
 * OF SUCH DAMAGE.
 ****************************************************************************/
 
+#include <algorithm>
 #include <array>
 #include <cfloat>
 #include <numeric>
@@ -41,6 +42,7 @@
 #include <pdal/PointView.hpp>
 #include <pdal/SpatialReference.hpp>
 #include <pdal/util/Bounds.hpp>
+#include <pdal/util/ThreadPool.hpp>
 #include <pdal/util/Utils.hpp>
 #include <pdal/private/gdal/Raster.hpp>
 
@@ -254,6 +256,92 @@ Eigen::MatrixXd extendedLocalMinimum(const PointView& view, int rows, int cols,
     }
 
     return ZImin;
+}
+
+namespace
+{
+
+// One diamond pass over columns [colBegin, colEnd) with the exact serial
+// fold: idx order center/up/down/left/right and the strict comparison against
+// the cell's current `out` value (which the serial code deliberately carries
+// over between iterations after data.swap(out)).
+template <typename Better>
+void diamondPassColumns(const std::vector<double>& data,
+    std::vector<double>& out, size_t rows, size_t colBegin, size_t colEnd,
+    Better better)
+{
+    std::array<size_t, 5> idx;
+    const size_t cols = data.size() / (rows ? rows : 1);
+    for (size_t col = colBegin; col < colEnd; ++col)
+    {
+        size_t index = col*rows;
+        for (size_t row = 0; row < rows; ++row)
+        {
+            size_t j = 0;
+            idx[j++] = index+row;
+            if (row > 0)
+                idx[j++] = idx[0]-1;
+            if (row < rows-1)
+                idx[j++] = idx[0]+1;
+            if (col > 0)
+                idx[j++] = idx[0]-rows;
+            if (col < cols-1)
+                idx[j++] = idx[0]+rows;
+            for (size_t i = 0; i < j; ++i)
+            {
+                if (better(data[idx[i]], out[index+row]))
+                    out[index+row] = data[idx[i]];
+            }
+        }
+    }
+}
+
+template <typename Better>
+void diamondPasses(std::vector<double>& data, std::vector<double>& out,
+    size_t rows, size_t cols, int iterations, ThreadPool* pool, Better better)
+{
+    constexpr size_t MinimumCellsPerTask = 16384;
+    for (int iter = 0; iter < iterations; ++iter)
+    {
+        if (!pool || rows == 0 || cols == 0 ||
+            rows * cols < 2 * MinimumCellsPerTask)
+        {
+            diamondPassColumns(data, out, rows, 0, cols, better);
+        }
+        else
+        {
+            const size_t columnsPerTask =
+                (std::max)(size_t(1), (MinimumCellsPerTask + rows - 1) / rows);
+            for (size_t colBegin = 0; colBegin < cols;
+                 colBegin += columnsPerTask)
+            {
+                const size_t colEnd = (std::min)(cols, colBegin + columnsPerTask);
+                pool->add([&data, &out, rows, colBegin, colEnd, better]()
+                    { diamondPassColumns(data, out, rows, colBegin, colEnd,
+                                         better); });
+            }
+            pool->await();
+        }
+        data.swap(out);
+    }
+}
+
+} // unnamed namespace
+
+void dilateDiamond(std::vector<double>& data, size_t rows, size_t cols,
+    int iterations, ThreadPool* pool)
+{
+    std::vector<double> out(data.size(), std::numeric_limits<double>::lowest());
+    diamondPasses(data, out, rows, cols, iterations, pool,
+        [](double candidate, double current) { return candidate > current; });
+}
+
+void erodeDiamond(std::vector<double>& data, size_t rows, size_t cols,
+    int iterations, ThreadPool* pool)
+{
+    std::vector<double> out(data.size(), (std::numeric_limits<double>::max)());
+    diamondPasses(data, out, rows, cols, iterations, pool,
+        [](double candidate, double current) { return candidate < current; });
 }
 
 void dilateDiamond(std::vector<double>& data, size_t rows, size_t cols, int iterations)
