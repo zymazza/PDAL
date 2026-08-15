@@ -2620,6 +2620,29 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0269 parallel LAS record unpacking and the reader batch hook
+
+`readers.las` record unpacking is proven only against the pinned oracle
+(`pdg_las_reader_unpack_matrix_pinned_exact`, 30 cases; fixtures are
+written by the pinned oracle from generated text; the candidate delegates
+to the forked sibling and forces three unpack workers): formats
+0/1/2/3/6/7/8, LAS and LAZ, LAS 1.4 extra-bytes VLRs, LAS 1.2 named and
+`use_eb_vlr` extra bytes, 120,000-point multi-tile fixtures, `count`,
+`start` (serial in streaming), downstream `filters.range` skips, a 700-point
+file that stays serial, the disable control and the natural policy, in
+streaming and `--nostream` modes, through LAS 1.4/format-8 `extra_dims=all`
+and 17-digit `writers.text` sinks. Test builds honor
+`PDAL_TEST_TRACE_LAS_UNPACK=1` (one stderr line per worker run with rows,
+segments, and slots) so a case proves which path it took. The
+`LasReaderUnpack` unit runs a 15,000-row stream table over 123,457 points so
+a batch spans two 50,000-record tiles (two segments in one run) and compares
+parallel, serial-control, and standard-mode bytes. Any reader adopting
+`Streamable::readStreamBatch` must (1) consume its input in exactly the
+per-point order and report `read < pointLimit` only at end of input, (2)
+write only rows [0, read) and leave the rest of the batch to the executor's
+accounting, and (3) be proven with a pinned-oracle matrix in both execution
+modes plus a non-aligned stream-capacity unit when its input is tiled.
+
 ### B0268 parallel LAS record packing
 
 `writers.las` record packing is proven only against the pinned oracle

@@ -229,12 +229,24 @@ void Streamable::execute(StreamPointTable& table,
         if (!pointLimit)
             finished = true;
 
-        for (PointId idx = 0; idx < pointLimit; idx++)
+        point_count_t read = 0;
+        if (pointLimit && reader->readStreamBatch(table, pointLimit, read))
         {
-            point.setPointId(idx);
-            finished = !reader->processOne(point);
-            if (finished)
-                pointLimit = idx;
+            // The reader filled rows [0, read) itself (D0269); fewer rows
+            // than requested is the end of input, as a false processOne()
+            // return would be.
+            finished = read < pointLimit;
+            pointLimit = read;
+        }
+        else
+        {
+            for (PointId idx = 0; idx < pointLimit; idx++)
+            {
+                point.setPointId(idx);
+                finished = !reader->processOne(point);
+                if (finished)
+                    pointLimit = idx;
+            }
         }
         count -= pointLimit;
 

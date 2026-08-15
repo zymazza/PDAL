@@ -849,16 +849,31 @@ and **4.063740x/4.028901x** total wall, all exact; a 23-case pinned-oracle
 writer matrix with a test-only path trace and `LasSummaryMerge` units are
 registered.
 
-**Next vertical slice.** Remaining warm candidate walls (B0268 suite): r6
-1.02 s (reader 0.15, preflight/CUDA init 0.18, LAZ encode, repair 0.14,
-columns 0.13), r2 0.88 s, r4 0.85 s (CUDA outlier route + range + hashed
-sample 0.27 s + LAZ), r11 0.76 s, r8 0.69 s, r3 0.49 s. Candidate
-directions: (a) LAZ decode (0.15--0.19 s in every LAZ workload; seven decode
-workers today); (b) r6's CUDA startup/preflight fixed costs; (c)
-`filters.colorization`'s GDAL sampling; (d) the remaining serial per-point
-host paths (`filters.range`/`filters.assign` style streaming passes) through
-the same batch hook. Cheap forced/controlled prototype first, every time; run
-the full CUDA aggregate once per session.
+**D0269/B0269 parallel LAS record unpacking: complete and selected.**
+`Streamable::readStreamBatch` (opt-in reader hook) and per-tile runs in
+`LasReader::read()` unpack decoded records on a fixed-slot pool while tile
+consumption stays serial and pinned; small runs, streaming `start`, and the
+read callback stay serial. r14 **2.656026x/2.614287x**, r13
+**2.682353x/2.700326x**, r7 **1.320508x/1.307258x** (from parity), r9
+**1.901385x/1.911693x**, r1 **2.114222x/2.107619x**, r12
+**1.946695x/1.902648x**, r10 **1.446846x/1.423698x**, r3
+**1.586718x/1.579299x**, r6 **10.122291x/9.872648x**; aggregates
+**2.558472x/2.555054x** geometric mean and **4.662196x/4.655083x** total
+wall, all exact; a 30-case pinned-oracle reader matrix, a test-only path
+trace, and the two-segment `LasReaderUnpack` unit are registered.
+
+**Next vertical slice.** Remaining warm candidate walls (B0269 suite): r6
+0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
+0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample
+0.27 s + LAZ), r11 0.68 s, r8 0.63 s, r3 0.41 s, r10 0.28 s, r12 0.26 s, r5
+0.25 s. Candidate directions: (a) the remaining serial per-point streaming
+host passes (`filters.range`, `filters.assign`, `filters.crop`,
+`filters.hag_*` epilogues, `writers.gdal` accumulation) through the same
+batch hooks; (b) `readers.copc` record unpacking (r5 is the only headline
+still at parity); (c) r6's CUDA startup/preflight fixed costs; (d)
+`filters.colorization`'s GDAL sampling; (e) LAZ chunk decode itself (about
+0.03 s at 1M with seven workers). Cheap forced/controlled prototype first,
+every time; run the full CUDA aggregate once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

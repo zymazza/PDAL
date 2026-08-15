@@ -17837,3 +17837,142 @@ startup-dominated ratios.
   **838/838 passed** (21 documented optional skips), 487.58 s.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is
   made.
+
+## B0269 — Parallel `readers.las` record unpacking in streaming and standard modes
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0268. Scope
+decision: D0269. Final launcher `879fdccc...` (unchanged), engine
+`69e4e557470f32a3...`, shared library `399f5a805481a455...` (full values in
+the handoff anchors).
+
+### Attribution and change under test
+
+Sibling-`pdal` probes on the reference LAS/LAZ (best of three, streaming):
+process startup 0.018 s; 1M-point LAS to `writers.null` 0.134 s; LAZ to
+`writers.null` 0.160 s; LAS to LAS 0.181 s (after B0268). The reader's
+7-worker tile pool already reads and decodes in parallel; the ~0.11 s per
+million points left on the main thread was `LasReader::processOne`'s
+per-record `loadPoint` (18-plus typed `setField` calls per record) — the
+mirror image of B0268's serial packing, present in twelve of the fourteen
+headlines.
+
+`readers.las` now unpacks decoded records on a fixed-slot
+`hostworkers::HostSlotPool` (at most eight slots, `rowWorkerCount` policy,
+2,048-row minimum) in both modes. The streaming executor gains an opt-in
+reader hook, `Streamable::readStreamBatch(table, pointLimit, read)`
+(default false; `read < pointLimit` means end of input exactly as a false
+`processOne()` would); `LasReader` implements it and its standard `read()`
+takes the same shape per tile. Tile consumption is unchanged and serial
+(same order, same waits, same `queueNext()` cadence): each tile contributes
+a contiguous run of records with the rows they fill, tiles stay alive until
+the workers join, standard mode appends the rows serially first, and the
+workers run `loadPoint` on disjoint rows. Small runs, streaming `start`
+(pinned PDAL's eof accounting hangs there in streaming — reproduced, not
+fixed), and the read callback stay serial. Sources `io/LasReader.cpp`
+`95198d4b7b13e3cc...`, `io/LasReader.hpp` `342f1d42da4d78f8...`,
+`io/private/las/Tile.hpp` `9a8f5f0240b16522...`, `pdal/Streamable.{hpp,cpp}`
+`c884092a484cc5d0...`/`546b46025c00d586...`,
+`tests/differential/las_reader_unpack_matrix.py` `c7c240fbf080fb2e...`,
+`tests/unit/las_reader_unpack_test.cpp` `7e1a7a637f4b30c2...`.
+
+Same-binary probes after the change (sibling `pdal`, best of three): LAS to
+`writers.null` 0.134 s -> 0.054 s streaming and 0.147 s -> 0.072 s
+standard; LAZ to `writers.null` 0.160 s -> 0.088 s / 0.174 s -> 0.090 s;
+LAS to LAS 0.181 s -> 0.097 s / 0.191 s -> 0.112 s; the
+`PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS=1` control reproduces the prior
+figures (0.133 s, 0.159 s, 0.282 s with the writer also serial).
+
+### Test-first exactness proof
+
+A new pinned-oracle reader matrix (`pdg_las_reader_unpack_matrix_pinned_exact`,
+30 cases; fixtures written by the pinned oracle from generated text;
+candidate delegating to the forked sibling; three forced unpack workers):
+formats 0/1/2/3/6/7/8, LAS and LAZ, LAS 1.4 extra-bytes VLRs, LAS 1.2
+named and `use_eb_vlr` extra bytes, 120,000-point multi-tile fixtures,
+`count`, `start`, downstream `filters.range` skips, a 700-point file, the
+disable control and natural policy, in streaming and `--nostream` modes,
+through LAS 1.4/format-8 `extra_dims=all` and 17-digit `writers.text`
+sinks — all exact. A test-only `PDAL_TEST_TRACE_LAS_UNPACK=1` trace proved
+the path per case (three 10,000-row batches or 50,000/20,000-row tile runs;
+the 700-point file serial). `LasReaderUnpack` runs a 15,000-row stream
+table over 123,457 points so a batch spans two tiles (two segments in one
+worker run) and matches the serial control and standard mode byte-for-byte.
+The B0268 writer matrix, r14 conversion matrix, and LAZ chunk units pass.
+
+### Final-binary qualification (nine pairs per state)
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r14 warm | 0.442823306 s | 0.166724017 s | **2.656026x** | **2.634321x +/- 0.036827** | 9/9 | 83,132,416 / 92,246,016 B |
+| r14 cold | 0.452086430 s | 0.172929163 s | **2.614287x** | **2.630586x +/- 0.064227** | 9/9 | 84,643,840 / 92,327,936 B |
+| r13 warm | 0.498509869 s | 0.185847961 s | **2.682353x** | **2.687484x +/- 0.019882** | 9/9 | 119,255,040 / 136,269,824 B |
+| r13 cold | 0.501952361 s | 0.185885824 s | **2.700326x** | **2.700617x +/- 0.035200** | 9/9 | 119,263,232 / 136,007,680 B |
+| r7 warm | 0.217494014 s | 0.164704816 s | **1.320508x** | **1.327054x +/- 0.012314** | 9/9 | 177,262,592 / 164,888,576 B |
+| r7 cold | 0.220515029 s | 0.168685152 s | **1.307258x** | **1.305609x +/- 0.021641** | 9/9 | 178,970,624 / 164,737,024 B |
+| r9 warm | 0.357511280 s | 0.188026804 s | **1.901385x** | **1.918027x +/- 0.033936** | 9/9 | 136,024,064 / 159,928,320 B |
+| r9 cold | 0.359444046 s | 0.188023904 s | **1.911693x** | **1.895276x +/- 0.021629** | 9/9 | 135,917,568 / 158,904,320 B |
+| r1 warm | 0.486789329 s | 0.230245189 s | **2.114222x** | **2.126937x +/- 0.042285** | 9/9 | 135,995,392 / 152,657,920 B |
+| r1 cold | 0.489302180 s | 0.232158799 s | **2.107619x** | **2.110079x +/- 0.020400** | 9/9 | 136,040,448 / 153,063,424 B |
+| r12 warm | 0.480788175 s | 0.246976626 s | **1.946695x** | **1.944013x +/- 0.016503** | 9/9 | 173,809,664 / 179,232,768 B |
+| r12 cold | 0.483504954 s | 0.254122063 s | **1.902648x** | **1.921113x +/- 0.016381** | 9/9 | 175,075,328 / 177,479,680 B |
+| r10 warm | 0.390266482 s | 0.269735973 s | **1.446846x** | **1.445960x +/- 0.014839** | 9/9 | 166,772,736 / 177,704,960 B |
+| r10 cold | 0.393064783 s | 0.276087232 s | **1.423698x** | **1.427233x +/- 0.018693** | 9/9 | 165,986,304 / 179,208,192 B |
+| r3 warm | 0.661646631 s | 0.416990659 s | **1.586718x** | **1.595332x +/- 0.011495** | 9/9 | 196,550,656 / 190,779,392 B |
+| r3 cold | 0.669687631 s | 0.424041161 s | **1.579299x** | **1.580919x +/- 0.011646** | 9/9 | 198,840,320 / 192,176,128 B |
+| r6 warm | 9.096129035 s | 0.898623589 s | **10.122291x** | **10.236208x +/- 0.146322** | 9/9 | 231,919,616 / 578,101,248 B |
+| r6 cold | 9.099313668 s | 0.921668988 s | **9.872648x** | **9.912965x +/- 0.207792** | 9/9 | 231,456,768 / 578,068,480 B |
+
+Prior finals: r14 2.084120x/2.048271x, r13 1.949116x/1.963703x, r12
+1.456797x/1.459860x, r6 9.136681x/9.095218x, r1 1.573685x/1.580186x
+(B0268); r7 1.031858x/1.020398x (B0254); r9 1.200050x/1.194978x and r10
+1.002615x/0.993073x (B0259 suite / B0249); r3 1.352415x/1.338430x (B0264).
+Every artifact is unchanged and exact with metadata, order, streams, and
+status (r14 `c3ef7f79...`, r13 `d82fdba1...`, r7 `55069aa3...` TIFF, r9
+`cc601f7e...`, r1 `6da62be8...`, r12's seven tiles `8d2675c8...` etc., r10
+`3b3f920f...`, r3 `5dd276d0...` TIFF, r6 `af3eee9a...`). Reports hash to
+`278323ba...`/`c66c8a02...`, `8cca39ea...`/`ef577941...`,
+`4750c229...`/`e0760e73...`, `77c1ce07...`/`3a261dc2...`,
+`24c4710f...`/`d316d509...`, `3ca7eba3...`/`526dc491...`,
+`d18a95f0...`/`2d79bd1a...`, `515b9c19...`/`01042e67...`,
+`76ca8171...`/`4bdbcc33...`. Peak RSS moves by at most a few MB (pool
+stacks); r7 and r3 fall slightly.
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **2.558472x** | 28.088471 s | 6.024730 s | **4.662196x** |
+| Cold | **2.555054x** | 28.137785 s | 6.044529 s | **4.655083x** |
+
+Warm aligned-suite ratios are 4.692624x, 4.709736x, and 4.591277x; cold
+4.699072x, 4.655219x, and 4.660853x. Reports hash to
+`6a65b84e0272b4e62b7242323bfed272d87899dd00ad98785aad7ea79f1b0d57` and
+`fa213064f297a6c2053e5a6893314f3eba36e2778eb7a2cbc979f6c663fa37df`. Warm
+rows: r1 2.097964x, r2 1.874619x, r3 1.612650x, r4 5.959003x, r5 1.023038x,
+r6 9.553191x, r7 1.361989x, r8 2.648435x, r9 1.900024x, r10 1.446394x, r11
+10.606790x, r12 1.885765x, r13 2.709004x, r14 2.595218x; cold rows: r1
+2.096817x, r2 1.852863x, r3 1.599909x, r4 5.718134x, r5 1.008218x, r6
+10.094246x, r7 1.324521x, r8 2.711101x, r9 1.916842x, r10 1.430870x, r11
+10.685852x, r12 1.931698x, r13 2.653403x, r14 2.589868x. Every row that
+reads LAS/LAZ through `readers.las` moves up; r5 (`readers.copc`) is
+unchanged at parity. The twelve zero-weight r10/r14 supporting variants pass
+three warm exact pairs (`build/benchmarks/b0269-variants-reports`): every
+one is now above parity (r10 grid 1.382196x, ordinal 1.335572x, radius
+1.673172x, voxel-center 1.422221x, voxel-center-nearest 1.379357x,
+density-aware 2.898186x; r14 laz-recompress 3.045297x, laz-to-las
+2.617494x, copc-to-laz 1.389480x, laz-to-copc 1.073379x, las-to-copc
+1.068144x, copc-to-las 1.025364x).
+
+### Validation
+
+- Full serialized Host Debug aggregate **537/537 passed** (four optional
+  skips) including the new reader matrix and `LasReaderUnpack` unit; focused
+  leak-disabled Host ASan/UBSan and TSan runs of the reader and writer
+  matrices, `LasReaderUnpack`, `LasSummaryMerge`, the r14 conversion and
+  reprojection matrices, and `LazChunkCompression` pass (9/9 each).
+- Full physical CUDA aggregate with the KD3 snapshot verifier armed (rerun
+  because the streaming executor changed): **840/840 passed** (21 documented
+  optional skips), 493.36 s.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is
+  made.

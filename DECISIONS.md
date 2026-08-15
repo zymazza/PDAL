@@ -11878,3 +11878,40 @@ the `LasSummaryMerge` unit tests.
 **Consequences.** This is exact host-native writer behavior for every
 pipeline that writes LAS/LAZ. Functional coverage, GPU-native coverage,
 routes, grammar, placement models, and automatic envelopes do not change.
+
+## D0269 — Parallel LAS record unpacking with a reader batch hook
+
+B0268 left the mirror image of the writer's serial cost in place: after
+`readers.las`'s pooled tile decode (LAZ chunks or 50,000-record LAS reads),
+the main thread still unpacked every record with `loadPoint` — about
+0.11 s per million points, present in twelve of the fourteen reference
+workloads and dominant in the LAS/LAZ I/O headlines.
+
+**Decision.** Add a reader-side whole-batch hook to the streaming executor,
+`Streamable::readStreamBatch(table, pointLimit, read)`: a reader that fills
+rows [0, read) itself returns true and `read < pointLimit` means end of input
+exactly as a false `processOne()` return would; every other reader keeps
+the per-point loop. `readers.las` implements it, and its standard-mode
+`read()` takes the same shape per tile: tiles are consumed serially in the
+pinned order (same waits, same `queueNext()` cadence), each tile contributes
+a contiguous run of records with the rows they fill, and a fixed-slot pool
+(at most eight slots, `hostworkers::rowWorkerCount` policy and controls) runs
+`loadPoint` on disjoint rows. Standard mode appends the rows serially before
+the workers write fields; tiles stay alive until the workers join. Small
+runs, `start` in streaming (pinned PDAL's own eof accounting hangs there,
+and the per-point path reproduces it), and the read callback stay serial.
+
+**Decision.** Accept the final nine-pair gates recorded in B0269 and the
+fourteen-headline aggregates. The exactness proof is the new pinned-oracle
+reader matrix (30 cases: formats 0/1/2/3/6/7/8, LAS and LAZ, 1.4 extra-bytes
+VLRs and 1.2 named/`use_eb_vlr` extra bytes, multi-tile fixtures, `count`,
+`start`, downstream skips, small files, the disable control and natural
+policy, both modes, LAS and 17-digit text sinks) with a test-only path
+trace, plus the `LasReaderUnpack` unit that runs a 15,000-row stream table
+across tile boundaries so a worker run carries two segments.
+
+**Consequences.** This is exact host-native reader behavior for every
+pipeline that reads LAS/LAZ through `readers.las`. Functional coverage,
+GPU-native coverage, routes, grammar, placement models, and automatic
+envelopes do not change. `readers.copc` (r5) is a separate reader and is
+unchanged.

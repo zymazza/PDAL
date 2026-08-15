@@ -116,6 +116,19 @@ protected:
     }
 
     /**
+      D0269: optional whole-batch hook for the first (reader) stage. A reader
+      that returns true has filled rows [0, read) of the table itself, where
+      read <= pointLimit and read < pointLimit means the input is exhausted
+      exactly as a false processOne() return would; a reader that returns
+      false gets the ordinary per-point loop. Default: false.
+    */
+    virtual bool readStreamBatch(StreamPointTable& /*table*/,
+        point_count_t /*pointLimit*/, point_count_t& /*read*/)
+    {
+        return false;
+    }
+
+    /**
       Notification that the points that will follow in processing are from
       a spatial reference different than the previous spatial reference.
 

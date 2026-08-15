@@ -60,6 +60,18 @@ public:
         m_pos += pointSize;
         return m_pos < m_data.data() + m_data.size();
     }
+    // D0269: number of whole records left from the current position.
+    size_t remaining(int pointSize) const
+    {
+        return (m_data.data() + m_data.size() - m_pos) / pointSize;
+    }
+    // D0269: consume `count` records; false when the tile is exhausted,
+    // like `count` successive advance() calls.
+    bool advance(int pointSize, size_t count)
+    {
+        m_pos += pointSize * count;
+        return m_pos < m_data.data() + m_data.size();
+    }
 
 private:
     uint32_t m_chunk;

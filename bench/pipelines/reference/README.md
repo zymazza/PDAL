@@ -188,6 +188,17 @@ and diagnostics stay pinned): r14 **2.084120x warm / 2.048271x cold** (from
 are **2.133083x/2.122241x** warm/cold equal-workload geometric mean and
 **4.063740x/4.028901x** total-wall speedup, all exact.
 
+B0269/D0269 unpack `readers.las` records on a fixed-slot pool in both
+streaming (a `Streamable::readStreamBatch` reader hook) and standard
+(per-tile) modes, consuming tiles in the pinned order: r14 **2.656026x warm /
+2.614287x cold**, r13 **2.682353x / 2.700326x**, r7 **1.320508x / 1.307258x**
+(from parity), r9 **1.901385x / 1.911693x**, r1 **2.114222x / 2.107619x**,
+r12 **1.946695x / 1.902648x**, r10 **1.446846x / 1.423698x**, r3 **1.586718x /
+1.579299x**, r6 **10.122291x / 9.872648x**. Current single-binary suite
+claims are **2.558472x/2.555054x** warm/cold equal-workload geometric mean
+and **4.662196x/4.655083x** total-wall speedup, all exact; all twelve
+zero-weight variants are above parity.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

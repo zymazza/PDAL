@@ -294,7 +294,7 @@ if (NOT PDG_PINNED_ORACLE_EXECUTABLE AND
 endif()
 
 if (PDG_BUILD_TESTS)
-    set_property(SOURCE io/LasWriter.cpp filters/OutlierFilter.cpp
+    set_property(SOURCE io/LasWriter.cpp io/LasReader.cpp filters/OutlierFilter.cpp
         filters/NeighborClassifierFilter.cpp pdal/PointView.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS PDG_ENABLE_TEST_HOOKS=1)
 endif()

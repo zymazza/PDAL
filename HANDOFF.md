@@ -19,9 +19,105 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0268/D0268)
+#### Final session stop — 2026-08-15 UTC (B0269/D0269)
 
-**This subsection is the authoritative resume point.** Since the B0267 stop:
+**This subsection is the authoritative resume point.** Since the B0268 stop:
+`readers.las` unpacks decoded records on a fixed-slot pool in both execution
+modes (B0269/D0269: an opt-in `Streamable::readStreamBatch` reader hook in
+the streaming executor and per-tile runs in the standard `read()`; tile
+consumption stays serial and pinned; small runs, streaming `start`, and the
+read callback stay serial): r14 **2.656026x / 2.614287x**, r13 **2.682353x /
+2.700326x**, r7 **1.320508x / 1.307258x** (from parity), r9 **1.901385x /
+1.911693x**, r1 **2.114222x / 2.107619x**, r12 **1.946695x / 1.902648x**, r10
+**1.446846x / 1.423698x**, r3 **1.586718x / 1.579299x**, r6 **10.122291x /
+9.872648x**; aggregates **2.558472x / 2.555054x** geometric mean and
+**4.662196x / 4.655083x** total wall, all exact; all twelve zero-weight
+variants exact and above parity. Host Debug 537/537 (four optional skips);
+focused ASan/UBSan and TSan pass (9/9 each); the full physical CUDA aggregate
+is 840/840 with the KD3 verifier armed (21 documented optional skips).
+No build, test, benchmark, profiler, or delegated review is left running.
+
+##### Session summary (B0257 -> B0269)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x |
+| B0268/D0268 | parallel LAS record packing (stream + standard) | r14 2.08x, r13 1.95x; suite 2.13x GM, 4.06x total |
+| B0269/D0269 | parallel LAS record unpacking (reader batch hook + per-tile) | r14 2.66x, r13 2.68x, r7 1.32x; suite 2.56x GM, 4.66x total |
+
+Suite trajectory this session: 1.267705x/1.278088x geometric mean and
+1.656538x/1.665729x total wall (B0256) -> **2.558472x/2.555054x** and
+**4.662196x/4.655083x** (B0269), all fourteen headlines exact throughout.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `879fdccc598872e393cd65c345b8291808441834cec260c6474da7cdc95f921b` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `69e4e557470f32a32b68ff48d6547fc301beff8b85220661fccfff7e45f6d3c3` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `399f5a805481a455235c1e43a2f0b79158797011e9f3d9670d22516eb001ff46` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| nine-pair gates | `build/benchmarks/b0269-{r14-convert-compress,r13-merge,r7-dsm,r9-polygon-clip,r1-translate,r12-tile,r10-decimate,r3-dtm,r6-features}-unpack-final-{warm,cold}.json` | `278323ba...`/`c66c8a02...`, `8cca39ea...`/`ef577941...`, `4750c229...`/`e0760e73...`, `77c1ce07...`/`3a261dc2...`, `24c4710f...`/`d316d509...`, `3ca7eba3...`/`526dc491...`, `d18a95f0...`/`2d79bd1a...`, `515b9c19...`/`01042e67...`, `76ca8171...`/`4bdbcc33...` |
+| warm / cold aggregate | `build/benchmarks/b0269-suite-{warm,cold}.json` | `6a65b84e...` / `fa213064...` |
+| LAS reader | `io/LasReader.cpp` / `.hpp` | `95198d4b...` / `342f1d42...` |
+| streaming executor | `pdal/Streamable.cpp` / `.hpp` | `546b4602...` / `c884092a...` |
+| reader matrix | `tests/differential/las_reader_unpack_matrix.py` | `c7c240fb...` |
+
+##### Validation completed at this boundary
+
+Host Debug 537/537 (four optional skips) including the new reader matrix
+and `LasReaderUnpack` unit; focused leak-disabled ASan/UBSan and TSan runs
+of the reader and writer matrices, `LasReaderUnpack`, `LasSummaryMerge`, the
+r14 conversion and reprojection matrices, and `LazChunkCompression` pass
+(9/9 each); full physical CUDA aggregate **840/840** with the KD3 snapshot verifier
+armed (21 documented optional skips, 493.36 s).
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint parallel LAS record unpacking through B0269`. `git status --short`
+must be empty at handoff. Earlier checkpoints this session: `ae1e088e2`
+(B0268), `159a45aec` (B0267), `101135c5c` (B0266), `942a4e285` (B0265),
+`1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef`
+(--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259),
+`a20cf3d29` (B0258).
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r6
+0.97 s, r2 0.84 s, r4 0.78 s, r11 0.68 s, r8 0.63 s, r3 0.41 s, r10 0.28 s,
+r12 0.26 s, r5 0.25 s. Candidates: remaining serial per-point streaming host
+passes through the batch hooks; `readers.copc` unpacking (r5 is the only
+headline at parity); r6's CUDA startup/preflight fixed costs; colorization's
+GDAL sampling; LAZ chunk decode. `--fast` stays behavior-neutral until
+measured.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0269/D0269 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'Kd3|Smrf|LasSummaryMerge|LasReaderUnpack|pdg_las_(writer_pack|reader_unpack)|pdg_reprojection|pdg_sample|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0268/D0268) — retained; superseded by B0269 above
+
+**This subsection was the authoritative resume point before B0269.** Since the B0267 stop:
 `writers.las` packs point records on a fixed-slot pool in both execution
 modes (B0268/D0268: standard blocks and a `processStreamBatch` override,
 slot-ordered `las::Summary` merges, and a serial repeat whenever any slot

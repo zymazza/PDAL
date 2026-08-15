@@ -43,6 +43,8 @@
 #include "private/connector/Connector.hpp"
 
 #include <condition_variable>
+#include <cstdlib>
+#include <iostream>
 #include <mutex>
 #include <sstream>
 #include <string.h>
@@ -50,6 +52,8 @@
 #include <pdal/pdal_features.hpp>
 #include <pdal/Metadata.hpp>
 #include <pdal/PointView.hpp>
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
+#include <pdal/private/HostSlotPool.hpp>
 #include <pdal/QuickInfo.hpp>
 #include <pdal/util/Extractor.hpp>
 #include <pdal/util/IStream.hpp>
@@ -144,6 +148,78 @@ struct LasReader::Options
     SrsOrderSpec srsVlrOrder;
 };
 
+// D0269/B0269: decoded records are unpacked into table rows on a fixed-slot
+// pool. Tiles are consumed exactly as processOne() would (same order, same
+// waits, same queueNext() cadence): the serial part records, per tile, a
+// contiguous run of records and the rows they fill; the workers then run
+// loadPoint() on disjoint rows. Every row's fields depend only on its own
+// record, the read-only header, and the extra-dimension table, so the rows
+// are bit-identical to the per-point loop's. Tiles stay alive until the
+// workers join.
+struct LasReader::UnpackWorkers
+{
+    struct Segment
+    {
+        const char* data;
+        std::size_t firstRow;
+        std::size_t count;
+    };
+
+    hostworkers::HostSlotPool pool;
+    std::size_t pointSize = 0;
+    std::vector<Segment> segments;
+    std::vector<las::TilePtr> retired;
+
+    UnpackWorkers(std::size_t slots, std::size_t recordSize) :
+        pool(slots), pointSize(recordSize)
+    {}
+
+    // Unpacks rows [0, rows) described by `segments` (row numbers relative
+    // to this run) through `unpack(row, record)`, then releases the retired
+    // tiles and the segment list.
+    template <typename Unpack>
+    void run(std::size_t rows, Unpack&& unpack)
+    {
+        const std::size_t slotCount = pool.slots();
+        try
+        {
+            pool.run([&](std::size_t slot)
+            {
+                std::size_t begin = 0U;
+                std::size_t end = 0U;
+                hostworkers::slotRange(rows, slotCount, slot, begin, end);
+                for (const Segment& segment : segments)
+                {
+                    const std::size_t segmentEnd =
+                        segment.firstRow + segment.count;
+                    if (segmentEnd <= begin || segment.firstRow >= end)
+                        continue;
+                    const std::size_t from =
+                        (std::max)(begin, segment.firstRow);
+                    const std::size_t to = (std::min)(end, segmentEnd);
+                    for (std::size_t row = from; row < to; ++row)
+                        unpack(row, segment.data +
+                            (row - segment.firstRow) * pointSize);
+                }
+            });
+        }
+        catch (...)
+        {
+            segments.clear();
+            retired.clear();
+            throw;
+        }
+#if defined(PDG_ENABLE_TEST_HOOKS)
+        // Test-only trace so the matrices prove the path taken (D0269).
+        if (std::getenv("PDAL_TEST_TRACE_LAS_UNPACK"))
+            std::cerr << "las unpack: rows=" << rows << " segments=" <<
+                segments.size() << " slots=" << slotCount << std::endl;
+#endif
+        segments.clear();
+        retired.clear();
+    }
+};
+
 struct LasReader::Private
 {
     Options opts;
@@ -168,6 +244,7 @@ struct LasReader::Private
     uint32_t nextReadChunk;
     std::function<void()> queueNext;
     std::function<void(PointRef&, const char *, size_t)> loadPoint;
+    std::unique_ptr<UnpackWorkers> unpackWorkers;
     std::mutex mutex;
     std::condition_variable processedCv;
     bool isRemote;
@@ -683,7 +760,9 @@ void LasReader::addDimensions(PointLayoutPtr layout)
 }
 
 
-bool LasReader::processOne(PointRef& point)
+// Makes d->currentTile the next tile in order, waiting for the pool if it
+// is not decoded yet, and queues the following read. Returns false at eof.
+bool LasReader::acquireCurrentTile()
 {
     // This is called under lock. Note that we don't remove the tile *pointer* from the
     // vector, it just gets set to null. When we add a tile, we'll look for a null
@@ -717,6 +796,13 @@ bool LasReader::processOne(PointRef& point)
         d->nextReadChunk++;
         d->queueNext();
     }
+    return true;
+}
+
+bool LasReader::processOne(PointRef& point)
+{
+    if (!acquireCurrentTile())
+        return false;
 
     // Load the point and advance the tile location.
     d->loadPoint(point, d->currentTile->pos(), d->header.pointSize);
@@ -727,9 +813,99 @@ bool LasReader::processOne(PointRef& point)
     return true;
 }
 
+namespace
+{
+constexpr std::size_t UnpackWorkerCap = 8U;
+constexpr std::size_t UnpackMinimumRows = 2048U;
+} // unnamed namespace
+
+LasReader::UnpackWorkers* LasReader::unpackWorkers(std::size_t rows)
+{
+    if (rows < UnpackMinimumRows || hostworkers::rowWorkerCount(rows) <= 1U)
+        return nullptr;
+    if (!d->unpackWorkers)
+    {
+        const std::size_t slots = (std::min)(UnpackWorkerCap,
+            hostworkers::rowWorkerCount(
+                UnpackWorkerCap * hostworkers::MinimumRowsPerWorker));
+        if (slots <= 1U)
+            return nullptr;
+        d->unpackWorkers.reset(new UnpackWorkers(slots, d->header.pointSize));
+    }
+    return d->unpackWorkers.get();
+}
+
+bool LasReader::readStreamBatch(StreamPointTable& table,
+    point_count_t pointLimit, point_count_t& read)
+{
+    // `start` keeps the pinned per-point path (its eof accounting is the
+    // reader's own, and it is reproduced by processOne()).
+    if (d->opts.start != 0)
+        return false;
+    // Rows this batch will actually hold; small tails stay on the per-point
+    // path.
+    const point_count_t rows = (std::min)(pointLimit,
+        d->end - (std::min)(d->end, d->index));
+    UnpackWorkers* workers = unpackWorkers(rows);
+    if (!workers)
+        return false;
+
+    const std::size_t pointSize = d->header.pointSize;
+    read = 0;
+    while (read < rows && acquireCurrentTile())
+    {
+        const std::size_t available = d->currentTile->remaining(pointSize);
+        const std::size_t count = (std::min)(available,
+            static_cast<std::size_t>(rows - read));
+        workers->segments.push_back({d->currentTile->pos(),
+            static_cast<std::size_t>(read), count});
+        if (!d->currentTile->advance(static_cast<int>(pointSize), count))
+            workers->retired.push_back(std::move(d->currentTile));
+        d->index += count;
+        read += count;
+    }
+    workers->run(read, [&](std::size_t row, const char* record)
+    {
+        PointRef point(table, row);
+        d->loadPoint(point, record, pointSize);
+    });
+    return true;
+}
+
 point_count_t LasReader::read(PointViewPtr view, point_count_t count)
 {
     count = (std::min)(count, getNumPoints() - (point_count_t)d->index);
+
+    UnpackWorkers* workers = m_cb ? nullptr : unpackWorkers(count);
+    if (workers && count <= d->end - d->index)
+    {
+        // Rows are appended serially first so the workers only ever write
+        // fields of existing, distinct rows; then each tile is unpacked as
+        // it arrives, in order.
+        const PointId firstRow = view->size();
+        for (point_count_t i = 0; i < count; ++i)
+            view->getOrAddPoint(firstRow + i);
+        const std::size_t pointSize = d->header.pointSize;
+        point_count_t done = 0;
+        while (done < count && acquireCurrentTile())
+        {
+            const std::size_t available = d->currentTile->remaining(pointSize);
+            const std::size_t n = (std::min)(available,
+                static_cast<std::size_t>(count - done));
+            workers->segments.push_back({d->currentTile->pos(), 0U, n});
+            if (!d->currentTile->advance(static_cast<int>(pointSize), n))
+                workers->retired.push_back(std::move(d->currentTile));
+            d->index += n;
+            const PointId base = firstRow + done;
+            done += n;
+            workers->run(n, [&](std::size_t row, const char* record)
+            {
+                PointRef point(*view, base + row);
+                d->loadPoint(point, record, pointSize);
+            });
+        }
+        return done;
+    }
 
     PointId i = 0;
     for (i = 0; i < count; i++)
@@ -932,6 +1108,7 @@ void LasReader::done(PointTableRef)
 
 void LasReader::cleanup()
 {
+    d->unpackWorkers.reset();
     d->pool.join();
     if (d->isRemote)
         FileUtils::deleteFile(m_filename);

@@ -14,12 +14,12 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 
 | Priority | Workload | Warm PDAL / PDG | Cold PDAL / PDG | Current direction |
 | ---: | --- | ---: | ---: | --- |
-| closed | `r14-convert-compress` | B0268 final 9-pair 0.444657 / 0.213355 s (**2.084120x**) | B0268 final 9-pair 0.449073 / 0.219245 s (**2.048271x**) | B0251 selects exact two-worker fixed-50K chunk compression only for the literal 1M format-7 reference layout; B0252 requalifies the fail-closed final launcher. The production primitive is 1.735238x; 13 cases/21 executions prove bytes, activation, refusals, and determinism. Six variants remain serial host-selected. B0268 packs the writer's records in parallel in the streaming batch hook (from 1.52x). |
-| closed | `r10-decimate` | final public 0.382460 / 0.381463 s (1.002615x) | final public 0.385262 / 0.387949 s (0.993073x) | B0249 retains the literal direct-host route because it resolves 1.041226x/1.034230x warm/cold against the same-final engine path. B0254's four-worker prototype resolves warm but is unresolved cold at paired 1.002292x +/- 0.009367, so r10 retains the default reader; format-7 decode, not voxel selection, dominates. |
-| closed | `r7-dsm` | final 21-pair 0.212821 / 0.206251 s (**1.031858x**) | final 21-pair 0.214952 / 0.210655 s (**1.020398x**) | B0254 retains four ordered reader workers only for the literal 1M compressed format-7/36-byte r7 route. Complete TIFF metadata/bytes, streams, status, and refusals are exact; every neighboring shape keeps its prior path. |
-| closed | `r9-polygon-clip` | B0259 suite 0.355118 / 0.295919 s (**1.200050x**) | B0259 suite 0.356040 / 0.297947 s (**1.194978x**) | B0247 fixed the axis-swapped empty workload and rejected direct-delegation prototypes; the exact host route stayed a 0.94x/0.95x loss until B0259 made four-worker LAZ chunk compression the writer default, which turns r9 positive without a route. |
-| closed | `r12-tile` | B0268 final 9-pair 0.479657 / 0.329255 s (**1.456797x**) | B0268 final 9-pair 0.480726 / 0.329296 s (**1.459860x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. B0268 parallel record packing for all seven tiles (from 1.20x). |
-| closed | `r13-merge` | B0268 final 9-pair 0.501848 / 0.257475 s (**1.949116x**) | B0268 final 9-pair 0.511136 / 0.260292 s (**1.963703x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. B0268 parallel record packing (from 1.44x). |
+| closed | `r14-convert-compress` | B0269 final 9-pair 0.442823 / 0.166724 s (**2.656026x**) | B0269 final 9-pair 0.452086 / 0.172929 s (**2.614287x**) | B0251 selects exact two-worker fixed-50K chunk compression only for the literal 1M format-7 reference layout; B0252 requalifies the fail-closed final launcher. The production primitive is 1.735238x; 13 cases/21 executions prove bytes, activation, refusals, and determinism. Six variants remain serial host-selected. B0268 packs the writer's records in parallel in the streaming batch hook (from 1.52x). B0269 parallel record unpacking (from 2.08x). |
+| closed | `r10-decimate` | B0269 final 9-pair 0.390266 / 0.269736 s (**1.446846x**) | B0269 final 9-pair 0.393065 / 0.276087 s (**1.423698x**) | B0249 retains the literal direct-host route because it resolves 1.041226x/1.034230x warm/cold against the same-final engine path. B0254's four-worker prototype resolves warm but is unresolved cold at paired 1.002292x +/- 0.009367, so r10 retains the default reader; format-7 decode, not voxel selection, dominates. B0269 parallel record unpacking (from 1.14x). |
+| closed | `r7-dsm` | B0269 final 9-pair 0.217494 / 0.164705 s (**1.320508x**) | B0269 final 9-pair 0.220515 / 0.168685 s (**1.307258x**) | B0254 retains four ordered reader workers only for the literal 1M compressed format-7/36-byte r7 route. Complete TIFF metadata/bytes, streams, status, and refusals are exact; every neighboring shape keeps its prior path. B0269 parallel record unpacking (from 1.03x). |
+| closed | `r9-polygon-clip` | B0269 final 9-pair 0.357511 / 0.188027 s (**1.901385x**) | B0269 final 9-pair 0.359444 / 0.188024 s (**1.911693x**) | B0247 fixed the axis-swapped empty workload and rejected direct-delegation prototypes; the exact host route stayed a 0.94x/0.95x loss until B0259 made four-worker LAZ chunk compression the writer default, which turns r9 positive without a route. B0269 parallel record unpacking (from 1.35x). |
+| closed | `r12-tile` | B0269 final 9-pair 0.480788 / 0.246977 s (**1.946695x**) | B0269 final 9-pair 0.483505 / 0.254122 s (**1.902648x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. B0268 parallel record packing for all seven tiles (from 1.20x). B0269 parallel record unpacking (from 1.46x). |
+| closed | `r13-merge` | B0269 final 9-pair 0.498510 / 0.185848 s (**2.682353x**) | B0269 final 9-pair 0.501952 / 0.185886 s (**2.700326x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. B0268 parallel record packing (from 1.44x). B0269 parallel record unpacking (from 1.95x). |
 | closed | `r8-colorize` | B0266 final 9-pair 1.659275 / 0.788347 s (**2.104750x**) | B0266 final 9-pair 1.665351 / 0.795523 s (**2.093405x**) | B0243 rejected the exact direct-delegation prototype. B0266 attributes the wall to two per-point PROJ reprojections and makes `filters.reprojection` exact and parallel in streaming and standard modes (fixed-slot pool, cloned transformations, scratch-then-commit with serial fallback on any failure); colorization and LAZ I/O are unchanged. |
 | active | `r11-classify-refine` | B0263 final 9-pair 7.136874 / 0.968046 s (**7.372457x**) | B0263 final 9-pair 7.101922 / 0.974657 s (**7.286586x**) | B0258 fixed-chunk host worker passes; B0259 default four-worker LAZ compression; B0261 pinned private-index outlier on cached backing; B0263 cached-coordinate KD3 as the published default with a mutation epoch (classifier tree/pass 3--4x cheaper). Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition remains the recorded device candidate. |
 
@@ -92,12 +92,20 @@ Remaining warm candidate walls (B0268 suite medians): r6 1.02 s, r2 0.88 s,
 r4 0.85 s, r11 0.76 s, r8 0.69 s, r3 0.49 s, r10 0.35 s, r12 0.33 s, r1
 0.30 s.
 
-Current aggregate results (B0268):
+B0269 unpacks `readers.las` records in parallel in both modes (r14
+2.656026x/2.614287x, r13 2.682353x/2.700326x, r7 1.320508x/1.307258x, r9
+1.901385x/1.911693x, r1 2.114222x/2.107619x, r12 1.946695x/1.902648x, r10
+1.446846x/1.423698x, r3 1.586718x/1.579299x, r6 10.122291x/9.872648x; every
+`readers.las` row gains). Remaining warm candidate walls (B0269 suite
+medians): r6 0.97 s, r2 0.84 s, r4 0.78 s, r11 0.68 s, r8 0.63 s, r3 0.41 s,
+r10 0.28 s, r12 0.26 s, r5 0.25 s.
 
-- warm equal-workload geometric mean: **2.133083x**;
-- warm total-wall speedup: **4.063740x** (27.890024 / 6.863143 s);
-- cold equal-workload geometric mean: **2.122241x**;
-- cold total-wall speedup: **4.028901x** (27.958932 / 6.939592 s).
+Current aggregate results (B0269):
+
+- warm equal-workload geometric mean: **2.558472x**;
+- warm total-wall speedup: **4.662196x** (28.088471 / 6.024730 s);
+- cold equal-workload geometric mean: **2.555054x**;
+- cold total-wall speedup: **4.655083x** (28.137785 / 6.044529 s).
 
 The large current wins are r1, r2, r3, r4, r6, r8, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report

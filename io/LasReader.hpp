@@ -117,7 +117,15 @@ private:
     virtual void ready(PointTableRef table);
     virtual point_count_t read(PointViewPtr view, point_count_t count);
     virtual bool processOne(PointRef& point);
+    virtual bool readStreamBatch(StreamPointTable& table,
+        point_count_t pointLimit, point_count_t& read);
     virtual void done(PointTableRef table);
+    // D0269: fixed-slot workers that unpack contiguous runs of decoded
+    // records into distinct rows in parallel; created lazily, released with
+    // the file. Tile consumption (waiting, ordering, advancing) stays serial.
+    struct UnpackWorkers;
+    UnpackWorkers* unpackWorkers(std::size_t rows);
+    bool acquireCurrentTile();
 
     void setSrs(MetadataNode& m);
     void readExtraBytesVlr();

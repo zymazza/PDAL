@@ -667,6 +667,22 @@ set_tests_properties(pdg_las_writer_pack_matrix_pinned_exact
     PROPERTIES LABELS
         "differential;host;exact;las;writer;pinned;matrix;fallback")
 
+# D0269: exact parallel LAS record unpacking (stream batch hook and standard
+# per-tile runs) against pinned PDAL, including multi-tile fixtures, extra
+# bytes, count/start, downstream skips, small files, and the disable control.
+add_test(NAME pdg_las_reader_unpack_matrix_pinned_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/las_reader_unpack_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        ${PDG_REPROJECTION_PINNED_ORACLE_ARGS})
+set_tests_properties(pdg_las_reader_unpack_matrix_pinned_exact
+    PROPERTIES LABELS
+        "differential;host;exact;las;reader;pinned;matrix")
+
 set(PDG_SMRF_PINNED_ORACLE_ARGS)
 if (PDG_PINNED_ORACLE_EXECUTABLE)
     set(PDG_SMRF_PINNED_ORACLE_ARGS

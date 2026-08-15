@@ -596,6 +596,16 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0269/D0269 unpack `readers.las` records in parallel in both execution
+modes: a new `Streamable::readStreamBatch` reader hook and per-tile runs in
+the standard `read()` consume tiles in the pinned order and run `loadPoint`
+on disjoint rows through a fixed-slot pool (at most eight slots); small
+runs, streaming `start`, and the read callback stay serial. Every
+LAS/LAZ-reading headline gains (three-pair probe: r14 2.56x, r13 2.68x, r7
+1.35x from parity, r9 1.96x, r1 2.14x, r12 1.93x, r10 1.42x, r3 1.59x);
+final numbers are recorded in B0269. This is exact host-native reader
+behavior; coverage labels do not change.
+
 B0268/D0268 pack `writers.las` point records in parallel in both execution
 modes: the standard block path and a new `processStreamBatch` override run
 `fillPointBuf` on a fixed-slot pool (at most eight slots), each slot packing
