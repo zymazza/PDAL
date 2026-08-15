@@ -120,6 +120,29 @@ struct ResidentNnDistanceDetailSeconds
     double outputPublication = 0.0;
 };
 
+// Stats-only host-wall call spans nested inside one eigen-family
+// (normal/eigenvalue/covariance/coplanar) wrapper interval. Mutually exclusive
+// among themselves; the whole wrapper is neighborhoodQueryProjection.
+struct ResidentEigenFamilyDetailSeconds
+{
+    double eigenSystemsSubmission = 0.0;
+    double ambiguousRepair = 0.0;
+    double ambiguousRepairStatusWait = 0.0;
+    double ambiguousRepairSystemDownload = 0.0;
+    double ambiguousRepairIndexBuild = 0.0;
+    double ambiguousRepairRows = 0.0;
+    double ambiguousRepairUpload = 0.0;
+    std::size_t ambiguousRows = 0U;
+    std::size_t incompleteRows = 0U;
+    std::size_t repairedRows = 0U;
+    double outputPreparation = 0.0;
+    double projectionAndCopy = 0.0;
+    double statusScan = 0.0;
+    double transcendentalFeatures = 0.0;
+    double columnPublication = 0.0;
+    double hostColumnUpload = 0.0;
+};
+
 struct ResidentManagerDetailSeconds
 {
     double residentProductSetup = 0.0;
@@ -134,6 +157,7 @@ struct ResidentManagerDetailSeconds
     double neighborhoodQueryProjection = 0.0;
     double adjacentPointProgramBridge = 0.0;
     ResidentNnDistanceDetailSeconds nnDistance;
+    ResidentEigenFamilyDetailSeconds eigenFamily;
 };
 
 // Non-overlapping wall-clock partition of one stats-enabled, single-region

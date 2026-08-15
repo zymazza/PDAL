@@ -19,9 +19,88 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0259/D0258)
+#### Final session stop — 2026-08-15 UTC (B0260/D0259) — STOPPED TO ALERT THE MAINTAINER
 
-**This subsection is the authoritative resume point.** The session stops at
+**This subsection is the authoritative resume point.** After the two accepted
+slices below (B0258 host worker passes, B0259 default LAZ compression
+workers), attribution work for the next slice uncovered a **P1 exactness
+defect in B0256** that contradicts the plan's assumption that r11's shared
+host index is semantics-preserving. Per the session directive, work stopped
+here for direction; no product code changed after B0259 (only a stats-only
+diagnostic, B0260). No build, test, benchmark, profiler, or delegated review
+is left running.
+
+##### The alert
+
+`filters.outlier(statistical) -> filters.assign(X = X * 3) ->
+filters.neighborclassifier(k=7)` produces different bytes on the fork
+(`535921da...`) than on the pinned oracle (`f5c49683...`) for the 50K
+fixture; controls without the mutator or with it before the outlier are
+exact (B0260). Cause: pinned PDAL's outlier builds a private index and
+publishes nothing, so pinned's classifier builds a fresh tree over the
+mutated coordinates; B0256's outlier publishes its tree and the fork's
+classifier reuses it stale. A symmetric divergence follows from B0256's entry
+invalidation in `producer -> mutator -> outlier -> consumer`. The r11 reference
+graph has no mutator and stays exact; B0258/B0259 results are unaffected. Two
+exact fixes are on the table (D0259): (1) restore pinned outlier semantics
+(private fresh index, no invalidation, no publication), or (2) make
+cached-coordinate KD3 backing the `build3dIndex()` default with a
+refresh-at-reuse rule (stale structure queried with live coordinates, exactly
+like pinned nanoflann), which also yields the measured 4x cheaper builds and
+3--4x cheaper worker kNN passes everywhere. Option 2 needs a
+producer/mutator/consumer differential matrix before adoption.
+
+##### Also found (B0260)
+
+- r6's remaining wall is dominated by a **0.47 s uncached nanoflann build to
+  repair 2,343 eigen tie rows** (of 1.24 s uncompressed); the writer is 0.21 s
+  and the reader 0.15 s. Cached backing would cut about 0.4 s.
+- Cached-coordinate KD3: build 0.077 s versus 0.307 s at 1M; 24-worker
+  outlier pass 0.079 s versus 0.284 s; `k=7` pass 0.065 s versus 0.251 s;
+  bit-identical. r11 could drop from about 1.47 s to about 0.85 s.
+- New diagnostic: `pdg-engine resident PIPELINE --stats FILE` now emits the
+  manager breakdown for ordinary upstream-writer neighborhood routes and an
+  `eigen_family_breakdown_seconds` section (see `docs/diagnostics.md`).
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| r6 resident stats | `build/benchmarks/b0260-evidence/r6-uncompressed-resident-stats.json` | `f03e9cc2d94d1a6f11aabc0161a07e4e283e70cd77fabd7e0c1dfe35f449bf58` |
+| defect pipelines | `build/benchmarks/b0260-evidence/outlier-assign-classifier-{pinned,fork}.json` | `77be3a64...` / `d9cdb491...` |
+| engine (diagnostic build) | `build/pdg-cuda-release/bin/pdg-engine` | `43127cf0fdbc39df3a525c5ce9dc0b2fca3b0ee2a1eead76e4161dcd3d8df724` |
+| selected Release library (B0259) | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `ab10f9346f807099011d13277b90482ee89c8ae2285f665b6e1a16f315590060` |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `2ee86751ecedc525a80b735f40276b0826c9cb577db4fd66ef29026f1e8532e1` |
+
+Reproduce the defect (frozen clock, any tree):
+
+```sh
+LD_PRELOAD=build/pdg-cuda-release/lib/libpdg_frozen_time.so PDAL_TEST_FROZEN_EPOCH=1704067200 \
+  build/pdal-upstream-tests/bin/pdal pipeline build/benchmarks/b0260-evidence/outlier-assign-classifier-pinned.json
+LD_PRELOAD=build/pdg-cuda-release/lib/libpdg_frozen_time.so PDAL_TEST_FROZEN_EPOCH=1704067200 \
+  build/pdg-cuda-release/bin/pdal pipeline build/benchmarks/b0260-evidence/outlier-assign-classifier-fork.json
+```
+(the pipelines write `out-pinned.las` / `out-fork.las` under the scratch
+path recorded inside them; edit the `filename` before running elsewhere).
+
+##### Workspace checkpoint
+
+The B0260 diagnostic and records are committed locally on
+`p3-skewness-resident` (not pushed) as `HEAD`, subject `Checkpoint B0260
+attribution diagnostic and the B0256 exactness alert`. `git status --short`
+must be empty at handoff. The B0259 checkpoint is `d01139f0a`; B0258 is
+`a20cf3d29`. Do not reset, clean, stash, or discard paths.
+
+##### Next slice
+
+Await the maintainer's D0259 choice, then: fix the defect test-first (add
+`outlier -> assign -> classifier` and `normal -> assign -> outlier ->
+classifier` cases to the r11 matrix), then take the cached-KD3 slices for r6
+(eigen repair) and r11, each with fresh warm/cold gates.
+
+#### Final session stop — 2026-08-15 UTC (B0259/D0258) — retained; superseded by B0260 above
+
+**This subsection was the authoritative resume point before B0260.** The session stops at
 a complete, validated vertical-slice boundary after two accepted slices in a
 row (B0258 host worker passes, then B0259 default LAZ compression workers).
 Every gate named below is green; no build, test, benchmark, profiler, or
@@ -85,10 +164,8 @@ changed in either slice.
 
 ##### Workspace checkpoint
 
-The complete accepted workspace is committed locally on branch
-`p3-skewness-resident` (not pushed). The checkpoint commit is the current
-`HEAD` with subject `Checkpoint default LAZ compression workers through
-B0259`; run `git rev-parse HEAD` for its ID. `git status --short` must be
+(Historical: at the B0259 stop the checkpoint commit `d01139f0a`, subject
+`Checkpoint default LAZ compression workers through B0259`, was `HEAD`.) `git status --short` must be
 empty at handoff. Corpus inputs remain outside Git; the pinned-oracle build
 under `build/pdal-upstream-tests` is an evidence artifact and must not be
 rebuilt from this tree. Do not reset, clean, checkout, stash, switch

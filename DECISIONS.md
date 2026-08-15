@@ -11541,3 +11541,46 @@ default without launcher arming; the r14 matrix's launcher-armed two-worker
 assertion still holds. Host Debug is 523/523; focused leak-disabled
 ASan/UBSan and TSan lanes over the LAZ-writing matrices pass. No CUDA
 translation unit changed, so no Compute Sanitizer claim is inferred.
+
+## D0259 — B0256's published statistical-outlier tree is inexact in mutator chains; fix pending direction
+
+B0260 reproduced a byte divergence from pinned PDAL for
+`filters.outlier(statistical) -> filters.assign(X = X * 3) ->
+filters.neighborclassifier` and reasoned a symmetric divergence for
+`producer -> mutator -> outlier -> consumer`. Both stem from D0255: pinned
+PDAL's outlier neither invalidates nor publishes a PointView KD3 product, so
+its consumers reuse whatever earlier product exists (stale coordinates read
+live) or build fresh; the fork's consumers instead reuse the outlier's fresh
+published tree. D0255's independent review covered
+`normal -> assign -> outlier`, not a consumer after the outlier.
+
+**Decision.** Record the defect as open P1 against priority 1 (default mode
+byte-identical to the pinned oracle) and do not add further reuse on top of
+it. The r11 reference graph itself has no coordinate mutator and stays exact;
+B0258/B0259 results stand.
+
+**Decision (pending maintainer direction).** Two exact resolutions were
+measured or reasoned; the maintainer chooses:
+
+1. Restore pinned semantics exactly: the statistical outlier builds a private
+   fresh index and neither invalidates nor publishes. r11 loses the shared
+   build (about 0.30 s uncached at 1M, or about 0.08 s if the classifier's
+   own build is cached-backed).
+2. Make cached-coordinate KD3 backing the `PointView::build3dIndex()` default
+   with a refresh-at-reuse rule: when an existing cached-backed product is
+   returned to a later consumer, its coordinate snapshot is refreshed from the
+   live view before use, so a stale tree structure is queried with live
+   coordinates exactly as pinned nanoflann does; the outlier then keeps
+   pinned semantics (private, unpublished) while every ordinary KD3 consumer
+   gains a roughly 4x cheaper build and 3--4x cheaper queries (B0260) at 24
+   bytes per point. This needs a pathological-chain differential matrix
+   (producer/mutator/consumer permutations versus pinned) before adoption.
+
+Either way, the r6 eigen repair should stop building a full uncached tree for
+a few thousand tie rows: with option 2 it inherits the cached default; with
+option 1 it may request the cached backing explicitly because no upstream
+consumer follows it inside the automatic r6 envelope.
+
+**Consequences.** No product code changed in B0260 beyond stats-only
+diagnostics. `IMPLEMENTATION_PLAN.md`, `HANDOFF.md`, and the ledger mark r11's
+B0256 reuse as carrying an open exactness defect until one option is taken.

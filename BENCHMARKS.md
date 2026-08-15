@@ -16919,3 +16919,80 @@ plus compressed buffers and worker stacks.
   unit, dispatcher process boundary) and TSan (r11/r14 matrices, byte-proof
   unit) pass. No CUDA translation unit changed, so no new Compute Sanitizer
   claim is made.
+
+## B0260 — r6 eigen-family attribution, cached KD3 measurements, and a B0256 exactness defect
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree, and
+pinned oracle as B0259. This entry records measurements and a defect; it
+changes no product behavior. The only source change is a stats-only
+diagnostic: `pdg resident --stats` now collects the rewritten-manager phase
+breakdown for ordinary (upstream-writer) single-region neighborhood routes,
+not only direct-LAS routes, and adds `eigen_family_breakdown_seconds` for the
+normal/eigenvalue/covariance/coplanar wrapper (`src/pdal/PdgResidentContext.hpp`
+`c20ef992...`, `src/pdal/PdgNeighborhood.cpp` `e4691c69...`,
+`src/cli/ResidentPipeline.cpp` `bd55973d...`; engine `43127cf0...`). 63
+resident/stats/hybrid tests pass on CUDA Release.
+
+### r6 attribution (uncompressed variant, engine, 1.24 s)
+
+`build/benchmarks/b0260-evidence/r6-uncompressed-resident-stats.json`
+(`f03e9cc2...`):
+
+| Phase | Seconds |
+| --- | ---: |
+| validation/placement preflight (0.077 device+profile, 0.083 initial placement) | 0.163 |
+| reader row-table materialization | 0.147--0.163 |
+| resident wrapper (normal + covariance region) | 0.690 |
+| -- resident product setup / index config / device index build | 0.027 / 0.014 / 0.006 |
+| -- eigen systems submission, projection and copy, status scan | 0.004 |
+| -- **ambiguous eigen repair** | **0.525** |
+| ---- status wait (device kNN eigen kernels) | 0.027 |
+| ---- system download / upload | 0.006 / 0.006 |
+| ---- **full nanoflann KD3 build over 1,000,000 points** | **0.470** |
+| ---- 2,343 tie-row repairs (0 incomplete) | 0.011 |
+| -- output preparation / column publication | 0.073 / 0.057 |
+| post-spill stage control (100-byte LAS writer) | 0.211 |
+
+The dominant r6 cost is building a full uncached nanoflann tree to repair
+2,343 tie rows. Direct engine prefix probes agree: LAZ decode to `writers.null`
+0.207 s; r6 uncompressed 1.291 s; r6 compressed (four workers) 1.368 s; a
+100-byte-record LAS read/write pair costs 0.21/+0.20 s.
+
+### Cached-coordinate KD3 measurements (harness, 1M view)
+
+`KD3Index(view, true)` builds in 0.077--0.079 s versus 0.307--0.314 s
+uncached (three repeats). On the r11 post-SMRF view with 24 fixed-chunk
+workers, the statistical outlier kNN pass takes 0.079 s cached versus 0.284 s
+uncached and a `k=7` all-point pass 0.065 s versus 0.251 s, with bit-identical
+per-row results. Nanoflann's tree, traversal, and tie order are unchanged;
+the difference is PointView field indirection inside the callbacks (D0237's
+finding, now measured on ordinary passes). Cost is 24 bytes per point.
+
+### B0256 exactness defect (reproduced, not yet fixed)
+
+Pinned PDAL's statistical outlier builds a private index and publishes
+nothing; B0256 invalidates the view's products and publishes its fresh tree.
+Any downstream KD3 consumer after a coordinate mutator that does not
+invalidate products therefore diverges from pinned PDAL. Reproduction with
+the frozen clock on the 50,000-point `download-3101-prefix-50k.las` fixture,
+`readers.las -> filters.outlier(statistical, mean_k=8, multiplier=2) ->
+filters.assign(X = X * 3) -> filters.neighborclassifier(k=7,
+domain=Classification[1:1]) -> writers.las` (pipelines
+`build/benchmarks/b0260-evidence/outlier-assign-classifier-{pinned,fork}.json`,
+`77be3a64...` / `d9cdb491...`):
+
+| Producer | Output SHA-256 |
+| --- | --- |
+| pinned oracle `ea66f6a9...` | `f5c496833681b900c7dbceedbf3aa5dbd0362923e7259306eb7fbcd97cd5f24e` |
+| fork sibling `pdal` (B0259 library `ab10f934...`) | `535921dadc8196fdaa98aee96339560efb86d1428f2687f1723ed646c598f7dc` |
+
+Controls are exact: the same graph without the assign
+(`7b580a4dfae1b3d0...` both) and with the assign moved before the outlier
+(`188c8028f1b6e51b...` both). The pinned classifier builds a fresh tree over
+the mutated coordinates; the fork reuses B0256's stale published tree. A
+second, symmetric divergence follows from B0256's entry invalidation: in
+`producer -> mutator -> outlier -> consumer`, pinned's consumer reuses the
+producer's stale product while the fork's consumer reuses the outlier's fresh
+republished tree. B0258's worker passes and B0259's writer default do not
+change results and are not implicated. The r11 reference graph has no
+mutator and remains exact. Resolution is deferred to the maintainer (D0259).

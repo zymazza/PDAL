@@ -756,20 +756,28 @@ are **1.597555x/1.589241x** warm/cold equal-workload geometric mean and
 6.316372x/6.387622x, r13 1.437716x/1.434382x, r1 1.081819x/1.101200x. r9,
 r12, r13, and r8 move from exact losses to wins without routes.
 
-**Next vertical slice.** Reread the fourteen-workload ledger before choosing.
-Remaining warm candidate walls after B0259: r8 1.48 s (host reprojection +
-GDAL sampling + LAZ decode; direct shortcut rejected by B0243), r11 1.47 s,
-r6 1.42 s (kernels ~24 ms; remainder is LAZ decode, host control, and the
-now-parallel writer), r4 1.21 s, r2 1.02 s, r3 0.66 s. Candidate directions,
-each requiring a cheap forced/controlled prototype first: (a) attribute r6's
-remaining ~1.4 s (decode, upload, index, publication) with in-process timers,
-since it is now the largest accelerated wall with a tiny kernel share; (b) the
-r11 shared-device SMRF -> outlier -> classifier composition (extend the
-classifier CUDA wrapper to `domain` with exact tie repair; ceiling about a
-further 1.3x); (c) apply the exact fixed-chunk worker pattern to other serial
-per-point host neighborhood passes a reference workload still executes on
-host; (d) r8's PROJ/GDAL host work. Do not widen any automatic envelope
-without a new same-machine exact complete-process calibration.
+**B0260/D0259 attribution and an open exactness defect (STOP point).** A new
+stats diagnostic attributes r6's remaining wall: 0.47 s of its 1.24 s is a
+full uncached nanoflann KD3 build to repair 2,343 eigen tie rows; the writer
+is 0.21 s and reader 0.15 s. Cached-coordinate KD3 backing builds 4x faster
+(0.077 s versus 0.307 s at 1M) and makes worker kNN passes 3--4x faster
+(bit-identical). While reasoning about publishing such a tree, B0256's
+published statistical-outlier tree was found **byte-inexact versus pinned
+PDAL** for `outlier -> filters.assign(X = X * 3) -> neighborclassifier` (and,
+symmetrically, `producer -> mutator -> outlier -> consumer`), because pinned
+PDAL's outlier neither invalidates nor publishes a product. The r11 graph has
+no mutator and stays exact; B0258/B0259 are not implicated.
+
+**Next vertical slice (pending maintainer direction, D0259).** Fix the
+defect first, choosing between (1) restoring pinned outlier semantics
+(private fresh index, no invalidation, no publication) and (2) making
+cached-coordinate KD3 backing the `build3dIndex()` default with a
+refresh-at-reuse rule so stale reuse queries live coordinates exactly as
+pinned nanoflann does, proven by a producer/mutator/consumer differential
+matrix. Then let the r6 eigen repair use cached backing (about -0.4 s), and
+retest r11 with cached backing (about -0.6 s of its 1.47 s). Other candidate
+walls remain r8 1.48 s (host PROJ/GDAL), r4 1.21 s, r2 1.02 s. Cheap
+forced/controlled prototype first, every time.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

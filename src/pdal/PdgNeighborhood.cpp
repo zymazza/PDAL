@@ -367,6 +367,44 @@ private:
     std::chrono::steady_clock::time_point m_started{};
 };
 
+// Nested eigen-family host-call spans (D0215 diagnostic). They overlap the
+// one broad neighborhoodQueryProjection span but not one another.
+class ResidentEigenFamilyDetailTimer
+{
+public:
+    using Field = double ResidentEigenFamilyDetailSeconds::*;
+
+    explicit ResidentEigenFamilyDetailTimer(Field field) noexcept
+    {
+        if (ResidentManagerDetailSeconds* phases =
+                activeResidentManagerDetailSeconds())
+        {
+            m_accumulator = &(phases->eigenFamily.*field);
+            m_started = std::chrono::steady_clock::now();
+        }
+    }
+
+    ~ResidentEigenFamilyDetailTimer()
+    {
+        finish();
+    }
+
+    void finish() noexcept
+    {
+        accumulatePhaseSeconds(m_accumulator, m_started);
+        m_accumulator = nullptr;
+    }
+
+    ResidentEigenFamilyDetailTimer(const ResidentEigenFamilyDetailTimer&) =
+        delete;
+    ResidentEigenFamilyDetailTimer&
+    operator=(const ResidentEigenFamilyDetailTimer&) = delete;
+
+private:
+    double* m_accumulator = nullptr;
+    std::chrono::steady_clock::time_point m_started{};
+};
+
 // Nested NND-only host-call spans. They overlap the one broad
 // neighborhoodQueryProjection span above but not one another.
 class ResidentNnDistanceDetailTimer
@@ -1200,13 +1238,18 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
 {
     const cudaStream_t stream =
         static_cast<cudaStream_t>(resident.device->nativeStreamHandle());
+    ResidentManagerDetailSeconds* const detailPhases =
+        activeResidentManagerDetailSeconds();
     std::vector<std::uint8_t> status(resident.pointCount);
+    ResidentEigenFamilyDetailTimer statusWaitTimer(
+        &ResidentEigenFamilyDetailSeconds::ambiguousRepairStatusWait);
     PDG_CUDA_CHECK(cudaMemcpyAsync(status.data(), cached.deviceStatus->data(),
                                    status.size(), cudaMemcpyDeviceToHost,
                                    stream));
     observeTransfer(pdg::ExecutionEventKind::DeviceToHost, resident.region,
                     status.size());
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    statusWaitTimer.finish();
     std::size_t ambiguousCount = 0;
     std::size_t incompleteCount = 0;
     std::size_t repairCount = 0;
@@ -1218,6 +1261,12 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
             static_cast<std::size_t>((value & pdg::KnnSearchIncomplete) != 0U);
         repairCount += static_cast<std::size_t>(
             (value & (pdg::KnnDistanceTie | pdg::KnnSearchIncomplete)) != 0U);
+    }
+    if (detailPhases)
+    {
+        detailPhases->eigenFamily.ambiguousRows += ambiguousCount;
+        detailPhases->eigenFamily.incompleteRows += incompleteCount;
+        detailPhases->eigenFamily.repairedRows += repairCount;
     }
     if (std::getenv("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR") && repairCount == 0U)
         throw NeighborhoodProofFailure(
@@ -1238,6 +1287,8 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
     }
     std::vector<pdg::EigenSystem3d> systems(resident.pointCount);
     const std::size_t systemBytes = systems.size() * sizeof(pdg::EigenSystem3d);
+    ResidentEigenFamilyDetailTimer downloadTimer(
+        &ResidentEigenFamilyDetailSeconds::ambiguousRepairSystemDownload);
     PDG_CUDA_CHECK(cudaMemcpyAsync(systems.data(), cached.deviceSystems->data(),
                                    systemBytes, cudaMemcpyDeviceToHost,
                                    stream));
@@ -1246,9 +1297,15 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
     if (attributeApproximateCoplanar && phases)
         phases->approximateCoplanarDeviceToHostRepairBytes += systemBytes;
     PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+    downloadTimer.finish();
+    ResidentEigenFamilyDetailTimer indexTimer(
+        &ResidentEigenFamilyDetailSeconds::ambiguousRepairIndexBuild);
     KD3Index& index = view.build3dIndex();
+    indexTimer.finish();
     if (attributeApproximateCoplanar && phases)
         ++phases->approximateCoplanarKd3Uses;
+    ResidentEigenFamilyDetailTimer rowsTimer(
+        &ResidentEigenFamilyDetailSeconds::ambiguousRepairRows);
     for (PointId point = 0; point < view.size(); ++point)
     {
         const std::size_t offset = static_cast<std::size_t>(point);
@@ -1265,6 +1322,9 @@ void repairAmbiguousEigenSystems(ResidentNeighborhood& resident,
                              ? pdg::KnnEigenFailure
                              : pdg::KnnExact;
     }
+    rowsTimer.finish();
+    ResidentEigenFamilyDetailTimer uploadTimer(
+        &ResidentEigenFamilyDetailSeconds::ambiguousRepairUpload);
     PDG_CUDA_CHECK(cudaMemcpyAsync(cached.deviceSystems->data(), systems.data(),
                                    systemBytes, cudaMemcpyHostToDevice,
                                    stream));
@@ -1985,6 +2045,8 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
                 RequiredBridgeRebuildRegion.reset();
         }
 
+        ResidentManagerDetailTimer queryTimer(
+            &ResidentManagerDetailSeconds::neighborhoodQueryProjection);
         auto cached = resident->eigenSystems.find(neighbors);
         const std::optional<std::uint32_t> requiredReuse =
             requiredEigenSystemReuseNeighbors();
@@ -2005,17 +2067,30 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
                 resident->pointCount, alignof(std::uint8_t));
             entry->deviceProjectionStatus = resident->deviceMemory->allocate(
                 resident->pointCount, alignof(std::uint8_t));
-            pdg::knnEigenSystems(
-                *resident->index, neighbors,
-                static_cast<pdg::EigenSystem3d*>(entry->deviceSystems->data()),
-                static_cast<std::uint8_t*>(entry->deviceStatus->data()));
-            repairAmbiguousEigenSystems(*resident, view, *entry, neighbors,
-                                        repairAttribution);
+            {
+                ResidentEigenFamilyDetailTimer timer(
+                    &ResidentEigenFamilyDetailSeconds::eigenSystemsSubmission);
+                pdg::knnEigenSystems(
+                    *resident->index, neighbors,
+                    static_cast<pdg::EigenSystem3d*>(
+                        entry->deviceSystems->data()),
+                    static_cast<std::uint8_t*>(entry->deviceStatus->data()));
+            }
+            {
+                ResidentEigenFamilyDetailTimer timer(
+                    &ResidentEigenFamilyDetailSeconds::ambiguousRepair);
+                repairAmbiguousEigenSystems(*resident, view, *entry, neighbors,
+                                            repairAttribution);
+            }
             cached = resident->eigenSystems.emplace(neighbors, std::move(entry))
                          .first;
         }
         CachedCudaEigenSystems& entry = *cached->second;
-        prepareOutputColumns(*resident, view, columns);
+        {
+            ResidentEigenFamilyDetailTimer timer(
+                &ResidentEigenFamilyDetailSeconds::outputPreparation);
+            prepareOutputColumns(*resident, view, columns);
+        }
         const cudaStream_t stream =
             static_cast<cudaStream_t>(resident->device->nativeStreamHandle());
 #ifdef PDG_UNIT_TESTING
@@ -2037,16 +2112,25 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
             entry.statusKnown = false;
         }
 #endif
-        PDG_CUDA_CHECK(cudaMemcpyAsync(
-            entry.deviceProjectionStatus->data(), entry.deviceStatus->data(),
-            resident->pointCount, cudaMemcpyDeviceToDevice, stream));
-        projection(
-            *resident->device,
-            static_cast<const pdg::EigenSystem3d*>(entry.deviceSystems->data()),
-            static_cast<std::uint8_t*>(entry.deviceProjectionStatus->data()));
-        copyOutputColumnsToHost(*resident, entry, columns, hostFeatures != 0U);
+        {
+            ResidentEigenFamilyDetailTimer timer(
+                &ResidentEigenFamilyDetailSeconds::projectionAndCopy);
+            PDG_CUDA_CHECK(cudaMemcpyAsync(
+                entry.deviceProjectionStatus->data(),
+                entry.deviceStatus->data(), resident->pointCount,
+                cudaMemcpyDeviceToDevice, stream));
+            projection(*resident->device,
+                       static_cast<const pdg::EigenSystem3d*>(
+                           entry.deviceSystems->data()),
+                       static_cast<std::uint8_t*>(
+                           entry.deviceProjectionStatus->data()));
+            copyOutputColumnsToHost(*resident, entry, columns,
+                                    hostFeatures != 0U);
+        }
         if (!entry.statusKnown)
         {
+            ResidentEigenFamilyDetailTimer timer(
+                &ResidentEigenFamilyDetailSeconds::statusScan);
             entry.exact = true;
             for (std::uint8_t pointStatus : entry.host->status)
             {
@@ -2058,10 +2142,22 @@ bool tryCudaColumnsImpl(PointView& view, std::uint32_t neighbors,
         }
         if (entry.exact)
         {
-            computeHostTranscendentalFeatures(*resident, entry, hostMode,
-                                              hostFeatures);
-            publishOutputColumns(*resident, view, columns);
-            uploadHostColumns(*resident, columns, hostFeatures);
+            {
+                ResidentEigenFamilyDetailTimer timer(
+                    &ResidentEigenFamilyDetailSeconds::transcendentalFeatures);
+                computeHostTranscendentalFeatures(*resident, entry, hostMode,
+                                                  hostFeatures);
+            }
+            {
+                ResidentEigenFamilyDetailTimer timer(
+                    &ResidentEigenFamilyDetailSeconds::columnPublication);
+                publishOutputColumns(*resident, view, columns);
+            }
+            {
+                ResidentEigenFamilyDetailTimer timer(
+                    &ResidentEigenFamilyDetailSeconds::hostColumnUpload);
+                uploadHostColumns(*resident, columns, hostFeatures);
+            }
         }
         result = entry.host;
         const bool exact = entry.exact;

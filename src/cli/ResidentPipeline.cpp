@@ -2650,6 +2650,46 @@ Json statsJson(
 
     if (managerPhases)
     {
+        const pdal::pdg_detail::ResidentEigenFamilyDetailSeconds& detail =
+            managerPhases->detail.eigenFamily;
+        const double profiled =
+            detail.eigenSystemsSubmission + detail.ambiguousRepair +
+            detail.outputPreparation + detail.projectionAndCopy +
+            detail.statusScan + detail.transcendentalFeatures +
+            detail.columnPublication + detail.hostColumnUpload;
+        if (profiled > 0.0)
+            execution["eigen_family_breakdown_seconds"] = {
+                {"eigen_systems_submission", detail.eigenSystemsSubmission},
+                {"ambiguous_repair", detail.ambiguousRepair},
+                {"ambiguous_repair_status_wait", detail.ambiguousRepairStatusWait},
+                {"ambiguous_repair_system_download",
+                 detail.ambiguousRepairSystemDownload},
+                {"ambiguous_repair_index_build", detail.ambiguousRepairIndexBuild},
+                {"ambiguous_repair_rows", detail.ambiguousRepairRows},
+                {"ambiguous_repair_upload", detail.ambiguousRepairUpload},
+                {"ambiguous_rows", detail.ambiguousRows},
+                {"incomplete_rows", detail.incompleteRows},
+                {"repaired_rows", detail.repairedRows},
+                {"output_preparation", detail.outputPreparation},
+                {"projection_and_copy", detail.projectionAndCopy},
+                {"status_scan", detail.statusScan},
+                {"transcendental_features", detail.transcendentalFeatures},
+                {"column_publication", detail.columnPublication},
+                {"host_column_upload", detail.hostColumnUpload},
+                {"profiled_subphases_total", profiled},
+                {"neighborhood_query_projection_total",
+                 managerPhases->detail.neighborhoodQueryProjection},
+                {"unattributed",
+                 std::max(0.0, managerPhases->detail.neighborhoodQueryProjection -
+                                   profiled)}};
+        else
+            execution["eigen_family_breakdown_seconds"] = Json(nullptr);
+    }
+    else
+        execution["eigen_family_breakdown_seconds"] = Json(nullptr);
+
+    if (managerPhases)
+    {
         const pdal::pdg_detail::ResidentNnDistanceDetailSeconds& detail =
             managerPhases->detail.nnDistance;
         const double profiled =
@@ -4263,9 +4303,12 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                 else
                     executionTable = std::make_unique<pdal::PointTable>();
                 terminal->prepare(*executionTable);
+                // Manager phase timing is a diagnostic (D0215): it needs one
+                // selected neighborhood region whose single upload/spill pair
+                // brackets the resident work, and it is valid for both direct
+                // and ordinary (upstream writer) terminal routes.
                 const bool collectManagerPhases =
-                    commandPhases && directResidentLasOutput &&
-                    rewrite.selectedRegions.size() == 1U &&
+                    commandPhases && rewrite.selectedRegions.size() == 1U &&
                     planDeclaresNeighborhoodRegion(plan);
                 std::optional<ResidentCommandClock::time_point> executeStarted;
                 if (collectManagerPhases)
