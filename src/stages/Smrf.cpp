@@ -14,11 +14,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <condition_variable>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -103,68 +108,190 @@ std::size_t rasterCell(double x, double y, const RasterFrame& frame,
     return column * frame.rows + row;
 }
 
-void dilateDiamond(std::vector<double>& data, std::size_t rows,
-                   std::size_t columns, int iterations)
+// B0265/D0265: a minimal persistent pass pool for the diamond morphology.
+// Each pass evaluates the exact serial fold over disjoint column ranges;
+// every output cell depends only on the pass's read-only input and its own
+// carried-over start value, so any worker count yields the serial bits. The
+// engine core does not link the PDAL library, so this small pool replaces
+// pdal::ThreadPool here. Measured cap of eight workers as in B0264.
+class PassPool
 {
-    std::vector<double> output(data.size(),
-                               std::numeric_limits<double>::lowest());
+public:
+    explicit PassPool(std::size_t workers) : m_workers(workers)
+    {
+        m_threads.reserve(workers);
+        for (std::size_t worker = 0U; worker < workers; ++worker)
+            m_threads.emplace_back([this, worker] { loop(worker); });
+    }
+
+    ~PassPool()
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_stop = true;
+            ++m_generation;
+        }
+        m_wake.notify_all();
+        for (std::thread& thread : m_threads)
+            thread.join();
+    }
+
+    std::size_t size() const noexcept { return m_workers; }
+
+    // Runs task(worker) on every worker and returns when all have finished.
+    template <typename Task>
+    void run(Task&& task)
+    {
+        std::function<void(std::size_t)> bound = std::forward<Task>(task);
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_task = std::move(bound);
+            m_pending = m_workers;
+            ++m_generation;
+        }
+        m_wake.notify_all();
+        std::unique_lock<std::mutex> lock(m_mutex);
+        m_done.wait(lock, [this] { return m_pending == 0U; });
+        m_task = nullptr;
+    }
+
+private:
+    void loop(std::size_t worker)
+    {
+        std::uint64_t seen = 0U;
+        for (;;)
+        {
+            std::function<void(std::size_t)> task;
+            {
+                std::unique_lock<std::mutex> lock(m_mutex);
+                m_wake.wait(lock, [&] { return m_generation != seen; });
+                seen = m_generation;
+                if (m_stop)
+                    return;
+                task = m_task;
+            }
+            if (task)
+                task(worker);
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (--m_pending == 0U)
+                    m_done.notify_all();
+            }
+        }
+    }
+
+    std::size_t m_workers;
+    std::vector<std::thread> m_threads;
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::condition_variable m_done;
+    std::function<void(std::size_t)> m_task;
+    std::uint64_t m_generation = 0U;
+    std::size_t m_pending = 0U;
+    bool m_stop = false;
+};
+
+constexpr std::size_t MorphologyPoolCap = 8U;
+constexpr std::size_t MorphologyMinimumCellsPerTask = 16384U;
+
+std::unique_ptr<PassPool> morphologyPool(std::size_t cells)
+{
+    if (cells < 2U * MorphologyMinimumCellsPerTask ||
+        std::getenv("PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS"))
+        return nullptr;
+    std::size_t workers = (std::min)(
+        MorphologyPoolCap,
+        (std::max<std::size_t>)(1U, std::thread::hardware_concurrency()));
+    if (const char* configured = std::getenv("PDG_NATIVE_WORKERS");
+        configured && *configured)
+    {
+        char* end = nullptr;
+        const unsigned long cap = std::strtoul(configured, &end, 10);
+        if (end && !*end && cap != 0UL)
+            workers = (std::min)(workers, static_cast<std::size_t>(cap));
+    }
+    workers = (std::min)(workers, cells / MorphologyMinimumCellsPerTask);
+    return workers > 1U ? std::make_unique<PassPool>(workers) : nullptr;
+}
+
+template <typename Better>
+void diamondPassColumns(const std::vector<double>& data,
+                        std::vector<double>& output, std::size_t rows,
+                        std::size_t columns, std::size_t columnBegin,
+                        std::size_t columnEnd, Better better)
+{
     std::array<std::size_t, 5> neighbors{};
+    for (std::size_t column = columnBegin; column < columnEnd; ++column)
+    {
+        const std::size_t offset = column * rows;
+        for (std::size_t row = 0; row < rows; ++row)
+        {
+            std::size_t count = 0U;
+            neighbors[count++] = offset + row;
+            if (row > 0U)
+                neighbors[count++] = offset + row - 1U;
+            if (row + 1U < rows)
+                neighbors[count++] = offset + row + 1U;
+            if (column > 0U)
+                neighbors[count++] = offset + row - rows;
+            if (column + 1U < columns)
+                neighbors[count++] = offset + row + rows;
+            for (std::size_t index = 0U; index < count; ++index)
+                if (better(data[neighbors[index]], output[offset + row]))
+                    output[offset + row] = data[neighbors[index]];
+        }
+    }
+}
+
+template <typename Better>
+void diamondPasses(std::vector<double>& data, std::vector<double>& output,
+                   std::size_t rows, std::size_t columns, int iterations,
+                   PassPool* pool, Better better)
+{
     for (int iteration = 0; iteration < iterations; ++iteration)
     {
-        for (std::size_t column = 0; column < columns; ++column)
+        if (!pool)
+            diamondPassColumns(data, output, rows, columns, 0U, columns,
+                               better);
+        else
         {
-            const std::size_t offset = column * rows;
-            for (std::size_t row = 0; row < rows; ++row)
+            const std::size_t workers = pool->size();
+            const std::size_t columnsPerWorker = columns / workers;
+            const std::size_t remainder = columns % workers;
+            pool->run([&, workers, columnsPerWorker, remainder](std::size_t w)
             {
-                std::size_t count = 0U;
-                neighbors[count++] = offset + row;
-                if (row > 0U)
-                    neighbors[count++] = offset + row - 1U;
-                if (row + 1U < rows)
-                    neighbors[count++] = offset + row + 1U;
-                if (column > 0U)
-                    neighbors[count++] = offset + row - rows;
-                if (column + 1U < columns)
-                    neighbors[count++] = offset + row + rows;
-                for (std::size_t index = 0U; index < count; ++index)
-                    if (data[neighbors[index]] > output[offset + row])
-                        output[offset + row] = data[neighbors[index]];
-            }
+                const std::size_t begin =
+                    w * columnsPerWorker + (std::min)(w, remainder);
+                const std::size_t end = begin + columnsPerWorker +
+                                        static_cast<std::size_t>(w < remainder);
+                diamondPassColumns(data, output, rows, columns, begin, end,
+                                   better);
+            });
         }
         data.swap(output);
     }
 }
 
+void dilateDiamond(std::vector<double>& data, std::size_t rows,
+                   std::size_t columns, int iterations,
+                   PassPool* pool = nullptr)
+{
+    std::vector<double> output(data.size(),
+                               std::numeric_limits<double>::lowest());
+    diamondPasses(data, output, rows, columns, iterations, pool,
+                  [](double candidate, double current)
+                  { return candidate > current; });
+}
+
 void erodeDiamond(std::vector<double>& data, std::size_t rows,
-                  std::size_t columns, int iterations)
+                  std::size_t columns, int iterations,
+                  PassPool* pool = nullptr)
 {
     std::vector<double> output(data.size(),
                                (std::numeric_limits<double>::max)());
-    std::array<std::size_t, 5> neighbors{};
-    for (int iteration = 0; iteration < iterations; ++iteration)
-    {
-        for (std::size_t column = 0; column < columns; ++column)
-        {
-            const std::size_t offset = column * rows;
-            for (std::size_t row = 0; row < rows; ++row)
-            {
-                std::size_t count = 0U;
-                neighbors[count++] = offset + row;
-                if (row > 0U)
-                    neighbors[count++] = offset + row - 1U;
-                if (row + 1U < rows)
-                    neighbors[count++] = offset + row + 1U;
-                if (column > 0U)
-                    neighbors[count++] = offset + row - rows;
-                if (column + 1U < columns)
-                    neighbors[count++] = offset + row + rows;
-                for (std::size_t index = 0U; index < count; ++index)
-                    if (data[neighbors[index]] < output[offset + row])
-                        output[offset + row] = data[neighbors[index]];
-            }
-        }
-        data.swap(output);
-    }
+    diamondPasses(data, output, rows, columns, iterations, pool,
+                  [](double candidate, double current)
+                  { return candidate < current; });
 }
 
 void insertNeighbor(std::array<RasterNeighbor, 8>& neighbors,
@@ -308,11 +435,12 @@ std::vector<int> progressiveFilter(const std::vector<double>& input,
     std::vector<double> previous = input;
     std::vector<double> erosion = input;
     std::vector<int> objects(frame.size(), 0);
+    const std::unique_ptr<PassPool> pool = morphologyPool(frame.size());
     for (int radius = 1; radius <= maximumRadius; ++radius)
     {
-        erodeDiamond(erosion, frame.rows, frame.columns, 1);
+        erodeDiamond(erosion, frame.rows, frame.columns, 1, pool.get());
         std::vector<double> opening = erosion;
-        dilateDiamond(opening, frame.rows, frame.columns, radius);
+        dilateDiamond(opening, frame.rows, frame.columns, radius, pool.get());
         const double elevationThreshold = slope * cell * radius;
         for (std::size_t index = 0U; index < objects.size(); ++index)
         {
@@ -412,8 +540,11 @@ SmrfResult classifyHost(PointBatch& batch, const SmrfProgram& program,
                  row += static_cast<std::size_t>(spacing))
                 net[column * frame.rows + row] = 1;
         std::vector<double> opening = minimum;
-        erodeDiamond(opening, frame.rows, frame.columns, 2 * spacing);
-        dilateDiamond(opening, frame.rows, frame.columns, 2 * spacing);
+        const std::unique_ptr<PassPool> pool = morphologyPool(frame.size());
+        erodeDiamond(opening, frame.rows, frame.columns, 2 * spacing,
+                     pool.get());
+        dilateDiamond(opening, frame.rows, frame.columns, 2 * spacing,
+                      pool.get());
         for (std::size_t cell = 0U; cell < net.size(); ++cell)
             if (net[cell] == 1)
                 netMinimum[cell] = opening[cell];

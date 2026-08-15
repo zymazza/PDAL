@@ -19,9 +19,84 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0264/D0264)
+#### Final session stop — 2026-08-15 UTC (B0265/D0265)
 
-**This subsection is the authoritative resume point.** Since the B0263 stop:
+**This subsection is the authoritative resume point.** Since the B0264 stop:
+the fork's SMRF port (r2's automatic route) pools its diamond morphology
+through an internal pass pool (B0265/D0265): r2 **1.624190x / 1.604373x**;
+aggregates **1.750757x / 1.737266x** geometric mean and **3.268150x /
+3.192511x** total wall, all exact. Host Debug 529/529; CUDA-tree SMRF/hybrid/
+r2 lanes; focused ASan/UBSan and TSan (including the pooled large-frame unit)
+pass. No build, test, benchmark, profiler, or delegated review is left
+running.
+
+##### Session summary (B0257 -> B0265)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x; suite 1.75x GM, 3.27x total |
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `879fdccc598872e393cd65c345b8291808441834cec260c6474da7cdc95f921b` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `ab1b8cca283b2bca9920486115f50779d078e315d18ad26b35cf0695551d6d6c` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `b5a1c8a17677bd6ef9a819d9d922bf43d58e563f74aa447146aa3c0d8ca50bc5` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r2 warm / cold | `build/benchmarks/b0265-r2-port-morphology-pool-final-{warm,cold}.json` | `2d2e9fe8...` / `257e94f8...` |
+| warm / cold aggregate | `build/benchmarks/b0265-suite-{warm,cold}.json` | `c81279bb...` / `44cbf561...` |
+| SMRF port | `src/stages/Smrf.cpp` | `ace8cb30a2388a83fce230307a997ac3dcec06928645d7f205637bc3f7f0e1be` |
+| SMRF port unit | `tests/unit/smrf_test.cpp` | `a02c5f4e1472cd324f43eb9fb60b19023d356cf2cddaa2393b2f2be2c3066b34` |
+
+##### Validation completed at this boundary
+
+Host Debug 529/529 (four optional skips); CUDA-tree SMRF units, hybrid SMRF
+matrix, and automatic r2 lane pass (the full physical CUDA aggregate was
+831/831 at B0263 and no CUDA translation unit changed since); focused
+leak-disabled ASan/UBSan (9) and TSan (9, incl. the pooled large-frame unit)
+pass.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint pooled fork SMRF port morphology through B0265`. `git status
+--short` must be empty at handoff. Earlier checkpoints this session:
+`1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef`
+(--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259),
+`a20cf3d29` (B0258).
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r8
+1.50 s, r4 1.22 s, r6 1.05 s, r2 0.95 s, r11 0.79 s, r3 0.49 s. Candidates:
+r8 PROJ/GDAL host attribution; r4's host sample; r6's fixed costs. `--fast`
+stays behavior-neutral until measured.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0265/D0265 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'Kd3|Smrf|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0264/D0264) — retained; superseded by B0265 above
+
+**This subsection was the authoritative resume point before B0265.** Since the B0263 stop:
 the exact host SMRF's diamond morphology, void fills, and point passes run on
 fixed-chunk workers (B0264/D0264; SMRF 0.34 s -> 0.17 s at 1M): r3
 **1.352415x / 1.338430x** (from parity), r11 **8.867727x / 8.863616x**;
@@ -69,11 +144,8 @@ cases.
 
 ##### Workspace checkpoint
 
-Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
-`Checkpoint exact host workers inside SMRF through B0264`. `git status
---short` must be empty at handoff. Earlier checkpoints this session:
-`f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef` (--fast), `834f3abdb`
-(B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259), `a20cf3d29` (B0258).
+(Historical: at the B0264 stop the checkpoint `1ab13243b`, subject
+`Checkpoint exact host workers inside SMRF through B0264`, was `HEAD`.)
 
 ##### Next slice
 

@@ -11770,3 +11770,22 @@ placement models, and automatic envelopes do not change. The SMRF matrix
 repeats every tiny case with forced workers and adds three pinned-oracle
 lattice cases; Host Debug, focused ASan/UBSan and TSan, and CUDA-tree SMRF/
 hybrid lanes are recorded in B0264. No CUDA translation unit changed.
+
+## D0265 — Pool the fork SMRF port's diamond morphology
+
+B0264 left r2 untouched because its automatic route runs the fork's own SMRF
+port rather than the upstream filter. The port's progressive filter is the
+same algorithm with the same serial diamond passes.
+
+**Decision.** Give the port an internal persistent pass pool (the engine core
+does not link the PDAL library) and evaluate each diamond pass over disjoint
+column ranges with the identical fold and carried-over start values, capped
+at eight workers, only for frames of at least 32,768 cells, honoring
+`PDG_NATIVE_WORKERS` and `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS`. Everything
+else in the port is unchanged. Accept r2 at 1.624190x/1.604373x (9/9, exact)
+and the aggregates 1.750757x/1.737266x geometric mean and 3.268150x/3.192511x
+total wall.
+
+**Consequences.** A large-frame pooled-versus-serial unit test guards the
+pool in every tree including TSan. Functional coverage, GPU-native coverage,
+routes, grammar, placement models, and automatic envelopes do not change.

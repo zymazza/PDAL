@@ -17415,3 +17415,70 @@ port) and every other row are within three-pair noise of B0263.
   units; 8 tests) pass.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is
   made.
+
+## B0265 — Pooled diamond morphology in the fork's SMRF port (r2)
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0264. Scope
+decision: D0265. Final launcher `879fdccc...` (unchanged), shared library
+`b5a1c8a1...` (unchanged), engine
+`ab1b8cca283b2bca9920486115f50779d078e315d18ad26b35cf0695551d6d6c`.
+
+### Change under test
+
+r2's automatic route runs the fork's own exact SMRF port
+(`src/stages/Smrf.cpp`, `pdg::classifySmrf`), whose progressive filter uses
+the same diamond erosion/dilation passes B0264 pooled in the upstream filter.
+The engine core does not link the PDAL library, so the port gains a minimal
+internal `PassPool` (persistent workers, generation counter, run/await) and
+its `dilateDiamond`/`erodeDiamond` evaluate the identical fold over disjoint
+column ranges when the frame has at least 32,768 cells; the pool is capped
+at eight workers (B0264 measurement), honors `PDG_NATIVE_WORKERS` as a cap
+and `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` as the serial control, and is
+created per progressive filter and per net-cut opening. Void fill, gradients,
+and the SoA point passes are unchanged. Source `src/stages/Smrf.cpp`
+`ace8cb30a2388a83fce230307a997ac3dcec06928645d7f205637bc3f7f0e1be`.
+
+### Test-first exactness proof
+
+`Smrf.PooledMorphologyMatchesSerialOnALargeFrame` classifies a 240 x 240
+lattice (57,600 cells; with and without `cut=5`) once with the serial control
+armed and once pooled and requires identical Classification bytes; it runs
+in the Host Debug, ASan/UBSan, TSan, and CUDA trees. The r2 automatic and
+hybrid SMRF process lanes and the SMRF unit suite pass; the r2 reference gate
+below is the pinned-oracle proof at 1M points.
+
+### Final-binary qualification
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r2 warm | 1.566397154 s | 0.964417161 s | **1.624190x** | **1.638240x +/- 0.021948** | 9/9 | 196,018,176 / 409,100,288 B |
+| r2 cold | 1.567308354 s | 0.976897891 s | **1.604373x** | **1.628751x +/- 0.027010** | 9/9 | 198,615,040 / 415,727,616 B |
+
+Same 9,265,613-byte artifact `815799548d7bd1d7...`, exact metadata, order,
+stdout, stderr, status (B0264 suite rows 1.519908x/1.484243x). Reports hash
+to `2d2e9fe88e1335a899de247335e3b2107035904d81836e322dea86e9d6dfa83c` (warm)
+and `257e94f8bd987845504d1901e353fd4716bb0c71a9f8007f401946cbbbc62c30`
+(cold).
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.750757x** | 28.226895 s | 8.636963 s | **3.268150x** |
+| Cold | **1.737266x** | 27.947945 s | 8.754221 s | **3.192511x** |
+
+Warm aligned-suite ratios are 3.282645x, 3.262251x, and 3.230937x; cold
+3.185435x, 3.226741x, and 3.172117x. Reports hash to
+`c81279bb968de217a0f347e60e42b4360228a73d0c6fae3e77151a752bd3aeef` and
+`44cbf561790b394d016a65241c068990fce0a38ec6f82d2f4fc38e5e414237b4`. r2 rows
+are 1.657189x/1.637469x; every other row is within three-pair noise of B0264.
+
+### Validation
+
+- Full serialized Host Debug aggregate **529/529 passed** (four optional
+  skips) including the new pooled-versus-serial unit; CUDA-tree SMRF units,
+  hybrid SMRF matrix, and automatic r2 lane pass; focused leak-disabled Host
+  ASan/UBSan (9) and TSan (9, including the pooled large-frame unit) pass.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is
+  made.

@@ -73,12 +73,16 @@ fixed-chunk workers: r3 1.352415x/1.338430x (from parity), r11
 8.867727x/8.863616x. Remaining warm candidate walls: r8 1.49 s, r4 1.22 s,
 r6 1.04 s, r2 1.05 s (fork SMRF port still serial), r11 0.79 s, r3 0.49 s.
 
-Current aggregate results (B0264):
+B0265 pools the fork SMRF port's morphology (r2 1.624190x/1.604373x).
+Remaining warm candidate walls: r8 1.50 s, r4 1.22 s, r6 1.05 s, r2 0.95 s,
+r11 0.79 s, r3 0.49 s.
 
-- warm equal-workload geometric mean: **1.731986x**;
-- warm total-wall speedup: **3.185933x** (27.821026 / 8.732457 s);
-- cold equal-workload geometric mean: **1.729459x**;
-- cold total-wall speedup: **3.147773x** (27.823470 / 8.839096 s).
+Current aggregate results (B0265):
+
+- warm equal-workload geometric mean: **1.750757x**;
+- warm total-wall speedup: **3.268150x** (28.226895 / 8.636963 s);
+- cold equal-workload geometric mean: **1.737266x**;
+- cold total-wall speedup: **3.192511x** (27.947945 / 8.754221 s).
 
 The large current wins are r2, r3, r4, r6, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report

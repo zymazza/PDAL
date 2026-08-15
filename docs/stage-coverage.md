@@ -596,6 +596,11 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0265/D0265 give the fork's SMRF port (r2's automatic route) the same pooled
+diamond morphology through an internal pass pool: r2 **1.624190x /
+1.604373x** (from 1.52x/1.48x); aggregates **1.750757x/1.737266x** geometric
+mean and **3.268150x/3.192511x** total wall. Coverage labels do not change.
+
 B0264/D0264 run the exact host `filters.smrf` progressive-filter diamond
 morphology (pooled, eight workers), void-fill queries, classify-ground pass,
 and minimum-Z raster (per-worker partials merged under the serial rule) on

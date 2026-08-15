@@ -158,6 +158,11 @@ nine pairs. Current single-binary suite claims are **1.731986x/1.729459x**
 warm/cold equal-workload geometric mean and **3.185933x/3.147773x** total-wall
 speedup, all exact.
 
+B0265/D0265 pool the fork SMRF port's morphology for r2: **1.624190x warm /
+1.604373x cold**. Current single-binary suite claims are
+**1.750757x/1.737266x** warm/cold equal-workload geometric mean and
+**3.268150x/3.192511x** total-wall speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

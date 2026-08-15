@@ -816,14 +816,18 @@ and **3.185933x/3.147773x** total wall, all exact. Proof: forced-worker
 repeats of the whole SMRF matrix and three pinned-oracle 240 x 240 lattice
 cases. r2's automatic route uses the fork's SMRF port and is unchanged.
 
-**Next vertical slice.** Remaining warm candidate walls: r8 1.49 s (host PROJ
+**D0265/B0265 fork SMRF port morphology pooled: complete and selected.** r2
+**1.624190x/1.604373x**; aggregates **1.750757x/1.737266x** geometric mean
+and **3.268150x/3.192511x** total wall, all exact.
+
+**Next vertical slice.** Remaining warm candidate walls: r8 1.50 s (host PROJ
 reprojection + GDAL sampling + LAZ decode; direct shortcut rejected by
-B0243), r4 1.22 s (calibrated CUDA outlier route + host sample + LAZ), r2
-1.05 s (fork SMRF port with serial morphology + selective HAG repair + LAZ),
-r6 1.04 s, r11 0.79 s, r3 0.49 s. Candidate directions: (a) give the fork's
-SMRF port (`src/stages/Smrf.cpp`, r2) the same pooled morphology and chunked
-passes; (b) attribute r8's PROJ/GDAL host work with an in-process timer;
-(c) r4's host `filters.sample` and LAZ decode. Cheap forced/controlled
+B0243), r4 1.22 s (calibrated CUDA outlier route + host `filters.sample` +
+LAZ), r6 1.05 s (reader 0.15, preflight/CUDA init 0.18, writer 0.21, repair
+0.14, columns 0.13), r2 0.95 s, r11 0.79 s, r3 0.49 s. Candidate directions:
+(a) attribute r8's PROJ/GDAL host work with an in-process timer and look for
+exact per-point parallelism in reprojection/colorization; (b) r4's host
+`filters.sample`; (c) r6's remaining fixed costs. Cheap forced/controlled
 prototype first, every time; run the full CUDA aggregate once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
