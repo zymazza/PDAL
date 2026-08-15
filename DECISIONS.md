@@ -11498,3 +11498,46 @@ qualification of general stage behavior. Host Debug is 523/523; the r11 matrix
 (eighteen cases) passes CUDA Release, Host Debug, leak-disabled ASan/UBSan, and
 TSan; a direct 50K TSan process is clean. No CUDA translation unit changed, so
 no Compute Sanitizer claim is inferred.
+
+## D0258 — Default every LAZ writer to four exact chunk-compression workers
+
+D0250 kept B0251's exact worker pool bounded to the measured r14 shape and
+left the serial writer as the default everywhere else, explicitly refusing to
+infer qualification for other counts, layouts, or graphs. B0259 supplies that
+missing evidence: a same-binary engine probe over all fourteen reference
+headlines shows every LAZ-writing workload faster at two and at four workers
+(1.04x--1.56x), every non-LAZ workload unchanged within noise, and byte-exact
+artifacts throughout; an r6 sweep places the knee at four workers.
+
+**Decision.** Supersede D0250's serial-default rule. `writers.las` compresses
+LAZ chunks on `min(4, hardware threads)` workers by default. The exact
+mechanism, fixed-50K independent chunks, source-order publication, and byte
+identity proof are B0251's; only the default changes. The internal
+`PDG_LAZ_COMPRESSION_THREADS` channel still overrides the default, so the
+launcher's measured two-worker r14 selection and its tests are unchanged, and
+external `PDG_*` values remain engine-owned exactly as D0251 requires. This is
+general host-native writer behavior, not a route or an automatic envelope, and
+it is measured on the complete reference suite rather than inferred.
+
+**Decision.** Accept the final fourteen-headline aggregates of 1.597555x warm /
+1.589241x cold equal-workload geometric mean and 2.792319x / 2.772361x
+total-wall speedup, all exact, and the nine-pair final gates r6 6.316372x /
+6.387622x, r13 1.437716x / 1.434382x, and r1 1.081819x / 1.101200x
+(warm/cold, 9/9 wins each). r13 and r9 move from exact losses to resolved
+wins without reviving their rejected route prototypes; r12 and r8 also turn
+positive. Candidate peak RSS rises by at most about 26 MiB on LAZ-writing
+workloads, which is accepted for these gains.
+
+**Decision.** Do not widen further without measurement: wider pools were
+marginal on r6 (six/eight/twelve within 2% of four) and B0251 found them
+slower or heavier on r14. A width- or count-aware policy is not adopted
+because the two-versus-four differences on narrow-record workloads are within
+three-pair noise.
+
+**Consequences.** Functional coverage, GPU-native coverage, dispatcher routes,
+grammar, placement models, and automatic CUDA envelopes do not change. The r11
+matrix gains a case that requires the real writer to observe the four-worker
+default without launcher arming; the r14 matrix's launcher-armed two-worker
+assertion still holds. Host Debug is 523/523; focused leak-disabled
+ASan/UBSan and TSan lanes over the LAZ-writing matrices pass. No CUDA
+translation unit changed, so no Compute Sanitizer claim is inferred.

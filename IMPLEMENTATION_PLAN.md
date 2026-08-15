@@ -743,20 +743,33 @@ outside the CUDA wrapper and rebuilds the shared host tree; a device route
 pays only as a full SMRF -> outlier -> classifier shared-index composition and
 is recorded as a candidate, not started.
 
+**D0258/B0259 default LAZ chunk-compression workers: complete and selected.**
+The next measured limiter after B0258 was r6's serial 100-byte-record LAZ
+compression. Instead of another bounded per-shape selector, B0251's exact
+worker pool was measured over all fourteen headlines through a same-binary
+engine probe (every LAZ sink faster at two and four workers, non-LAZ workloads
+unchanged, all exact; r6 knee at four), and `writers.las` now defaults to
+`min(4, hardware threads)` workers; the internal channel still lets the
+launcher keep its measured two-worker r14 selection. Final public aggregates
+are **1.597555x/1.589241x** warm/cold equal-workload geometric mean and
+**2.792319x/2.772361x** total-wall speedup, all exact; nine-pair r6
+6.316372x/6.387622x, r13 1.437716x/1.434382x, r1 1.081819x/1.101200x. r9,
+r12, r13, and r8 move from exact losses to wins without routes.
+
 **Next vertical slice.** Reread the fourteen-workload ledger before choosing.
-The largest remaining absolute candidate walls are r6 (about 2.0 s, already
-4.49x), r8 (1.66 s, host-owned reprojection/GDAL sampling, direct shortcut
-rejected by B0243), r11 (1.62 s), r4 (1.26 s), and r2 (1.21 s). Candidate
-directions, each requiring a cheap forced/controlled prototype first: (a) the
-r11 shared-device composition above (extend the classifier CUDA wrapper to
-`domain` with exact tie repair, compose after host SMRF, calibrate); (b) apply
-the same exact fixed-chunk worker pattern to other serial per-point host
-neighborhood passes that appear in reference or common pipelines (radius
-outlier counts, `filters.nndistance`, `filters.normal`/eigen host paths, HAG
-host paths) after measuring which of them a reference workload still executes
-on host; (c) r4's host path with worker passes versus its calibrated CUDA
-route. Do not widen any automatic envelope without a new same-machine exact
-complete-process calibration.
+Remaining warm candidate walls after B0259: r8 1.48 s (host reprojection +
+GDAL sampling + LAZ decode; direct shortcut rejected by B0243), r11 1.47 s,
+r6 1.42 s (kernels ~24 ms; remainder is LAZ decode, host control, and the
+now-parallel writer), r4 1.21 s, r2 1.02 s, r3 0.66 s. Candidate directions,
+each requiring a cheap forced/controlled prototype first: (a) attribute r6's
+remaining ~1.4 s (decode, upload, index, publication) with in-process timers,
+since it is now the largest accelerated wall with a tiny kernel share; (b) the
+r11 shared-device SMRF -> outlier -> classifier composition (extend the
+classifier CUDA wrapper to `domain` with exact tie repair; ceiling about a
+further 1.3x); (c) apply the exact fixed-chunk worker pattern to other serial
+per-point host neighborhood passes a reference workload still executes on
+host; (d) r8's PROJ/GDAL host work. Do not widen any automatic envelope
+without a new same-machine exact complete-process calibration.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

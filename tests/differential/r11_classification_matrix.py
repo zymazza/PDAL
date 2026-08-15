@@ -89,6 +89,11 @@ CASES = (
         "PDG_NATIVE_WORKERS=2",
         "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=6",
         "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=6")),
+    # The default LAZ writer now compresses chunks on four workers (D0258);
+    # the tiny single-chunk output must still be exact and the candidate must
+    # observe that default without any launcher arming.
+    Case("default-four-compression-workers", candidate_env=(
+        "PDAL_TEST_REQUIRE_LAZ_COMPRESSION_THREADS=4",)),
     Case("required-count-mismatch-fails-closed", expected_returncode=1,
          candidate_only_failure=True, candidate_env=(
              "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=3",

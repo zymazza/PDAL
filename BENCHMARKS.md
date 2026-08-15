@@ -16793,3 +16793,129 @@ below parity as before.
   workers (`PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=13`) exits 0 with zero
   ThreadSanitizer reports and the same artifact bytes as the Release build.
 - No CUDA translation unit changed, so no new Compute Sanitizer claim is made.
+
+## B0259 — Default four-worker exact LAZ chunk compression for every `writers.las` LAZ sink
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and B0240 fixture recipe as B0258.
+Scope decision: D0258 (supersedes D0250's serial-default rule with new
+fourteen-workload evidence). The launcher (`2ee86751...`) and engine
+(`a21ab08e...`) are unchanged from B0258; the changed shared library
+`libpdalcpp.so.20.0.0` hashes to
+`ab10f9346f807099011d13277b90482ee89c8ae2285f665b6e1a16f315590060` and
+`io/LasWriter.cpp` to
+`444de2f0d8fab825d3a9fad34761fbfd86a3ed0104b896a525813e454f91fd2f`.
+
+### Measured limiter and same-binary probe
+
+After B0258, r6 (about 2.0 s) was the largest remaining candidate wall. A
+direct engine probe on the r6 graph showed the writer's serial lazperf
+compression of 100-byte records was a major share of it: forcing the existing
+exact B0251 worker pool through the engine's internal
+`PDG_LAZ_COMPRESSION_THREADS` channel measured 1.991 s serial, 1.581 s at
+two workers, 1.373 s at four, 1.366 s at six, 1.356 s at eight, and 1.350 s at
+twelve over three runs each, all byte-identical (`c10ce109...`). Four is the
+knee.
+
+To decide between another bounded per-shape selector and a general default,
+the same-binary engine (`pdg-engine`, so every workload takes the same route)
+was measured over all fourteen headlines, three warm pairs, with the channel
+unset, two, and four (reports `f61d3740...`, `af0a5849...`, `3421a07c...`):
+
+| Workload | engine serial | 2 workers | 4 workers | 2/serial | 4/serial |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| r1-translate | 0.5182 s | 0.4806 s | 0.4748 s | 1.078 | 1.092 |
+| r2-ground-normalize | 1.5724 s | 1.4424 s | 1.4006 s | 1.090 | 1.123 |
+| r3-dtm (GeoTIFF) | 0.6721 s | 0.6762 s | 0.6700 s | 0.994 | 1.003 |
+| r4-denoise-thin | 1.2490 s | 1.2393 s | 1.2364 s | 1.008 | 1.010 |
+| r5-copc-query (stats) | 0.2650 s | 0.2614 s | 0.2627 s | 1.014 | 1.009 |
+| r6-features | 1.9971 s | 1.6258 s | 1.4299 s | 1.228 | 1.397 |
+| r7-dsm (GeoTIFF) | 0.2260 s | 0.2256 s | 0.2277 s | 1.002 | 0.992 |
+| r8-colorize | 1.6663 s | 1.4807 s | 1.4912 s | 1.125 | 1.118 |
+| r9-polygon-clip | 0.3726 s | 0.2938 s | 0.2954 s | 1.268 | 1.262 |
+| r10-decimate | 0.4055 s | 0.3840 s | 0.3904 s | 1.056 | 1.039 |
+| r11-classify-refine | 1.6053 s | 1.5202 s | 1.4617 s | 1.056 | 1.098 |
+| r12-tile (seven LAZ) | 0.4869 s | 0.4121 s | 0.3901 s | 1.182 | 1.248 |
+| r13-merge | 0.5162 s | 0.3474 s | 0.3474 s | 1.486 | 1.486 |
+| r14-convert-compress (engine, no launcher selector) | 0.4674 s | 0.2995 s | 0.3247 s | 1.561 | 1.439 |
+
+Every LAZ-writing workload improves at both counts and every non-LAZ workload
+is unchanged within noise; the engine-route geometric mean moves 1.308067x ->
+1.495100x -> 1.510414x. All 42 runs are exact.
+
+### Change under test
+
+`LasWriter::readyCompression()` now defaults to
+`min(4, hardware threads)` chunk-compression workers whenever the internal
+`PDG_LAZ_COMPRESSION_THREADS` channel is unset; the channel still overrides,
+so the launcher's measured two-worker r14 selection (D0250/D0251) is
+unchanged. The compressor implementation, chunk size, source-order publication,
+byte identity proof (`LazChunkCompression.IndependentFormatSevenChunksMatch
+SequentialPayload`), and every launcher route are unchanged. The r11 matrix
+gains a `default-four-compression-workers` case that requires the real writer
+to observe four workers with no launcher arming.
+
+### Final public qualification
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.597555x** | 27.503016 s | 9.849525 s | **2.792319x** |
+| Cold | **1.589241x** | 27.613136 s | 9.960152 s | **2.772361x** |
+
+Warm aligned-suite ratios are 2.800114x, 2.785219x, and 2.778368x; cold
+ratios are 2.774413x, 2.807428x, and 2.753090x. Reports hash to
+`a47f541fb8a2e8eb445aed04a7b4aa99d59f7e085328aa5575303acccd5369bc` and
+`55bdbe98144ff83ea52959dfe6e32959f0c145050def16a1572946151e1e143a`.
+Per-workload public medians versus B0258 (warm; cold in parentheses):
+
+| Workload | B0258 | B0259 | Candidate gain |
+| --- | ---: | ---: | ---: |
+| r1-translate | 1.001128x | 1.089984x (1.091085x) | 1.094 (1.092) |
+| r2-ground-normalize | 1.284539x | 1.515531x (1.503356x) | 1.187 (1.185) |
+| r3-dtm | 0.997880x | 1.005272x (0.985074x) | 0.996 (1.001) |
+| r4-denoise-thin | 3.624529x | 3.783555x (3.717374x) | 1.043 (1.019) |
+| r5-copc-query | 0.966594x | 1.006559x (0.995173x) | 1.035 (1.001) |
+| r6-features | 4.490115x | 6.344177x (6.323645x) | 1.416 (1.381) |
+| r7-dsm | 1.004222x | 1.021427x (1.004802x) | 0.999 (0.954) |
+| r8-colorize | 0.988194x | 1.107444x (1.108526x) | 1.122 (1.120) |
+| r9-polygon-clip | 0.928528x | 1.200050x (1.194978x) | 1.270 (1.253) |
+| r10-decimate | 0.998269x | 1.011003x (1.039621x) | 1.009 (1.034) |
+| r11-classify-refine | 4.297126x | 4.773908x (4.748259x) | 1.109 (1.106) |
+| r12-tile | 0.966009x | 1.200103x (1.215635x) | 1.241 (1.239) |
+| r13-merge | 0.949310x | 1.435429x (1.423889x) | 1.506 (1.481) |
+| r14-convert-compress | 1.535792x | 1.557555x (1.525071x) | 0.994 (0.994) |
+
+r3, r5, r7 (no LAZ sink) and r14 (launcher-armed two workers) are unchanged
+within three-pair noise; the r7 cold 0.954 is a 0.209 s versus 0.219 s
+process without a LAZ writer. Nine alternating pairs on the final binaries for
+the largest, the largest relative, and the smallest LAZ beneficiaries:
+
+| Workload | Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Report SHA-256 |
+| --- | --- | ---: | ---: | ---: | --- | ---: | --- |
+| r6-features | warm | 8.978860979 s | 1.421521845 s | **6.316372x** | 6.396905x +/- 0.084997 | 9/9 | `20d5a266b0e0e80f4f0a2afa0aecc2754eb1bbfa2b03d042bba24affbfe617d9` |
+| r6-features | cold | 8.996934471 s | 1.408495088 s | **6.387622x** | 6.394568x +/- 0.072870 | 9/9 | `04d91ae5e844a010f0097d38e3f75541b238beb46087a5a56ba016e19be888ab` |
+| r13-merge | warm | 0.496667978 s | 0.345456286 s | **1.437716x** | 1.422455x +/- 0.011047 | 9/9 | `31d28d61a3ea5f1d2537d6a8bf2c1e83de9f26260576d65756168a6cafcb87fe` |
+| r13-merge | cold | 0.501876478 s | 0.349890502 s | **1.434382x** | 1.426085x +/- 0.010973 | 9/9 | `6dbe92c9d92e4b837ba1dbdc28f227ee13f7df216eb2cc1eed2f56db0ee1a1ff` |
+| r1-translate | warm | 0.484422852 s | 0.447785385 s | **1.081819x** | 1.085709x +/- 0.009503 | 9/9 | `eb4eadaf4f2f1335dbb57ba56c866e737bc5890e2e80fc858685f9eb1c3cbd23` |
+| r1-translate | cold | 0.489191742 s | 0.444234967 s | **1.101200x** | 1.104613x +/- 0.014854 | 9/9 | `2dfb443cb6122cb0f22587f59f99ab31e0e0bd987ebdaf32fb31d70ba204283c` |
+
+Artifacts are the unchanged pinned bytes (r6 61,789,134 B `af3eee9a...`;
+r13 8,237,980 B `d82fdba1...`; r1 2,023,765 B `6da62be8...`) with exact
+metadata, order, stdout, stderr, and status. r13 and r9, previously exact
+losses closed by rejected prototypes (B0245, B0247), are now resolved wins
+through this general default rather than a route. Candidate median peak RSS
+rises by 0.9--25.9 MiB on LAZ-writing workloads (r6 +2.6 MiB, r13 +13.1 MiB,
+r1 +10.3 MiB, r8 +25.9 MiB), consistent with up to four retained raw chunks
+plus compressed buffers and worker stacks.
+
+### Validation
+
+- CUDA Release: r11 (nineteen cases/twenty executions), r14, byte-proof
+  unit, and dispatcher process tests pass. The full serialized Host Debug
+  aggregate is **523/523 passed** with the four documented optional skips.
+  Focused leak-disabled Host ASan/UBSan (r11/r14/outlier matrices, byte-proof
+  unit, dispatcher process boundary) and TSan (r11/r14 matrices, byte-proof
+  unit) pass. No CUDA translation unit changed, so no new Compute Sanitizer
+  claim is made.

@@ -41,7 +41,9 @@
 #include "private/las/Utils.hpp"
 #include "private/las/Vlr.hpp"
 
+#include <algorithm>
 #include <charconv>
+#include <thread>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -756,9 +758,27 @@ void LasWriter::validateHeader()
             " only supports point formats 0-5.");
 }
 
+namespace
+{
+
+// Default LAZ chunk-compression worker count (D0258/B0259). Fixed-50K lazperf
+// chunks are independently coded, so worker-compressed chunks are byte-
+// identical to the sequential payload; four workers were measured on every
+// LAZ-writing reference workload (36- to 100-byte records, single and multi-
+// output) and no workload lost. Bounded by the machine's hardware threads.
+// The internal PDG_LAZ_COMPRESSION_THREADS channel still overrides it.
+std::size_t defaultLazCompressionThreads()
+{
+    const unsigned int hardware = std::thread::hardware_concurrency();
+    const std::size_t available = hardware ? hardware : 1U;
+    return (std::min<std::size_t>)(4U, (std::max<std::size_t>)(1U, available));
+}
+
+} // unnamed namespace
+
 void LasWriter::readyCompression()
 {
-    std::size_t compressionThreads = 1;
+    std::size_t compressionThreads = defaultLazCompressionThreads();
     if (const char *value = std::getenv(
             "PDG_LAZ_COMPRESSION_THREADS"))
     {

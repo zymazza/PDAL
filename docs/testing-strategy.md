@@ -2594,6 +2594,23 @@ forced experimental CUDA statistical-outlier probe on the same graph is
 recorded as negative evidence. No CUDA translation unit changes, so no
 Compute Sanitizer result is inferred.
 
+### B0259 default LAZ chunk-compression workers
+
+The writer default moves from serial to `min(4, hardware threads)` workers;
+the internal channel still overrides it. Required evidence before adopting a
+general default rather than another bounded selector: a same-binary engine
+probe over every reference headline at the candidate counts, all exact, with
+no LAZ-writing workload slower and no non-LAZ workload changed beyond noise;
+then the complete public warm and cold fourteen-headline aggregates and
+nine-pair final gates for the largest, largest-relative, and smallest LAZ
+beneficiaries. Correctness relies on B0251's byte-identity unit
+(`LazChunkCompression.IndependentFormatSevenChunksMatchSequentialPayload`)
+plus process matrices: the r11 matrix requires the real writer to observe the
+four-worker default with no launcher arming, and the r14 matrix keeps its
+launcher-armed two-worker assertion. Host Debug full aggregate, leak-disabled
+ASan/UBSan and TSan runs of the LAZ-writing matrices remain required; no CUDA
+source changes.
+
 ## B0232 automatic direct-sort qualification
 
 The automatic sort gate is a complete-process proof, not a primitive radix

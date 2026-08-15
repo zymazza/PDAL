@@ -596,6 +596,18 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0259/D0258 supersede D0250's serial-default LAZ writer. `writers.las` now
+compresses independent fixed-50K lazperf chunks on `min(4, hardware threads)`
+workers by default; the internal channel still lets the launcher keep its
+measured two-worker r14 selection. A same-binary engine probe over all
+fourteen headlines showed every LAZ-writing workload faster at two and four
+workers and every non-LAZ workload unchanged, all exact. Final public
+aggregates are **1.597555x warm / 1.589241x cold** equal-workload geometric
+mean and **2.792319x / 2.772361x** total-wall speedup; nine-pair r6 is
+6.316372x/6.387622x, r13 1.437716x/1.434382x, r1 1.081819x/1.101200x. This is
+general exact host-native writer behavior, not a route, automatic envelope,
+or GPU-native coverage.
+
 B0231/D0230 performance-qualifies the existing exact
 `filters.neighborclassifier(k=7)` CUDA path for automatic selection without
 widening its stage semantics. The public selector requires a literal

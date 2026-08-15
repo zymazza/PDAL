@@ -119,6 +119,16 @@ claims are **1.401126x/1.410744x** warm/cold equal-workload geometric mean and
 not change; forcing the CUDA statistical outlier alone on r11 is exact but
 slower (4.069126x).
 
+B0259/D0258 then attack the next measured limiter, r6's serial LAZ
+compression, with the general mechanism rather than another bounded selector:
+`writers.las` now defaults to four exact chunk-compression workers, measured
+on every headline through a same-binary engine probe first. Every LAZ-writing
+workload gains (r6 6.316372x/6.387622x, r13 1.437716x/1.434382x, r1
+1.081819x/1.101200x warm/cold over nine pairs; r9, r12, r8, r2, r11 also
+improve), non-LAZ workloads are unchanged, and all outputs stay exact.
+Current single-binary suite claims are **1.597555x/1.589241x** warm/cold
+equal-workload geometric mean and **2.792319x/2.772361x** total-wall speedup.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

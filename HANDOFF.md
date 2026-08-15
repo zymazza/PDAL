@@ -19,9 +19,111 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0258/D0257)
+#### Final session stop — 2026-08-15 UTC (B0259/D0258)
 
-**This subsection is the authoritative resume point.** The session stops at a
+**This subsection is the authoritative resume point.** The session stops at
+a complete, validated vertical-slice boundary after two accepted slices in a
+row (B0258 host worker passes, then B0259 default LAZ compression workers).
+Every gate named below is green; no build, test, benchmark, profiler, or
+delegated review is left running. The B0258, B0257, and B0256 subsections
+below are retained history; their binaries and "next" paragraphs are
+superseded here.
+
+##### What changed in B0259
+
+- `io/LasWriter.cpp`: `readyCompression()` defaults to `min(4, hardware
+  threads)` exact chunk-compression workers when the internal
+  `PDG_LAZ_COMPRESSION_THREADS` channel is unset (D0250's serial default is
+  superseded by D0258 with fourteen-workload evidence). Compressor, chunking,
+  byte-identity proof, launcher routes, and the r14 two-worker selector are
+  unchanged.
+- `tests/differential/r11_classification_matrix.py`: adds
+  `default-four-compression-workers` (nineteen cases/twenty executions).
+- Records B0259 / D0258; `IMPLEMENTATION_PLAN.md`, `docs/stage-coverage.md`,
+  `docs/testing-strategy.md`, `docs/diagnostics.md`,
+  `bench/pipelines/reference/README.md`, and `OPPORTUNITY.md` updated.
+
+##### Retained exact performance state
+
+Fourteen-headline aggregates (final binaries, all exact): **1.597555x warm /
+1.589241x cold** equal-workload geometric mean; **2.792319x / 2.772361x**
+total-wall speedup (27.503016 / 9.849525 s warm; 27.613136 / 9.960152 s
+cold). Nine-pair final gates: r6 6.316372x / 6.387622x, r13 1.437716x /
+1.434382x, r1 1.081819x / 1.101200x (warm / cold, 9/9 wins each); r11 stays
+at B0258's 4.309167x / 4.345954x nine-pair gates plus the writer gain
+(4.773908x / 4.748259x in the three-pair suite).
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `ab10f9346f807099011d13277b90482ee89c8ae2285f665b6e1a16f315590060` |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `2ee86751ecedc525a80b735f40276b0826c9cb577db4fd66ef29026f1e8532e1` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `a21ab08ebac5adaabe0669ccc1a53138e3c3e091a902aafc346f2bfbe9ff4c97` |
+| sibling PDAL | `build/pdg-cuda-release/bin/pdal` | `7096f614005b26488871a9db2f60b52499e812e6bca2cccfa95c1c7b90d653b9` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| writer source | `io/LasWriter.cpp` | `444de2f0d8fab825d3a9fad34761fbfd86a3ed0104b896a525813e454f91fd2f` |
+| r11 matrix | `tests/differential/r11_classification_matrix.py` | `91cebb7698d9dd57f02624d92581f0a71635900239b810a2aaecd9a2fe6d5eb8` |
+| warm aggregate | `build/benchmarks/b0259-laz-default-suite-warm.json` | `a47f541fb8a2e8eb445aed04a7b4aa99d59f7e085328aa5575303acccd5369bc` |
+| cold aggregate | `build/benchmarks/b0259-laz-default-suite-cold.json` | `55bdbe98144ff83ea52959dfe6e32959f0c145050def16a1572946151e1e143a` |
+| r6 warm / cold | `build/benchmarks/b0259-r6-features-laz-default-final-{warm,cold}.json` | `20d5a266...` / `04d91ae5...` |
+| r13 warm / cold | `build/benchmarks/b0259-r13-merge-laz-default-final-{warm,cold}.json` | `31d28d61...` / `6dbe92c9...` |
+| r1 warm / cold | `build/benchmarks/b0259-r1-translate-laz-default-final-{warm,cold}.json` | `eb4eadaf...` / `2dfb443c...` |
+| engine probes serial/2/4 | `build/benchmarks/b0259-probe-engine-{base,laz2,laz4}-warm.json` | `f61d3740...` / `af0a5849...` / `3421a07c...` |
+
+The B0258 anchors (r11 reports `a248c80f...`/`c209461448...`, worker policy
+header, filter sources) remain valid; only the library hash moved.
+
+##### Validation completed at this boundary
+
+Host Debug full aggregate 523/523 (four documented optional skips) after the
+writer change; CUDA Release r11/r14/byte-proof/dispatcher-process tests pass;
+focused leak-disabled Host ASan/UBSan and TSan lanes over the LAZ-writing
+matrices pass. B0258's own validation (523/523, ASan/UBSan, TSan including
+the direct 50K thirteen-worker process) stands. No CUDA translation unit
+changed in either slice.
+
+##### Workspace checkpoint
+
+The complete accepted workspace is committed locally on branch
+`p3-skewness-resident` (not pushed). The checkpoint commit is the current
+`HEAD` with subject `Checkpoint default LAZ compression workers through
+B0259`; run `git rev-parse HEAD` for its ID. `git status --short` must be
+empty at handoff. Corpus inputs remain outside Git; the pinned-oracle build
+under `build/pdal-upstream-tests` is an evidence artifact and must not be
+rebuilt from this tree. Do not reset, clean, checkout, stash, switch
+branches, regenerate goldens, or discard any path to reach an older handoff.
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm candidate
+walls are r8 1.48 s, r11 1.47 s, r6 1.42 s, r4 1.21 s, r2 1.02 s, r3 0.66 s.
+Recorded candidates: (a) attribute r6's remaining ~1.4 s in-process (kernels
+are ~24 ms of it); (b) the r11 shared-device SMRF -> outlier -> classifier
+composition; (c) the exact fixed-chunk worker pattern on other serial host
+neighborhood passes a reference workload still runs; (d) r8's PROJ/GDAL host
+work. Cheap forced/controlled prototype first, every time.
+
+##### Exact resume protocol
+
+Reread the governing documents named at the top of this file, then B0259,
+D0258, B0258, D0257, and this subsection. Obey the resource rules (8 GiB
+`MemAvailable`, one heavy lane, two host/one CUDA compile jobs, physical GPU
+before a GPU claim). Verify the anchors above with `sha256sum`, then run:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'pdg_(r11_classification|r14_conversion|outlier|smrf)_process_matrix_host_exact|LazChunkCompression' \
+  --output-on-failure -j1
+ctest --test-dir build/pdg-host-debug \
+  -R 'pdg_(r11_classification|r14_conversion|outlier|smrf)_process_matrix_host_exact' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0258/D0257) — retained; superseded by B0259 above
+
+**This subsection was the authoritative resume point before B0259.** The session stops at a
 complete, validated vertical-slice boundary: the maintainer approved the
 direction B0257 measured, the exact host worker passes are implemented,
 qualified, recorded, and documented, and every gate named below is green. No
@@ -97,10 +199,8 @@ total-wall speedup, all exact.
 
 ##### Workspace checkpoint
 
-The complete accepted workspace is committed locally on branch
-`p3-skewness-resident` (not pushed). The checkpoint commit is the current
-`HEAD` with subject `Checkpoint exact host worker passes through B0258`; run
-`git rev-parse HEAD` for its ID. `git status --short` must be empty at
+(Historical: at the B0258 stop the checkpoint commit `a20cf3d29`, subject
+`Checkpoint exact host worker passes through B0258`, was `HEAD`.) `git status --short` must be empty at
 handoff. Corpus inputs remain outside Git; the pinned-oracle build under
 `build/pdal-upstream-tests` is an evidence artifact and must not be rebuilt
 from this tree. Do not reset, clean, checkout, stash, switch branches,

@@ -17,11 +17,11 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 | closed | `r14-convert-compress` | corrected final 0.424352 / 0.279947 s (**1.515827x**) | corrected final 0.434776 / 0.288992 s (**1.504457x**) | B0251 selects exact two-worker fixed-50K chunk compression only for the literal 1M format-7 reference layout; B0252 requalifies the fail-closed final launcher. The production primitive is 1.735238x; 13 cases/21 executions prove bytes, activation, refusals, and determinism. Six variants remain serial host-selected. |
 | closed | `r10-decimate` | final public 0.382460 / 0.381463 s (1.002615x) | final public 0.385262 / 0.387949 s (0.993073x) | B0249 retains the literal direct-host route because it resolves 1.041226x/1.034230x warm/cold against the same-final engine path. B0254's four-worker prototype resolves warm but is unresolved cold at paired 1.002292x +/- 0.009367, so r10 retains the default reader; format-7 decode, not voxel selection, dominates. |
 | closed | `r7-dsm` | final 21-pair 0.212821 / 0.206251 s (**1.031858x**) | final 21-pair 0.214952 / 0.210655 s (**1.020398x**) | B0254 retains four ordered reader workers only for the literal 1M compressed format-7/36-byte r7 route. Complete TIFF metadata/bytes, streams, status, and refusals are exact; every neighboring shape keeps its prior path. |
-| closed | `r9-polygon-clip` | corrected 0.344605 / 0.366538 s (0.940162x) | corrected 0.348580 / 0.365295 s (0.954243x) | B0247 fixes the axis-swapped empty workload. The substantive 473,825-point graph stays engine/host selected because integrated direct-exec and private embedded-CLI prototypes both resolve slower than pinned PDAL. |
-| closed | `r12-tile` | retained 0.463856 / 0.479606 s (0.967160x) | retained 0.468982 / 0.481842 s (0.973312x) | B0246 rejects direct delegation and 1/2/4/6/8 reader-worker tuning. The same-final route A/B is unresolved warm and cold; the literal graph remains engine/host selected. |
-| closed | `r13-merge` | corrected prototype 0.486383 / 0.481601 s (1.009929x, 21 pairs) | corrected prototype 0.491861 / 0.491278 s (1.001186x, 41 pairs) | B0245 rejects the one-worker route: warm resolves but cold does not. The matcher/override are removed and the B0240/B0243 engine/host path remains selected. |
-| closed | `r8-colorize` | 1.627408 / 1.630591 s (0.998048x) | 1.636606 / 1.638129 s (0.999070x) | B0243 rejects B0242's exact direct-delegation prototype: the corrected-final 21-pair route A/B remains unresolved and the direct prototype resolves slower cold versus pinned PDAL. Keep the engine/host path; reprojection, GDAL colorization, and LAZ I/O remain host-owned. |
-| active | `r11-classify-refine` | final 9-pair 6.986366 / 1.621280 s (**4.309167x**) | final 9-pair 7.013202 / 1.613731 s (**4.345954x**) | B0258/D0257 run the exact statistical-outlier and neighbor-classifier per-point kNN passes on fixed-chunk host workers over the shared read-only nanoflann index; bit-identical rows, serial reduction/vote application unchanged. The serial control is 1.035408x. Forcing the CUDA statistical outlier alone is exact but slower (4.069126x); a shared-device SMRF -> outlier -> classifier composition is the recorded next candidate. |
+| closed | `r9-polygon-clip` | B0259 suite 0.355118 / 0.295919 s (**1.200050x**) | B0259 suite 0.356040 / 0.297947 s (**1.194978x**) | B0247 fixed the axis-swapped empty workload and rejected direct-delegation prototypes; the exact host route stayed a 0.94x/0.95x loss until B0259 made four-worker LAZ chunk compression the writer default, which turns r9 positive without a route. |
+| closed | `r12-tile` | B0259 suite 0.470843 / 0.392335 s (**1.200103x**) | B0259 suite 0.479617 / 0.394540 s (**1.215635x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. |
+| closed | `r13-merge` | B0259 final 9-pair 0.496668 / 0.345456 s (**1.437716x**) | B0259 final 9-pair 0.501876 / 0.349891 s (**1.434382x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. |
+| closed | `r8-colorize` | B0259 suite 1.639654 / 1.480575 s (**1.107444x**) | B0259 suite 1.653031 / 1.491198 s (**1.108526x**) | B0243 rejected the exact direct-delegation prototype (unresolved same-final A/B). Reprojection, GDAL colorization, and LAZ decode remain host work; B0259 default four-worker LAZ compression moves r8 from 0.99x to 1.11x. |
+| active | `r11-classify-refine` | B0259 suite 7.016068 / 1.469670 s (**4.773908x**); B0258 final 9-pair 4.309167x | B0259 suite 7.006419 / 1.475576 s (**4.748259x**); B0258 final 9-pair 4.345954x | B0258/D0257 run the exact statistical-outlier and neighbor-classifier per-point kNN passes on fixed-chunk host workers (serial control 1.035408x); B0259 adds default four-worker LAZ compression. Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition is the recorded next candidate. |
 
 All eight added headlines now have a complete measured slice. B0254 completes
 the LAZ reader screen, rejects the forced-inline hot-loop prototype, selects
@@ -48,14 +48,22 @@ on exact fixed-chunk host workers, moving r11 to 4.309167x/4.345954x
 warm/cold. The largest remaining absolute candidate walls are r6 (about
 2.0 s), r8 (1.66 s), r11 (1.62 s), r4 (1.26 s), and r2 (1.21 s).
 
-Current aggregate results (B0258):
+B0259/D0258 then made the exact four-worker LAZ chunk compressor the
+`writers.las` default after a same-binary engine probe over all fourteen
+headlines: r6 6.316372x/6.387622x, r13 1.437716x/1.434382x, r1
+1.081819x/1.101200x warm/cold over nine pairs; r9, r12, r8, r2, and r11 also
+improve; non-LAZ workloads unchanged; all exact. Remaining candidate walls
+after B0259 (warm medians): r8 1.48 s, r11 1.47 s, r6 1.42 s, r4 1.21 s,
+r2 1.02 s, r3 0.66 s.
 
-- warm equal-workload geometric mean: **1.401126x**;
-- warm total-wall speedup: **2.407033x** (27.486241 / 11.419137 s);
-- cold equal-workload geometric mean: **1.410744x**;
-- cold total-wall speedup: **2.408896x** (27.543576 / 11.434108 s).
+Current aggregate results (B0259):
 
-The large current wins are r2, r4, r6, r11, and bounded r14. No aggregate may
+- warm equal-workload geometric mean: **1.597555x**;
+- warm total-wall speedup: **2.792319x** (27.503016 / 9.849525 s);
+- cold equal-workload geometric mean: **1.589241x**;
+- cold total-wall speedup: **2.772361x** (27.613136 / 9.960152 s).
+
+The large current wins are r2, r4, r6, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report
 makes the suite incomplete. The three-pair aggregate's r11 rows are 4.297126x
 warm and 4.279659x cold; B0258's independent nine-pair final-binary warm/cold
