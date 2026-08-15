@@ -23,12 +23,15 @@ def run(path, pipeline, env=None):
 def wrapper(path, log, tag):
     path.write_text(
         "#!/bin/sh\n"
+        "suffix=''\n"
         "if [ -n \"${PDG_LAZ_COMPRESSION_THREADS:-}\" ]; then\n"
-        "  printf '%s|%s|threads=%s\\n' '" + tag +
-        "' \"$*\" \"$PDG_LAZ_COMPRESSION_THREADS\" >> '" + str(log) + "'\n"
-        "else\n"
-        "  printf '%s|%s\\n' '" + tag + "' \"$*\" >> '" + str(log) + "'\n"
+        "  suffix=\"$suffix|threads=$PDG_LAZ_COMPRESSION_THREADS\"\n"
         "fi\n"
+        "if [ -n \"${PDG_INTERNAL_FAST_MODE:-}\" ]; then\n"
+        "  suffix=\"$suffix|fast=$PDG_INTERNAL_FAST_MODE\"\n"
+        "fi\n"
+        "printf '%s|%s%s\\n' '" + tag + "' \"$*\" \"$suffix\" >> '" +
+        str(log) + "'\n"
         "exit 0\n")
     path.chmod(0o755)
 
@@ -532,6 +535,34 @@ with tempfile.TemporaryDirectory(prefix="pdg-dispatch-") as temp:
     assert result.returncode == 0, result.stderr
     assert log.read_text().startswith("engine|pipeline "), log.read_text()
     assert "|threads=" not in log.read_text(), log.read_text()
+
+    # D0261: a leading --fast is consumed by the launcher, arms the internal
+    # marker for whichever route the stripped command takes, and changes no
+    # routing. An externally injected marker is removed before the engine.
+    log.unlink()
+    fast_file = root / "fast.json"
+    fast_file.write_text(opaque)
+    result = subprocess.run([str(pdg), "--fast", "pipeline", str(fast_file)],
+                            text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text() == f"oracle|pipeline {fast_file}|fast=1\n", \
+        log.read_text()
+    log.unlink()
+    fast_file.write_text(candidate)
+    result = subprocess.run([str(pdg), "--fast", "pipeline", str(fast_file)],
+                            text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text() == f"engine|pipeline {fast_file}|fast=1\n", \
+        log.read_text()
+    log.unlink()
+    injected = os.environ.copy()
+    injected["PDG_INTERNAL_FAST_MODE"] = "1"
+    result = run(pdg, opaque, injected)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "|fast=" not in log.read_text(), log.read_text()
 
     # B0239: the literal r2 ground-normalization route selects the engine only
     # for the exact measured 1M reference layout.

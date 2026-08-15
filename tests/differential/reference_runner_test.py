@@ -318,6 +318,72 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
                     else:
                         self.assertEqual(artifact["las_point_count"], expected)
 
+    def test_fast_contract_compares_ordered_point_records_only(self) -> None:
+        # D0261: two uncompressed LAS 1.4 files whose point-record blocks are
+        # identical but whose header metadata (generating software) differs.
+        # The exact contract must reject them; the fast contract must accept
+        # them and record the digest; a swapped record order must be rejected
+        # by both.
+        def las(records: bytes, software: bytes) -> bytes:
+            header = bytearray(375)
+            header[:4] = b"LASF"
+            header[24:26] = bytes((1, 4))
+            header[62:94] = software.ljust(32, b"\0")[:32]
+            struct.pack_into("<H", header, 94, 375)
+            struct.pack_into("<I", header, 96, 375)
+            header[104] = 7
+            struct.pack_into("<H", header, 105, 36)
+            struct.pack_into("<I", header, 107, 0)
+            struct.pack_into("<Q", header, 247, len(records) // 36)
+            return bytes(header) + records
+
+        record_a = bytes(range(36))
+        record_b = bytes(reversed(range(36)))
+        oracle_payload = las(record_a + record_b, b"pinned")
+        same_records = las(record_a + record_b, b"candidate")
+        swapped_records = las(record_b + record_a, b"pinned")
+        cases = (
+            ("same-records-different-header", same_records, "exact", False),
+            ("same-records-different-header", same_records, "fast", True),
+            ("swapped-records", swapped_records, "exact", False),
+            ("swapped-records", swapped_records, "fast", False),
+        )
+        for name, candidate_payload, contract, expected in cases:
+            with self.subTest(name=name, contract=contract), \
+                    tempfile.TemporaryDirectory(
+                        prefix="pdg-reference-runner-") as temporary:
+                root = Path(temporary)
+                oracle = root / "oracle-program"
+                candidate = root / "candidate-program"
+                self.make_artifact_executable(oracle, oracle_payload)
+                self.make_artifact_executable(candidate, candidate_payload)
+                command = self.common_command(root, oracle, candidate)
+                pipeline = root / "pipeline.json"
+                document = json.loads(pipeline.read_text(encoding="utf-8"))
+                document["pipeline"][-1]["filename"] = "output.las"
+                pipeline.write_text(json.dumps(document), encoding="utf-8")
+                command.extend(["--contract", contract])
+                completed = subprocess.run(
+                    command, capture_output=True, text=True, check=False)
+                # The runner refuses a performance result (exit 1) whenever the
+                # selected contract fails, but still writes the report.
+                self.assertEqual(completed.returncode, 0 if expected else 1,
+                                 completed.stderr)
+                report = json.loads((root / "report.json").read_text())
+                comparison = report["comparison"]
+                self.assertEqual(comparison["contract"], contract)
+                self.assertEqual(comparison["exact_outputs"], expected)
+                self.assertFalse(comparison["exact_artifacts"])
+                if contract == "fast":
+                    self.assertEqual(comparison["exact_records"], expected)
+                    digests = {
+                        record["artifacts"][0]["las_record_sha256"]
+                        for record in report["runs"]
+                        if record["phase"] == "measured"}
+                    self.assertEqual(len(digests), 1 if expected else 2)
+                else:
+                    self.assertIsNone(comparison["exact_records"])
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]])

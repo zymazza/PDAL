@@ -11624,3 +11624,34 @@ is B0261's. Functional coverage, GPU-native coverage, routes, grammar,
 placement models, and automatic envelopes do not change. The r6 eigen-repair
 tree remains uncached and published pending D0259's broader choice, because a
 cached published tree would carry the stale-snapshot risk in forced chains.
+
+## D0261 — Define and ship the record-exact `--fast` contract
+
+The maintainer asked for a `--fast` flag that keeps byte-for-byte exactness in
+the normal path while allowing fast mode to drop diagnostics and metadata as
+long as the point clouds themselves match the PDAL oracle. When asked to fix
+the ambiguous points, the maintainer chose: point order must match; numeric
+values must be bit-identical; stdout/stderr text, error paths (message text
+and status; still must fail without output), LAS header/VLR metadata, and
+`--metadata`/`info` JSON non-record fields may differ.
+
+**Decision.** `pdg --fast <command> ...` is the public entry. The launcher
+consumes the leading flag, arms `PDG_INTERNAL_FAST_MODE=1`, and dispatches the
+stripped command unchanged; an externally supplied marker is removed before
+the engine route (the same rule as the other internal channels). The engine
+and sibling read it through `pdg::cli::fastModeEnabled()`. This narrows
+`spec.md`'s broader `--fast` language: reordered points or numeric tolerances
+would need a further decision.
+
+**Decision.** Fast-mode optimizations are gated on the marker and qualified
+with `benchmark_reference.py --contract fast`, whose LAS/LAZ comparison is an
+ordered point-record digest decoded through the pinned oracle; non-point
+artifacts remain byte-exact and failure paths must still fail. Nothing in
+routing changes today because every current route is exact under the default
+contract; the record documents plainly that the flag is behavior-neutral until
+a measured record-exact/stream-inexact optimization is admitted under it.
+
+**Consequences.** Dispatcher process tests cover flag consumption on both
+routes and marker stripping; the runner contract test covers the comparator.
+`docs/fast-mode.md` and `spec.md` carry the contract. No performance claim is
+attached.

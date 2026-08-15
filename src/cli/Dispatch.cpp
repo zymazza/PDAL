@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <exception>
 #include <string_view>
@@ -781,6 +782,12 @@ bool dispatchEnvironmentRequiresEngine(
 std::span<const std::string_view> dispatchEngineEnvironmentVariables() noexcept
 {
     return EngineEnvironmentVariables;
+}
+
+bool fastModeEnabled() noexcept
+{
+    const char* marker = std::getenv(FastModeMarker.data());
+    return marker && std::string_view(marker) == "1";
 }
 
 } // namespace pdg::cli

@@ -274,10 +274,26 @@ int main(int argc, char** argv, char** environmentPointers)
         presentDispatchEnvironment(environmentPointers);
     if (pdg::cli::dispatchEnvironmentRequiresEngine(environment))
     {
-        // This is an internal launcher-to-writer channel, not a public tuning
-        // option. Never forward an ambient value into an engine-owned route.
+        // These are internal launcher-to-engine/writer channels, not public
+        // tuning options. Never forward an ambient value into an engine-owned
+        // route: an externally injected fast-mode marker must not relax the
+        // default exact contract.
         ::unsetenv("PDG_LAZ_COMPRESSION_THREADS");
+        ::unsetenv(pdg::cli::FastModeMarker.data());
         return runEngine(argc, argv);
+    }
+    // `pdg --fast <command> ...` (D0261): the leading flag is consumed here,
+    // recorded as an internal marker for the engine and sibling, and the
+    // command is dispatched exactly as without it. Fast mode keeps point
+    // records bit-identical and in order; only diagnostics, error text/status,
+    // LAS header/VLR metadata, and metadata JSON may differ.
+    if (argc >= 2 && std::string_view(argv[1]) == pdg::cli::FastModeFlag)
+    {
+        if (::setenv(pdg::cli::FastModeMarker.data(), "1", 1) != 0)
+            return runEngine(argc, argv);
+        for (int index = 1; index + 1 < argc; ++index)
+            argv[index] = argv[index + 1];
+        argv[--argc] = nullptr;
     }
     bool useAutomaticR7ReaderThreads = false;
     if (commandRequiresEngine(argc, argv, useAutomaticR7ReaderThreads))

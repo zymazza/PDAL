@@ -13,9 +13,12 @@ environment, and dependency versions, default `pdg` behavior must match:
 - exit status and failure boundary.
 
 This is stricter than semantic point equality. If exact acceleration is not
-available, compatibility mode runs the pinned host implementation. An explicit
-`--fast` lane may trade exact bytes for the tolerances in `spec.md`, but its
-outputs and benchmark results are labeled separately.
+available, compatibility mode runs the pinned host implementation. The
+explicit `--fast` lane defined by D0261 keeps point records bit-identical and
+ordered and relaxes only diagnostics, error text/status, header/VLR metadata,
+and metadata JSON; its results are measured with
+`benchmark_reference.py --contract fast` and labeled separately
+(`docs/fast-mode.md`).
 
 ## Reproducible oracle
 

@@ -73,4 +73,13 @@ dispatchPointCountProbeFilename(std::string_view pipelineJson) noexcept;
 [[nodiscard]] std::span<const std::string_view>
 dispatchEngineEnvironmentVariables() noexcept;
 
+// D0261 fast mode. The public launcher consumes a leading `--fast` and arms
+// this internal marker; an externally supplied marker is removed before the
+// engine route so it cannot relax the default exact contract from outside.
+inline constexpr std::string_view FastModeFlag = "--fast";
+inline constexpr std::string_view FastModeMarker = "PDG_INTERNAL_FAST_MODE";
+
+// True inside the engine or sibling when the launcher armed fast mode.
+[[nodiscard]] bool fastModeEnabled() noexcept;
+
 } // namespace pdg::cli

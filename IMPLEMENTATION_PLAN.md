@@ -778,16 +778,19 @@ defective library and pass on the fix. r11 is **5.207843x/5.267489x**
 warm/cold over nine pairs; aggregates **1.592353x/1.595639x** geometric mean
 and **2.794157x/2.794157x** total wall, all exact.
 
+**D0261 `--fast` contract: shipped, behavior-neutral.** `pdg --fast` keeps
+point records bit-identical and ordered and relaxes only diagnostics, error
+text/status, header/VLR metadata, and metadata JSON (maintainer's choice);
+`benchmark_reference.py --contract fast` compares ordered record digests.
+No route changes yet (see `docs/fast-mode.md`).
+
 **Next vertical slice.** D0259 option 2 (cached-coordinate KD3 as the
 `build3dIndex()` default with a refresh-at-reuse rule) remains the largest
 measured host lever (r6 eigen repair -0.4 s; classifier/normal/eigen host
 paths 3--4x cheaper) but needs a mutation signal because some callers call
 `build3dIndex()` per point; design and prove it with a producer/mutator/
-consumer pinned-oracle matrix before adoption. Meanwhile the `--fast` mode the
-maintainer requested (byte-exact point records; relaxed diagnostics/metadata)
-needs its contract fixed first: which fields may differ, whether point order
-is part of "records", and how the harness compares. Other candidate walls:
-r8 1.50 s, r6 1.49 s, r4 1.26 s, r2 1.11 s. Cheap forced/controlled prototype
+consumer pinned-oracle matrix before adoption. Other candidate walls: r8
+1.50 s, r6 1.49 s, r4 1.26 s, r2 1.11 s. Cheap forced/controlled prototype
 first, every time.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately

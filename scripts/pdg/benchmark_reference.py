@@ -72,6 +72,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--repo-root", type=pathlib.Path,
                         default=pathlib.Path("."))
+    parser.add_argument(
+        "--contract", choices=("exact", "fast"), default="exact",
+        help="exact (default) requires byte-identical artifacts, stdout and "
+             "stderr; fast (D0261) requires bit-identical, identically ordered "
+             "LAS/LAZ point records and byte-identical non-point artifacts, "
+             "and only reports stream/header differences",
+    )
     return parser.parse_args()
 
 
@@ -359,7 +366,63 @@ def las_point_count(path: pathlib.Path) -> int | None:
     return struct.unpack_from("<I", header, 107)[0]
 
 
-def observed_artifacts(specifications: list[dict]) -> tuple[list[dict], list[str]]:
+def las_record_digest(path: pathlib.Path,
+                      oracle: pathlib.Path | None,
+                      environment: dict[str, str] | None) -> str | None:
+    """SHA-256 of the ordered raw point-record block of a LAS/LAZ file.
+
+    Headers, VLRs, EVLRs and the LAZ chunk table are excluded; a LAZ file is
+    first decoded by the oracle with all header facts and Extra Bytes
+    forwarded so both sides go through the same decoder. This is the D0261
+    fast-mode comparator: point records must be bit-identical and in order.
+    """
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(375)
+    except OSError:
+        return None
+    if len(header) < 227 or header[:4] != b"LASF" or header[24] != 1:
+        return None
+    if header[104] & 0x80:
+        if oracle is None:
+            return None
+        with tempfile.TemporaryDirectory(prefix="pdg-fast-decode-") as temp:
+            decoded = pathlib.Path(temp) / "decoded.las"
+            completed = subprocess.run(
+                [str(oracle), "translate", str(path), str(decoded),
+                 "--writers.las.forward=all",
+                 "--writers.las.extra_dims=all"],
+                env=environment, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+            if completed.returncode != 0 or not decoded.is_file():
+                return None
+            return las_record_digest(decoded, None, None)
+    offset = struct.unpack_from("<I", header, 96)[0]
+    length = struct.unpack_from("<H", header, 105)[0]
+    if header[25] >= 4:
+        if len(header) < 255:
+            return None
+        count = struct.unpack_from("<Q", header, 247)[0]
+    else:
+        count = struct.unpack_from("<I", header, 107)[0]
+    digest = hashlib.sha256()
+    digest.update(struct.pack("<HQ", length, count))
+    remaining = length * count
+    with path.open("rb") as stream:
+        stream.seek(offset)
+        while remaining:
+            chunk = stream.read(min(1 << 20, remaining))
+            if not chunk:
+                return None
+            digest.update(chunk)
+            remaining -= len(chunk)
+    return digest.hexdigest()
+
+
+def observed_artifacts(specifications: list[dict],
+                       record_oracle: pathlib.Path | None = None,
+                       record_environment: dict[str, str] | None = None,
+                       ) -> tuple[list[dict], list[str]]:
     records: list[dict] = []
     missing: list[str] = []
     for specification in specifications:
@@ -383,6 +446,9 @@ def observed_artifacts(specifications: list[dict]) -> tuple[list[dict], list[str
                 point_count = las_point_count(artifact)
                 if point_count is not None:
                     record["las_point_count"] = point_count
+                if record_oracle is not None:
+                    record["las_record_sha256"] = las_record_digest(
+                        artifact, record_oracle, record_environment)
             records.append(record)
     records.sort(key=lambda record: record["name"])
     return records, missing
@@ -412,7 +478,9 @@ def process_tree_rss_bytes(root_pid: int) -> int:
 
 def run_once(executable: pathlib.Path, pipeline: pathlib.Path,
              artifacts: list[dict], environment: dict,
-             input_paths: list[pathlib.Path], cache_state: str) -> dict:
+             input_paths: list[pathlib.Path], cache_state: str,
+             record_oracle: pathlib.Path | None = None,
+             record_environment: dict[str, str] | None = None) -> dict:
     remove_artifacts(artifacts)
     if cache_state == "cold":
         evict_file_cache(input_paths)
@@ -433,7 +501,8 @@ def run_once(executable: pathlib.Path, pipeline: pathlib.Path,
         stdout = stdout_file.read()
         stderr = stderr_file.read()
     seconds = time.perf_counter() - started
-    observed, missing = observed_artifacts(artifacts)
+    observed, missing = observed_artifacts(artifacts, record_oracle,
+                                           record_environment)
     return {
         "seconds": seconds,
         "returncode": returncode,
@@ -462,6 +531,9 @@ def main() -> int:
         "oracle": dict(environment),
         "candidate": dict(environment, **candidate_overrides),
     }
+    # Fast-contract record digests decode LAZ through the pinned oracle so both
+    # sides share one decoder; the exact contract never needs them.
+    record_oracle = args.oracle if args.contract == "fast" else None
     extent = fixture_extent(args.oracle, args.fixture_laz,
                             environments["oracle"])
 
@@ -480,7 +552,8 @@ def main() -> int:
         for role in ("oracle", "candidate"):
             record = run_once(executables[role], *plans[role],
                               environments[role], input_paths,
-                              args.cache_state)
+                              args.cache_state, record_oracle,
+                              environments["oracle"])
             record.update(label=role, phase="warmup")
             runs.append(record)
     for iteration in range(args.runs):
@@ -489,7 +562,8 @@ def main() -> int:
         for role in order:
             record = run_once(executables[role], *plans[role],
                               environments[role], input_paths,
-                              args.cache_state)
+                              args.cache_state, record_oracle,
+                              environments["oracle"])
             record.update(label=role, phase="measured", iteration=iteration)
             runs.append(record)
 
@@ -538,6 +612,16 @@ def main() -> int:
                                a.get("las_point_count"))
                               for a in r["artifacts"])
                         for r in measured("candidate")]
+    # D0261 fast contract: LAS/LAZ artifacts compare by ordered point-record
+    # digest; every other artifact still compares byte-for-byte.
+    def record_view(run: dict) -> tuple:
+        return tuple(
+            (a["name"], a["las_record_sha256"])
+            if a.get("las_record_sha256") is not None else
+            (a["name"], a["bytes"], a["sha256"], a.get("raster_metadata_sha256"))
+            for a in run["artifacts"])
+    oracle_record_views = [record_view(r) for r in measured("oracle")]
+    candidate_record_views = [record_view(r) for r in measured("candidate")]
     oracle_stdout_hashes = [r["stdout_sha256"] for r in measured("oracle")]
     candidate_stdout_hashes = [r["stdout_sha256"]
                                for r in measured("candidate")]
@@ -565,7 +649,20 @@ def main() -> int:
                     and len(set(oracle_stderr_hashes)) == 1
                     and len(set(candidate_stderr_hashes)) == 1
                     and oracle_stderr_hashes[0] == candidate_stderr_hashes[0])
-    exact = not failures and artifacts_exact and stdout_exact and stderr_exact
+    records_exact = (produced
+                     and len(set(oracle_record_views)) == 1
+                     and len(set(candidate_record_views)) == 1
+                     and oracle_record_views[0] == candidate_record_views[0]
+                     and all(a.get("las_record_sha256") is not None
+                             for run in measured("oracle") +
+                             measured("candidate")
+                             for a in run["artifacts"]
+                             if a["name"].lower().endswith((".las", ".laz"))))
+    if args.contract == "fast":
+        exact = not failures and records_exact
+    else:
+        exact = (not failures and artifacts_exact and stdout_exact and
+                 stderr_exact)
     speedup = None
     if summary["oracle"]["median_seconds"] and summary["candidate"]["median_seconds"]:
         speedup = (summary["oracle"]["median_seconds"]
@@ -675,8 +772,11 @@ def main() -> int:
         "protocol": "alternating oracle/candidate, outputs removed before each run",
         "summary": summary,
         "comparison": {
+            "contract": args.contract,
             "exact_outputs": exact,
             "exact_artifacts": artifacts_exact,
+            "exact_records": (records_exact if args.contract == "fast"
+                              else None),
             "exact_raster_metadata": raster_metadata_exact,
             "exact_stdout": stdout_exact,
             "exact_stderr": stderr_exact,
@@ -696,7 +796,8 @@ def main() -> int:
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
-    status = "exact" if exact else ("FAILED" if failures else "NOT EXACT")
+    status = (("records-exact" if args.contract == "fast" else "exact")
+              if exact else ("FAILED" if failures else "NOT EXACT"))
     speed = f"{speedup:.6f}x" if speedup else "n/a"
     half = resolution.get("interval_half_width")
     note = ""
