@@ -281,7 +281,8 @@ target_link_libraries(${PDAL_LIB_NAME}
 )
 
 if (PDG_BUILD_TESTS)
-    set_property(SOURCE io/LasWriter.cpp APPEND PROPERTY
+    set_property(SOURCE io/LasWriter.cpp filters/OutlierFilter.cpp
+        filters/NeighborClassifierFilter.cpp APPEND PROPERTY
         COMPILE_DEFINITIONS PDG_ENABLE_TEST_HOOKS=1)
 endif()
 

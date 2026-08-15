@@ -709,13 +709,54 @@ determinism. Fresh corrected fourteen-headline aggregates are 1.267705x/
 1.278088x warm/cold equal-workload geometric mean and 1.656538x/1.665729x
 total-wall speedup.
 
-**Next vertical slice.** Stay on the largest remaining absolute process, r11,
-but attack only its next measured host limiter. Test an allocation-free,
-ascending-key vote tally bounded to the literal Classification/k=7 neighbor
-classifier semantics. Preserve the generic map path for every unproved
-dimension, `k`, domain, candidate-file, or graph shape; retain only if exact
-warm and cold complete-process gates both resolve. Do not widen the standalone
-CUDA neighbor-classifier envelope or add an external model.
+**D0256/B0257 r11 vote-tally slice: rejected by attribution before a
+prototype.** The checked-in `pdg_r11_neighborhood_attribution` harness measured
+the hypothesis in isolation on the literal r11 prefix: the complete upstream
+tally is about 0.043 seconds of the 6.8-second process and the allocation-free
+ascending-key variant saves 4--6 milliseconds (about 0.1% of wall) against a
++/- 0.9% paired gate error, so no process gate can resolve it and D0204's
+cheap-prototype rule rejects it. The generic ordered-map tally remains the only
+implementation. The same harness attributes about 3.37 seconds to the
+statistical outlier's per-point kNN pass and about 2.18 seconds to the
+classifier's per-point kNN pass, and shows both bit-identical under fixed-chunk
+multi-worker execution over the read-only PointView-owned nanoflann index
+(about 0.60 seconds combined at eleven workers). It also found that `gprofng`
+on this workstation undersamples CPU by roughly 7--10x, which is why the
+profile-directed tally hypothesis overstated a 0.6%-of-stage cost.
+
+**D0257/B0258 r11 exact host worker passes: complete and selected.** The
+maintainer approved the measured direction. The statistical outlier and
+neighbor classifier per-point kNN passes now run over fixed contiguous row
+chunks on host workers through `pdal/private/HostNeighborhoodWorkers.hpp`
+(D0237's pattern), with the outlier's serial online-moment reduction and the
+classifier's vote/merge/application, options, diagnostics, output order, and
+every route/envelope unchanged. Final nine-pair public results are exact at
+**4.309167x warm / 4.345954x cold** (paired 4.321977x +/- 0.034672 and
+4.352975x +/- 0.038573, 9/9 wins); the same-final-binary serial control is
+1.035408x and 50K/250K controls are 3.050913x/4.297817x. Fourteen-headline
+aggregates are **1.401126x/1.410744x** warm/cold equal-workload geometric mean
+and **2.407033x/2.408896x** total-wall speedup. Host Debug is 523/523; the
+eighteen-case r11 matrix passes CUDA Release, Host Debug, leak-disabled
+ASan/UBSan, and TSan. Forcing the existing CUDA statistical outlier on r11 is
+exact but slower (4.069126x) because the domain-qualified classifier is
+outside the CUDA wrapper and rebuilds the shared host tree; a device route
+pays only as a full SMRF -> outlier -> classifier shared-index composition and
+is recorded as a candidate, not started.
+
+**Next vertical slice.** Reread the fourteen-workload ledger before choosing.
+The largest remaining absolute candidate walls are r6 (about 2.0 s, already
+4.49x), r8 (1.66 s, host-owned reprojection/GDAL sampling, direct shortcut
+rejected by B0243), r11 (1.62 s), r4 (1.26 s), and r2 (1.21 s). Candidate
+directions, each requiring a cheap forced/controlled prototype first: (a) the
+r11 shared-device composition above (extend the classifier CUDA wrapper to
+`domain` with exact tie repair, compose after host SMRF, calibrate); (b) apply
+the same exact fixed-chunk worker pattern to other serial per-point host
+neighborhood passes that appear in reference or common pipelines (radius
+outlier counts, `filters.nndistance`, `filters.normal`/eigen host paths, HAG
+host paths) after measuring which of them a reference workload still executes
+on host; (c) r4's host path with worker passes versus its calibrated CUDA
+route. Do not widen any automatic envelope without a new same-machine exact
+complete-process calibration.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

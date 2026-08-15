@@ -11398,3 +11398,103 @@ passing; focused CUDA Release and leak-disabled Host ASan/UBSan pass. The next
 measured r11 hypothesis remains an allocation-free ascending-key
 Classification/k=7 vote tally, with the generic map path retained for every
 unproved shape.
+
+## D0256 — Reject the r11 vote-tally slice by attribution; name exact host-parallel kNN as the measured limiter
+
+D0255 left one r11 hypothesis open: an allocation-free ascending-key
+`Classification`/`k=7` vote tally, retained only if exact warm and cold
+complete-process gates both resolved. B0257 applied D0204's cheap-prototype
+rule first and measured the hypothesis in isolation with a checked-in
+attribution harness before any product code was written.
+
+**Decision.** Reject the vote-tally slice without a product prototype, process
+baseline, or gate. The complete upstream tally is about 0.043 seconds of the
+6.8-second public process and the allocation-free variant saves 4--6
+milliseconds of it, about 0.1% of wall, against a measured paired standard
+error of about 0.9%. A gate cannot resolve it, and D0204 forbids spending
+certified lanes on a direction a controlled prototype has already shown to be
+weak. The generic ordered-map tally therefore remains the only implementation
+for every dimension, `k`, domain, candidate-file, and graph shape.
+
+**Decision.** Record the measured limiter instead of inferring one from
+sampled profiles. B0257 attributes about 3.37 seconds to the statistical
+outlier's per-point kNN pass and about 2.18 seconds to the classifier's
+per-point kNN pass — together about 5.55 seconds of the 6.8-second process —
+and shows both passes bit-identical under fixed-chunk multi-worker execution
+over the same read-only PointView-owned nanoflann index (about 0.60 seconds
+combined at eleven workers). This is harness attribution, not a performance
+claim. The next r11 vertical slice is therefore exact host parallelism of those
+two per-point passes following D0237's worker pattern, with the outlier's
+serial online-moment reduction, the classifier's vote and final assignment,
+options, diagnostics, output order, and every route/envelope unchanged.
+Whether to take that slice is a direction decision for the maintainer, since
+it threads two upstream stage hot loops rather than the bounded tally D0255
+named.
+
+**Decision.** Treat `gprofng` sampled-CPU totals on this workstation as
+undersampled by roughly 7--10x until the collector is fixed. They may still
+order large costs, but must not be used to rank a small host cost against a
+large one; `docs/diagnostics.md` records the measurement and points to the
+in-process harness.
+
+**Consequences.** No product source, dispatcher route, grammar, placement
+model, automatic envelope, or functional/host-native/GPU-native coverage
+changes. B0256's exact selected binaries, r11 qualification, and
+fourteen-workload aggregates remain current. The bench tree gains
+`pdg_r11_neighborhood_attribution`; it is not a registered test and requires
+the local 1M reference fixture. No CUDA translation unit changed, so no
+Compute Sanitizer claim is inferred.
+
+## D0257 — Run the exact host outlier and neighbor-classifier kNN passes on fixed-chunk workers
+
+B0257 measured that r11's remaining cost was two serial per-point kNN passes,
+not the vote tally, and that both are bit-identical under fixed-chunk
+multi-worker execution. D0237 already established the exact worker pattern
+for large LOF repair. The maintainer approved taking that direction and asked
+whether CUDA kernels for the two stages would also pay.
+
+**Decision.** Parallelize the statistical `filters.outlier` per-row kNN pass
+and the `filters.neighborclassifier` per-source-point query/vote on the exact
+host path, in the fork's PDAL library, using a shared header-only policy
+(`pdal/private/HostNeighborhoodWorkers.hpp`). Each worker owns its query
+buffers and disjoint output rows over the read-only PointView-owned nanoflann
+index; the outlier's serial online-moment reduction, threshold, split, writes,
+warnings, and radius mode, and the classifier's ordered-map vote, worker-order
+merge, serial application, domain, candidate-file, and vote-dimension
+semantics are unchanged. The first per-row failure in original order surfaces
+with the pinned diagnostic and status. This is general stage behavior, not a
+route: any pipeline using either stage benefits above 4,096 rows per worker.
+
+**Decision.** The worker count is `min(ceil(rows / 4096), hardware threads,
+PDG_NATIVE_WORKERS)`; small inputs stay serial;
+`PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` is the same-final-binary serial
+control; test-only builds honor force/require hooks so the tiny r11 matrix
+fixture proves the chunked path against the serial oracle. Both benchmark
+harnesses scrub these controls; `benchmark_reference.py` scrubs the whole
+`PDAL_TEST_` prefix so no compiled-in hook can silently alter a measurement.
+
+**Decision.** Accept the final r11 result of 4.309167x warm / 4.345954x cold
+median (paired 4.321977x +/- 0.034672 and 4.352975x +/- 0.038573, 9/9 wins),
+exact in bytes, metadata, order, streams, and status, with the serial control
+at 1.035408x and 50K/250K controls at 3.050913x/4.297817x. Fourteen-headline
+aggregates rise to 1.401126x/1.410744x warm/cold geometric mean and
+2.407033x/2.408896x total wall.
+
+**Decision.** Do not force the existing CUDA statistical outlier on r11. The
+same-final-binary probe is exact but slower (4.069126x) and doubles peak RSS,
+because the domain-qualified classifier is outside the CUDA wrapper's envelope
+and must rebuild the shared host tree while the process pays CUDA startup. A
+device route for r11 pays only if both stages run on one shared device index
+after host SMRF: extend the classifier CUDA wrapper to the `domain` option
+with exact tie repair, compose SMRF -> outlier -> classifier residency, and
+calibrate a placement model. That composition is the recorded next candidate,
+estimated at most about a further 1.3x on r11, and must be preceded by a
+cheap forced prototype like this one before any certified lane is spent.
+
+**Consequences.** Functional coverage, GPU-native coverage, dispatcher routes,
+grammar, placement models, and automatic CUDA envelopes do not change; the
+stage-coverage document records this as an exact host-native performance
+qualification of general stage behavior. Host Debug is 523/523; the r11 matrix
+(eighteen cases) passes CUDA Release, Host Debug, leak-disabled ASan/UBSan, and
+TSan; a direct 50K TSan process is clean. No CUDA translation unit changed, so
+no Compute Sanitizer claim is inferred.

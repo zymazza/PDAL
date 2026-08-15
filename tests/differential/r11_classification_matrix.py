@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Bounded complete-process matrix for the r11 classification contract."""
+"""Bounded complete-process matrix for the r11 classification contract.
+
+B0258/D0257 additions: the statistical outlier and neighbor classifier
+per-point kNN passes may run on fixed-chunk host workers. The 144-point
+fixture is far below the 4096-rows-per-worker threshold, so cases force the
+chunked path through the test-only ``PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS``
+hook and prove the observed count with ``PDAL_TEST_REQUIRE_...``; both are
+candidate-only environment values, so every case still compares against the
+unchanged pinned oracle.
+"""
 
 from __future__ import annotations
 
@@ -24,6 +33,11 @@ class Case:
     expected_returncode: int = 0
     repeat: bool = False
     precache_then_mutate_xyz: bool = False
+    dimension: object = None
+    candidate_file: bool = False
+    assign_gpstime: bool = False
+    candidate_env: tuple[str, ...] = ()
+    candidate_only_failure: bool = False
 
 
 CASES = (
@@ -38,6 +52,47 @@ CASES = (
     Case("cached-index-coordinate-mutation", mean_k=2, multiplier=0.0,
          precache_then_mutate_xyz=True),
     Case("determinism", repeat=True),
+    # Worker-chunked exact passes (B0258/D0257). Forced counts split the
+    # 144-point view into uneven fixed chunks; the required count proves the
+    # candidate really executed that many workers in both stages.
+    Case("forced-three-workers", candidate_env=(
+        "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=3",
+        "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=3")),
+    Case("forced-five-workers-legal-drift", domain="Classification[2:2]",
+         mean_k=12, k=9, candidate_env=(
+             "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=5",
+             "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=5")),
+    Case("forced-workers-exceed-rows", candidate_env=(
+        "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=1000",
+        "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=144")),
+    Case("forced-workers-candidate-file", candidate_file=True,
+         candidate_env=(
+             "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=3",
+             "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=3")),
+    Case("forced-workers-no-domain-explicit-dimension", domain="",
+         dimension="Classification", candidate_env=(
+             "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=4",
+             "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=4")),
+    # A per-row conversion failure inside a worker must surface the same
+    # first-row diagnostic and status as the serial oracle: every GpsTime is
+    # assigned outside the integer vote range before the classifier.
+    Case("forced-workers-unconvertible-vote-dimension", dimension="GpsTime",
+         domain="Classification[2:2]", assign_gpstime=True,
+         expected_returncode=1, candidate_env=(
+             "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=3",)),
+    Case("workers-disabled-control", candidate_env=(
+        "PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS=1",
+        "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=1")),
+    Case("small-input-stays-serial", candidate_env=(
+        "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=1",)),
+    Case("worker-cap-below-forced-count-is-forced", candidate_env=(
+        "PDG_NATIVE_WORKERS=2",
+        "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=6",
+        "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=6")),
+    Case("required-count-mismatch-fails-closed", expected_returncode=1,
+         candidate_only_failure=True, candidate_env=(
+             "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=3",
+             "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=4")),
 )
 
 
@@ -148,19 +203,32 @@ def run_case(
              "compression": "true"},
         ])
     else:
+        classifier: dict[str, object] = {
+            "type": "filters.neighborclassifier", "k": case.k,
+        }
+        if case.domain:
+            classifier["domain"] = case.domain
+        if case.dimension is not None:
+            classifier["dimension"] = case.dimension
+        if case.candidate_file:
+            classifier["candidate"] = "input.laz"
         stages.extend([
             {"type": "filters.smrf"},
             {"type": "filters.outlier", "method": "statistical",
              "mean_k": case.mean_k, "multiplier": case.multiplier},
-            {"type": "filters.neighborclassifier", "k": case.k,
-             "domain": case.domain},
+        ])
+        if case.assign_gpstime:
+            stages.append({"type": "filters.assign",
+                           "value": "GpsTime = 3000000000"})
+        stages.extend([
+            classifier,
             {"type": "writers.las", "filename": "output.laz",
              "compression": "true"},
         ])
     pipeline.write_text(json.dumps({"pipeline": stages}, indent=2,
                                    sort_keys=True) + "\n", encoding="utf-8")
 
-    completed = subprocess.run([
+    command = [
         sys.executable,
         str(args.differential.resolve()),
         "--oracle", str(args.oracle.resolve()),
@@ -171,12 +239,45 @@ def run_case(
         "--keep-success",
         "--seed-file", f"input.laz={fixture}",
         "--seed-file", f"pipeline.json={pipeline}",
-        "--", "pipeline", "pipeline.json",
-    ], check=False)
+    ]
+    for assignment in case.candidate_env:
+        command.extend(["--candidate-env", assignment])
+    command.extend(["--", "pipeline", "pipeline.json"])
+    completed = subprocess.run(command, check=False)
+    report_path = args.work_dir / "reports" / f"{name}.json"
+    if case.candidate_only_failure:
+        # The oracle succeeds; the candidate must refuse with the required
+        # status and publish nothing. This is the only case where the
+        # differential itself is expected to report a difference.
+        if not completed.returncode:
+            print(f"{name}: candidate-only failure was not detected",
+                  file=sys.stderr)
+            return None
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if report["oracle_run"]["returncode"] != 0:
+            print(f"{name}: oracle unexpectedly failed", file=sys.stderr)
+            return None
+        if report["candidate_run"]["returncode"] != case.expected_returncode:
+            print(
+                f"{name}: expected candidate status "
+                f"{case.expected_returncode}, observed "
+                f"{report['candidate_run']['returncode']}",
+                file=sys.stderr,
+            )
+            return None
+        if report["candidate_artifacts"].get("output.laz") is not None:
+            print(f"{name}: candidate refusal published output.laz",
+                  file=sys.stderr)
+            return None
+        if b"Required host neighborhood worker count" not in \
+                report["candidate_run"]["stderr_preview"].encode("utf-8"):
+            print(f"{name}: candidate refusal lacks the named diagnostic",
+                  file=sys.stderr)
+            return None
+        return report_path
     if completed.returncode:
         return None
 
-    report_path = args.work_dir / "reports" / f"{name}.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
     if report["oracle_run"]["returncode"] != case.expected_returncode:
         print(

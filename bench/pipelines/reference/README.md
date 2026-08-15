@@ -102,10 +102,22 @@ builds its unchanged fresh exact nanoflann tree through the PointView cache,
 and lets the adjacent upstream neighbor classifier reuse it. Corrected final
 nine-pair public results are 1.029892x warm and 1.037311x cold with exact bytes,
 metadata, order, streams, and status. The route and CUDA/native coverage do not
-change. Current single-binary suite claims are 1.267705x/1.278088x warm/cold
+change. B0256 single-binary suite claims were 1.267705x/1.278088x warm/cold
 equal-workload geometric mean and 1.656538x/1.665729x total-wall speedup. The
-next measured r11 hypothesis is an allocation-free vote tally bounded to the literal
+next measured r11 hypothesis was an allocation-free vote tally bounded to the literal
 Classification/k=7 semantics; generic shapes remain unchanged.
+
+B0257 measured that tally at about 0.1% of process wall with a checked-in
+attribution harness and rejected it; the same harness attributed about
+5.55 s of the 6.8 s process to two serial per-point kNN passes. B0258/D0257
+run those passes on exact fixed-chunk host workers over the shared read-only
+nanoflann index. Final nine-pair public results are **4.309167x warm and
+4.345954x cold** with exact bytes, metadata, order, streams, and status; the
+same-final-binary serial control is 1.035408x. Current single-binary suite
+claims are **1.401126x/1.410744x** warm/cold equal-workload geometric mean and
+**2.407033x/2.408896x** total-wall speedup. Route and CUDA/native coverage do
+not change; forcing the CUDA statistical outlier alone on r11 is exact but
+slower (4.069126x).
 
 ## Reused upstream and fork coverage
 

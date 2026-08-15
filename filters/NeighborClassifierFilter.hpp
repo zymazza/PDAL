@@ -56,11 +56,16 @@ private:
 
     virtual void addArgs(ProgramArgs& args);
     virtual void prepared(PointTableRef table);
-    bool doOne(PointRef& point, PointRef& temp, KD3Index &kdi);
+    using Reassignments = std::vector<std::pair<PointId, int>>;
+
+    bool doOne(PointRef& point, PointRef& temp, KD3Index &kdi,
+        Reassignments& reassignments);
     virtual void filter(PointView& view);
     virtual void initialize();
     virtual void ready(PointTableRef);
-    void doOneNoDomain(PointRef &point, PointRef& temp, KD3Index &kdi);
+    void doOneNoDomain(PointRef &point, PointRef& temp, KD3Index &kdi,
+        Reassignments& reassignments);
+    void classifyAll(PointView& view, PointView& nnView, KD3Index& kdi);
     PointViewPtr loadSet(const std::string &candFileName, PointTableRef table);
 
     std::unique_ptr<Private> m_p;

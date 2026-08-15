@@ -33,6 +33,8 @@ These need no build and are often decisive.
 | `PDG_DEBUG_HAG_NN_PHASES` | `stderr` | HAG-NN coordinate/ground scans, resident-index setup, query/wait/status timings, and exact/tie/incomplete row counts. |
 | `PDG_REQUIRE_HAG_NN_SELECTIVE_REPAIR` | proof gate | Require HAG-NN to retain the CUDA result and rebuild only tie/incomplete rows with the pinned ordered host calculation. |
 | `PDG_DEBUG_FUSED_JIT` | `stderr` | Fused point-program JIT specialisation decisions. |
+| `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` / `PDG_NATIVE_WORKERS=N` | control | Force the exact serial statistical-outlier / neighbor-classifier kNN passes, or cap their worker count (B0258). The serial control is the same-final-binary attribution: r11 returns to about 1.035x when set. Test-only builds also honor `PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=N` and `PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=N`. |
+| `pdg_r11_neighborhood_attribution --input FILE [--output REPORT.json]` (bench target, needs the local 1M reference LAZ) | JSON report | In-process wall and allocation attribution of the r11 prefix, fresh KD3 build, statistical-outlier and neighbor-classifier kNN passes, the isolated vote tally, and fixed-chunk multi-worker exact executions with bit-identity checks. B0257 used it to reject the vote-tally hypothesis (about 0.1% of wall) and to attribute about 5.55 s of the 6.8-second process to the two serial kNN passes. |
 
 ## Reported state
 
@@ -48,7 +50,7 @@ These need no build and are often decisive.
   derived record sizes, so a value that used to be a hardcoded constant is
   readable rather than inferred (D0218).
 
-## Two standing warnings
+## Three standing warnings
 
 1. **Never read `--stats` from `pdg resident` to explain a `pdg pipeline`
    timing.** They are the same function with `automaticAdmission` flipped, so
@@ -59,3 +61,9 @@ These need no build and are often decisive.
    result that was entirely noise. `scripts/pdg/benchmark_reference.py` reports
    a paired standard error and a `resolvable` flag — read the flag before
    quoting a speedup (B0199, B0200, B0201).
+3. **`gprofng` clock profiles on this workstation undersample CPU by roughly
+   7--10x** (binutils 2.46.1, kernel 7.1.3): 0.290 s recorded for a 3.0-second
+   single-threaded spin loop and 0.499 s for a 6.9-second `pdal pipeline`
+   process (B0257). The B0255/B0256 profiles were affected. Use them only to
+   order large costs; rank small host costs against large ones with in-process
+   timers or the attribution harness above.

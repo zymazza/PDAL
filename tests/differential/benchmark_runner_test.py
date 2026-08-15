@@ -634,6 +634,27 @@ stats.write_text(json.dumps({
         for name in names:
             self.assertNotIn(name, clean)
 
+    def test_host_neighborhood_worker_environment_is_scrubbed(self) -> None:
+        names = (
+            "PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS",
+            "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS",
+            "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS",
+        )
+        previous = {name: os.environ.get(name) for name in names}
+        for name in names:
+            os.environ[name] = "ambient"
+        try:
+            clean = RUNNER.base_environment(
+                Path("/oracle"), Path("/frozen-time.so"), 1_700_000_000)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        for name in names:
+            self.assertNotIn(name, clean)
+
     def test_lof_kd3_coordinate_cache_environment_is_scrubbed(self) -> None:
         names = (
             "PDG_REQUIRE_LOF_KD3_COORDINATE_CACHE",

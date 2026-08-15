@@ -39,7 +39,7 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
             "output.write_bytes(b'exact-reference-artifact')\n"
             "log.write_text(json.dumps({k: v for k, v in os.environ.items()\n"
             "                            if k.startswith('PDG_') or\n"
-            "                            k == 'PDAL_TEST_FROZEN_EPOCH'},\n"
+            "                            k.startswith('PDAL_TEST_')},\n"
             "                           sort_keys=True))\n",
             encoding="utf-8",
         )
@@ -102,6 +102,7 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
             environment["PDG_NATIVE_WORKERS"] = "99"
             environment["PDG_INTERNAL_AUTOMATIC_R2_HYBRID"] = "poison"
             environment["PDAL_TEST_FROZEN_EPOCH"] = "poison"
+            environment["PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS"] = "3"
             completed = subprocess.run(
                 command, env=environment, capture_output=True, text=True,
                 check=False,
@@ -117,7 +118,8 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
                 report["environment"]["candidate_overrides"],
                 {"PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE": "1"},
             )
-            self.assertEqual(report["environment"]["scrubbed_prefixes"], ["PDG_"])
+            self.assertEqual(report["environment"]["scrubbed_prefixes"],
+                             ["PDG_", "PDAL_TEST_"])
             self.assertEqual(
                 report["environment"]["scrubbed_variables"],
                 ["PDAL_TEST_FROZEN_EPOCH"],

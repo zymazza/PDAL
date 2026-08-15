@@ -16544,3 +16544,252 @@ every enabled test passes in the serialized full suite, with the same four
 documented local optional fixture lanes disabled/skipped. No CUDA source
 changed, so no new Compute Sanitizer claim is made. No dispatcher route,
 grammar, placement model, or native/GPU-native stage count changes.
+
+## B0257 — Reject the r11 allocation-free vote tally by controlled attribution
+
+Date: 2026-08-15 UTC. Same Ryzen 9 7900 / RTX 4090 / NVMe reference
+workstation, CUDA 13.3 Release tree, pinned oracle, and one-million-point
+format-7 LAZ fixture (`build/bench-data/reference/ref-1m.laz`, SHA-256
+`bb21eb8e5efe33a90639022a7ee9d250d1b38233162f2de6e3d24e08247f948f`) as B0256.
+Checkpoint `a8dc7ac4f`. The selected Release library, launcher, sibling PDAL,
+and pinned oracle are unchanged from B0256
+(`3cd84804...`, `2fa75cd7...`, `7096f614...`, `ea66f6a9...`); no product
+source changed in this entry.
+
+### Why a controlled prototype rather than a process gate
+
+B0256 named an allocation-free ascending-key `Classification`/`k=7` vote tally
+as the next profile-directed r11 hypothesis. Following D0204's rule to reject a
+weak direction with a cheap controlled prototype before spending a certified
+lane, this entry first measured what the tally can possibly be worth. The new
+checked-in harness `bench/r11_neighborhood_attribution.cpp` (target
+`pdg_r11_neighborhood_attribution`, source SHA-256
+`afcbbff519766ecca34d9387377c502fd81e0acb94d134013a7d5b4a27297454`) runs the
+literal r11 prefix (LAZ reader -> SMRF -> statistical outlier `mean_k=8`,
+`multiplier=2`) through the fork's own PDAL library, then times the two exact
+neighborhood consumers on the resulting PointView in isolation, counting
+process allocations through glibc `malloc` interposition. It changes no
+product code and publishes nothing. Its report is
+`build/benchmarks/b0257-r11-neighborhood-attribution.json`, SHA-256
+`d07a8910e2167b5d9158c44998f555b915507d1657b5bf73a46eb5ec3d1a70b4`.
+
+### Attribution of the r11 neighborhood work
+
+Serial, single-run, in-process figures on the 1,000,000-point view (706,098
+points satisfy the `Classification[1:1]` domain after SMRF and outlier):
+
+| Component | Wall | Allocations | Note |
+| --- | ---: | ---: | --- |
+| prefix reader + SMRF + statistical outlier | 4.302 s | — | complete stages, unchanged code |
+| fresh exact PointView KD3 build | 0.305 s | — | the one build B0256 shares |
+| statistical outlier kNN pass, 9 neighbors, 1M queries | 3.371 s | 4,000,004 | per-point mean-distance recurrence, reduction excluded |
+| classifier `neighbors()` pass, `k=7`, 706,098 queries | 2.183 s | 2,824,396 | upstream entry point, 4.00 allocations per query |
+| classifier `knnSearch()` pass with reused buffers | 2.185 s | 2,824,396 | identical neighbor lists; nanoflann and query-point vectors still allocate |
+| classifier vote tally only, upstream ordered `std::map` | 0.042--0.043 s | 761,032 | three repeats; 7,763 reassignments |
+| classifier vote tally only, allocation-free ascending-key array | 0.036--0.038 s | 7,773 | identical reassignment set in all three repeats |
+
+The whole upstream tally, including its class-field reads, is about 0.043
+seconds of the roughly 2.2-second classifier stage and 0.6% of the 6.8-second
+public process. The allocation-free tally saves 4--6 milliseconds of it, or
+about 0.1% of process wall — an order of magnitude below the +/- 0.009 paired
+standard error of B0256's nine-pair gates. Removing the query wrapper's
+allocations does not help either: the buffer-reusing `knnSearch` path is not
+faster than `neighbors()`, and a scratch-only raw `findNeighbors` variant
+with one allocation per query (not retained; it required exposing a private
+member) measured 2.392 s versus 2.220 s, i.e. no gain. The kNN search itself is
+the cost. **Verdict: rejected without a product prototype or process gate,
+because no exact warm/cold complete-process gate can resolve a 0.1% effect.**
+
+### Measured limiter and a controlled exact host-parallel prototype
+
+The same harness executes both kNN passes over the same read-only
+PointView-owned nanoflann index in fixed contiguous chunks with per-worker
+query buffers, the D0237 pattern, and compares results bit-for-bit with the
+serial passes:
+
+| Pass | Serial | 4 workers | 8 workers | 11 workers | 12 workers | Identity |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| statistical outlier kNN, 1M x 9 | 3.371 s | 0.894 s | 0.475 s | 0.364 s | 0.343 s | per-point distances bit-identical at every count |
+| classifier kNN, 706,098 x 7 | 2.183 s | 0.585 s | 0.310 s | 0.240 s | 0.224 s | neighbor lists identical at every count |
+
+Together the two serial passes are about 5.55 seconds of the 6.8-second r11
+process; at eleven workers they are about 0.60 seconds. This is harness
+attribution, not a complete-process claim, and no product path was changed;
+it identifies the next slice as exact host parallelism of the two per-point
+kNN passes, with the outlier's serial online-moment reduction and the
+classifier's final `newClass` application unchanged.
+
+### Profiler instrument finding
+
+While reproducing B0256's profile shape, `gprofng` on this workstation was
+found to record only a fraction of process CPU time: 0.499 seconds of sampled
+CPU for a 6.9-second single `pdal pipeline` process, and 0.290 seconds for a
+3.0-second single-threaded C spin loop with the default clock profile
+(`gprofng` binutils 2.46.1, kernel 7.1.3). This means the B0255/B0256
+"sampled CPU" attributions (1.031 and 1.061 seconds of about 6.85-second
+processes) were undersampled by roughly 7--10x. Their relative ordering was not
+wrong, but they were not fit to rank a 0.04-second tally against a 5.5-second
+search cost. `docs/diagnostics.md` now records this; use in-process timers or
+the attribution harness above for r11 limiter questions.
+
+No product source, dispatcher route, grammar, placement model, functional,
+host-native, or GPU-native coverage changed. B0256's exact selected binaries,
+r11 qualification, and fourteen-workload aggregates remain current. No CUDA
+translation unit changed, so no Compute Sanitizer claim is inferred.
+
+## B0258 — Exact host worker passes for the r11 outlier and neighbor-classifier kNN
+
+Date: 2026-08-15 UTC. Same Ryzen 9 7900 (12 cores/24 hardware threads) /
+RTX 4090 / NVMe reference workstation, CUDA 13.3 Release tree, pinned oracle
+`ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2`,
+frozen epoch, and one-million-point format-7 LAZ fixture
+(`bb21eb8e...`) as B0256/B0257. Scope decision: D0257. The literal r11 graph
+and exact artifact/metadata/order/stdout/stderr/status contract are unchanged.
+
+### Change under test
+
+B0257 attributed about 5.55 seconds of the 6.8-second r11 process to two
+serial per-point kNN passes and showed both bit-identical under fixed-chunk
+multi-worker execution. This entry retains that direction in the fork's PDAL
+library, on the exact host path every non-native shape uses:
+
+- `pdal/private/HostNeighborhoodWorkers.hpp` (new, header-only) supplies the
+  worker policy and chunk runner: `min(ceil(rows / 4096), hardware threads,
+  PDG_NATIVE_WORKERS)` workers over fixed contiguous row chunks;
+  `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` forces the serial pass; each
+  worker's first exception is captured and the lowest-ranked worker's is
+  rethrown after the join, which is the first offending row in original
+  order. Test-only builds honor `PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS`
+  and `PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS`.
+- `filters/OutlierFilter.cpp`: the statistical per-row `knnSearch` and
+  `sqrt`/online-mean recurrence run per chunk with per-worker query buffers
+  into disjoint rows of the same `distances` vector; the fresh KD3 build
+  (B0256), global online-moment reduction, threshold, inlier/outlier split,
+  writes, warnings, and radius mode are unchanged and serial.
+- `filters/NeighborClassifierFilter.cpp/.hpp`: `doOne`/`doOneNoDomain` append
+  to a caller-owned reassignment list; `classifyAll` runs the source-id loop
+  per chunk with per-worker `PointRef`s and lists, merges them in worker
+  order into the unchanged `newClass` map, and the serial application follows.
+  Domain, candidate-file, vote-dimension, tally, threshold, and tie semantics
+  are unchanged.
+- The launcher's engine-control inventory lists the new disable control; both
+  benchmark harnesses scrub it and the test hooks (`benchmark_reference.py`
+  now scrubs the whole `PDAL_TEST_` prefix) and their contract tests assert
+  it. No dispatcher route, grammar, placement model, or CUDA envelope changes.
+
+Final content hashes: `filters/OutlierFilter.cpp`
+`c95c9d3bf9413224858cb95fa068c8a15b78356f2238dd9b8e28c2ea7a9a41d2`,
+`filters/NeighborClassifierFilter.cpp`
+`47c861f3018380e75fbe3ee9a4e113e0f0b5f534120ddb1cb66256d2609b1ec3`,
+`filters/NeighborClassifierFilter.hpp`
+`70f572740b12bff73328890f7a0fbec29110e65a4053eb2fe45be26aef3fd0e5`,
+`pdal/private/HostNeighborhoodWorkers.hpp`
+`0b5aca9781863d9b65d23c87b7a115b570ce2b588995d3eb2fb4a776bf3c334b`,
+`tests/differential/r11_classification_matrix.py`
+`9531106d1cb9a0c72ef38d0508a338142b6f569977912800b7ab8b7d31542c20`,
+`src/cli/Dispatch.cpp`
+`893424ac5ca60ce20ccb5de39e888913d469e95edc6340b0cf0516b616ddc313`.
+Final selected binaries: `libpdalcpp.so.20.0.0`
+`45c72495a4eda42a17756d13e70068377a8ce6a2fe458adb9233584a589186b6`,
+launcher `pdg`
+`2ee86751ecedc525a80b735f40276b0826c9cb577db4fd66ef29026f1e8532e1`,
+`pdg-engine`
+`a21ab08ebac5adaabe0669ccc1a53138e3c3e091a902aafc346f2bfbe9ff4c97`,
+sibling `pdal` `7096f614005b26488871a9db2f60b52499e812e6bca2cccfa95c1c7b90d653b9`
+(unchanged thin executable; it loads the changed library).
+
+### Pre-change baseline
+
+A fresh three-pair warm run of the B0256 binaries immediately before the
+change is exact at 7.082386658 s pinned versus 6.818877335 s PDG, 1.038644x
+median, paired 1.033614x +/- 0.014894, 3/3 wins (report SHA-256
+`070ddfad14390e4237f00a82c7565296bab3f793a69b6b32e42a3c2a497d781f`),
+consistent with B0256's nine-pair 1.029892x.
+
+### Final-binary qualification
+
+Nine alternating pairs per cache state, one untimed warmup, final binaries:
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| Warm | 6.986365534 s | 1.621279660 s | **4.309167x** | **4.321977x +/- 0.034672** | 9/9 | 197,480,448 / 193,470,464 B |
+| Cold | 7.013202373 s | 1.613731392 s | **4.345954x** | **4.352975x +/- 0.038573** | 9/9 | 198,057,984 / 192,016,384 B |
+
+Both publish the same 6,792,339-byte LAZ at SHA-256
+`16eba4857103d13f209ce674c8aea6ae400831c7fb93db260499e6d70a2f13f7` with
+exact LAS metadata, point records/order, stdout, stderr, and status. Reports
+hash to `a248c80f31c497fcc68dc7b16bc2512655c08df3bd71896720087aa48730788d`
+(warm) and `c209461448a19c0f2bd92033db3657b94e2041fd0049eea644be7e792b7bd42c`
+(cold). Peak RSS does not rise. Earlier same-day nine-pair runs on the
+pre-inventory-change library gave 4.327839x/4.358331x and are retained as
+supporting reports (`20dfda8d...`, `811ef31e...`).
+
+Controls, three warm pairs each, final binaries, all exact:
+
+| Control | Pinned median | PDG median | Median speedup | Paired result | Report SHA-256 |
+| --- | ---: | ---: | ---: | --- | --- |
+| same-final-binary serial (`PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS=1`) | 6.984819959 s | 6.745955890 s | 1.035408x | 1.036243x +/- 0.003745 | `ebede6d50617432d06f2bf8eb8d060a5958be301d65d20af99e816acc99da04f` |
+| 50,000-point input (13 workers) | 0.354003323 s | 0.116031946 s | 3.050913x | 3.051014x +/- 0.006916 | `9b454334b5e9ae9aca85dc3a654696d49885710bf00d33cf4edb2478e2fbac6c` |
+| 250,000-point input | 1.688608729 s | 0.392899186 s | 4.297817x | 4.288232x +/- 0.028409 | `9c57b6eb3ecae34f89dbc2f2d7967ae8cb545df127cf194434a023f9f75cc908` |
+
+The disabled control reproduces B0256's state, so the entire gain is the
+worker passes. The 50K and 250K controls (SHA-256 `bd2e57f7...`, 348,752 B and
+`190c23f5...`, 1,693,629 B artifacts) show no small-input loss above the
+4,096-rows-per-worker threshold.
+
+### CUDA probe on the same graph
+
+Because exact CUDA lanes exist for both stages, the experimental hybrid
+statistical outlier was forced on the same final binary
+(`PDG_EXPERIMENTAL_CUDA_HYBRID=1`, three warm pairs, report SHA-256
+`e3777598f2aaace79896de8ee694ae187687c45a978d10eba1ae0a76a3c44380`). It is
+exact at 4.069126x median (1.717217656 s; paired 4.131062x +/- 0.144893)
+versus 4.309167x for the host-worker path, and its median peak RSS is
+392,183,808 bytes versus 193,470,464. `PDG_DEBUG_HYBRID_OUTLIER_PHASES` shows
+the device outlier itself costs about 0.15 s (0.107 s host gather, 0.04 s
+device), but the adjacent domain-qualified classifier is outside the CUDA
+wrapper's envelope, so it must rebuild the nanoflann tree the host path shares
+(about 0.30 s) and the process pays CUDA startup. A device route for r11 pays
+only if both stages run on the shared device index; that is a separate
+composition slice, estimated below one further 1.3x, and is recorded as the
+next candidate rather than started here.
+
+### Aggregates
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.401126x** | 27.486241 s | 11.419137 s | **2.407033x** |
+| Cold | **1.410744x** | 27.543576 s | 11.434108 s | **2.408896x** |
+
+Warm aligned-suite ratios are 2.396688x, 2.440764x, and 2.408564x; cold
+ratios are 2.418869x, 2.415493x, and 2.398652x. The aggregate r11 rows are
+4.297126x warm and 4.279659x cold. Reports hash to
+`ccaaf92e5b1268362b23a3934a9c5c1cc5081dc9c9239bf0c3c3b62cb1a06131` and
+`da358fad134a1411ea37aa49eb0bbb63de0e6eb2510c5c9978847ca124594a59`. No loss
+is omitted or downweighted; r5, r8, r9, r12, and r13 remain at or slightly
+below parity as before.
+
+### Validation
+
+- The r11 process matrix now has eighteen cases/nineteen executions: the
+  prior eight plus forced three/five-worker chunking, forced count above the
+  row count, the candidate-file branch, the no-domain explicit-dimension form,
+  an unconvertible vote dimension whose worker-propagated first-row diagnostic
+  and status match the serial oracle, the disabled control, a small input
+  that stays serial, a `PDG_NATIVE_WORKERS` cap overridden by a forced test
+  count, and a required-count mismatch that fails closed with the named
+  diagnostic and no output. It passes CUDA Release, Host Debug, leak-disabled
+  Host ASan/UBSan, and TSan.
+- Standalone outlier and SMRF matrices, the r4 automatic CUDA outlier and
+  hybrid outlier lanes, resident outlier/neighborclassifier GPU tests,
+  dispatcher units, planner/resident outlier and classifier units, KD3
+  concurrency units, and both benchmark-harness contract suites pass on the
+  relevant trees.
+- The full serialized Host Debug aggregate is **523/523 passed** in 140.44 s
+  with the same four documented optional local-fixture skips.
+- A direct TSan `pdal` run of the 50K r11 graph with the natural thirteen
+  workers (`PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS=13`) exits 0 with zero
+  ThreadSanitizer reports and the same artifact bytes as the Release build.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is made.

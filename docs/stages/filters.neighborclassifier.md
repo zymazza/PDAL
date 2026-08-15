@@ -17,6 +17,25 @@ stdout, stderr, and exit status. Unsupported options, topology, layouts,
 cardinalities, devices, or runtime proof facts retain the unchanged exact host
 path. The stage never builds a private spatial index.
 
+## Exact host worker passes (B0258/D0257)
+
+The exact host implementation — the path every non-native shape uses,
+including r11's domain-qualified `k=7` vote — now runs its per-point kNN
+query and vote over fixed contiguous chunks of source point ids on host
+workers. Each source point's result depends only on its own query against the
+read-only PointView-owned nanoflann KD3 index and the read-only neighbor
+classes, so the neighbor lists, votes, and reassignments are identical at any
+worker count; per-worker reassignment lists are merged in worker order and
+applied serially afterwards, and the first per-row conversion failure in
+original order surfaces with the pinned diagnostic and status. Domain,
+candidate-file, and vote-dimension semantics are unchanged. The worker count
+is `min(ceil(rows / 4096), hardware threads, PDG_NATIVE_WORKERS)`, so small
+inputs stay serial; `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` forces the
+single-threaded pass as the same-final-binary control. On the reference
+workstation the classifier's 706,098-query r11 pass falls from about 2.18 to
+about 0.22 seconds. This is an exact host improvement, not native CUDA
+coverage; the CUDA envelope below is unchanged.
+
 ## Automatic envelope
 
 B0231/D0230 automatically selects only a literal three-stage

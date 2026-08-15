@@ -19,6 +19,22 @@ native stage. Forced/experimental execution can use the common
 compact spatial index for both methods when the exact device envelope holds;
 all other cases retain nanoflann.
 
+B0258/D0257 additionally run the statistical method's per-point kNN pass over
+fixed contiguous row chunks on host workers. Each row's mean neighbor distance
+depends only on that row's query against the read-only fresh KD3 index, so the
+per-row `sqrt`/online-mean recurrence is bit-identical at any worker count;
+the global online-moment reduction, threshold, inlier/outlier split,
+Classification writes, warnings, and radius mode are unchanged and serial.
+The worker count is `min(ceil(points / 4096), hardware threads,
+PDG_NATIVE_WORKERS)`; `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` restores the
+serial pass. On the reference workstation the 1M-row `mean_k=8` pass falls
+from about 3.37 to about 0.30 seconds, and the literal r11 process moves from
+1.029892x to **4.309167x warm / 4.345954x cold** pinned PDAL, exact in bytes,
+metadata, order, streams, and status. A three-pair same-final-binary probe
+that forces the experimental CUDA statistical outlier on r11 remains exact but
+is slower (4.069126x) because it drops the shared host tree the adjacent
+classifier reuses and pays CUDA startup; it also doubles peak RSS.
+
 The shared radius index builds 63-bit Morton cell keys, a stable point
 permutation, and compact key/offset/count arrays. Its cell edge equals the
 largest planned radius, so each query scans at most 27 cells. Candidate

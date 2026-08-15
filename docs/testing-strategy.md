@@ -2552,6 +2552,48 @@ Host Debug, CUDA Release, and leak-disabled Host ASan/UBSan cover the composed
 and standalone matrices plus planner/index lifecycle tests. No Compute
 Sanitizer result is inferred because no CUDA source changes.
 
+### B0258 exact host worker passes
+
+B0257 first measured, with the checked-in `pdg_r11_neighborhood_attribution`
+harness, that the r11 vote tally is about 0.1% of process wall and that the
+two serial per-point kNN passes are about 5.55 s of 6.8 s; a direction is
+rejected or chosen by such an in-process controlled prototype before any
+certified lane is spent (D0204). The retained implementation runs the
+statistical outlier and neighbor classifier per-point kNN passes over fixed
+contiguous row chunks on host workers through
+`pdal/private/HostNeighborhoodWorkers.hpp`; the outlier's serial online-moment
+reduction, the classifier's ordered-map vote, worker-order merge, serial
+application, options, diagnostics, and output order are unchanged.
+
+Correctness coverage lives in the r11 process matrix, now eighteen cases/
+nineteen executions. Because its 144-point fixture is far below the
+4,096-rows-per-worker threshold, the chunked path is forced through the
+test-only `PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS` hook and the observed
+count is asserted with `PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS`; both are
+compiled only into `PDG_BUILD_TESTS` builds and are candidate-only values, so
+every case still compares against the unchanged serial oracle. Required cases:
+three and five forced workers on the headline and legal-drift graphs, a forced
+count above the row count (must clamp to one row per worker), the candidate-file
+branch, the no-domain explicit-dimension form, an unconvertible vote dimension
+whose first-row diagnostic and status must match the serial oracle across
+workers, the `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` control, a small input
+that must stay serial, a `PDG_NATIVE_WORKERS` cap that a forced test count
+overrides, and a required-count mismatch that must fail closed with the named
+diagnostic and no output. The matrix must pass Host Debug, CUDA Release,
+leak-disabled Host ASan/UBSan, and TSan; a direct 50K-point TSan run of the
+forked `pdal` with the natural worker count must report no ThreadSanitizer
+warning. Standalone outlier and SMRF matrices remain required. Both benchmark
+harnesses scrub the new controls (`benchmark_reference.py` now scrubs the whole
+`PDAL_TEST_` prefix) and their contract tests assert it.
+
+Performance qualification requires nine alternating final-binary warm and cold
+pairs against pinned PDAL, both resolved and exact; a same-final-binary
+disabled control that attributes the gain to the workers; small-input controls
+(50K and 250K) that must not lose; and the fourteen-workload aggregates. A
+forced experimental CUDA statistical-outlier probe on the same graph is
+recorded as negative evidence. No CUDA translation unit changes, so no
+Compute Sanitizer result is inferred.
+
 ## B0232 automatic direct-sort qualification
 
 The automatic sort gate is a complete-process proof, not a primitive radix

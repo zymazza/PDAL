@@ -136,10 +136,13 @@ def clean_environment(common: dict[str, str]) -> dict[str, str]:
     # switch influence a baseline. Explicit common/candidate overrides below
     # are the only route back in. The harness-owned clock input is injected
     # separately and cannot be supplied through --environment.
+    # PDAL_TEST_* names are compiled-in test hooks (for example forced host
+    # neighborhood worker counts, B0258); an ambient one must never reach a
+    # measured process. The harness-owned clock input is re-added below.
     environment = {
         name: value for name, value in os.environ.items()
         if not name.startswith("PDG_") and
-        name != "PDAL_TEST_FROZEN_EPOCH"
+        not name.startswith("PDAL_TEST_")
     }
     environment.update({"LC_ALL": "C", "TZ": "UTC"})
     environment.update(common)
@@ -655,7 +658,7 @@ def main() -> int:
                 if args.cache_state == "cold" else
                 "%d untimed warmup(s) per executable; no explicit page-cache eviction"
                 % args.warmups),
-            "scrubbed_prefixes": ["PDG_"],
+            "scrubbed_prefixes": ["PDG_", "PDAL_TEST_"],
             "scrubbed_variables": ["PDAL_TEST_FROZEN_EPOCH"],
             "common_overrides": common_overrides,
             "candidate_overrides": candidate_overrides,

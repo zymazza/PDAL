@@ -35,9 +35,12 @@
 #include "NeighborClassifierFilter.hpp"
 
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include <pdal/KDIndex.hpp>
 #include <pdal/PipelineManager.hpp>
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
 #include <pdal/util/ProgramArgs.hpp>
 
 #include "private/DimRange.hpp"
@@ -112,7 +115,7 @@ void NeighborClassifierFilter::ready(PointTableRef)
 
 
 void NeighborClassifierFilter::doOneNoDomain(PointRef &point, PointRef &temp,
-    KD3Index &kdi)
+    KD3Index &kdi, Reassignments& reassignments)
 {
     PointIdList iSrc = kdi.neighbors(point, m_p->k);
     double thresh = iSrc.size()/2.0;
@@ -135,25 +138,53 @@ void NeighborClassifierFilter::doOneNoDomain(PointRef &point, PointRef &temp,
     auto oldclass = point.getFieldAs<int>(m_p->dimId);
     auto newclass = pr.first;
     if (pr.second > thresh && oldclass != newclass)
-        m_p->newClass[point.pointId()] = newclass;
+        reassignments.emplace_back(point.pointId(), newclass);
 }
 
 // update point.  kdi and temp both reference the NN point cloud
 bool NeighborClassifierFilter::doOne(PointRef& point, PointRef &temp,
-    KD3Index &kdi)
+    KD3Index &kdi, Reassignments& reassignments)
 {
     if (m_p->domain.empty())  // No domain, process all points
-        doOneNoDomain(point, temp, kdi);
+        doOneNoDomain(point, temp, kdi, reassignments);
 
     for (const DimRange& r : m_p->domain.ranges())
     {   // process only points that satisfy a domain condition
         if (r.valuePasses(point.getFieldAs<double>(r.m_id)))
         {
-            doOneNoDomain(point, temp, kdi);
+            doOneNoDomain(point, temp, kdi, reassignments);
             break;
         }
     }
     return true;
+}
+
+// Each source point's vote depends only on its own query against the
+// read-only index and the read-only neighbor classes, so fixed contiguous
+// chunks of source ids reproduce the serial result exactly at any worker
+// count (B0257). Every worker owns its PointRefs and reassignment list; the
+// lists are merged in worker order after the join and applied serially.
+void NeighborClassifierFilter::classifyAll(PointView& view, PointView& nnView,
+    KD3Index& kdi)
+{
+    const std::size_t rows = view.size();
+    const std::size_t workers = hostworkers::neighborhoodWorkerCount(rows);
+    std::vector<Reassignments> perWorker(workers);
+    hostworkers::forEachRowChunk(rows, workers,
+        [&](std::size_t worker, std::size_t begin, std::size_t end)
+    {
+        Reassignments& out = perWorker[worker];
+        PointRef point_src(view, 0);
+        PointRef point_nn(nnView, 0);
+        for (PointId id = begin; id < end; ++id)
+        {
+            point_src.setPointId(id);
+            doOne(point_src, point_nn, kdi, out);
+        }
+    });
+    for (const Reassignments& list : perWorker)
+        for (const auto& [pointId, classification] : list)
+            m_p->newClass[pointId] = classification;
 }
 
 
@@ -171,28 +202,17 @@ PointViewPtr NeighborClassifierFilter::loadSet(const std::string& filename,
 
 void NeighborClassifierFilter::filter(PointView& view)
 {
-    PointRef point_src(view, 0);
     if (m_p->candidateFile.empty())
     {   // No candidate file so NN comes from src file
         KD3Index& kdiSrc = view.build3dIndex();
-        PointRef point_nn(view, 0);
-        for (PointId id = 0; id < view.size(); ++id)
-        {
-            point_src.setPointId(id);
-            doOne(point_src, point_nn, kdiSrc);
-        }
+        classifyAll(view, view, kdiSrc);
     }
     else
     {   // NN comes from candidate file
         ColumnPointTable candTable;
         PointViewPtr candView = loadSet(m_p->candidateFile, candTable);
         KD3Index& kdiCand = candView->build3dIndex();
-        PointRef point_nn(*candView, 0);
-        for (PointId id = 0; id < view.size(); ++id)
-        {
-            point_src.setPointId(id);
-            doOne(point_src, point_nn, kdiCand);
-        }
+        classifyAll(view, *candView, kdiCand);
     }
 
     for (auto& [pointId, classification] : m_p->newClass)

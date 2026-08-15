@@ -72,6 +72,30 @@ else()
     endif()
 endif()
 
+add_executable(pdg_r11_neighborhood_attribution
+    r11_neighborhood_attribution.cpp)
+target_compile_features(pdg_r11_neighborhood_attribution PRIVATE cxx_std_20)
+target_link_libraries(pdg_r11_neighborhood_attribution PRIVATE
+    PDAL::PDAL Threads::Threads ${CMAKE_DL_LIBS})
+target_include_directories(pdg_r11_neighborhood_attribution SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR})
+target_include_directories(pdg_r11_neighborhood_attribution PRIVATE
+    ${NLOHMANN_INCLUDE_DIR})
+
+if (MSVC)
+    target_compile_options(pdg_r11_neighborhood_attribution PRIVATE /W4)
+    if (PDG_WARNINGS_AS_ERRORS)
+        target_compile_options(pdg_r11_neighborhood_attribution PRIVATE /WX)
+    endif()
+else()
+    target_compile_options(pdg_r11_neighborhood_attribution PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+    if (PDG_WARNINGS_AS_ERRORS)
+        target_compile_options(pdg_r11_neighborhood_attribution PRIVATE
+            -Werror)
+    endif()
+endif()
+
 if (PDG_ENABLE_CUDA)
     add_executable(pdg_spatial_benchmark spatial_index_benchmark.cpp)
     target_compile_features(pdg_spatial_benchmark PRIVATE cxx_std_20)

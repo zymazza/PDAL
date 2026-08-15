@@ -21,7 +21,7 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 | closed | `r12-tile` | retained 0.463856 / 0.479606 s (0.967160x) | retained 0.468982 / 0.481842 s (0.973312x) | B0246 rejects direct delegation and 1/2/4/6/8 reader-worker tuning. The same-final route A/B is unresolved warm and cold; the literal graph remains engine/host selected. |
 | closed | `r13-merge` | corrected prototype 0.486383 / 0.481601 s (1.009929x, 21 pairs) | corrected prototype 0.491861 / 0.491278 s (1.001186x, 41 pairs) | B0245 rejects the one-worker route: warm resolves but cold does not. The matcher/override are removed and the B0240/B0243 engine/host path remains selected. |
 | closed | `r8-colorize` | 1.627408 / 1.630591 s (0.998048x) | 1.636606 / 1.638129 s (0.999070x) | B0243 rejects B0242's exact direct-delegation prototype: the corrected-final 21-pair route A/B remains unresolved and the direct prototype resolves slower cold versus pinned PDAL. Keep the engine/host path; reprojection, GDAL colorization, and LAZ I/O remain host-owned. |
-| active | `r11-classify-refine` | corrected final 9-pair 7.008508 / 6.805089 s (**1.029892x**) | corrected final 9-pair 7.031752 / 6.778824 s (**1.037311x**) | B0256 invalidates incoming products, publishes statistical outlier's newly built exact PointView KD3 tree, and reuses it in the adjacent neighbor classifier. B0255's stale-cache-risk library is superseded. The host path, grammar, and CUDA envelope are unchanged. The next measured hypothesis is an allocation-free ascending-key vote tally bounded to Classification/k=7. |
+| active | `r11-classify-refine` | final 9-pair 6.986366 / 1.621280 s (**4.309167x**) | final 9-pair 7.013202 / 1.613731 s (**4.345954x**) | B0258/D0257 run the exact statistical-outlier and neighbor-classifier per-point kNN passes on fixed-chunk host workers over the shared read-only nanoflann index; bit-identical rows, serial reduction/vote application unchanged. The serial control is 1.035408x. Forcing the CUDA statistical outlier alone is exact but slower (4.069126x); a shared-device SMRF -> outlier -> classifier composition is the recorded next candidate. |
 
 All eight added headlines now have a complete measured slice. B0254 completes
 the LAZ reader screen, rejects the forced-inline hot-loop prototype, selects
@@ -41,22 +41,24 @@ supersedes B0255's unsafe cache adoption, removes r11's redundant second KD3
 build only after an explicit fresh-tree invalidation, and resolves
 1.029892x/1.037311x warm/cold without changing its host route; the explicit
 large-LOF cache lane
-remains exact and measured 20.295840x pinned PDAL on its 4M proof. r11 remains
-the next priority because it is still the largest absolute process wall, but
-only the measured neighbor-vote seam advances.
+remains exact and measured 20.295840x pinned PDAL on its 4M proof. B0257
+rejected the neighbor-vote seam by attribution (about 0.1% of wall) and B0258
+took the measured limiter instead: the two serial per-point kNN passes now run
+on exact fixed-chunk host workers, moving r11 to 4.309167x/4.345954x
+warm/cold. The largest remaining absolute candidate walls are r6 (about
+2.0 s), r8 (1.66 s), r11 (1.62 s), r4 (1.26 s), and r2 (1.21 s).
 
-Current aggregate results:
+Current aggregate results (B0258):
 
-- warm equal-workload geometric mean: **1.267705x**;
-- warm total-wall speedup: **1.656538x** (27.522714 / 16.614599 s);
-- cold equal-workload geometric mean: **1.278088x**;
-- cold total-wall speedup: **1.665729x** (27.701157 / 16.630051 s).
+- warm equal-workload geometric mean: **1.401126x**;
+- warm total-wall speedup: **2.407033x** (27.486241 / 11.419137 s);
+- cold equal-workload geometric mean: **1.410744x**;
+- cold total-wall speedup: **2.408896x** (27.543576 / 11.434108 s).
 
-The large current wins are r2, r4, r6, and bounded r14. No aggregate may omit or
-downweight a loss; a missing, failed, malformed, or inexact report makes the
-suite incomplete. The corrected three-pair aggregate's r11 row measures
-1.031910x warm and 1.042910x cold; its warm interval is noisy and remains
-present at full weight. B0256's independent nine-pair final-binary warm/cold
+The large current wins are r2, r4, r6, r11, and bounded r14. No aggregate may
+omit or downweight a loss; a missing, failed, malformed, or inexact report
+makes the suite incomplete. The three-pair aggregate's r11 rows are 4.297126x
+warm and 4.279659x cold; B0258's independent nine-pair final-binary warm/cold
 qualifications are the r11 selection evidence.
 
 The fresh aggregate uses one final launcher hash and one pinned-oracle hash for
@@ -104,6 +106,12 @@ hash manifest) are:
   `92ae565ad4a06f3f15e4ce7fe2c2f33a7ecae990dcae09297b005bb461dd789e`;
 - r11 after B0256 corrected fresh host-index reuse
   `3ea0b3b34d09b124d03da70cb85b8520e8b5893d2666dad85c846f4e42e94254`;
+- r11 B0257 in-process neighborhood attribution report (harness, not a
+  sampled profile; `gprofng` totals on this machine are undersampled 7--10x)
+  `d07a8910e2167b5d9158c44998f555b915507d1657b5bf73a46eb5ec3d1a70b4`;
+- r11 B0258 final warm/cold host-worker reports
+  `a248c80f31c497fcc68dc7b16bc2512655c08df3bd71896720087aa48730788d` and
+  `c209461448a19c0f2bd92033db3657b94e2041fd0049eea644be7e792b7bd42c`;
 - r12 `c9d2702460bc20d7d7c601285f225d2dcca95ea8d0a304703bd7602841aabaaa`;
 - r13 before B0244
   `151576d0de3745a2cb88566305b14bd7fbb8af705e15a3026be472c402fc8730`;

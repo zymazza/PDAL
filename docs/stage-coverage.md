@@ -576,9 +576,25 @@ unchanged. The literal r11 process remains upstream host execution and is
 exact at 1.029892x warm / 1.037311x cold over nine pairs in each state; its
 domain-qualified neighbor classifier remains outside automatic CUDA
 selection. This is qualified host index reuse, not a new host-native stage,
-GPU-native stage, dispatcher route, grammar, or placement model. Current
-aggregates are 1.267705x/1.278088x warm/cold geometric mean and 1.656538x/
+GPU-native stage, dispatcher route, grammar, or placement model. B0256
+aggregates were 1.267705x/1.278088x warm/cold geometric mean and 1.656538x/
 1.665729x total wall.
+
+B0258/D0257 make the exact host statistical `filters.outlier` and
+`filters.neighborclassifier` per-point kNN passes run on fixed-chunk host
+workers over the read-only PointView-owned nanoflann index. Per-row results
+are bit-identical at any worker count; the outlier's serial online-moment
+reduction, the classifier's vote/merge/application, options, diagnostics,
+output order, and both stages' native/GPU-native/automatic envelopes are
+unchanged. The literal r11 process is exact at **4.309167x warm / 4.345954x
+cold** over nine pairs per state (paired 4.321977x +/- 0.034672 and 4.352975x
++/- 0.038573, 9/9 wins), 3.050913x at a 50K control and 4.297817x at 250K,
+with the same-final-binary serial control at 1.035408x. This is an exact
+host-native performance qualification of general stage behavior — any
+pipeline using either stage above the 4,096-rows-per-worker threshold benefits
+— not a new dispatcher route, grammar, placement model, or GPU-native
+coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
+exact but is slower (4.069126x) than the host-worker path.
 
 B0231/D0230 performance-qualifies the existing exact
 `filters.neighborclassifier(k=7)` CUDA path for automatic selection without
@@ -710,7 +726,8 @@ counted in the ten qualified filters:
   finite radius mode has a shared bulk-count CUDA envelope with exact
   capacity-driven core/ghost tiling, while statistical mode has a bounded
   shared-grid kNN and exact ordered-mean CUDA envelope for
-  `0 <= mean_k < 64`. Both retain pinned nanoflann outside that envelope.
+  `0 <= mean_k < 64`. Both retain pinned nanoflann outside that envelope; the
+  host statistical kNN pass runs on exact fixed-chunk workers (B0258).
 - `filters.radialdensity`: exact upstream count-to-volume scaling on host;
   finite positive radius has the shared whole-view or deterministic tiled CUDA
   envelope and publishes only core-owner values in original source order.

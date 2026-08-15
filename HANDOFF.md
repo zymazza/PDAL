@@ -19,9 +19,215 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0256/D0255)
+#### Final session stop — 2026-08-15 UTC (B0258/D0257)
 
 **This subsection is the authoritative resume point.** The session stops at a
+complete, validated vertical-slice boundary: the maintainer approved the
+direction B0257 measured, the exact host worker passes are implemented,
+qualified, recorded, and documented, and every gate named below is green. No
+build, test, benchmark, profiler, or delegated review is left running. The
+B0257 and B0256 subsections below are retained history; their binaries and
+"next hypothesis" paragraphs are superseded here.
+
+##### What changed
+
+- `pdal/private/HostNeighborhoodWorkers.hpp` (new): fixed-chunk worker policy
+  and runner (`min(ceil(rows/4096), hardware threads, PDG_NATIVE_WORKERS)`;
+  `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` forces serial; test-only
+  `PDAL_TEST_FORCE_/REQUIRE_HOST_NEIGHBORHOOD_WORKERS`).
+- `filters/OutlierFilter.cpp`: statistical per-row kNN pass on workers;
+  serial reduction/threshold/split/writes unchanged.
+- `filters/NeighborClassifierFilter.cpp/.hpp`: per-source query/vote on
+  workers with per-worker reassignment lists merged in worker order; serial
+  application unchanged.
+- `CMakeLists.txt` compiles the test hooks into both filters under
+  `PDG_BUILD_TESTS`; `src/cli/Dispatch.cpp` lists the disable control;
+  `scripts/pdg/benchmark_reference.py` scrubs the `PDAL_TEST_` prefix and
+  `benchmark_translate.py` scrubs the three new names; both contract tests
+  updated; `bench/r11_neighborhood_attribution.cpp` (B0257) and its CMake
+  target are retained.
+- `tests/differential/r11_classification_matrix.py`: eighteen cases/nineteen
+  executions (see B0258).
+- Records: B0257/B0258 in `BENCHMARKS.md`, D0256/D0257 in `DECISIONS.md`;
+  `IMPLEMENTATION_PLAN.md`, `docs/stage-coverage.md`,
+  `docs/testing-strategy.md`, `docs/diagnostics.md`,
+  `docs/stages/filters.outlier.md`, `docs/stages/filters.neighborclassifier.md`,
+  `bench/pipelines/reference/README.md`, and
+  `bench/pipelines/reference/OPPORTUNITY.md` carry the new state.
+
+##### Retained exact performance state
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Warm | 6.986365534 s | 1.621279660 s | **4.309167x** | **4.321977x +/- 0.034672** | 9/9 |
+| Cold | 7.013202373 s | 1.613731392 s | **4.345954x** | **4.352975x +/- 0.038573** | 9/9 |
+
+Same 6,792,339-byte artifact `16eba4857103d13f...`; serial control 1.035408x;
+50K/250K controls 3.050913x/4.297817x; forced CUDA statistical-outlier probe
+exact but slower at 4.069126x. Fourteen-headline aggregates: **1.401126x warm /
+1.410744x cold** equal-workload geometric mean, **2.407033x / 2.408896x**
+total-wall speedup, all exact.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `45c72495a4eda42a17756d13e70068377a8ce6a2fe458adb9233584a589186b6` |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `2ee86751ecedc525a80b735f40276b0826c9cb577db4fd66ef29026f1e8532e1` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `a21ab08ebac5adaabe0669ccc1a53138e3c3e091a902aafc346f2bfbe9ff4c97` |
+| sibling PDAL | `build/pdg-cuda-release/bin/pdal` | `7096f614005b26488871a9db2f60b52499e812e6bca2cccfa95c1c7b90d653b9` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| warm r11 report | `build/benchmarks/b0258-r11-host-workers-final-warm.json` | `a248c80f31c497fcc68dc7b16bc2512655c08df3bd71896720087aa48730788d` |
+| cold r11 report | `build/benchmarks/b0258-r11-host-workers-final-cold.json` | `c209461448a19c0f2bd92033db3657b94e2041fd0049eea644be7e792b7bd42c` |
+| warm aggregate | `build/benchmarks/b0258-r11-host-workers-suite-warm.json` | `ccaaf92e5b1268362b23a3934a9c5c1cc5081dc9c9239bf0c3c3b62cb1a06131` |
+| cold aggregate | `build/benchmarks/b0258-r11-host-workers-suite-cold.json` | `da358fad134a1411ea37aa49eb0bbb63de0e6eb2510c5c9978847ca124594a59` |
+| outlier source | `filters/OutlierFilter.cpp` | `c95c9d3bf9413224858cb95fa068c8a15b78356f2238dd9b8e28c2ea7a9a41d2` |
+| classifier source | `filters/NeighborClassifierFilter.cpp` | `47c861f3018380e75fbe3ee9a4e113e0f0b5f534120ddb1cb66256d2609b1ec3` |
+| worker policy | `pdal/private/HostNeighborhoodWorkers.hpp` | `0b5aca9781863d9b65d23c87b7a115b570ce2b588995d3eb2fb4a776bf3c334b` |
+| r11 matrix | `tests/differential/r11_classification_matrix.py` | `9531106d1cb9a0c72ef38d0508a338142b6f569977912800b7ab8b7d31542c20` |
+
+##### Validation completed at this boundary
+
+- Full serialized Host Debug aggregate 523/523 (four documented optional
+  skips); r11/outlier/SMRF matrices, dispatcher, planner/resident, KD3
+  concurrency, and harness contract tests pass on CUDA Release and
+  leak-disabled Host ASan/UBSan; the r11 matrix, outlier matrix, and KD3
+  concurrency units pass TSan; a direct 50K thirteen-worker TSan process is
+  clean. No CUDA translation unit changed.
+
+##### Workspace checkpoint
+
+The complete accepted workspace is committed locally on branch
+`p3-skewness-resident` (not pushed). The checkpoint commit is the current
+`HEAD` with subject `Checkpoint exact host worker passes through B0258`; run
+`git rev-parse HEAD` for its ID. `git status --short` must be empty at
+handoff. Corpus inputs remain outside Git; the pinned-oracle build under
+`build/pdal-upstream-tests` is an evidence artifact and must not be rebuilt
+from this tree. Do not reset, clean, checkout, stash, switch branches,
+regenerate goldens, or discard any path to reach an older handoff.
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": reread the ledger; the
+recorded candidates are the r11 shared-device SMRF -> outlier -> classifier
+composition (cheap forced prototype first), the same exact worker pattern on
+other serial host neighborhood passes a reference workload still executes,
+and r4's host-worker path versus its calibrated CUDA route.
+
+##### Exact resume protocol
+
+Reread the governing documents named at the top of this file, then B0258,
+D0257, and this subsection. Obey the resource rules (8 GiB `MemAvailable`,
+one heavy lane, two host/one CUDA compile jobs, physical GPU before a GPU
+claim). Verify the anchors above with `sha256sum`, then run the focused
+gates:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'pdg_(r11_classification|outlier|smrf)_process_matrix_host_exact' \
+  --output-on-failure -j1
+ctest --test-dir build/pdg-host-debug \
+  -R 'pdg_(r11_classification|outlier|smrf)_process_matrix_host_exact' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0257/D0256) — retained; superseded by B0258 above
+
+**This subsection was the authoritative resume point before B0258.** The session stops at a
+deliberate direction boundary, not mid-slice: the plan's named next slice was
+measured, rejected, and recorded, and the measured replacement slice is
+larger in kind than the one the plan named, so it awaits the maintainer's
+decision. No product source changed. No build, test, benchmark, profiler, or
+delegated review is left running. The B0256/D0255 subsection below remains
+accurate for the selected binaries and current performance state; only its
+"sole next optimization hypothesis" paragraph is superseded here.
+
+##### What happened
+
+- The vote-tally hypothesis was measured before any prototype with the new
+  checked-in harness `bench/r11_neighborhood_attribution.cpp` (target
+  `pdg_r11_neighborhood_attribution`, built into the CUDA Release tree without
+  touching the selected library). The complete upstream tally is about
+  0.043 s of the 6.8-second process; the allocation-free ascending-key variant
+  saves 4--6 ms, about 0.1% of wall, against a +/- 0.9% paired gate error.
+  Rejected under D0204's cheap-prototype rule (B0257/D0256). The generic
+  ordered-map tally remains the only implementation.
+- The same harness attributes about 3.37 s to the statistical outlier's
+  per-point kNN pass and about 2.18 s to the classifier's per-point kNN pass
+  (together about 5.55 s of 6.8 s), and both are bit-identical under
+  fixed-chunk multi-worker execution over the read-only PointView-owned
+  nanoflann index: about 0.36 s and 0.24 s at eleven workers. That is harness
+  attribution, not a performance claim.
+- Surprise recorded in `docs/diagnostics.md`: `gprofng` on this workstation
+  captures only about 7--10% of CPU time (0.290 s for a 3.0-second spin loop;
+  0.499 s for a 6.9-second `pdal pipeline`). The B0255/B0256 profile
+  attributions were undersampled by that factor, which is why the
+  profile-directed tally hypothesis overstated a 0.6%-of-stage cost.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| attribution harness source | `bench/r11_neighborhood_attribution.cpp` | `afcbbff519766ecca34d9387377c502fd81e0acb94d134013a7d5b4a27297454` |
+| attribution report | `build/benchmarks/b0257-r11-neighborhood-attribution.json` | `d07a8910e2167b5d9158c44998f555b915507d1657b5bf73a46eb5ec3d1a70b4` |
+| selected Release library (unchanged) | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `3cd84804a8cf8f3581b7e007454530e5718fcd34dee048e9be5611e76665db10` |
+| public launcher (unchanged) | `build/pdg-cuda-release/bin/pdg` | `2fa75cd7efb2d30651c2222b52b1a204f7a5cd01b10a12a77e999fbfc38257a7` |
+
+The append-only records are B0257 in `BENCHMARKS.md` and D0256 in
+`DECISIONS.md`. `IMPLEMENTATION_PLAN.md`, `docs/diagnostics.md`, and
+`bench/pipelines/reference/OPPORTUNITY.md` carry the rejection and the new
+attribution. Every B0256 evidence hash in the subsection below still verifies.
+
+##### Pending direction decision
+
+The measured next r11 slice is exact host parallelism of the statistical
+outlier and neighbor classifier per-point kNN passes (D0237's fixed-chunk
+worker pattern; serial online-moment reduction, vote, final assignment,
+options, diagnostics, and output order unchanged; bit-identity at one, two,
+and many workers plus TSan required; retain only if both exact warm and cold
+complete-process gates resolve). It threads two upstream stage hot loops in
+the fork library rather than the bounded tally the plan named, so it was not
+started without direction. If approved, begin test-first: fresh pinned-PDAL
+warm/cold baseline, then the outlier pass alone, then the classifier pass, each
+with its own gate. Do not widen the standalone CUDA neighbor-classifier
+envelope or add an external model.
+
+##### Workspace state
+
+(Historical: at the B0257 stop the B0256 checkpoint commit `a8dc7ac4f` was
+still `HEAD` and the B0257/D0256 work was an uncommitted working-tree change
+awaiting the maintainer's checkpoint decision, comprising:
+`BENCHMARKS.md`, `DECISIONS.md`, `IMPLEMENTATION_PLAN.md`, `HANDOFF.md`,
+`docs/diagnostics.md`, `bench/pipelines/reference/OPPORTUNITY.md`,
+`bench/CMakeLists.txt`, and the new `bench/r11_neighborhood_attribution.cpp`,
+plus the untracked report under `build/benchmarks/`. No product source, test,
+golden, corpus, or evidence artifact from B0256 was modified.) See the B0258
+subsection for the current workspace state.
+
+##### Resume protocol (historical)
+
+Reread the governing documents named at the top of this file, then B0257,
+D0256, and this subsection, then the B0256/D0255 subsection for the selected
+binaries. Run the resource and hash checks in the B0256 subsection's "Exact
+resume protocol" (all still apply), plus:
+
+```sh
+sha256sum bench/r11_neighborhood_attribution.cpp \
+  build/benchmarks/b0257-r11-neighborhood-attribution.json
+```
+
+To reproduce the attribution:
+
+```sh
+cmake --build build/pdg-cuda-release --target pdg_r11_neighborhood_attribution -j2
+./build/pdg-cuda-release/bin/pdg_r11_neighborhood_attribution \
+  --input build/bench-data/reference/ref-1m.laz --output /tmp/r11-attrib.json
+```
+
+#### Final session stop — 2026-08-15 UTC (B0256/D0255) — retained; next-hypothesis paragraph superseded above
+
+**This subsection was the authoritative resume point before B0257; its binaries, numbers, and hashes remain current.** The session stops at a
 complete, reviewed vertical-slice boundary: the B0256 correction is present,
 its exact warm/cold qualification and all-fourteen-workload aggregates are
 recorded, the relevant sanitizer and full Host Debug gates are green, and the
@@ -205,8 +411,9 @@ ctest --test-dir build/pdg-cuda-release \
   --output-on-failure -j1
 ```
 
-The sole next optimization hypothesis is the smallest profile-directed r11
-slice: test an allocation-free ascending-key vote tally only for the literal
+(Superseded by B0257/D0256 above: measured at about 0.1% of wall and
+rejected.) The sole next optimization hypothesis was the smallest
+profile-directed r11 slice: test an allocation-free ascending-key vote tally only for the literal
 `Dimension::Id::Classification`, `k=7` neighbor-classifier semantics. Begin
 test-first with exact tie, mixed-class, domain, malformed, and repeat-order
 cases, and preserve the generic ordered-map implementation for every unproved

@@ -35,6 +35,7 @@
 #include "OutlierFilter.hpp"
 
 #include <pdal/KDIndex.hpp>
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
 #include <pdal/util/ProgramArgs.hpp>
 #include <pdal/util/Utils.hpp>
 
@@ -113,21 +114,31 @@ Indices OutlierFilter::processStatistical(PointViewPtr inView)
     // we increase the count by one because the query point itself will
     // be included with a distance of 0
     point_count_t count = m_meanK + 1;
-    PointIdList indices(count);
-    std::vector<double> sqr_dists(count);
-    for (PointId i = 0; i < np; ++i)
+
+    // Each row's mean neighbor distance depends only on that row's query
+    // against the read-only index and coordinates, so fixed contiguous row
+    // chunks reproduce the serial per-row recurrence bit-for-bit at any
+    // worker count (B0257). Every worker owns its query buffers and writes
+    // only its own rows. The online-moment reduction below stays serial.
+    hostworkers::forEachRowChunk(np, hostworkers::neighborhoodWorkerCount(np),
+        [&](std::size_t, std::size_t begin, std::size_t end)
     {
-
-        index.knnSearch(i, count, &indices, &sqr_dists);
-
-        for (size_t j = 1; j < count; ++j)
+        PointIdList indices(count);
+        std::vector<double> sqr_dists(count);
+        for (PointId i = begin; i < end; ++i)
         {
-            double delta = std::sqrt(sqr_dists[j]) - distances[i];
-            distances[i] += (delta / j);
+
+            index.knnSearch(i, count, &indices, &sqr_dists);
+
+            for (size_t j = 1; j < count; ++j)
+            {
+                double delta = std::sqrt(sqr_dists[j]) - distances[i];
+                distances[i] += (delta / j);
+            }
+            indices.clear(); indices.resize(count);
+            sqr_dists.clear(); sqr_dists.resize(count);
         }
-        indices.clear(); indices.resize(count);
-        sqr_dists.clear(); sqr_dists.resize(count);
-    }
+    });
 
     size_t n(0);
     double M1(0.0);
