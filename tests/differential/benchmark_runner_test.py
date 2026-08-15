@@ -639,6 +639,8 @@ stats.write_text(json.dumps({
             "PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS",
             "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS",
             "PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS",
+            "PDG_DISABLE_KD3_COORDINATE_CACHE",
+            "PDAL_TEST_VERIFY_KD3_SNAPSHOT",
         )
         previous = {name: os.environ.get(name) for name in names}
         for name in names:

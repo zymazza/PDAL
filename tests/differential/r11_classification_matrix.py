@@ -43,6 +43,8 @@ class Case:
     pinned_oracle: bool = False
     consumer: str = "classifier"
     side: int = 12
+    producer: str | None = None
+    chain_classifier: bool = False
 
 
 CASES = (
@@ -113,7 +115,27 @@ CASES = (
     Case("outlier-mutator-classifier-pinned", mutator="X = X * 3",
          domain="Classification[2:2]", mutator_after_outlier=True,
          pinned_oracle=True, side=60),
-    Case("headline-pinned", pinned_oracle=True, side=60),
+    # D0263: published cached KD3 products refresh their snapshot at reuse.
+    # A producer's tree reused after a coordinate write, after a point-order
+    # mutation, and by a second consumer must all match pinned nanoflann's
+    # stale-tree/live-coordinate behavior; the test-only snapshot verifier is
+    # armed so any mutation path the epoch misses fails closed.
+    Case("normal-assign-nndistance-pinned", producer="normal",
+         mutator="X = X * 3", consumer="nndistance", pinned_oracle=True,
+         side=60, candidate_env=("PDAL_TEST_VERIFY_KD3_SNAPSHOT=1",)),
+    Case("normal-sort-nndistance-pinned", producer="normal",
+         mutator="sort", consumer="nndistance", pinned_oracle=True,
+         side=60, candidate_env=("PDAL_TEST_VERIFY_KD3_SNAPSHOT=1",)),
+    Case("nndistance-assign-classifier-pinned", producer="nndistance",
+         mutator="X = X * 3", domain="Classification[2:2]",
+         pinned_oracle=True, side=60,
+         candidate_env=("PDAL_TEST_VERIFY_KD3_SNAPSHOT=1",)),
+    Case("normal-nndistance-classifier-reuse-pinned", producer="normal",
+         consumer="nndistance", chain_classifier=True,
+         domain="Classification[2:2]", pinned_oracle=True, side=60,
+         candidate_env=("PDAL_TEST_VERIFY_KD3_SNAPSHOT=1",)),
+    Case("headline-pinned", pinned_oracle=True, side=60,
+         candidate_env=("PDAL_TEST_VERIFY_KD3_SNAPSHOT=1",)),
     # The default LAZ writer now compresses chunks on four workers (D0258);
     # the tiny single-chunk output must still be exact and the candidate must
     # observe that default without any launcher arming.
@@ -237,7 +259,7 @@ def writer_stage(case: Case) -> dict[str, object]:
     stage: dict[str, object] = {"type": "writers.las",
                                 "filename": "output.laz",
                                 "compression": "true"}
-    if case.consumer == "nndistance":
+    if case.consumer == "nndistance" or case.producer is not None:
         stage["extra_dims"] = "all"
     return stage
 
@@ -256,7 +278,24 @@ def run_case(
     stages: list[dict[str, object]] = [
         {"type": "readers.las", "filename": "input.laz"},
     ]
-    if case.precache_then_mutate_xyz:
+    if case.producer is not None:
+        # producer -> optional mutator -> consumer [-> classifier] -> writer;
+        # no SMRF/outlier so the producer's published tree is the one reused.
+        if case.producer == "normal":
+            stages.append({"type": "filters.normal", "knn": 8})
+        else:
+            stages.append({"type": "filters.nndistance", "mode": "kth",
+                           "k": 7})
+        if case.mutator == "sort":
+            stages.append({"type": "filters.sort", "dimension": "Z"})
+        elif case.mutator is not None:
+            stages.append({"type": "filters.assign", "value": case.mutator})
+        stages.append(consumer_stage(case))
+        if case.chain_classifier:
+            stages.append({"type": "filters.neighborclassifier",
+                           "k": case.k, "domain": case.domain})
+        stages.append(writer_stage(case))
+    elif case.precache_then_mutate_xyz:
         # Normal publishes a valid PointView KD3 product. Assign is an
         # upstream coordinate mutator that doesn't invalidate that product.
         # Statistical outlier must build its own fresh private tree, and a

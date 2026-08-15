@@ -1,5 +1,6 @@
 #include <pdal/Dimension.hpp>
 #include <pdal/KDIndex.hpp>
+#include <pdal/PointRef.hpp>
 #include <pdal/PointTable.hpp>
 #include <pdal/PointView.hpp>
 
@@ -211,4 +212,90 @@ TEST(Kd3Concurrency, ConcurrentReadOnlyKnnMatchesSerialOnCachedIndex)
         worker.join();
 
     EXPECT_FALSE(failed.load(std::memory_order_relaxed)) << firstFailure;
+}
+
+// D0263: published cached-coordinate products refresh their snapshot when the
+// view's coordinate epoch moved, so a stale tree is queried with live
+// coordinates exactly as the uncached (pinned) adapter does.
+namespace
+{
+Kd3KnnExpectation allQueries(const pdal::KD3Index& index,
+                             std::size_t pointCount, std::uint32_t neighbors)
+{
+    std::vector<pdal::PointId> queries(pointCount);
+    for (std::size_t point = 0; point < pointCount; ++point)
+        queries[point] = point;
+    return serialKnn(index, queries, neighbors);
+}
+
+bool sameAnswers(const Kd3KnnExpectation& left, const Kd3KnnExpectation& right)
+{
+    return left.ids == right.ids &&
+           left.squaredDistances == right.squaredDistances;
+}
+} // namespace
+
+TEST(Kd3Refresh, PublishedProductIsCachedByDefaultAndMatchesUncached)
+{
+    ScopedEnvironment disable("PDG_DISABLE_KD3_COORDINATE_CACHE", nullptr);
+    ArithmeticPointView fixture(4'000);
+    pdal::KD3Index uncached(*fixture.view, false);
+    uncached.build();
+    pdal::KD3Index& published = fixture.view->build3dIndex();
+    EXPECT_TRUE(published.coordinatesCached());
+    EXPECT_TRUE(sameAnswers(allQueries(uncached, 4'000, 9),
+                            allQueries(published, 4'000, 9)));
+}
+
+TEST(Kd3Refresh, ReuseAfterCoordinateWriteMatchesStaleUncachedTree)
+{
+    ArithmeticPointView fixture(4'000);
+    // Pinned semantics: an uncached tree built before the mutation and read
+    // live afterwards.
+    pdal::KD3Index stale(*fixture.view, false);
+    stale.build();
+    pdal::KD3Index& published = fixture.view->build3dIndex(true);
+    ASSERT_TRUE(published.coordinatesCached());
+    for (std::size_t point = 0; point < 4'000; point += 3)
+        fixture.view->setField(pdal::Dimension::Id::X, point,
+                               3.0 * static_cast<double>(point));
+    // Without a refresh the snapshot would answer for the old coordinates.
+    pdal::KD3Index& reused = fixture.view->build3dIndex();
+    EXPECT_EQ(&reused, &published);
+    EXPECT_TRUE(sameAnswers(allQueries(stale, 4'000, 9),
+                            allQueries(reused, 4'000, 9)));
+}
+
+TEST(Kd3Refresh, ReuseAfterPointRefWriteAndSortMatchesStaleUncachedTree)
+{
+    ArithmeticPointView fixture(4'000);
+    pdal::KD3Index stale(*fixture.view, false);
+    stale.build();
+    pdal::KD3Index& published = fixture.view->build3dIndex(true);
+    pdal::PointRef point(*fixture.view, 0);
+    for (std::size_t id = 1; id < 4'000; id += 5)
+    {
+        point.setPointId(id);
+        point.setField(pdal::Dimension::Id::Y,
+                       point.getFieldAs<double>(pdal::Dimension::Id::Y) + 0.5);
+    }
+    fixture.view->sort(pdal::Dimension::Id::Z);
+    pdal::KD3Index& reused = fixture.view->build3dIndex();
+    EXPECT_EQ(&reused, &published);
+    EXPECT_TRUE(sameAnswers(allQueries(stale, 4'000, 9),
+                            allQueries(reused, 4'000, 9)));
+}
+
+TEST(Kd3Refresh, DisableControlKeepsPublishedProductUncached)
+{
+    // The control is read once per process; a fresh process would need it set
+    // before the first published build. Here we only prove the explicit
+    // uncached request path still exists and is exact.
+    ArithmeticPointView fixture(2'000);
+    pdal::KD3Index& published = fixture.view->build3dIndex(false);
+    EXPECT_FALSE(published.coordinatesCached());
+    pdal::KD3Index cached(*fixture.view, true);
+    cached.build();
+    EXPECT_TRUE(sameAnswers(allQueries(cached, 2'000, 7),
+                            allQueries(published, 2'000, 7)));
 }

@@ -19,9 +19,83 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0262/D0262, D0261)
+#### Final session stop — 2026-08-15 UTC (B0263/D0263)
 
-**This subsection is the authoritative resume point.** Since the B0261 stop:
+**This subsection is the authoritative resume point.** Since the B0262 stop:
+D0259 option 2 is done — the exact cached-coordinate KD3 backing is the
+published `build3dIndex()` default with a view coordinate epoch that
+refreshes reused snapshots (pinned stale-tree/live-coordinate semantics
+preserved bit-for-bit). r11 **7.372457x / 7.286586x** warm/cold; aggregates
+**1.672490x / 1.663704x** geometric mean and **3.073590x / 3.042106x** total
+wall, all exact. Full Host Debug (528/528) and physical CUDA (831/831)
+aggregates ran with the snapshot verifier armed. No build, test, benchmark,
+profiler, or delegated review is left running.
+
+##### Session summary (B0257 -> B0263)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM; r6 6.32x, r13 1.44x |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier semantics restored (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x; suite 1.67x GM, 3.07x total |
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `879fdccc598872e393cd65c345b8291808441834cec260c6474da7cdc95f921b` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `aa226784a98e2c20ebf8d2e58a3f220cab6a6ba2c6c9f14c0658b1a3a064ed28` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `65280bcaa52fa7ee299eee51e1f684e1e98ae59aa0ab8ed59d9f987218bcd4ef` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r11 warm / cold | `build/benchmarks/b0263-r11-cached-kd3-default-final2-{warm,cold}.json` | `5fb142f3...` / `de489047...` |
+| warm / cold aggregate | `build/benchmarks/b0263-suite2-{warm,cold}.json` | `c7ccae23...` / `1104931b...` |
+| PointView | `pdal/PointView.hpp` / `pdal/PointView.cpp` | `99d2c26a...` / `e5afb0f6...` |
+| PointRef | `pdal/PointRef.cpp` | `e1505601...` |
+| KD3 refresh units | `tests/unit/kd3_concurrency_test.cpp` | `167a3fda...` |
+
+##### Validation completed at this boundary
+
+Host Debug 528/528 and physical CUDA 831/831 with `PDAL_TEST_VERIFY_KD3_SNAPSHOT=1`
+in the environment; focused leak-disabled ASan/UBSan (35) and TSan (8) lanes
+pass; r11 matrix 27 cases/28 executions incl. eight pinned-oracle cases. No
+CUDA translation unit changed this session.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint cached KD3 published default with mutation epoch through B0263`.
+`git status --short` must be empty at handoff. Earlier checkpoints this
+session: `71b7fd4fc` (B0262), `3610e61ef` (--fast), `834f3abdb` (B0261),
+`d7f37fc63` (B0260), `d01139f0a` (B0259), `a20cf3d29` (B0258).
+
+##### Next slice
+
+See `IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r8
+1.50 s, r4 1.21 s, r2 1.05 s, r6 1.04 s, r11 0.97 s, r3 0.67 s; SMRF's exact
+host implementation (~0.31 s at 1M) now appears in r2, r3, and r11 and is the
+next shared host lever to attribute. `--fast` stays behavior-neutral until a
+record-exact/stream-inexact optimization is measured.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0263/D0263 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'Kd3|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0262/D0262, D0261) — retained; superseded by B0263 above
+
+**This subsection was the authoritative resume point before B0263.** Since the B0261 stop:
 `--fast` shipped as a behavior-neutral record-exact contract (D0261,
 `docs/fast-mode.md`); r6's exact tie repair keeps a private cached tree when
 the planner proves the writer alone follows the region (B0262/D0262, r6
@@ -62,11 +136,9 @@ unit changed in any slice this session.
 
 ##### Workspace checkpoint
 
-Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
-`Checkpoint terminal-sink repair tree, r2 arming fix, through B0262`.
-`git status --short` must be empty at handoff. Earlier checkpoints this
-session: `3610e61ef` (--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260),
-`d01139f0a` (B0259), `a20cf3d29` (B0258).
+(Historical: at the B0262 stop the checkpoint `71b7fd4fc`, subject
+`Checkpoint terminal-sink repair tree, r2 arming fix, through B0262`, was
+`HEAD`.)
 
 ##### Open direction items and next slice
 

@@ -21,7 +21,7 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 | closed | `r12-tile` | B0259 suite 0.470843 / 0.392335 s (**1.200103x**) | B0259 suite 0.479617 / 0.394540 s (**1.215635x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. |
 | closed | `r13-merge` | B0259 final 9-pair 0.496668 / 0.345456 s (**1.437716x**) | B0259 final 9-pair 0.501876 / 0.349891 s (**1.434382x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. |
 | closed | `r8-colorize` | B0259 suite 1.639654 / 1.480575 s (**1.107444x**) | B0259 suite 1.653031 / 1.491198 s (**1.108526x**) | B0243 rejected the exact direct-delegation prototype (unresolved same-final A/B). Reprojection, GDAL colorization, and LAZ decode remain host work; B0259 default four-worker LAZ compression moves r8 from 0.99x to 1.11x. |
-| active | `r11-classify-refine` | B0261 final 9-pair 7.154195 / 1.373735 s (**5.207843x**) | B0261 final 9-pair 7.085742 / 1.345184 s (**5.267489x**) | B0258 fixed-chunk host worker passes; B0259 default four-worker LAZ compression; B0261 restores pinned private-index outlier semantics (B0256's published tree was byte-inexact after a coordinate mutator, B0260) on the exact cached-coordinate backing. Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition and cached backing for the classifier/eigen repair (needs D0259 option 2) are the recorded candidates. |
+| active | `r11-classify-refine` | B0263 final 9-pair 7.136874 / 0.968046 s (**7.372457x**) | B0263 final 9-pair 7.101922 / 0.974657 s (**7.286586x**) | B0258 fixed-chunk host worker passes; B0259 default four-worker LAZ compression; B0261 pinned private-index outlier on cached backing; B0263 cached-coordinate KD3 as the published default with a mutation epoch (classifier tree/pass 3--4x cheaper). Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition remains the recorded device candidate. |
 
 All eight added headlines now have a complete measured slice. B0254 completes
 the LAZ reader screen, rejects the forced-inline hot-loop prototype, selects
@@ -64,12 +64,16 @@ proves the writer alone follows the region: r6 8.648309x/8.664582x warm/cold.
 Remaining warm candidate walls: r8 1.52 s, r11 1.37 s, r4 1.23 s, r2 1.06 s,
 r6 1.05 s, r3 0.66 s.
 
-Current aggregate results (B0262):
+B0263 makes cached-coordinate KD3 the published default with refresh-at-reuse:
+r11 7.372457x/7.286586x warm/cold. Remaining warm candidate walls: r8 1.50 s,
+r4 1.21 s, r2 1.05 s, r6 1.04 s, r11 0.97 s, r3 0.67 s.
 
-- warm equal-workload geometric mean: **1.633482x**;
-- warm total-wall speedup: **2.924049x** (27.897299 / 9.540641 s);
-- cold equal-workload geometric mean: **1.624540x**;
-- cold total-wall speedup: **2.894853x** (28.153412 / 9.725333 s).
+Current aggregate results (B0263):
+
+- warm equal-workload geometric mean: **1.672490x**;
+- warm total-wall speedup: **3.073590x** (27.881272 / 9.071240 s);
+- cold equal-workload geometric mean: **1.663704x**;
+- cold total-wall speedup: **3.042106x** (27.855610 / 9.156685 s).
 
 The large current wins are r2, r4, r6, r11, r13, and r14. No aggregate may
 omit or downweight a loss; a missing, failed, malformed, or inexact report

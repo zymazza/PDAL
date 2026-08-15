@@ -11694,3 +11694,49 @@ and automatic envelopes do not change. The full physical CUDA aggregate
 (827/827) and Host Debug (524/524) pass. A rule follows for future slices:
 run the complete CUDA aggregate at least once per session before claiming
 the tree green.
+
+## D0263 — Cached-coordinate KD3 is the published default; a coordinate epoch refreshes reused snapshots
+
+D0259 offered, and D0260 deferred, making D0237's exact cached-coordinate
+KD3 backing the default for `PointView::build3dIndex()`. The blocker was
+exactness under reuse: pinned nanoflann reads coordinates live through the
+view, so a product reused after a non-invalidating coordinate or order
+mutation queries a stale tree with live values, and some callers request the
+product per point.
+
+**Decision.** `build3dIndex()` builds the cached-coordinate adapter by
+default. The view carries a coordinate epoch moved by every mutation path a
+KD3 product can observe (typed and packed field writes for X/Y/Z on the view
+or through a view-bound `PointRef`, raw point access, point additions,
+appends, and every order mutation), and a reused cached product whose
+snapshot epoch differs refreshes its snapshot from the live view before it
+is handed out; the tree is never rebuilt, so results equal the uncached
+adapter's bit-for-bit. Explicit `build3dIndex(false)` and private
+`KD3Index(view, ...)` constructions are unchanged. The engine-owned
+`PDG_DISABLE_KD3_COORDINATE_CACHE` restores the uncached default as the
+same-final-binary control; test builds honor
+`PDAL_TEST_VERIFY_KD3_SNAPSHOT=1`, which fails closed at any reuse whose
+snapshot diverged from the live view without an epoch change.
+
+**Decision.** Accept the final r11 result of 7.372457x warm / 7.286586x cold
+(9/9, exact) with the disabled control at 5.320564x, and the aggregates
+1.672490x/1.663704x geometric mean and 3.073590x/3.042106x total wall. The
+write-path cost (one register compare per field write, one pointer load per
+X/Y/Z write) is not resolvable on the LAZ-only workloads within the day's
+noise.
+
+**Decision.** Exactness proof for this class of change: `Kd3Refresh` units
+comparing a reused cached product against an uncached tree built before the
+mutation and read live afterwards, the r11 pinned-oracle producer/mutator/
+consumer matrix with the verifier armed, and full Host Debug and CUDA
+aggregates run with the verifier in the environment. The B0262 terminal-sink
+private repair tree remains (it also avoids publishing a product).
+
+**Consequences.** Every upstream and fork host consumer of the published KD3
+product (normal, eigen family, nndistance, radial density, LOF, reciprocity,
+optimal neighborhood, estimate rank, plane fit, miniball, neighbor
+classifier, greedy projection, supervoxel, ICP, DEM utilities) now builds
+about 4x cheaper and queries 3--4x cheaper at 24 bytes per point. Functional
+coverage, GPU-native coverage, routes, grammar, placement models, and
+automatic envelopes do not change. The launcher inventory and both harness
+scrub lists carry the two new controls.

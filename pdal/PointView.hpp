@@ -43,6 +43,7 @@
 
 #include <deque>
 #include <functional>
+#include <cstdint>
 #include <memory>
 #include <queue>
 #include <set>
@@ -106,6 +107,7 @@ public:
         auto thisEnd = m_index.begin() + size();
         auto bufEnd = buf.m_index.begin() + buf.size();
         m_index.insert(thisEnd, buf.m_index.begin(), bufEnd);
+        noteCoordinateMutation();
         m_size += buf.size();
     }
 
@@ -317,6 +319,7 @@ public:
     /// \param[in] buf   Packed data buffer.
     void setPackedPoint(const DimTypeList& dims, PointId idx, const char *buf)
     {
+        noteCoordinateMutation();
         if (idx == m_index.size())
             addPoint();
         for (auto di = dims.begin(); di != dims.end(); ++di)
@@ -329,12 +332,16 @@ public:
     /// Provides access to the memory storing the point data.  Though this
     /// function is public, other access methods are safer and preferred.
     char *getPoint(PointId id)
-        { return m_pointTable.getPoint(m_index[id]); }
+    {
+        noteCoordinateMutation();
+        return m_pointTable.getPoint(m_index[id]);
+    }
 
     /// Provides access to the memory storing the point data.  Though this
     /// function is public, other access methods are safer and preferred.
     char *getOrAddPoint(PointId id)
     {
+        noteCoordinateMutation();
         if (id == size())
         {
             m_index.push_back(m_pointTable.addPoint());
@@ -400,6 +407,30 @@ protected:
     std::map<std::string, std::unique_ptr<Rasterd>> m_rasters;
     std::unique_ptr<KD3Index> m_index3;
     std::unique_ptr<KD2Index> m_index2;
+    // D0263: counts coordinate value, point-order, and point-set mutations
+    // observable by a KD3 product. A cached-coordinate index reused after the
+    // epoch moved refreshes its snapshot so the stale tree is queried with
+    // live coordinates exactly as pinned nanoflann does through the view.
+    std::uint64_t m_coordinateEpoch = 0;
+    void noteCoordinateMutation()
+        { ++m_coordinateEpoch; }
+    // X, Y, Z are the first three non-Unknown ids of the generated enum, so
+    // one unsigned compare classifies a coordinate write. Callers on hot
+    // write paths first test m_index3 so views without a KD3 product (every
+    // reader-side write) pay one predictable branch.
+    static bool coordinateDimension(Dimension::Id dim)
+    {
+        static_assert(static_cast<unsigned>(Dimension::Id::X) == 1U &&
+                      static_cast<unsigned>(Dimension::Id::Y) == 2U &&
+                      static_cast<unsigned>(Dimension::Id::Z) == 3U);
+        return static_cast<unsigned>(dim) - 1U < 3U;
+    }
+    void noteCoordinateWrite(Dimension::Id dim)
+    {
+        // Register arithmetic first, pointer load only for X/Y/Z writes.
+        if (coordinateDimension(dim) && m_index3)
+            ++m_coordinateEpoch;
+    }
     // Opaque, fork-internal storage for a planner-bounded device-resident
     // region.  Upstream stages never inspect it, and invalidateProducts()
     // drops it alongside the host spatial products.
@@ -417,10 +448,12 @@ private:
         PointId temp = m_index[id2];
         m_index[id2] = m_index[id1];
         m_index[id1] = temp;
+        noteCoordinateMutation();
     }
     void setTableId(PointId dst, PointId tableId)
     {
         m_index[dst] = tableId;
+        noteCoordinateMutation();
     }
 
     void setSpatialReference(const SpatialReference& spatialRef)
@@ -564,6 +597,7 @@ void PointView::setField(Dimension::Id dim, PointId idx, T val)
     {
         if (idx == m_index.size())
             addPoint();
+        noteCoordinateWrite(dim);
         m_pointTable.setFieldInternal(dim, tableId(idx), &e);
     }
     else
@@ -579,6 +613,7 @@ void PointView::setField(Dimension::Id dim, PointId idx, T val)
 
 inline void PointView::appendPoint(const PointView& buffer, PointId id)
 {
+    noteCoordinateMutation();
     // Invalid 'id' is a programmer error.
     m_index.push_back(buffer.m_index[id]);
     m_size++;

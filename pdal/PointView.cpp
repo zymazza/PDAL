@@ -32,6 +32,7 @@
 * OF SUCH DAMAGE.
 ****************************************************************************/
 
+#include <cstdlib>
 #include <iomanip>
 #include <numeric>
 
@@ -78,6 +79,7 @@ PointId PointView::addPoint()
     PointId tableId = m_pointTable.addPoint();
     m_index.push_back(tableId);
     m_size++;
+    noteCoordinateMutation();
     return tableId;
 }
 
@@ -94,6 +96,7 @@ void PointView::basic_sort(Sorter sort, Compare comp)
         o = m_index[o];
     for (size_t i = 0; i < m_index.size(); ++i)
         m_index[i] = order[i];
+    noteCoordinateMutation();
 }
 
 void PointView::sort(Dimension::Id dim)
@@ -241,9 +244,26 @@ void PointView::invalidateProducts()
 }
 
 
+namespace
+{
+
+// D0263: published KD3 products use the exact cached-coordinate backing by
+// default (identical nanoflann tree, traversal, tie order, and squared
+// distances; about 4x cheaper to build and 3--4x cheaper to query than
+// per-callback PointView field reads at 24 bytes per point). The engine-owned
+// disable control is the same-final-binary serial control.
+bool defaultKd3CoordinateCache()
+{
+    static const bool cached =
+        std::getenv("PDG_DISABLE_KD3_COORDINATE_CACHE") == nullptr;
+    return cached;
+}
+
+} // unnamed namespace
+
 KD3Index& PointView::build3dIndex()
 {
-    return build3dIndex(false);
+    return build3dIndex(defaultKd3CoordinateCache());
 }
 
 
@@ -257,7 +277,27 @@ KD3Index& PointView::build3dIndex(bool cacheCoordinates)
         std::unique_ptr<KD3Index> index(
             new KD3Index(*this, cacheCoordinates));
         index->build();
+        index->setSnapshotEpoch(m_coordinateEpoch);
         m_index3 = std::move(index);
+    }
+    else if (m_index3->coordinatesCached())
+    {
+        // Pinned nanoflann reads coordinates live through the view, so a
+        // product reused after a coordinate/order/point-set mutation queries
+        // the stale tree with live values. Refresh the snapshot to reproduce
+        // exactly that; the tree itself is deliberately not rebuilt.
+        if (m_index3->snapshotEpoch() != m_coordinateEpoch)
+        {
+            m_index3->refreshCoordinates();
+            m_index3->setSnapshotEpoch(m_coordinateEpoch);
+        }
+#if defined(PDG_ENABLE_TEST_HOOKS)
+        // Test-only: catch any mutation path the epoch does not observe.
+        else if (std::getenv("PDAL_TEST_VERIFY_KD3_SNAPSHOT") &&
+                 !m_index3->snapshotMatchesLive())
+            throw pdal_error("KD3 coordinate snapshot diverged from the live "
+                             "view without an epoch change");
+#endif
     }
     return *m_index3.get();
 }

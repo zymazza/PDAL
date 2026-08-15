@@ -2620,6 +2620,23 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0263 cached KD3 default and the coordinate epoch
+
+A change to `PointView` product semantics must be proven three ways: (1)
+`Kd3Refresh` units compare a published cached product reused after `setField`,
+view-bound `PointRef` writes, and `PointView::sort` against an uncached tree
+built before the mutation and read live afterwards, bit-for-bit; (2) the r11
+pinned-oracle matrix carries producer/mutator/consumer chains (`normal ->
+assign -> nndistance`, `normal -> sort -> nndistance`, `nndistance -> assign
+-> classifier`, `normal -> nndistance -> classifier`) with
+`PDAL_TEST_VERIFY_KD3_SNAPSHOT=1` armed on the candidate; (3) the full Host
+Debug and physical CUDA aggregates run once with the verifier in the
+environment so any lane whose reused product diverged without an epoch
+change fails closed. Every new mutation path added to `PointView` or
+`PointRef` must move the epoch; the verifier is the guard for the ones that
+are missed. `PDG_DISABLE_KD3_COORDINATE_CACHE` is the same-final-binary
+control and is scrubbed by both harnesses.
+
 ### B0262 terminal-sink repair tree and full-aggregate rule
 
 The resident rewrite's `pdg_region_terminal_sink` marker is unit-tested both

@@ -36,6 +36,8 @@
 
 #include <pdal/PointView.hpp>
 
+#include <cstdint>
+
 namespace pdal
 {
 
@@ -88,6 +90,13 @@ public:
 
     void build();
     bool coordinatesCached() const;
+    // D0263: PointView-owned reuse. The view stamps the coordinate epoch the
+    // snapshot was taken at; a later reuse with a newer epoch refreshes the
+    // snapshot from live coordinates before handing the index out.
+    void refreshCoordinates();
+    bool snapshotMatchesLive() const;
+    std::uint64_t snapshotEpoch() const { return m_snapshotEpoch; }
+    void setSnapshotEpoch(std::uint64_t epoch) { m_snapshotEpoch = epoch; }
     PointId neighbor(double x, double y, double z) const;
     PointId neighbor(PointId idx) const;
     PointId neighbor(PointRef &point) const;
@@ -112,6 +121,7 @@ public:
 private:
     const PointView& m_buf;
     std::unique_ptr<KD3Impl> m_impl;
+    std::uint64_t m_snapshotEpoch = 0;
 };
 
 class KDFlexIndex

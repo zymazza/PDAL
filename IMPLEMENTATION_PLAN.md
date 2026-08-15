@@ -794,16 +794,27 @@ total wall, all exact. The same entry fixes launcher r2-marker arming on the
 engine route (latent since B0243) and records the session's first full
 physical CUDA aggregate, 827/827.
 
-**Next vertical slice.** Remaining warm candidate walls: r8 1.52 s (host
-PROJ/GDAL/LAZ decode; direct shortcut rejected by B0243), r11 1.37 s
-(classifier's uncached published tree 0.30 s + pass 0.25 s; the shared-device
-composition or D0259 option 2 would take it), r4 1.23 s, r2 1.06 s, r6 1.05 s
-(reader 0.15, preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns
-0.13). D0259 option 2 (cached KD3 as the published default with a
-mutation-signalled refresh) remains the largest general host lever but needs
-the mutation signal and a producer/mutator/consumer pinned-oracle matrix.
-Cheap forced/controlled prototype first, every time; run the full CUDA
-aggregate once per session.
+**D0263/B0263 cached-coordinate KD3 as the published default: complete and
+selected (D0259 option 2).** `PointView::build3dIndex()` builds the exact
+cached-coordinate adapter; a view coordinate epoch moved by every mutation
+path (view/PointRef X/Y/Z writes, packed/raw access, additions, appends,
+order mutations) refreshes a reused snapshot from live coordinates, so pinned
+nanoflann's stale-tree/live-coordinate reuse semantics hold bit-for-bit
+(`Kd3Refresh` units, r11 pinned producer/mutator/consumer matrix, full Host
+528/528 and CUDA 831/831 aggregates with the snapshot verifier armed). r11 is
+**7.372457x/7.286586x** warm/cold; aggregates **1.672490x/1.663704x**
+geometric mean and **3.073590x/3.042106x** total wall, all exact.
+
+**Next vertical slice.** Remaining warm candidate walls: r8 1.50 s (host
+PROJ reprojection + GDAL sampling + LAZ decode; direct shortcut rejected by
+B0243), r4 1.21 s (calibrated CUDA outlier route + host sample + LAZ), r2
+1.05 s (host SMRF + selective HAG repair + LAZ), r6 1.04 s (reader 0.15,
+preflight/CUDA init 0.18, writer 0.21, repair 0.14, columns 0.13), r11 0.97 s
+(SMRF 0.31, reader, writer, worker passes), r3 0.67 s (host SMRF + GDAL DTM).
+SMRF (host, ~0.31 s at 1M) now appears in r2, r3, and r11; its exact host
+implementation is the next shared host lever to attribute. Cheap
+forced/controlled prototype first, every time; run the full CUDA aggregate
+once per session.
 
 B0043 is complete at `62016556b`. Automatic admission is now a separately
 queryable, no-side-effect path for the exact explicit

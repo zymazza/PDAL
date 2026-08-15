@@ -17181,3 +17181,125 @@ B0261.
 - Resident-rewrite units prove the marker is true only when the terminal
   writer alone follows the region and false before a host consumer. No CUDA
   translation unit changed, so no new Compute Sanitizer claim is made.
+
+## B0263 — Cached-coordinate KD3 as the published default with refresh-at-reuse
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0262. Scope
+decision: D0263 (takes D0259 option 2). Final launcher `879fdccc...`, engine
+`ff8bbe66...`, shared library `7447a11f...`.
+
+### Change under test
+
+`PointView::build3dIndex()` now builds the exact cached-coordinate
+`KD3ImplT<true>` by default (D0237's adapter: identical nanoflann tree,
+traversal, tie order, and squared distances; 24 bytes per point). To keep
+pinned nanoflann's stale-tree/live-coordinate semantics when a product is
+reused after a coordinate or order mutation, the view carries a coordinate
+epoch that every mutation path moves — `PointView::setField` for X/Y/Z,
+`PointRef::setFieldInternal` on a view-bound reference, `setPackedPoint`,
+raw `getPoint`/`getOrAddPoint`, `addPoint`/`append`/`appendPoint`,
+`swapItems`/`setTableId` (iterator sorts), and `basic_sort` — and a reused
+cached product whose snapshot epoch differs refreshes its snapshot from the
+live view before it is handed out; the tree is never rebuilt. Test builds
+honor `PDAL_TEST_VERIFY_KD3_SNAPSHOT=1`, which compares the snapshot with the
+live coordinates at every reuse whose epoch did not move and fails closed on
+any mutation path the epoch would miss. `PDG_DISABLE_KD3_COORDINATE_CACHE`
+restores the uncached default as the same-final-binary control. Explicit
+`build3dIndex(false)` callers (LOF's small closures) are unchanged.
+
+Sources: `pdal/PointView.hpp` `5d9738c4...`, `pdal/PointView.cpp`
+`e5afb0f6...`, `pdal/PointRef.cpp` `7e6209cc...`, `pdal/KDIndex.hpp`
+`efbbb038...`, `pdal/KDIndex.cpp` `876c1c83...`, `pdal/private/KDImpl.hpp`
+`88a4907d...`, `tests/unit/kd3_concurrency_test.cpp` `167a3fda...`,
+`tests/differential/r11_classification_matrix.py` `24062501...`.
+
+### Test-first exactness proof
+
+- Units (`Kd3Refresh.*`): the published product is cached by default and
+  answers exactly like an uncached tree; a product reused after
+  `setField(X)` writes, after view-bound `PointRef` writes plus a
+  `PointView::sort`, answers bit-for-bit like an *uncached tree built before
+  the mutation and read live afterwards* (pinned semantics); the explicit
+  uncached request remains exact.
+- The r11 pinned-oracle matrix grows to 27 cases/28 executions:
+  `normal -> assign(X*3) -> nndistance`, `normal -> sort(Z) -> nndistance`,
+  `nndistance -> assign -> classifier`, `normal -> nndistance -> classifier`
+  (second reuse) and the pinned headline, all with the snapshot verifier
+  armed and compared against pinned PDAL while the candidate delegates to
+  the forked sibling. During development the `normal -> assign -> outlier ->
+  nndistance` pinned case caught that view-bound `PointRef` writes bypassed
+  `PointView::setField`; the epoch now moves in `PointRef::setFieldInternal`.
+- The full serialized Host Debug aggregate with `PDAL_TEST_VERIFY_KD3_SNAPSHOT=1`
+  in the environment of every test is **528/528 passed** (four optional
+  skips): no registered lane reuses a product whose snapshot silently
+  diverged.
+
+### Final-binary qualification
+
+The first nine-pair r11 gates ran on library `7447a11f...`
+(7.377855x warm / 7.301823x cold, reports `b1dbccb4...` / `f1444a51...`);
+the write-path epoch check was then reordered (register arithmetic before the
+product pointer load, no semantic change) and the gates were rerun on the
+final library `65280bca...`:
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r11 warm | 7.136874300 s | 0.968045619 s | **7.372457x** | **7.372425x +/- 0.071110** | 9/9 | 195,022,848 / 238,694,400 B |
+| r11 cold | 7.101922151 s | 0.974656973 s | **7.286586x** | **7.353374x +/- 0.083470** | 9/9 | 196,943,872 / 232,398,848 B |
+| r11 warm, `PDG_DISABLE_KD3_COORDINATE_CACHE=1` control (3 pairs, first library) | 7.161810702 s | 1.346062237 s | 5.320564x | 5.308702x +/- 0.043945 | 3/3 | 194,334,720 / 221,499,392 B |
+
+Same 6,792,339-byte artifact `16eba4857103d13f...`; exact metadata, order,
+stdout, stderr, status. Final reports hash to
+`5fb142f3f3b5d9ba63e5d237ed90508b511829a8c0a09d7888f28532bee56d19` (warm) and
+`de4890474b85cdd831bab9589df2ede064d603afe292cc0f997ad378886b9807` (cold); the control report is
+`53b6bbe369e8aceb7b5c0726c76e3a151485ba0688dabb519b5dcc5f2eabb061`
+(control). The disabled control reproduces B0261, so the gain is the cached
+classifier tree (build about 0.30 s -> 0.08 s and the worker pass about
+0.25 s -> 0.07 s). Peak RSS rises by about 10 MiB.
+(control). The disabled control reproduces B0261, so the gain is the cached
+classifier tree (build about 0.30 s -> 0.08 s and the worker pass about
+0.25 s -> 0.07 s). Peak RSS rises by about 10--15 MiB.
+
+Nine-pair warm checks of two LAZ-only workloads on the final library, taken
+while the desktop carried a browser load (load average about 3.3), bound the
+cost of the per-write epoch bookkeeping: r14 1.444795x (paired 1.441120x +/-
+0.038031; B0262 suite 1.528110x, B0252 gate 1.515827x) and r1 1.071698x
+(1.079893x +/- 0.018989; B0259 gate 1.081819x); reports
+`f1a3a1c4c165ae7077c94880aa8de7185e77852d3511773a3fba164e3f90b61c` and
+`a7b3ecaf2cecc3e5bb293a8314eefa608816f0e2e81b404ba22e9efa3ac610bf`. Two
+earlier r14 nine-pair passes on the same afternoon read 1.428964x and
+1.471152x with pinned medians 10% slower than B0252's, so these differences
+are within the day's noise; the final suites below put r14 back at
+1.526759x/1.488128x. The write-path check is register arithmetic on the
+dimension id followed by one product-pointer load only for X/Y/Z writes.
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **1.672490x** | 27.881272 s | 9.071240 s | **3.073590x** |
+| Cold | **1.663704x** | 27.855610 s | 9.156685 s | **3.042106x** |
+
+Warm aligned-suite ratios are 3.071239x, 3.105363x, and 3.046666x; cold
+3.040228x, 3.058238x, and 3.011231x. Reports hash to
+`c7ccae230dbabdc7c5658ec3f167609e47dee6b11dc1f9ff2719d531d953b332` and
+`1104931b3a073696d1561a595170ce2e40ce36ddeffa0f0a6c260e1b352f16df`. The r11
+rows are 7.413895x/7.257005x; r6 8.748398x/8.595604x; every other row is
+within three-pair noise of B0262. (A first suite pass on the pre-reorder
+library, reports `668a482d...`/`3be18e9d...`, read 1.650853x/1.647277x and
+3.031363x/3.009955x and is retained as supporting evidence.)
+
+### Validation
+
+- Full serialized Host Debug aggregate with `PDAL_TEST_VERIFY_KD3_SNAPSHOT=1`
+  armed: **528/528 passed** (four optional skips).
+- Full physical CUDA Release aggregate with the verifier armed: **831/831
+  passed** (documented optional skips).
+- Focused leak-disabled Host ASan/UBSan (KD3 refresh/concurrency units, LOF
+  units, dispatcher units, r11/outlier/nndistance/normal/LOF/radialdensity/
+  covariance/eigenvalues/neighborclassifier/approximatecoplanar/HAG/
+  radiusassign matrices; 35 tests) and TSan (KD3 units, LOF units,
+  r11/outlier matrices; 8 tests) pass.
+- No CUDA translation unit changed, so no new Compute Sanitizer claim is
+  made.

@@ -24,6 +24,10 @@ void PointRef::setFieldInternal(Dimension::Id dim, void *val)
 {
     if (m_view && m_viewIdx == m_view->size())
         m_idx = m_view->addPoint();
+    // D0263: a view-bound coordinate write must move the view's coordinate
+    // epoch so a reused cached KD3 product refreshes its snapshot.
+    if (m_view)
+        m_view->noteCoordinateWrite(dim);
     m_table->setFieldInternal(dim, m_idx, val);
 }
 

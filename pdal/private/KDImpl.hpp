@@ -37,6 +37,7 @@
 #include <nanoflann/nanoflann.hpp>
 
 #include <cstdlib>
+#include <cstring>
 
 namespace pdal
 {
@@ -164,6 +165,14 @@ public:
     virtual ~KD3Impl() = default;
     virtual void build() = 0;
     virtual bool coordinatesCached() const = 0;
+    // Re-materialize the coordinate snapshot from the live view without
+    // touching the built tree (D0263). A cached tree that is reused after a
+    // coordinate or order mutation must query the stale tree with live
+    // coordinates exactly as the uncached adapter does; refreshing the
+    // snapshot at reuse time reproduces that. No-op for the uncached adapter.
+    virtual void refreshCoordinates() = 0;
+    // Test-only: true when the snapshot equals the live coordinates.
+    virtual bool snapshotMatchesLive() const = 0;
     virtual PointIdList neighbors(double x, double y, double z,
         point_count_t k, size_t stride) const = 0;
     virtual void knnSearch(double x, double y, double z, point_count_t k,
@@ -268,6 +277,41 @@ public:
                 throw pdal_error("injected cached KD3 build failure");
         }
         m_index.buildIndex();
+    }
+
+    void refreshCoordinates()
+    {
+        if constexpr (CacheCoordinates)
+        {
+            m_points.resize(m_buf.size());
+            for (PointId point = 0U; point < m_buf.size(); ++point)
+                m_points[static_cast<std::size_t>(point)] = {
+                    m_buf.getFieldAs<double>(Dimension::Id::X, point),
+                    m_buf.getFieldAs<double>(Dimension::Id::Y, point),
+                    m_buf.getFieldAs<double>(Dimension::Id::Z, point) };
+        }
+    }
+
+    bool snapshotMatchesLive() const
+    {
+        if constexpr (CacheCoordinates)
+        {
+            if (m_points.size() != m_buf.size())
+                return false;
+            for (PointId point = 0U; point < m_buf.size(); ++point)
+            {
+                const std::array<double, 3> live = {
+                    m_buf.getFieldAs<double>(Dimension::Id::X, point),
+                    m_buf.getFieldAs<double>(Dimension::Id::Y, point),
+                    m_buf.getFieldAs<double>(Dimension::Id::Z, point) };
+                const std::array<double, 3>& cached =
+                    m_points[static_cast<std::size_t>(point)];
+                if (std::memcmp(live.data(), cached.data(),
+                                sizeof(live)) != 0)
+                    return false;
+            }
+        }
+        return true;
     }
 
     bool coordinatesCached() const

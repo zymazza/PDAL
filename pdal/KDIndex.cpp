@@ -192,6 +192,16 @@ bool KD3Index::coordinatesCached() const
     return m_impl->coordinatesCached();
 }
 
+void KD3Index::refreshCoordinates()
+{
+    m_impl->refreshCoordinates();
+}
+
+bool KD3Index::snapshotMatchesLive() const
+{
+    return m_impl->snapshotMatchesLive();
+}
+
 PointId KD3Index::neighbor(double x, double y, double z) const
 {
     PointIdList ids = neighbors(x, y, z, 1);

@@ -144,6 +144,13 @@ pairs. Current single-binary suite claims are **1.633482x/1.624540x**
 warm/cold equal-workload geometric mean and **2.924049x/2.894853x** total-wall
 speedup, all exact.
 
+B0263/D0263 make the exact cached-coordinate KD3 backing the published
+default with a coordinate epoch that refreshes reused snapshots (pinned
+stale-tree/live-coordinate semantics preserved bit-for-bit): r11 **7.372457x
+warm / 7.286586x cold** over nine pairs. Current single-binary suite claims
+are **1.672490x/1.663704x** warm/cold equal-workload geometric mean and
+**3.073590x/3.042106x** total-wall speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

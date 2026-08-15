@@ -596,6 +596,18 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0263/D0263 make D0237's exact cached-coordinate KD3 backing the
+`PointView::build3dIndex()` default for every published product, with a view
+coordinate epoch that refreshes a reused snapshot from live coordinates so
+pinned nanoflann's stale-tree/live-coordinate reuse semantics hold
+bit-for-bit (proven by `Kd3Refresh` units, the r11 pinned-oracle
+producer/mutator/consumer matrix, and full Host/CUDA aggregates with the
+snapshot verifier armed). Every host KD3 consumer builds about 4x and
+queries 3--4x cheaper at 24 bytes per point. r11 is **7.372457x warm /
+7.286586x cold**; aggregates are **1.672490x/1.663704x** geometric mean and
+**3.073590x/3.042106x** total wall. This is exact host-native performance of
+general library behavior; coverage labels do not change.
+
 B0262/D0262 cut r6's exact eigen tie repair from 0.525 s to 0.142 s: when
 the planner proves the terminal writer alone follows a neighborhood region
 (`pdg_region_terminal_sink`), the repair builds a private cached-coordinate
