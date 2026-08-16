@@ -50,7 +50,7 @@ fetch with retries; `build_report.py --ladder-results`. No build, test,
 benchmark, profiler, rented instance, or delegated review is left running.
 
 Checkpoint: committed locally on `p3-skewness-resident` (not pushed) as
-`HEAD`, subject `Checkpoint the H200 scale ladder through B0276`; previous
+`ba4f6761f`, subject `Checkpoint the H200 scale ladder through B0276`; previous
 checkpoint `4c8f03c13` (B0275). `git status --short` must be empty at
 handoff. Resume protocol: as for B0275 below, plus reread B0276/D0276.
 
