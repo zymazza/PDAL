@@ -8,6 +8,7 @@ set(PDG_CORE_SOURCES
     core/coordinate.cpp
     core/dimension.cpp
     core/ExecutionStats.cpp
+    core/FastMode.cpp
     core/memory.cpp
     core/point_batch.cpp
     core/scheduler.cpp

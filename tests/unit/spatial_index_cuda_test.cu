@@ -620,6 +620,119 @@ TEST(CudaSpatialIndex, KnnDistancePrefilterNeverChangesABit)
     }
 }
 
+// D0271: under the fast marker the device gather publishes no tie bit for
+// either backend; ids, distances, and every other status bit are unchanged.
+TEST(CudaSpatialIndex, RelaxedTieOrderMasksOnlyTheTieBitOnBothBackends)
+{
+    if (!spatialDeviceAvailable())
+        GTEST_SKIP() << "no CUDA device is available";
+
+    constexpr std::size_t Count = 4099;
+    constexpr std::uint32_t Neighbors = 11;
+    pdg::DimensionRegistry dimensions;
+    pdg::CoordinateEncoding coordinates{{0.001, 0.001, 0.001},
+                                        {500000.0, 4800000.0, 100.0}};
+    pdg::HostMemoryResource hostMemory;
+    std::unique_ptr<pdg::MemoryResource> deviceMemory =
+        pdg::makeCudaMemoryResource(256U * 1024U * 1024U);
+    pdg::PointBatch host(Count, coordinates, dimensions, hostMemory);
+    pdg::PointBatch device(Count, coordinates, dimensions, *deviceMemory);
+    for (pdg::PointBatch* batch : {&host, &device})
+    {
+        batch->materialize(X, pdg::DimensionType::Double);
+        batch->materialize(Y, pdg::DimensionType::Double);
+        batch->materialize(Z, pdg::DimensionType::Double);
+        batch->setSize(Count);
+    }
+    for (std::size_t point = 0; point < Count; ++point)
+    {
+        const std::size_t base = point - (point % 4U == 3U ? 1U : 0U);
+        host.hostSpan<double>(X)[point] =
+            500000.0 + static_cast<double>((base * 7919U) % 97U) * 0.5;
+        host.hostSpan<double>(Y)[point] =
+            4800000.0 + static_cast<double>((base * 1543U) % 89U) * 0.5;
+        host.hostSpan<double>(Z)[point] =
+            100.0 + static_cast<double>((base * 313U) % 83U) * 0.5;
+    }
+    const cudaStream_t stream =
+        static_cast<cudaStream_t>(device.nativeStreamHandle());
+    for (pdg::DimensionId dimension : {X, Y, Z})
+        PDG_CUDA_CHECK(cudaMemcpyAsync(
+            device.rawData(dimension), host.rawData(dimension),
+            Count * sizeof(double), cudaMemcpyHostToDevice, stream));
+
+    const std::array<pdg::UniformGridConfig, 2> configs{
+        pdg::makeKnnGridConfig(host, 3, Neighbors),
+        pdg::makeMortonBvhConfig(host, 3)};
+    const std::size_t resultCount = Count * Neighbors;
+    const auto run = [&](const pdg::UniformGridConfig& config,
+                         const char* marker)
+    {
+        ScopedEnvironment scope("PDG_INTERNAL_FAST_MODE", marker);
+        pdg::SpatialIndex index(device, config);
+        index.build();
+        std::unique_ptr<pdg::Allocation> ids = deviceMemory->allocate(
+            resultCount * sizeof(std::uint32_t), alignof(std::uint32_t));
+        std::unique_ptr<pdg::Allocation> distances = deviceMemory->allocate(
+            resultCount * sizeof(double), alignof(double));
+        std::unique_ptr<pdg::Allocation> status =
+            deviceMemory->allocate(Count, alignof(std::uint8_t));
+        pdg::knnGather(index, Neighbors,
+                       static_cast<std::uint32_t*>(ids->data()),
+                       static_cast<double*>(distances->data()),
+                       static_cast<std::uint8_t*>(status->data()));
+        std::vector<std::uint32_t> hostIds(resultCount);
+        std::vector<double> hostDistances(resultCount);
+        std::vector<std::uint8_t> hostStatus(Count);
+        PDG_CUDA_CHECK(cudaMemcpyAsync(hostIds.data(), ids->data(),
+                                       resultCount * sizeof(std::uint32_t),
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(hostDistances.data(), distances->data(),
+                                       resultCount * sizeof(double),
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaMemcpyAsync(hostStatus.data(), status->data(), Count,
+                                       cudaMemcpyDeviceToHost, stream));
+        PDG_CUDA_CHECK(cudaStreamSynchronize(stream));
+        return std::tuple{hostIds, hostDistances, hostStatus};
+    };
+
+    for (const pdg::UniformGridConfig& config : configs)
+    {
+        SCOPED_TRACE(config.backend == pdg::SpatialIndexBackend::MortonBvh
+                         ? "MortonBvh"
+                         : "UniformGrid");
+        const auto [exactIds, exactDistances, exactStatus] =
+            run(config, nullptr);
+        const auto [relaxedIds, relaxedDistances, relaxedStatus] =
+            run(config, "1");
+        std::size_t ties = 0;
+        for (const std::uint8_t status : exactStatus)
+            ties += (status & pdg::KnnDistanceTie) != 0U;
+        EXPECT_GT(ties, 0U) << "fixture must expose distance ties";
+        for (std::size_t point = 0; point < Count; ++point)
+        {
+            EXPECT_EQ(relaxedStatus[point] & pdg::KnnDistanceTie, 0U);
+            EXPECT_EQ(relaxedStatus[point],
+                      exactStatus[point] & ~pdg::KnnDistanceTie);
+        }
+        EXPECT_EQ(relaxedIds, exactIds);
+        ASSERT_EQ(relaxedDistances.size(), exactDistances.size());
+        for (std::size_t item = 0; item < exactDistances.size(); ++item)
+        {
+            std::uint64_t relaxedBits = 0;
+            std::uint64_t exactBits = 0;
+            std::memcpy(&relaxedBits, &relaxedDistances[item], sizeof(double));
+            std::memcpy(&exactBits, &exactDistances[item], sizeof(double));
+            ASSERT_EQ(relaxedBits, exactBits) << "row " << item;
+        }
+    }
+    // Leave the device mask in its default state for later tests.
+    {
+        pdg::SpatialIndex index(device, configs[0]);
+        index.build();
+    }
+}
+
 TEST(CudaSpatialIndex, KnnGatherMatchesUniqueHostOrder)
 {
     if (!spatialDeviceAvailable())

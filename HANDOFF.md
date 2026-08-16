@@ -19,9 +19,113 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0270/D0270)
+#### Final session stop — 2026-08-15 UTC (B0271/D0271)
 
-**This subsection is the authoritative resume point.** Since the B0269 stop:
+**This subsection is the authoritative resume point.** Since the B0270 stop:
+the maintainer's `--fast` tie-order request is implemented (B0271/D0271):
+under `pdg --fast` the spatial index publishes no `KnnDistanceTie`
+(per-build `__constant__` mask in both gather kernels and the host-index
+paths via `pdg::knnStatusMask()`, `include/pdg/FastMode.hpp`), so device tie
+choices stand and no CPU tie repair runs; the launcher consumes `--fast` on
+every route (an environment-route gap was fixed); the reference runners
+gained the record-by-record fast comparator and labeled fast aggregates.
+Fast-contract finals: r6 **11.587544x / 11.206291x** (25 of 1M records
+differ, attributes only) and r2 **2.043481x / 2.128425x** (125 records);
+fast aggregates **2.711573x / 2.712707x** geometric mean and **4.923939x /
+4.927839x** total wall; the exact suite on the same binaries is
+byte-identical (2.660624x / 4.755153x warm, within noise of B0270's claim,
+which stays the exact claim of record). Full physical CUDA 847/847 (21
+optional skips), Host Debug 540/540, focused ASan/UBSan and TSan 29/29,
+Compute Sanitizer clean on the changed kernels. No build, test, benchmark,
+profiler, or delegated review is left running.
+
+##### Session summary (B0257 -> B0271)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x |
+| B0268/D0268 | parallel LAS record packing (stream + standard) | r14 2.08x, r13 1.95x; suite 2.13x GM, 4.06x total |
+| B0269/D0269 | parallel LAS record unpacking (reader batch hook + per-tile) | r14 2.66x, r13 2.68x, r7 1.32x; suite 2.56x GM, 4.66x total |
+| B0270/D0270 | ordered parallel COPC decode under requests=1 | r5 1.83x; suite 2.61x GM, 4.56x total (repeat 2.67x / 4.73x) |
+| B0271/D0271 | `--fast` tie-order contract (device tie choices, no CPU repair) | fast: r6 11.59x, r2 2.04x; fast suite 2.71x GM, 4.92x total; exact unchanged |
+
+Suite trajectory this session (exact contract): 1.267705x/1.278088x
+geometric mean and 1.656538x/1.665729x total wall (B0256) ->
+**2.613780x/2.624146x** and **4.559263x/4.574280x** (B0270 claim; B0271's
+same-binary rerun 2.660624x/4.755153x warm), all fourteen headlines exact
+throughout. Fast contract (B0271): 2.711573x/2.712707x and
+4.923939x/4.927839x with two headlines differing on tie rows only.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `0c7a844b902ad93a4fcabf8fb15eb715ac15bae1d8a019d18f3bd7744298ec13` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `cc0a490d506506fbbfbe1cbf43753155d80c97a0c5498c9f69ae3b7c6fec4cb5` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `456adf3f7b0f8c9205f422a6e3d679421c8fd9a1c66a48ca97fe4d9830fcb668` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| fast r6 / r2 gates | `build/benchmarks/b0271-{r6-features,r2-ground-normalize}-fast-final2-{warm,cold}.json` | `34d6e338...`/`0ce297f9...`, `28447833...`/`0607ade9...` |
+| fast warm / cold aggregate; exact warm control | `build/benchmarks/b0271-fast-suite2-{warm,cold}.json`, `b0271-exact-suite2-warm.json` | `c5efd4f9...` / `f63c3256...`; `3553774a...` |
+| fast mode core | `include/pdg/FastMode.hpp`, `src/core/FastMode.cpp` | `126e55d7...`, `b14c9dd9...` |
+| gather kernels / host index | `src/index/SpatialIndexKernels.cu` / `SpatialIndex.cpp` | `d64b4b80...` / `791ee58d...` |
+| launcher main | `src/cli/DispatchMain.cpp` | `daeba3df...` |
+| runners | `scripts/pdg/benchmark_reference.py` / `reference_suite.py` | `58983e0e...` / `0ef65261...` |
+
+##### Validation completed at this boundary
+
+Full physical CUDA aggregate **847/847** with the KD3 snapshot verifier
+armed (21 documented optional skips, 544.21 s) on the final binaries; Host
+Debug 540/540 (four optional skips); focused leak-disabled ASan/UBSan and
+TSan runs of `FastMode`, the spatial index units, the dispatcher process
+test, and the runner contract test (29/29 each); Compute Sanitizer memcheck,
+racecheck, initcheck, and synccheck clean over the changed gather kernels.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint the --fast tie-order contract through B0271`. `git status
+--short` must be empty at handoff. Earlier checkpoints this session:
+`68cc4e4fe` (B0270), `83da57b1e` (B0269), `ae1e088e2` (B0268), `159a45aec`
+(B0267), `101135c5c` (B0266), `942a4e285` (B0265), `1ab13243b` (B0264),
+`f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef` (--fast), `834f3abdb`
+(B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259), `a20cf3d29` (B0258).
+
+##### Next slice
+
+`IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r6
+0.98 s, r2 0.86 s, r4 0.81 s, r11 0.68 s, r8 0.62 s, r3 0.41 s; remaining
+serial per-point streaming host passes (`filters.stats` dimension-parallel,
+`readers.copc` per-point filter/unpack, range/assign/crop) through the batch
+hooks; further `--fast`-only routes now that the contract admits device tie
+choices (measure first); r6's CUDA startup/preflight fixed costs;
+colorization's GDAL sampling.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0271/D0271 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'FastMode|Kd3|Smrf|LasSummaryMerge|LasReaderUnpack|pdg_las_(writer_pack|reader_unpack)|pdg_copc_reader|pdg_fast_tie|pdg_reprojection|pdg_sample|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process|pdg_reference_runner' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0270/D0270) — retained; superseded by B0271 above
+
+**This subsection was the authoritative resume point before B0271.** Since the B0269 stop:
 `readers.copc` under `requests=1` keeps one request thread but decompresses
 tiles on a decode pool and emits them in pinned fetch order (B0270/D0270):
 r5 **1.830419x / 1.943686x** (from parity; the last headline at parity);
@@ -34,8 +138,8 @@ UBSan suppression) and TSan pass; CUDA-tree COPC/conversion/hybrid lanes
 translation unit or executor code changed since. No build, test, benchmark,
 profiler, or delegated review is left running.
 
-Open maintainer request (received mid-B0270, not yet implemented): under
-`--fast`, allow order-insensitive kNN tie choices — drop the exact CPU tie
+Open maintainer request (received mid-B0270; implemented as D0271/B0271
+above): under `--fast`, allow order-insensitive kNN tie choices — drop the exact CPU tie
 repairs (r6 eigen family, HAG-NN selective repair, and any other tie
 repair) and let the device result stand for tie points; the default path
 stays byte-identical. This revises D0261's `--fast` contract (bit-identical

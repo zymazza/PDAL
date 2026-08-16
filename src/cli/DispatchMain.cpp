@@ -297,30 +297,37 @@ int main(int argc, char** argv, char** environmentPointers)
 {
     const std::vector<std::string_view> environment =
         presentDispatchEnvironment(environmentPointers);
+    // `pdg --fast <command> ...` (D0261/D0271): the leading flag is consumed
+    // here, recorded as an internal marker for the engine and sibling, and
+    // the command is dispatched exactly as without it on every route,
+    // including the environment-selected engine route below. Fast mode keeps
+    // point records in order with identical coordinates and count; kNN
+    // tie-order choices, diagnostics, error text/status, LAS header/VLR
+    // metadata, and metadata JSON may differ.
+    bool fastFlag = false;
+    if (argc >= 2 && std::string_view(argv[1]) == pdg::cli::FastModeFlag)
+    {
+        fastFlag = true;
+        for (int index = 1; index + 1 < argc; ++index)
+            argv[index] = argv[index + 1];
+        argv[--argc] = nullptr;
+    }
     if (pdg::cli::dispatchEnvironmentRequiresEngine(environment))
     {
         // These are internal launcher-to-engine/writer channels, not public
         // tuning options. Never forward an ambient value into an engine-owned
         // route: an externally injected fast-mode marker must not relax the
-        // default exact contract.
+        // default exact contract; only the flag consumed above arms it.
         ::unsetenv("PDG_LAZ_COMPRESSION_THREADS");
         ::unsetenv(pdg::cli::FastModeMarker.data());
+        if (fastFlag &&
+            ::setenv(pdg::cli::FastModeMarker.data(), "1", 1) != 0)
+            return 1;
         armAutomaticR2MarkerIfMatched(argc, argv);
         return runEngine(argc, argv);
     }
-    // `pdg --fast <command> ...` (D0261): the leading flag is consumed here,
-    // recorded as an internal marker for the engine and sibling, and the
-    // command is dispatched exactly as without it. Fast mode keeps point
-    // records bit-identical and in order; only diagnostics, error text/status,
-    // LAS header/VLR metadata, and metadata JSON may differ.
-    if (argc >= 2 && std::string_view(argv[1]) == pdg::cli::FastModeFlag)
-    {
-        if (::setenv(pdg::cli::FastModeMarker.data(), "1", 1) != 0)
-            return runEngine(argc, argv);
-        for (int index = 1; index + 1 < argc; ++index)
-            argv[index] = argv[index + 1];
-        argv[--argc] = nullptr;
-    }
+    if (fastFlag && ::setenv(pdg::cli::FastModeMarker.data(), "1", 1) != 0)
+        return runEngine(argc, argv);
     bool useAutomaticR7ReaderThreads = false;
     if (commandRequiresEngine(argc, argv, useAutomaticR7ReaderThreads))
         return runEngine(argc, argv);

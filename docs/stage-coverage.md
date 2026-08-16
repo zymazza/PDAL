@@ -596,6 +596,17 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0271/D0271 widen the `--fast` contract to resolve kNN distance ties in
+device order (`pdg::knnStatusMask()` clears `KnnDistanceTie` at the index,
+so no identity-observing consumer runs its host tie repair under `--fast`):
+r6 **11.416957x / 11.336293x** (25 of 1,000,000 records differ from stock in
+attributes only) and r2 **2.109707x / 2.115076x** (125 records) under the fast
+contract; every other headline is record-identical to its exact run; the
+default contract is unchanged and re-proven byte-identical. Fast-contract
+aggregates are recorded separately from the exact ones in B0271. Coverage
+labels do not change; the fast contract never satisfies exact product
+coverage.
+
 B0270/D0270 decode COPC tiles in parallel under `requests=1` while
 emitting them in pinned fetch order (one request thread as asked; a decode
 pool of at most eight threads; sequence-keyed emission; keep-alive

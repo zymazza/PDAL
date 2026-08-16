@@ -47,6 +47,10 @@ def parse_args() -> argparse.Namespace:
     aggregate.add_argument("--reports", required=True, type=Path)
     aggregate.add_argument("--cache-state", required=True, choices=("cold", "warm"))
     aggregate.add_argument("--output", required=True, type=Path)
+    aggregate.add_argument("--contract", choices=("exact", "fast"),
+                           default="exact",
+                           help="contract the reports were measured under; "
+                                "recorded in the aggregate")
 
     run = commands.add_parser(
         "run", help="execute every headline workload then write its aggregate")
@@ -65,6 +69,12 @@ def parse_args() -> argparse.Namespace:
     run.add_argument("--freeze-epoch", type=int, default=1704067200)
     run.add_argument("--environment", action="append", default=[])
     run.add_argument("--candidate-env", action="append", default=[])
+    run.add_argument("--candidate-arg", action="append", default=[],
+                     help="argument inserted before the candidate's command "
+                          "(for example --fast)")
+    run.add_argument("--contract", choices=("exact", "fast"),
+                     default="exact",
+                     help="comparison contract forwarded to the runner")
     run.add_argument(
         "--include-variants", action="store_true",
         help="also execute zero-weight supporting variants; aggregate remains headline-only",
@@ -424,6 +434,11 @@ def aggregate_command(args: argparse.Namespace) -> int:
             if not isinstance(comparison, dict) or comparison.get("exact_outputs") is not True:
                 inexact.append(identifier)
                 continue
+            if comparison.get("contract", "exact") != args.contract:
+                raise SuiteError(
+                    f"{identifier}: report contract "
+                    f"{comparison.get('contract', 'exact')!r} does not match "
+                    f"the aggregate contract {args.contract!r}")
             validate_report_artifact_contract(workload, report, identifier)
             reports[identifier] = report
         except SuiteError as error:
@@ -484,12 +499,24 @@ def aggregate_command(args: argparse.Namespace) -> int:
             per_workload_pairs[identifier] = ratios
             total_oracle += oracle_median
             total_candidate += candidate_median
-            rows.append({
+            comparison = report.get("comparison") or {}
+            row = {
                 "id": identifier,
                 "oracle_median_seconds": oracle_median,
                 "candidate_median_seconds": candidate_median,
                 "median_speedup": oracle_median / candidate_median,
-            })
+            }
+            if comparison.get("contract") == "fast":
+                # D0271: the fast contract may leave a bounded number of
+                # tie-order records different; the aggregate carries the
+                # count so it is never mistaken for a byte-exact claim.
+                row["contract"] = "fast"
+                row["identical_records"] = comparison.get("identical_records")
+                row["fast_differing_records"] = comparison.get(
+                    "fast_differing_records")
+                row["fast_compared_records"] = comparison.get(
+                    "fast_compared_records")
+            rows.append(row)
         for role, hashes in binary_hashes.items():
             if len(hashes) != 1:
                 raise SuiteError(
@@ -525,6 +552,7 @@ def aggregate_command(args: argparse.Namespace) -> int:
         result = {
             "schema": "pdg-reference-suite-aggregate-v1",
             "cache_state": args.cache_state,
+            "contract": args.contract,
             "complete": True,
             "workload_count": len(rows),
             "binaries": {
@@ -672,6 +700,12 @@ def run_command(args: argparse.Namespace) -> int:
             command.extend(["--environment", value])
         for value in args.candidate_env:
             command.extend(["--candidate-env", value])
+        for value in args.candidate_arg:
+            # `=` form so a leading-dash value such as --fast is not parsed
+            # as an option of the runner.
+            command.append(f"--candidate-arg={value}")
+        if args.contract != "exact":
+            command.extend(["--contract", args.contract])
         if frozen:
             command.extend([
                 "--frozen-time-library", str(frozen),
@@ -694,7 +728,8 @@ def run_command(args: argparse.Namespace) -> int:
     if not args.variants_only and headline_tasks == len(EXPECTED_IDS):
         aggregate_status = aggregate_command(argparse.Namespace(
             manifest=args.manifest, reports=args.reports,
-            cache_state=args.cache_state, output=args.aggregate_output))
+            cache_state=args.cache_state, output=args.aggregate_output,
+            contract=args.contract))
     if failures:
         print("reference suite run failed: " + ", ".join(failures), file=sys.stderr)
         return 1

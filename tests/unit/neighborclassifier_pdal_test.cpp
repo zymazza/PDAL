@@ -198,6 +198,55 @@ TEST(PdgNeighborClassifierFilter, CudaPathMatchesUpstreamIncludingTieRepair)
     }
 }
 
+// D0271: under the fast marker the classifier keeps the device vote for
+// tie rows — no host tie repair runs — and every non-tie row still equals
+// upstream. The number of rows that may differ is bounded by the exact
+// run's ambiguous-row count.
+TEST(PdgNeighborClassifierFilter, RelaxedTieOrderSkipsTheHostRepairUnderFast)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    ScopedEnvironment noProof("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR", nullptr);
+    const std::vector<std::uint8_t> oracle =
+        runNeighborClassifier("filters.neighborclassifier", true);
+    ResidentPhaseSeconds exactPhases;
+    const std::vector<std::uint8_t> exact = runNeighborClassifier(
+        std::string(pdg::HybridNeighborClassifierStage), true, nullptr,
+        &exactPhases);
+    ASSERT_EQ(exact, oracle);
+    ASSERT_GT(exactPhases.neighborClassifierAmbiguousRepairRows, 0U);
+
+    ScopedEnvironment fast("PDG_INTERNAL_FAST_MODE", "1");
+    ResidentPhaseSeconds fastPhases;
+    std::string error;
+    const std::vector<std::uint8_t> relaxed = runNeighborClassifier(
+        std::string(pdg::HybridNeighborClassifierStage), true, &error,
+        &fastPhases);
+    EXPECT_TRUE(error.empty()) << error;
+    EXPECT_EQ(fastPhases.neighborClassifierAmbiguousRepairRows, 0U);
+    EXPECT_EQ(fastPhases.neighborClassifierRepairRows, 0U);
+    EXPECT_EQ(fastPhases.repairedRows, 0U);
+    EXPECT_EQ(fastPhases.neighborClassifierExactHostRepair, 0.0);
+    ASSERT_EQ(relaxed.size(), oracle.size());
+    std::size_t differing = 0;
+    for (std::size_t point = 0; point < oracle.size(); ++point)
+        differing += relaxed[point] != oracle[point];
+    EXPECT_LE(differing, exactPhases.neighborClassifierAmbiguousRepairRows);
+    for (const std::uint8_t value : relaxed)
+        EXPECT_TRUE(value == 2U || value == 5U) << int(value);
+}
+
 TEST(PdgNeighborClassifierFilter, DeviceShellBudgetRepairsIncompleteRowsExactly)
 {
     try

@@ -18085,3 +18085,111 @@ reports`); the COPC-reading directions gain (copc-to-las 1.530066x from
 - CUDA-tree COPC, r14 conversion, and hybrid reader lanes pass (4/4). No CUDA
   translation unit and no executor code changed since the B0269 full
   physical CUDA aggregate (840/840), so it is not repeated.
+
+## B0271 — `--fast` tie-order contract: device tie choices stand, no CPU tie repair
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0270. Scope
+decision: D0271 (maintainer request). Final launcher `0c7a844b902ad93a4fcabf8fb15eb715ac15bae1d8a019d18f3bd7744298ec13`,
+engine `cc0a490d506506fbbfbe1cbf43753155d80c97a0c5498c9f69ae3b7c6fec4cb5`, shared library `456adf3f7b0f8c92...` (unchanged from
+B0270).
+
+### Change under test
+
+`pdg::knnStatusMask()` (`include/pdg/FastMode.hpp`, `src/core/FastMode.cpp`)
+clears `KnnDistanceTie` whenever the launcher-armed marker
+`PDG_INTERNAL_FAST_MODE=1` is present. Both device gather kernels apply a
+per-build `__constant__` mask (`src/index/SpatialIndexKernels.cu`
+`d64b4b80c67f3aee...`) and the host-index paths apply the same mask
+(`src/index/SpatialIndex.cpp` `791ee58d3f50a864...`), so under `--fast` no
+identity-observing consumer runs its exact host tie repair; incomplete
+bounded searches keep their flag and repair. The launcher now consumes
+`--fast` on every route including the environment-selected engine route
+(`src/cli/DispatchMain.cpp` `daeba3df97b0f329...`; the injected-marker guard
+strips only an ambient marker). The reference runner gains the D0271 fast
+comparator (`scripts/pdg/benchmark_reference.py` `58983e0ebd5b7d7c...`:
+record-by-record comparison against the first oracle artifact, identical
+count/layout/coordinates, differing records bounded by
+`--fast-max-differing-records-fraction`, `--candidate-arg`), and the suite
+runner labels fast aggregates and refuses to mix contracts
+(`scripts/pdg/reference_suite.py` `0ef6526134b41a0a...`).
+
+Sibling probe on the r6 graph (best of three): `pdg` 0.879 s -> `pdg --fast`
+0.763 s; 25 of 1,000,000 records differ (coordinates identical), against
+2,343 tie-flagged rows in the exact run — most ties do not change the
+published normal or features because the device and nanoflann agree on the
+set and order, or the tied candidates are equivalent.
+
+### Proof
+
+`FastMode` (marker -> mask; host index reports ties only under the default
+contract, ids/distances/other bits unchanged, both backends),
+`CudaSpatialIndex.RelaxedTieOrderMasksOnlyTheTieBitOnBothBackends` (device,
+both backends, bitwise distances), `PdgNeighborClassifierFilter.
+RelaxedTieOrderSkipsTheHostRepairUnderFast` and `PdgApproximateCoplanarFilter.
+RelaxedTieOrderSkipsTheEigenRepairUnderFast` (no repair, differing rows
+bounded by the exact ambiguous count), `pdg_fast_tie_contract_cuda` (exact
+repair proven under `PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR`; `--fast` fails
+closed under the same gate with the named diagnostic and publishes nothing;
+`--fast` records keep count/layout/coordinates; default byte-identical),
+`pdg_dispatcher_process_boundary` (environment route), and
+`pdg_reference_runner_environment_contract` (comparator accepts a bounded
+attribute difference only under fast within the allowance, rejects
+coordinate changes and reordering under both). Compute Sanitizer memcheck,
+racecheck, initcheck, and synccheck over the changed gather kernels
+(`CudaSpatialIndex` relaxed-tie, unique-host-order, and masked-ground
+units): 0 errors, 0 hazards.
+
+### Fast-contract qualification (nine pairs per state, `--contract fast --candidate-arg=--fast`)
+
+| Cache | Pinned median | PDG `--fast` median | Median speedup | Paired result | Wins | Differing records | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| r6 warm | 9.116388490 s | 0.786740325 s | **11.587544x** | **11.385537x +/- 0.363037** | 9/9 | 25 / 1,000,000 | 230,395,904 / 510,754,816 B |
+| r6 cold | 9.128658733 s | 0.814601245 s | **11.206291x** | **11.329174x +/- 0.328491** | 9/9 | 25 / 1,000,000 | 230,023,168 / 510,291,968 B |
+| r2 warm | 1.618854324 s | 0.792204406 s | **2.043481x** | **2.086849x +/- 0.046922** | 9/9 | 125 / 1,000,000 | 196,386,816 / 411,811,840 B |
+| r2 cold | 1.603430599 s | 0.753341234 s | **2.128425x** | **2.114204x +/- 0.048777** | 9/9 | 125 / 1,000,000 | 201,674,752 / 409,026,560 B |
+
+The exact-contract finals are r6 10.122291x/9.872648x (B0269) and r2
+1.624190x/1.604373x (B0265; 1.87x--1.98x in the B0269--B0271 three-pair
+suites). Every differing record keeps its coordinates; the counts (25 and
+125) are far below the exact runs' tie-flagged rows (about 2,300 for r6),
+because most tie choices leave the published attributes unchanged. Reports
+hash to `34d6e338...`, `0ce297f9...`, `28447833...`, `0607ade9...`; every
+report records the candidate leading argument `--fast`, `contract: fast`,
+`exact_records: true`, `identical_records: false`. Non-point artifacts,
+count, and order are exact; stream and header hashes are recorded only.
+
+### Aggregates on the final binaries
+
+Fourteen-headline three-pair aggregates on the same final binaries:
+
+| Contract | Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| fast (`--fast`) | warm | **2.711573x** | 28.477337 s | 5.783446 s | **4.923939x** |
+| fast (`--fast`) | cold | **2.712707x** | 28.312035 s | 5.745325 s | **4.927839x** |
+| exact (default) | warm | **2.660624x** | 28.234082 s | 5.937576 s | **4.755153x** |
+
+Fast aggregates (`contract: fast`, reports `c5efd4f90ae357ee...` and
+`f63c3256cccc57b1...`): only r6 (25 records) and r2 (125 records) differ
+from stock and only in attributes; the other twelve rows are
+record-identical (`identical_records: true`); rows: r1 2.079703x, r2
+2.157090x, r3 1.587703x, r4 5.754761x, r5 1.843307x, r6 11.276955x, r7
+1.291338x, r8 2.710131x, r9 1.885728x, r10 1.442258x, r11 10.261429x, r12
+1.897263x, r13 2.719631x, r14 2.705486x (warm). The exact aggregate on the
+same binaries (`3553774a963b5fda...`, all fourteen exact) re-proves the
+default contract after the kernel and launcher changes and stays within
+three-pair noise of B0270's claim (2.613780x/4.559263x, repeat
+2.674064x/4.727176x). Fast-contract figures are never merged with exact
+ones; the exact suite claims of record remain B0270's.
+
+### Validation
+
+- Full physical CUDA aggregate with the KD3 snapshot verifier armed on the
+  final binaries: **847/847 passed** (21 documented optional skips),
+  544.21 s, including the new `pdg_fast_tie_contract_cuda` and unit tests.
+- Full serialized Host Debug aggregate **540/540 passed** (four optional
+  skips); focused leak-disabled ASan/UBSan and TSan runs of `FastMode`, the
+  spatial index units, the dispatcher process test, and the runner contract
+  test pass (29/29 each).
+- Compute Sanitizer memcheck/racecheck/initcheck/synccheck over the changed
+  gather kernels: clean (above).

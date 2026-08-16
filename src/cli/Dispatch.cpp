@@ -787,6 +787,8 @@ std::span<const std::string_view> dispatchEngineEnvironmentVariables() noexcept
 
 bool fastModeEnabled() noexcept
 {
+    // The launcher stays independent of the engine core, so this mirrors
+    // pdg::fastModeEnabled() (include/pdg/FastMode.hpp) on purpose.
     const char* marker = std::getenv(FastModeMarker.data());
     return marker && std::string_view(marker) == "1";
 }

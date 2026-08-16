@@ -1,4 +1,5 @@
 #include <pdg/Cuda.hpp>
+#include <pdg/FastMode.hpp>
 #include <pdg/PointBatch.hpp>
 #include <pdg/index/SpatialIndex.hpp>
 
@@ -50,6 +51,12 @@ public:
         nvtxRangePop();
     }
 };
+
+// D0271: mask applied to every kNN status the gather kernels publish. All
+// bits under the default contract; KnnDistanceTie cleared under the relaxed
+// tie-order contract (`pdg --fast`). Written per index build from
+// pdg::knnStatusMask() so the device and host paths agree.
+__constant__ std::uint8_t c_knnStatusMask = 0xFFU;
 
 unsigned int launchBlocks(std::size_t size, int blockSize = BlockSize)
 {
@@ -966,7 +973,7 @@ __global__ void knnGatherKernel(
         for (std::uint32_t item = 1U; item < retained; ++item)
             if (bestDistances[item - 1U] == bestDistances[item])
                 status = static_cast<std::uint8_t>(status | KnnDistanceTie);
-        outputStatus[query] = status;
+        outputStatus[query] = static_cast<std::uint8_t>(status & c_knnStatusMask);
         const std::uint32_t available =
             outputCount < retained ? outputCount : retained;
 
@@ -1432,7 +1439,7 @@ __global__ void bvhKnnGatherKernel(
         for (std::uint32_t item = 1U; item < retained; ++item)
             if (bestDistances[item - 1U] == bestDistances[item])
                 status = static_cast<std::uint8_t>(status | KnnDistanceTie);
-        outputStatus[query] = status;
+        outputStatus[query] = static_cast<std::uint8_t>(status & c_knnStatusMask);
         const std::uint32_t available =
             outputCount < retained ? outputCount : retained;
 
@@ -1768,6 +1775,13 @@ void buildUniformGridDevice(SpatialIndex& index)
     if (batch.memoryKind() != MemoryKind::Device)
         throw std::invalid_argument(
             "CUDA uniform-grid construction requires a device batch");
+    {
+        // D0271: publish the contract's status mask before any query kernel
+        // of this index can run.
+        const std::uint8_t mask = knnStatusMask();
+        PDG_CUDA_CHECK(cudaMemcpyToSymbol(c_knnStatusMask, &mask,
+                                          sizeof(mask)));
+    }
     if (batch.size() == 0)
         return;
 

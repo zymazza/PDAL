@@ -563,6 +563,25 @@ with tempfile.TemporaryDirectory(prefix="pdg-dispatch-") as temp:
     assert result.returncode == 0, result.stderr
     assert log.read_text().startswith("engine|pipeline "), log.read_text()
     assert "|fast=" not in log.read_text(), log.read_text()
+    # D0271: the flag also arms the marker on the environment-selected engine
+    # route (an external PDG_* variable), where the injected-marker guard
+    # must strip only the ambient value, not the consumed flag.
+    log.unlink()
+    fast_file.write_text(opaque)
+    routed = os.environ.copy()
+    routed["PDG_REQUIRE_HYBRID"] = "1"
+    result = subprocess.run([str(pdg), "--fast", "pipeline", str(fast_file)],
+                            text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=routed)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text() == f"engine|pipeline {fast_file}|fast=1\n", \
+        log.read_text()
+    log.unlink()
+    routed["PDG_INTERNAL_FAST_MODE"] = "1"
+    result = run(pdg, opaque, routed)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().startswith("engine|pipeline "), log.read_text()
+    assert "|fast=" not in log.read_text(), log.read_text()
 
     # B0239: the literal r2 ground-normalization route selects the engine only
     # for the exact measured 1M reference layout.

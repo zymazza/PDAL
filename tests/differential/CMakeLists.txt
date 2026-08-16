@@ -1060,6 +1060,21 @@ if(PDG_ENABLE_CUDA AND PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR)
 endif()
 
 if(PDG_ENABLE_CUDA)
+    # D0271: the `--fast` tie-order contract on the CUDA hybrid route.
+    add_test(NAME pdg_fast_tie_contract_cuda
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/fast_tie_contract_test.py
+            --candidate $<TARGET_FILE:pdg_cli>
+            --reference-runner ${PROJECT_SOURCE_DIR}/scripts/pdg/benchmark_reference.py
+            --points ${PROJECT_SOURCE_DIR}/test/data/pdg/neighborhood-points.csv
+            --pipeline ${PROJECT_SOURCE_DIR}/test/data/pdg/hybrid-neighborhood-deterministic-ties.json
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential)
+    set_tests_properties(pdg_fast_tie_contract_cuda
+        PROPERTIES LABELS
+            "differential;hybrid;cuda;fast;tie-repair;neighborhood;deterministic-ties")
+endif()
+
+if(PDG_ENABLE_CUDA)
     add_test(NAME pdg_automatic_r2_ground_normalize_cuda_exact
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/automatic_r2_ground_normalize.py

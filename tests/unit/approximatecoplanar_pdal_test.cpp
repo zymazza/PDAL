@@ -167,6 +167,51 @@ TEST(PdgApproximateCoplanarFilter,
         EXPECT_EQ(value, 0xa5U);
 }
 
+// D0271: under the fast marker the eigen family keeps the device systems for
+// tie rows and triggers no host repair; incomplete rows would still be
+// repaired (none here).
+TEST(PdgApproximateCoplanarFilter, RelaxedTieOrderSkipsTheEigenRepairUnderFast)
+{
+    try
+    {
+        if (pdg::cudaDevices().empty())
+            GTEST_SKIP() << "no CUDA device is available";
+    }
+    catch (const pdg::CudaError&)
+    {
+        GTEST_SKIP() << "no CUDA device is available";
+    }
+    ScopedEnvironment disableCuda("PDG_DISABLE_CUDA_HYBRID", nullptr);
+    ScopedEnvironment experimentalCuda("PDG_EXPERIMENTAL_CUDA_HYBRID", nullptr);
+    ScopedEnvironment requireCuda("PDG_REQUIRE_CUDA_HYBRID", "1");
+    ScopedEnvironment noProof("PDG_REQUIRE_NEIGHBORHOOD_TIE_REPAIR", nullptr);
+    const FilterOutcome oracle =
+        runApproximateCoplanar("filters.approximatecoplanar", 3);
+    const FilterOutcome exact = runApproximateCoplanar(
+        std::string(pdg::HybridApproximateCoplanarStage), 3, false, true);
+    ASSERT_TRUE(exact.error.empty()) << exact.error;
+    ASSERT_EQ(exact.coplanar, oracle.coplanar);
+    ASSERT_GT(exact.phases.approximateCoplanarAmbiguousRepairRows, 0U);
+
+    ScopedEnvironment fast("PDG_INTERNAL_FAST_MODE", "1");
+    const FilterOutcome relaxed = runApproximateCoplanar(
+        std::string(pdg::HybridApproximateCoplanarStage), 3, false, true);
+    EXPECT_TRUE(relaxed.error.empty()) << relaxed.error;
+    EXPECT_EQ(relaxed.phases.approximateCoplanarRepairTriggers, 0U);
+    EXPECT_EQ(relaxed.phases.approximateCoplanarAmbiguousRepairRows, 0U);
+    EXPECT_EQ(relaxed.phases.approximateCoplanarRepairRows, 0U);
+    EXPECT_EQ(relaxed.phases.exactHostRepair, 0.0);
+    ASSERT_EQ(relaxed.coplanar.size(), oracle.coplanar.size());
+    std::size_t differing = 0;
+    for (std::size_t point = 0; point < oracle.coplanar.size(); ++point)
+    {
+        EXPECT_TRUE(relaxed.coplanar[point] == 0U ||
+                    relaxed.coplanar[point] == 1U);
+        differing += relaxed.coplanar[point] != oracle.coplanar[point];
+    }
+    EXPECT_LE(differing, exact.phases.approximateCoplanarAmbiguousRepairRows);
+}
+
 TEST(PdgApproximateCoplanarFilter,
      DeviceShellBudgetRepairsIncompleteRowsExactly)
 {

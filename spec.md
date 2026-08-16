@@ -129,9 +129,13 @@ Conventions: RAII wrappers for all device resources; no raw `cudaMalloc` outside
   exact host implementation as necessary. An explicit `--fast` mode may opt
   into reordered or nondeterministic algorithms, but it is never selected
   implicitly and never satisfies exact product coverage. The `--fast` contract
-  actually defined and shipped so far is narrower (D0261): point records stay
-  bit-identical and in PDAL's order, and only diagnostics, error text/status,
-  LAS header/VLR metadata, and metadata JSON may differ; any wider relaxation
+  actually defined and shipped so far is narrower (D0261, widened once by
+  D0271): point records stay in PDAL's order with identical count and
+  coordinates; kNN distance ties may be resolved in device order (equally
+  valid neighbor sets or accumulation orders at identical distances, so
+  attributes on those rows may differ from stock, bounded and reported by the
+  fast comparator); and only diagnostics, error text/status, LAS header/VLR
+  metadata, and metadata JSON may otherwise differ; any wider relaxation
   needs its own decision entry.
 
 **Dimension registry:** mirrors PDAL's dimension names and types verbatim (`X,Y,Z`, `Intensity` u16, `ReturnNumber` u8, `NumberOfReturns` u8, `Classification` u8, `GpsTime` f64, `Red/Green/Blue` u16, `PointSourceId` u16, `UserData` u8, `ScanAngleRank`, …) plus typed custom dimensions. String→column lookup happens at plan time only; kernels see raw typed pointers.

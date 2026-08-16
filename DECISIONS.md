@@ -11948,3 +11948,58 @@ test-only path trace, plus the r14 conversion and hybrid reader matrices.
 **Consequences.** Exact host-native reader behavior for every `requests=1`
 COPC read. Functional coverage, GPU-native coverage, routes, grammar,
 placement models, and automatic envelopes do not change.
+
+## D0271 — `--fast` resolves kNN distance ties in device order
+
+The maintainer asked that `--fast` allow order-insensitivity in kNN ties: when
+a point has several neighbors at exactly the same distance, pinned PDAL picks
+whichever its CPU tree visits first and the device visits them in a different
+order; the result is equally correct (same distances, same math), but the
+chosen neighbor set — and therefore a normal, an outlier score, a class vote
+on those points — can differ. On the reference data that is about 2,300 tie
+rows per million in r6, and the exact contract spends about 0.14 s per job
+repairing them on the CPU only to match stock's arbitrary choice. Loosening
+this under `--fast` drops the repair and lets the device result stand; the
+default path stays byte-identical.
+
+**Decision.** Widen D0261's fast contract by exactly this: under `--fast`
+the spatial index does not report `KnnDistanceTie`. `pdg::relaxedTieOrder()`
+/ `pdg::knnStatusMask()` (`include/pdg/FastMode.hpp`, the engine's only
+reader of the marker) drive a per-build `__constant__` mask in both device
+gather kernels and the host-index paths, so every identity-observing
+consumer (eigen family, HAG-NN, LOF closure, classifier vote, and the rest)
+sees exact status for tie rows and runs no host tie repair; incomplete
+bounded searches keep their flag and their exact repair. Coordinates,
+record count, layout, and order are unchanged; affected rows may carry a
+different-but-equally-valid neighbor set or the same set accumulated in a
+different order at identical distances (last-bit rounding). Reduction order
+and every other numeric path stay exact. The launcher consumes the flag on
+every route (a gap on the environment-selected engine route is fixed: the
+injected-marker guard now strips only an ambient marker).
+
+**Decision.** The fast comparator (`benchmark_reference.py --contract fast
+--candidate-arg=--fast`) compares LAS/LAZ records in order against the first
+oracle artifact: identical count, layout, and coordinates; the number of
+records whose other bytes differ is reported and bounded by
+`--fast-max-differing-records-fraction` (default 1%); every other artifact
+stays byte-exact; `reference_suite.py` labels fast aggregates
+`contract: fast` with per-workload differing counts and refuses to mix
+contracts. A fast performance claim states the differing-record count next
+to the speedup and cross-checks it against the exact run's tie-row count.
+
+**Decision.** Accept the r6 and r2 fast gates and the fast aggregates
+recorded in B0271 alongside an unchanged exact aggregate. Proof: `FastMode`
+and `CudaSpatialIndex` units (only the tie bit changes, both backends),
+`PdgNeighborClassifierFilter`/`PdgApproximateCoplanarFilter` fast cases (no
+repair, differing rows bounded by the exact ambiguous count), the CUDA-lane
+`pdg_fast_tie_contract_cuda` process test (exact repair proven; `--fast`
+fails closed under the repair proof gate; `--fast` records differ in
+attributes only; default byte-identical), the dispatcher process test on the
+environment route, and the runner contract test for the comparator.
+
+**Consequences.** `--fast` is no longer behavior-neutral: it changes r6 and
+r2 outputs on tie rows (25 and 125 of 1,000,000 records on the reference
+data) and is faster there. The default contract, functional coverage,
+GPU-native coverage, routes, grammar, placement models, and automatic
+envelopes do not change. `docs/fast-mode.md` and `spec.md` carry the widened
+contract.

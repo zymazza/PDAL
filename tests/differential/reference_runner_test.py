@@ -342,11 +342,25 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
         oracle_payload = las(record_a + record_b, b"pinned")
         same_records = las(record_a + record_b, b"candidate")
         swapped_records = las(record_b + record_a, b"pinned")
+        # D0271: one record whose non-coordinate bytes differ (a tie-order
+        # attribute) is accepted under fast within the allowance, reported
+        # as a differing record, and rejected by exact; a coordinate change
+        # is rejected by both.
+        record_b_attr = record_b[:12] + bytes(24)
+        attribute_differs = las(record_a + record_b_attr, b"pinned")
+        record_b_xyz = bytes(12) + record_b[12:]
+        coordinate_differs = las(record_a + record_b_xyz, b"pinned")
         cases = (
             ("same-records-different-header", same_records, "exact", False),
             ("same-records-different-header", same_records, "fast", True),
             ("swapped-records", swapped_records, "exact", False),
             ("swapped-records", swapped_records, "fast", False),
+            ("attribute-differs", attribute_differs, "exact", False),
+            ("attribute-differs", attribute_differs, "fast", True),
+            ("attribute-differs-over-allowance", attribute_differs, "fast",
+             False),
+            ("coordinate-differs", coordinate_differs, "exact", False),
+            ("coordinate-differs", coordinate_differs, "fast", False),
         )
         for name, candidate_payload, contract, expected in cases:
             with self.subTest(name=name, contract=contract), \
@@ -363,6 +377,14 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
                 document["pipeline"][-1]["filename"] = "output.las"
                 pipeline.write_text(json.dumps(document), encoding="utf-8")
                 command.extend(["--contract", contract])
+                if name == "attribute-differs-over-allowance":
+                    # One of two records differs (50%); a 10% allowance
+                    # must refuse it.
+                    command.extend(
+                        ["--fast-max-differing-records-fraction", "0.1"])
+                elif name == "attribute-differs":
+                    command.extend(
+                        ["--fast-max-differing-records-fraction", "0.5"])
                 completed = subprocess.run(
                     command, capture_output=True, text=True, check=False)
                 # The runner refuses a performance result (exit 1) whenever the
@@ -380,7 +402,23 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
                         record["artifacts"][0]["las_record_sha256"]
                         for record in report["runs"]
                         if record["phase"] == "measured"}
-                    self.assertEqual(len(digests), 1 if expected else 2)
+                    identical = name == "same-records-different-header"
+                    self.assertEqual(len(digests), 1 if identical else 2)
+                    self.assertEqual(comparison["identical_records"],
+                                     identical and expected)
+                    if name.startswith("attribute-differs"):
+                        self.assertEqual(comparison["fast_differing_records"],
+                                         1)
+                        self.assertEqual(comparison["fast_compared_records"],
+                                         2)
+                    if name == "coordinate-differs":
+                        candidate_records = [
+                            record["artifacts"][0] for record in report["runs"]
+                            if record["phase"] == "measured"
+                            and record["label"] == "candidate"]
+                        self.assertTrue(all(
+                            a["las_records_xyz_differing"] == 1
+                            for a in candidate_records))
                 else:
                     self.assertIsNone(comparison["exact_records"])
 

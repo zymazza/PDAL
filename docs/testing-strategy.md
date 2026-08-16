@@ -2629,6 +2629,33 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0271 `--fast` tie-order contract
+
+The fast contract is proven three ways and never mixed with the exact one:
+(1) `FastMode` and `CudaSpatialIndex.RelaxedTieOrderMasksOnlyTheTieBitOnBothBackends`
+show that under the marker only `KnnDistanceTie` disappears from host and
+device kNN statuses (ids, distances, incomplete and eigen bits unchanged) on
+both index backends; (2) `PdgNeighborClassifierFilter` and
+`PdgApproximateCoplanarFilter` fast cases show no host tie repair runs and
+that the rows that differ from upstream are bounded by the exact run's
+ambiguous-row count; (3) the CUDA-lane `pdg_fast_tie_contract_cuda` process
+test shows the exact route still repairs (proof gate satisfied), `--fast`
+fails closed under the same gate and publishes nothing, `--fast` records
+keep count, layout, and coordinates and differ only in attributes, and the
+default contract is byte-identical. The launcher's dispatcher process test
+covers the flag on every route including the environment-selected engine
+route. Reference measurements under the fast contract use
+`benchmark_reference.py --contract fast --candidate-arg=--fast` (record-by-
+record comparison against the first oracle artifact; count, layout, and
+coordinates identical; differing records bounded by
+`--fast-max-differing-records-fraction`, default 1%; the report carries the
+count) and `reference_suite.py --contract fast`, whose aggregate is labeled
+and refuses reports measured under another contract. A fast claim states
+the differing-record count beside the speedup and cross-checks it against
+the exact run's tie-row count; the exact suite is rerun on the same binaries
+so the default contract's byte-identity is re-proven whenever a fast-only
+path is added.
+
 ### B0270 ordered parallel COPC decode
 
 `readers.copc` under `requests=1` is proven only against the pinned oracle

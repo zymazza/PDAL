@@ -1,3 +1,4 @@
+#include <pdg/FastMode.hpp>
 #include <pdg/PointBatch.hpp>
 #include <pdg/index/SpatialIndex.hpp>
 
@@ -1288,6 +1289,8 @@ void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
                                 status);
         return;
     }
+    // D0271: ties are reported only under the default contract.
+    const std::uint8_t statusMask = knnStatusMask();
 
     struct Neighbor
     {
@@ -1401,7 +1404,7 @@ void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
                 if (best[item - 1U].distance == best[item].distance)
                     queryStatus =
                         static_cast<std::uint8_t>(queryStatus | KnnDistanceTie);
-            status[query] = queryStatus;
+            status[query] = static_cast<std::uint8_t>(queryStatus & statusMask);
             const std::size_t row = query * static_cast<std::size_t>(neighbors);
             const std::size_t available = (std::min)(outputCount, bestCount);
             for (std::size_t item = 0; item < available; ++item)
@@ -1554,7 +1557,7 @@ void knnGather(const SpatialIndex& index, std::uint32_t neighbors,
             if (best[item - 1U].distance == best[item].distance)
                 queryStatus =
                     static_cast<std::uint8_t>(queryStatus | KnnDistanceTie);
-        status[query] = queryStatus;
+        status[query] = static_cast<std::uint8_t>(queryStatus & statusMask);
         const std::size_t row = query * static_cast<std::size_t>(neighbors);
         const std::size_t available = (std::min)(outputCount, bestCount);
         for (std::size_t item = 0; item < available; ++item)
@@ -1597,6 +1600,8 @@ void knnGatherMasked(const SpatialIndex& index, std::uint32_t neighbors,
             pointIds, squaredDistances, status);
         return;
     }
+    // D0271: ties are reported only under the default contract.
+    const std::uint8_t statusMask = knnStatusMask();
 
     std::size_t observedReferences = 0U;
     for (std::size_t point = 0U; point < batch.size(); ++point)
@@ -1673,7 +1678,7 @@ void knnGatherMasked(const SpatialIndex& index, std::uint32_t neighbors,
             if (best[item - 1U].distance == best[item].distance)
                 queryStatus = static_cast<std::uint8_t>(queryStatus |
                                                         KnnDistanceTie);
-        status[query] = queryStatus;
+        status[query] = static_cast<std::uint8_t>(queryStatus & statusMask);
         const std::size_t available = (std::min)(outputCount, bestCount);
         for (std::size_t item = 0U; item < available; ++item)
         {

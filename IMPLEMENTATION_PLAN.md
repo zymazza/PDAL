@@ -872,6 +872,18 @@ geometric mean and **4.559263x/4.574280x** total wall (warm repeat
 sanitizer differential lane carries a `vendor/lazperf`-scoped UBSan
 suppression.
 
+**D0271/B0271 `--fast` tie-order contract: complete.** Under `pdg --fast`
+the spatial index publishes no `KnnDistanceTie` (per-build `__constant__`
+mask in both gather kernels plus the host-index paths through
+`pdg::knnStatusMask()`), so device tie choices stand and no CPU tie repair
+runs; the launcher consumes the flag on every route. Fast-contract finals:
+r6 **11.587544x/11.206291x** (25 of 1M records differ, attributes only), r2
+**2.043481x/2.128425x** (125 records); fast aggregates
+**2.711573x/2.712707x** geometric mean and **4.923939x/4.927839x** total
+wall; the exact suite on the same binaries is unchanged and byte-identical.
+The fast comparator (record-by-record, identical count/layout/coordinates,
+bounded differing records) and labeled fast aggregates are in the runners.
+
 **Next vertical slice.** Remaining warm candidate walls (B0269 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample
@@ -880,8 +892,9 @@ suppression.
 host passes (`filters.range`, `filters.assign`, `filters.crop`,
 `filters.hag_*` epilogues, `writers.gdal` accumulation, `filters.stats`
 dimension-parallel accumulation, `readers.copc` per-point filter/unpack)
-through the same batch hooks; (b) the `--fast` tie-insensitive contract
-(D0271); (c) r6's CUDA startup/preflight fixed costs; (d)
+through the same batch hooks; (b) further `--fast`-only routes now that the
+contract admits device tie choices (measure first); (c) r6's CUDA
+startup/preflight fixed costs; (d)
 `filters.colorization`'s GDAL sampling; (e) LAZ chunk decode itself (about
 0.03 s at 1M with seven workers). Cheap forced/controlled prototype first,
 every time; run the full CUDA aggregate once per session.

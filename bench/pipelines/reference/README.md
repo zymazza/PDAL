@@ -206,6 +206,14 @@ parity). Current single-binary suite claims are **2.613780x/2.624146x**
 warm/cold equal-workload geometric mean and **4.559263x/4.574280x**
 total-wall speedup (a warm repeat measured 2.674064x/4.727176x), all exact.
 
+B0271/D0271 widen `pdg --fast` to resolve kNN distance ties in device order
+(no CPU tie repair; coordinates, count, and order unchanged; only tie rows'
+attributes may differ, bounded and reported by the fast comparator). Under
+the fast contract r6 is **11.587544x / 11.206291x** (25 records differ) and
+r2 **2.043481x / 2.128425x** (125 records); fast aggregates are
+**2.711573x/2.712707x** geometric mean and **4.923939x/4.927839x** total
+wall, recorded separately from the exact claims above, which are unchanged.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead
