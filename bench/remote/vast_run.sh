@@ -45,7 +45,7 @@ mkdir -p build/bench-data/reference
 cp -n "$FIX"/ref-* build/bench-data/reference/ 2>/dev/null || true
 suite suite-1m-default warm
 suite suite-1m-cuda-experimental warm --candidate-env PDG_EXPERIMENTAL_CUDA_HYBRID=1
-suite suite-1m-fast warm --contract fast --candidate-arg=--fast
+suite suite-1m-fast-cuda-experimental warm --contract fast --candidate-arg=--fast --candidate-env PDG_EXPERIMENTAL_CUDA_HYBRID=1
 
 # Big clouds: public AHN4 GeoTiles (EPSG:28992), the same CRS as the reference data.
 BIG=$OUT/big
@@ -53,22 +53,29 @@ mkdir -p "$BIG"
 for tile in 25GN1_01; do
   [ -f "$BIG/$tile.LAZ" ] || curl -sSL -o "$BIG/$tile.LAZ" "https://geotiles.citg.tudelft.nl/AHN4_T/$tile.LAZ"
 done
+[ -f "$BIG/25GN1_01.info" ] || true
 "$ORACLE" info --metadata "$BIG/25GN1_01.LAZ" 2>/dev/null | grep -E '"count"|"minx"|"maxx"|"miny"|"maxy"|dataformat_id|"minor_version"' | head -8 > "$BIG/25GN1_01.info"
 # 16M-point subset from the local corpus layout is uploaded as prefix-16m.las when present.
-run_big() { # label pipeline fixture-laz [extra...]
-  local label=$1 pipeline=$2 laz=$3; shift 3
+run_big() { # label runs pipeline fixture-laz [extra...]
+  local label=$1 runs=$2 pipeline=$3 laz=$4; shift 4
   python3 scripts/pdg/benchmark_reference.py \
     --oracle "$ORACLE" --candidate "$PDG" \
     --pipeline "$pipeline" --fixture-laz "$laz" \
     --label "$label" --work-dir "$OUT/big-work/$label" --report "$OUT/big-$label.json" \
-    --runs "$BIG_RUNS" --warmups 1 --cache-state warm \
+    --runs "$runs" --warmups 0 --cache-state warm \
     --frozen-time-library "$FROZEN" --freeze-epoch 1704067200 "$@" \
     > "$OUT/big-$label.log" 2>&1
   tail -1 "$OUT/big-$label.log"
+  # keep the work directory small: only the last artifacts survive anyway
 }
 BIGLAZ=$BIG/25GN1_01.LAZ
-for wl in r1-translate r14-laz2las r10-decimate r3-dtm r7-dsm r2-ground-normalize r4-denoise-thin r6-features; do
-  run_big "ahn4-$wl-default" bench/pipelines/reference/$wl.json "$BIGLAZ" --fixture input.laz="$BIGLAZ"
-  run_big "ahn4-$wl-cuda-experimental" bench/pipelines/reference/$wl.json "$BIGLAZ" --fixture input.laz="$BIGLAZ" --candidate-env PDG_EXPERIMENTAL_CUDA_HYBRID=1
+# 47.5M-point tile: pinned PDAL alone needs minutes per run on the heavy
+# workloads, so the default configuration measures two runs and the
+# experimental-CUDA configuration one run on the CUDA-relevant graphs.
+for wl in r14-laz2las r1-translate r10-decimate r7-dsm r3-dtm r2-ground-normalize r4-denoise-thin r6-features; do
+  run_big "ahn4-$wl-default" "$BIG_RUNS" bench/pipelines/reference/$wl.json "$BIGLAZ" --fixture input.laz="$BIGLAZ"
+done
+for wl in r2-ground-normalize r4-denoise-thin r6-features; do
+  run_big "ahn4-$wl-cuda-experimental" 1 bench/pipelines/reference/$wl.json "$BIGLAZ" --fixture input.laz="$BIGLAZ" --candidate-env PDG_EXPERIMENTAL_CUDA_HYBRID=1
 done
 echo RUN-DONE

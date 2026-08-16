@@ -912,6 +912,15 @@ fills on fixed chunks: r6 **10.689432x/10.523255x**, r11
 **2.900213x/2.888163x** geometric mean and **5.404502x/5.360525x** total
 wall, all exact.
 
+**D0275/B0275 cross-machine, big-cloud, and LAStools report: delivered.**
+`docs/reports/b0275-cross-machine-benchmark.html` (rented Threadripper PRO
+3975WX + RTX 4090: default 2.385987x GM / 3.274039x total; forced CUDA
+hybrid 2.268169x / 4.076398x; 47M-point AHN4 tile r6 13.6x with CUDA, r4
+10.4x; LAStools timings; renders; upstream-merge assessment). Finding: forcing
+CUDA stages outside the measured selector loses on the light workflows,
+which validates measured selection; the automatic selector's profile lock
+means other GPUs run host-only until qualified (docs/vast-qualification.md).
+
 **Next vertical slice.** Remaining warm candidate walls (B0274 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample

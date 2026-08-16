@@ -19,7 +19,7 @@ apt-get install -y -qq --no-install-recommends \
   python3 python3-numpy python3-venv unzip \
   libgdal-dev libproj-dev libgeos-dev libgeotiff-dev libxml2-dev zlib1g-dev \
   libzstd-dev liblzma-dev libcurl4-openssl-dev libssl-dev libjsoncpp-dev \
-  libtiff-dev libsqlite3-dev >/tmp/apt.log 2>&1
+  libtiff-dev libsqlite3-dev gdal-bin proj-bin >/tmp/apt.log 2>&1
 echo "apt done"
 
 # Fork source.
@@ -41,8 +41,10 @@ echo "oracle built: $("$ROOT/oracle/bin/pdal" --version | head -1)"
 
 # Fork CUDA Release tree (same preset flags as build/pdg-cuda-release locally).
 cmake -S "$ROOT/pdal-gpu" -B "$ROOT/pdal-gpu/build/pdg-cuda-release" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DPDG_ENABLE_CUDA=ON -DPDG_WARNINGS_AS_ERRORS=OFF \
-  -DPDG_BUILD_TESTS=ON -DWITH_TESTS=OFF \
+  -DCMAKE_BUILD_TYPE=Release -DWITH_PDG=ON -DPDG_ENABLE_CUDA=ON \
+  -DPDG_WARNINGS_AS_ERRORS=OFF -DPDG_BUILD_TESTS=ON -DWITH_TESTS=OFF \
+  -DWITH_GCS=OFF -DWITH_BACKTRACE=OFF -DBUILD_PLUGIN_ARROW=OFF \
+  -DBUILD_PLUGIN_TILEDB=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DPDG_PINNED_ORACLE_EXECUTABLE="$ROOT/oracle/bin/pdal" \
   -DPDG_CUDA_ARCHITECTURES="${PDG_CUDA_ARCHITECTURES:-89}" \
   -DPDG_REQUIRE_PORTABLE_CUDA_ARCHITECTURES=OFF >/tmp/fork-configure.log 2>&1

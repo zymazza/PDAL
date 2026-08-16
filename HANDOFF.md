@@ -19,9 +19,97 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0274/D0274)
+#### Final session stop — 2026-08-16 UTC (B0275/D0275)
 
-**This subsection is the authoritative resume point.** Since the B0273 stop:
+**This subsection is the authoritative resume point.** Since the B0274 stop:
+the maintainer's benchmark report is delivered (B0275/D0275): the fourteen
+headlines on the reference workstation (B0274 exact claim
+**2.900213x/2.888163x** geometric mean, **5.404502x/5.360525x** total wall;
+B0271 fast contract), the same suite on a rented Threadripper PRO 3975WX +
+RTX 4090 Vast.ai box in three configurations (default host-only 2.385987x
+GM / 3.274039x total; forced CUDA hybrid 2.268169x / 4.076398x; CUDA hybrid
++ `--fast` 2.325248x / 4.192501x — forcing CUDA where the selector would not
+choose it loses on the light workflows), a 47,478,228-point AHN4 tile on
+both machines (r6 features 12.9x/13.6x with CUDA, r4 10.4x/10.4x, conversion
+and rasters 1.6x--2.9x), LAStools timings of comparable jobs on both
+machines, rendered outputs, and the upstream-merge assessment, in
+`docs/reports/b0275-cross-machine-benchmark.html` (published as a private
+artifact). The Vast instance was destroyed after download (about $1.30
+spent). No product code changed; the B0274 lanes stand. No build, test,
+benchmark, profiler, rented instance, or delegated review is left running.
+
+##### Session summary (B0257 -> B0275)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x |
+| B0268/D0268 | parallel LAS record packing (stream + standard) | r14 2.08x, r13 1.95x; suite 2.13x GM, 4.06x total |
+| B0269/D0269 | parallel LAS record unpacking (reader batch hook + per-tile) | r14 2.66x, r13 2.68x, r7 1.32x; suite 2.56x GM, 4.66x total |
+| B0270/D0270 | ordered parallel COPC decode under requests=1 | r5 1.83x; suite 2.61x GM, 4.56x total |
+| B0271/D0271 | `--fast` tie-order contract (device tie choices, no CPU repair) | fast: r6 11.59x, r2 2.04x; fast suite 2.71x GM, 4.92x total; exact unchanged |
+| B0272/D0272 | automatic r4 CUDA outlier selector retired (host path faster) | r4 7.42x; suite 2.70x GM, 4.85x total |
+| B0273/D0273 | banded parallel raster accumulation in writers.gdal | r3 2.08x; suite 2.77x GM, 5.00x total |
+| B0274/D0274 | concurrent structure-identical KD builds | r6 10.69x, r11 12.89x, r4 8.38x; suite 2.90x GM, 5.40x total |
+| B0275/D0275 | cross-machine / big-cloud / LAStools report | box 2.39x GM host-only; AHN4 47M r6 13.6x CUDA; report published |
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `abd3cbe9c08535a99ca3eb6d928a89872adbb717bd53f8cbf89fbd993882eb7e` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `c7afa7ba2d596562c7d23f04d9a22d13fecee9f5ed8a8e2c3556438338e2fd26` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `ea113c56be1498e81088c8900f6c15bf86a2deec34c8a3dfccebd440597084d7` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| report | `docs/reports/b0275-cross-machine-benchmark.html` | `262410c2c5881467...` |
+| box results archive | `build/benchmarks/b0275-box/results-b0275.tar.gz` (extracted alongside) | suites `6481017d...` / `183867ea...` / `845afb77...` |
+| local AHN4 / LAStools reports | `build/benchmarks/b0275-local-ahn4-*.json`, `b0275-lastools-local.json` | LAStools `f7dcf2f5...` |
+
+##### Validation completed at this boundary
+
+No product code changed since B0274 (CUDA 849/849, Host Debug 542/542,
+focused sanitizers). The report's generator, remote scripts, LAStools bench,
+and render script are new tooling only.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint the cross-machine benchmark report through B0275`. `git status
+--short` must be empty at handoff. Earlier checkpoints this session:
+`1fda5d85b` (B0274), `0897bf990` (B0273), `632ee0508` (B0272), `ba169bd73`
+(B0271), `68cc4e4fe` (B0270), `83da57b1e` (B0269), `ae1e088e2` (B0268),
+`159a45aec` (B0267), `101135c5c` (B0266), `942a4e285` (B0265), `1ab13243b`
+(B0264), `f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef` (--fast),
+`834f3abdb` (B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259), `a20cf3d29`
+(B0258).
+
+##### Next slice
+
+Maintainer decisions pending on the report (which CUDA kernels to propose
+upstream; whether to keep the r4 selector retired; whether the profile lock
+on automatic CUDA selection should be widened via the Vast qualification
+protocol). Engineering candidates remain as listed in
+`IMPLEMENTATION_PLAN.md` "Next vertical slice" (r6's CUDA start-up and LAZ
+encode of 100-byte records, r2, `filters.stats`, colorization sampling).
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0275/D0275 and this subsection. Verify
+the anchors with `sha256sum`, then run the B0274 resume ctest set.
+
+#### Final session stop — 2026-08-15 UTC (B0274/D0274) — retained; superseded by B0275 above
+
+**This subsection was the authoritative resume point before B0275.** Since the B0273 stop:
 every KD2/KD3 nanoflann tree builds concurrently with identical structure
 (B0274/D0274: vendored `divideTreeConcurrent`, allocator mutex, at most
 eight threads under the shared policy, snapshot fill on fixed chunks): r6
