@@ -2629,6 +2629,25 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0273 banded raster accumulation
+
+`writers.gdal` is proven only against the pinned oracle
+(`pdg_gdal_writer_matrix_pinned_exact`, 19 cases; three forced band
+workers on a 30,200-point scatter with a dense edge strip and 200 exact
+duplicates): dynamic and fixed grids, `all`/`idw`/`mean,stdev,count`/`max`/
+`min`, IDW power and radius, bin mode, window fill, percentiles (serial by
+design), a non-Z dimension with float32 output, upstream `filters.range`
+skips, a large radius, bounds that clip most points, both execution modes,
+the disable control, and the natural policy; raster bytes and metadata,
+streams, and status compare byte-for-byte. Test builds honor
+`PDAL_TEST_TRACE_GDAL_BANDS=1` (rows, bands, listed points, height per
+banded run) so a case proves the path it took: streaming dynamic radius
+grids and percentiles must show no banded run. Any partition of an
+order-dependent accumulation must assign each accumulator to exactly one
+worker, replay the full point order per worker, and reproduce any pinned
+interleaving quirk (here: cells created by later expansions never see
+earlier points) or decline.
+
 ### B0271 `--fast` tie-order contract
 
 The fast contract is proven three ways and never mixed with the exact one:

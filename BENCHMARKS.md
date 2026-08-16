@@ -18274,3 +18274,107 @@ B0271.
 - Full serialized Host Debug aggregate **540/540 passed** (four optional
   skips).
 - No CUDA translation unit changed since B0271's Compute Sanitizer runs.
+
+## B0273 — Banded parallel raster accumulation in `writers.gdal` (r3, r7)
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0272. Scope
+decision: D0273. Final launcher `abd3cbe9c08535a9...` (unchanged), engine
+`6de500c5ece48a2eb914f36c241edf7300d47eb1e751ee2570042e9663d40c34`, shared
+library `5a602f7d5f651d824a52b4c9b73f06aead78b239e0faf0d8a83927ce1bf1e102`.
+
+### Attribution
+
+Sibling prefix probes on the r3 graph (best of three): LAZ read 0.105 s;
++ SMRF 0.274 s (`PDG_DEBUG_SMRF_PHASES`: obj_mask 0.050, zimin_and_fill
+0.044, classify_ground 0.032, zipro_and_fill 0.028, segment_returns 0.021,
+return_zero_scan 0.012, the rest under 0.006 each); + range 0.285 s; +
+`writers.gdal` (IDW, 1 m, dynamic bounds, standard mode) 0.416 s. The
+0.13 s raster accumulation is a serial per-point radius walk whose per-cell
+folds are order-dependent only within a cell. On r7 (streaming, fixed
+bounds, bin-mode max) the writer costs about 0.02 s.
+
+### Change under test
+
+`GDALGrid::addPoint(x, y, z, rowBegin, rowEnd)` (`io/private/GDALGrid.cpp`
+`5f03747cc016c082...`, `.hpp` `c5885e331f9f2de3...`) performs the pinned
+quadrant walk but updates only cells whose row lies in the band;
+`GDALGrid::rowSpan` gives a conservative superset of the rows a point can
+touch. `GDALWriter` (`io/GDALWriter.cpp` `6aa39a57874e3c26...`, `.hpp`
+`6af15272c670845e...`) buckets each point, in order, into the list of every
+band its radius can touch and replays each list on its own pool slot (at
+most eight bands, one per slot, `rowWorkerCount` policy and controls), in
+`writeView` after the grid is created from the view bounds and in a new
+`processStreamBatch` override for fixed grids and bin mode; a streaming grid
+that grows point by point in radius mode keeps the per-point path because
+pinned PDAL's walk reaches only the cells that exist when each point arrives
+(cells added by a later expansion never receive earlier points — reproduced,
+not fixed); percentile bins (a per-cell hash map) stay serial. Sibling r3:
+0.416 s -> 0.319 s (the same-binary disable control, which also serializes
+the reader and SMRF, is 0.670 s); sibling r7 with the writer's banding
+alone switched off (`BandMinimumRows` raised) 0.167 s vs 0.170 s on — bin
+mode's single-cell update has nothing to gain, and the batch overhead is
+within noise.
+
+### Test-first exactness proof
+
+A new pinned-oracle GDAL writer matrix (`pdg_gdal_writer_matrix_pinned_exact`,
+19 cases; candidate delegating to the forked sibling; three forced band
+workers on a 30,200-point scatter with a dense edge strip and 200 exact
+duplicates): dynamic and fixed grids, `all`, `idw` (power/radius), `mean,
+stdev,count`, `max` bin mode, `min`, window fill, percentiles, a non-Z
+dimension with float32 output, upstream `filters.range` skips, a large
+radius, bounds clipping most points, both execution modes, the disable
+control, and the natural policy — raster bytes and metadata, streams, and
+status all exact. A test-only `PDAL_TEST_TRACE_GDAL_BANDS=1` trace proved
+the path per case (banded runs for standard mode, fixed grids, and bin
+mode; none for streaming dynamic radius grids or percentiles). Two
+divergences found and fixed during the slice: the streaming dynamic-grid
+interleaving quirk above (initially reordered, one cell in 875 KB differed
+from pinned) and a concurrent insertion into the percentile hash map (now
+serial by policy).
+
+### Final-binary qualification (nine pairs per state)
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r3 warm | 0.663824616 s | 0.319578476 s | **2.077188x** | **2.079184x +/- 0.014292** | 9/9 | 196,726,784 / 195,055,616 B |
+| r3 cold | 0.667679167 s | 0.327697008 s | **2.037489x** | **2.052101x +/- 0.018024** | 9/9 | 195,244,032 / 193,441,792 B |
+| r7 warm | 0.219414562 s | 0.169673141 s | **1.293160x** | **1.292588x +/- 0.015131** | 9/9 | 176,541,696 / 164,917,248 B |
+| r7 cold | 0.223504843 s | 0.177175513 s | **1.261488x** | **1.267688x +/- 0.017845** | 9/9 | 177,049,600 / 164,868,096 B |
+
+r3 was 1.586718x/1.579299x (B0269); r7 1.320508x/1.307258x (B0269) and is
+unchanged within noise. The artifacts are the unchanged TIFFs
+`5dd276d00e012b76...` (924,834 bytes) and `55069aa3edbb42bb...` (924,954
+bytes) with exact raster metadata, streams, and status. Reports hash to
+`2989293c...`/`bd28878d...` and `401e20f3...`/`c61e2195...`.
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **2.772537x** | 28.129230 s | 5.623491 s | **5.002094x** |
+| Cold | **2.727890x** | 28.104653 s | 5.793043 s | **4.851449x** |
+
+Warm aligned-suite ratios are 5.004085x, 5.043190x, and 5.036950x; cold
+4.819139x, 4.977022x, and 4.815538x. Reports hash to
+`53bc49a5a849564dccbf061df18024595a33a60aa5ecdf84372300ba0fcd1d52` and
+`d46d03029dd358b6bd53a82884fb23f406284dedc19e158cf1a7e5e6bd2f8296`. Warm
+rows: r1 2.142524x, r2 1.935484x, r3 2.066945x, r4 7.435821x, r5 1.814078x,
+r6 9.677649x, r7 1.289832x, r8 2.692863x, r9 1.915237x, r10 1.446392x, r11
+10.751769x, r12 1.913811x, r13 2.688359x, r14 2.662938x; cold rows: r1
+2.059213x, r2 1.869937x, r3 2.074849x, r4 7.447165x, r5 1.923580x, r6
+8.704064x, r7 1.268165x, r8 2.762349x, r9 1.838724x, r10 1.439543x, r11
+10.678207x, r12 1.912958x, r13 2.637122x, r14 2.539261x. The exact suite
+crosses 5x total wall (warm) for the first time; every row other than r3
+is within three-pair noise of B0272.
+
+### Validation
+
+- Full serialized Host Debug aggregate **541/541 passed** (four optional
+  skips) including the new GDAL writer matrix; focused leak-disabled Host
+  ASan/UBSan and TSan runs of the matrix pass; CUDA-tree raster/r7/r3 lanes
+  28/28.
+- No CUDA translation unit changed since B0271's Compute Sanitizer runs
+  and B0272's full physical CUDA aggregate (847/847); the streaming
+  executor is unchanged.

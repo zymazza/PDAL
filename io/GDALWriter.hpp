@@ -33,6 +33,7 @@
 ****************************************************************************/
 
 #include <algorithm>
+#include <memory>
 
 #include <pdal/FlexWriter.hpp>
 #include <pdal/PointView.hpp>
@@ -61,7 +62,18 @@ private:
     virtual void readyFile(const std::string& filename, const SpatialReference& srs);
     virtual void writeView(const PointViewPtr view);
     virtual bool processOne(PointRef& point);
+    virtual bool processStreamBatch(StreamPointTable& table,
+        point_count_t pointLimit, const expr::ConditionalExpression* where);
     virtual void doneFile();
+    // D0273: exact banded accumulation. Points are bucketed by the raster
+    // row bands their radius can touch and each band accumulates its own
+    // cells on a fixed-slot pool in original point order.
+    struct BandWorkers;
+    std::unique_ptr<BandWorkers> m_bandWorkers;
+    BandWorkers* bandWorkers(std::size_t rows);
+    template <typename Coordinates>
+    void accumulateBanded(BandWorkers& workers, std::size_t rows,
+        Coordinates&& coordinates);
     void createGrid(BOX2D bounds);
     void expandGrid(BOX2D bounds);
     int width() const;

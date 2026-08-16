@@ -223,6 +223,26 @@ GDALGrid::Cell GDALGrid::pointToCell(const Point& p)
 
 void GDALGrid::addPoint(double x, double y, double z)
 {
+    addPoint(x, y, z, 0, height());
+}
+
+void GDALGrid::rowSpan(double y, int& rowBegin, int& rowEnd) const
+{
+    // A cell is updated only when its center lies closer than the radius,
+    // so its row satisfies |yCellPos(j) - y| < radius. One extra row on each
+    // side absorbs floating-point rounding of the cell arithmetic.
+    const double low = (y - m_radius - m_count->yOrigin()) / m_edgeLength - 1.5;
+    const double high = (y + m_radius - m_count->yOrigin()) / m_edgeLength + 0.5;
+    const double lowClamped = (std::max)(0.0, std::floor(low));
+    const double highClamped =
+        (std::min)(static_cast<double>(height()), std::ceil(high) + 1.0);
+    rowBegin = static_cast<int>(lowClamped);
+    rowEnd = static_cast<int>((std::max)(lowClamped, highClamped));
+}
+
+void GDALGrid::addPoint(double x, double y, double z, int rowBegin,
+    int rowEnd)
+{
     // Here's the logic... we divide the cells around the subject cell
     // (at iOrigin, jOrigin) into four quadrants.  We move outward from the
     // subject cell, checking distance until we find that we're farther than
@@ -256,10 +276,10 @@ void GDALGrid::addPoint(double x, double y, double z)
 
     if (!m_binMode)
     {
-        updateFirstQuadrant(x, y, z);
-        updateSecondQuadrant(x, y, z);
-        updateThirdQuadrant(x, y, z);
-        updateFourthQuadrant(x, y, z);
+        updateFirstQuadrant(x, y, z, rowBegin, rowEnd);
+        updateSecondQuadrant(x, y, z, rowBegin, rowEnd);
+        updateThirdQuadrant(x, y, z, rowBegin, rowEnd);
+        updateFourthQuadrant(x, y, z, rowBegin, rowEnd);
         d = distance(origin.i, origin.j, x, y);
     }
     else
@@ -270,11 +290,12 @@ void GDALGrid::addPoint(double x, double y, double z)
     if ((m_binMode || d < m_radius) &&
         origin.i >= 0 && origin.j >= 0 &&
         origin.i < width() && origin.j < height())
-        update(origin.i, origin.j, z, d);
+        updateInBand(origin.i, origin.j, z, d, rowBegin, rowEnd);
 }
 
 
-void GDALGrid::updateFirstQuadrant(double x, double y, double z)
+void GDALGrid::updateFirstQuadrant(double x, double y, double z,
+    int rowBegin, int rowEnd)
 {
     int i, j;
     int iStart;
@@ -292,7 +313,7 @@ void GDALGrid::updateFirstQuadrant(double x, double y, double z)
         double d = distance(i, j, x, y);
         if (d < m_radius)
         {
-            update(i, j, z, d);
+            updateInBand(i, j, z, d, rowBegin, rowEnd);
             i++;
             if (i < width())
                 continue;
@@ -308,7 +329,8 @@ void GDALGrid::updateFirstQuadrant(double x, double y, double z)
 }
 
 
-void GDALGrid::updateSecondQuadrant(double x, double y, double z)
+void GDALGrid::updateSecondQuadrant(double x, double y, double z,
+    int rowBegin, int rowEnd)
 {
     int i, j;
     int jStart;
@@ -326,7 +348,7 @@ void GDALGrid::updateSecondQuadrant(double x, double y, double z)
         double d = distance(i, j, x, y);
         if (d < m_radius)
         {
-            update(i, j, z, d);
+            updateInBand(i, j, z, d, rowBegin, rowEnd);
             j--;
             if (j >= 0)
                 continue;
@@ -342,7 +364,8 @@ void GDALGrid::updateSecondQuadrant(double x, double y, double z)
 }
 
 
-void GDALGrid::updateThirdQuadrant(double x, double y, double z)
+void GDALGrid::updateThirdQuadrant(double x, double y, double z,
+    int rowBegin, int rowEnd)
 {
     int i, j;
     int iStart;
@@ -360,7 +383,7 @@ void GDALGrid::updateThirdQuadrant(double x, double y, double z)
         double d = distance(i, j, x, y);
         if (d < m_radius)
         {
-            update(i, j, z, d);
+            updateInBand(i, j, z, d, rowBegin, rowEnd);
             i--;
             if (i >= 0)
                 continue;
@@ -376,7 +399,8 @@ void GDALGrid::updateThirdQuadrant(double x, double y, double z)
 }
 
 
-void GDALGrid::updateFourthQuadrant(double x, double y, double z)
+void GDALGrid::updateFourthQuadrant(double x, double y, double z,
+    int rowBegin, int rowEnd)
 {
     int i, j;
     int jStart;
@@ -394,7 +418,7 @@ void GDALGrid::updateFourthQuadrant(double x, double y, double z)
         double d = distance(i, j, x, y);
         if (d < m_radius)
         {
-            update(i, j, z, d);
+            updateInBand(i, j, z, d, rowBegin, rowEnd);
             j++;
             if (j < height())
                 continue;

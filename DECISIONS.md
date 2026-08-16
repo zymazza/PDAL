@@ -12035,3 +12035,36 @@ route; functional and GPU-native coverage labels do not change (the hybrid
 outlier stays functionally covered). This is the first case in the record
 of a host slice overtaking a qualified CUDA route, and it is a consequence
 the plan's measured-selection rule anticipates.
+
+## D0273 — Banded parallel raster accumulation in `writers.gdal`
+
+r3's remaining wall after SMRF was `writers.gdal` (IDW, 1 m): 0.13 s of the
+0.42 s process at 1M input points, a serial per-point radius walk whose
+per-cell folds (count, min/max, Welford mean/variance, IDW sums, percentile
+bins) are order-dependent only within a cell.
+
+**Decision.** Split the raster into row bands (one per pool slot, at most
+eight); bucket every point, in order, into the list of each band its
+radius can touch (`GDALGrid::rowSpan`, a conservative superset); each
+band's slot replays its list with `GDALGrid::addPoint(x, y, z, rowBegin,
+rowEnd)`, the pinned walk with updates restricted to its own rows. Every
+cell therefore receives exactly pinned PDAL's sequence of updates.
+Standard mode (`writeView`, grid created once from the view bounds) and
+streaming with a fixed grid or in bin mode take the banded path through a
+`processStreamBatch` override; a streaming grid that grows point by point
+in radius mode keeps the per-point path, because pinned PDAL's walk reaches
+only the cells that exist when each point arrives (cells added by a later
+expansion never receive earlier points) and only the per-point interleaving
+reproduces that. Percentile bins live in a per-cell hash map that grows on
+first use and stay serial. Governed by the shared host-worker controls.
+
+**Decision.** Accept the r3 and r7 gates and aggregates recorded in B0273.
+The exactness proof is the new pinned-oracle GDAL writer matrix (19 cases:
+dynamic and fixed grids, all statistics, IDW power/radius, bin mode, window
+fill, percentiles, a non-Z dimension with float32 output, upstream skips,
+a large radius, bounds clipping, both modes, controls) with a test-only
+band trace.
+
+**Consequences.** Exact host-native writer behavior for every raster
+publication; functional coverage, GPU-native coverage, routes, grammar,
+placement models, and automatic envelopes do not change.

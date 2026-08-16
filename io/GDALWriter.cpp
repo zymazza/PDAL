@@ -33,6 +33,11 @@
 
 #include "GDALWriter.hpp"
 
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
+#include <pdal/private/HostSlotPool.hpp>
+
+#include <cstdlib>
+#include <iostream>
 #include <sstream>
 
 #include <pdal/PointView.hpp>
@@ -248,6 +253,112 @@ void GDALWriter::createGrid(BOX2D bounds)
 }
 
 
+// D0273/B0273: the grid's per-cell folds (count, min/max, Welford mean and
+// variance, IDW sums, percentile bins) are order-dependent only within a
+// cell. Cells are split into row bands; every point is appended, in order,
+// to the list of each band its radius can touch (`GDALGrid::rowSpan`), and
+// each band's slot replays its list with `addPoint(x, y, z, rowBegin,
+// rowEnd)`, which performs the pinned walk but updates only its own rows.
+// Every cell therefore receives exactly the pinned sequence of updates.
+// Grid creation and expansion stay serial and precede the accumulation.
+struct GDALWriter::BandWorkers
+{
+    hostworkers::HostSlotPool pool;
+    std::vector<std::vector<std::uint32_t>> lists;
+    std::vector<double> x;
+    std::vector<double> y;
+    std::vector<double> z;
+
+    explicit BandWorkers(std::size_t slots) : pool(slots), lists(slots)
+    {}
+};
+
+namespace
+{
+constexpr std::size_t BandWorkerCap = 8U;
+constexpr std::size_t BandMinimumRows = 2048U;
+} // unnamed namespace
+
+GDALWriter::BandWorkers* GDALWriter::bandWorkers(std::size_t rows)
+{
+    // Percentile bins live in a per-cell hash map that grows on first use,
+    // which bands cannot share; that path stays serial.
+    if (rows < BandMinimumRows || hostworkers::rowWorkerCount(rows) <= 1U ||
+        !m_grid || m_grid->height() < 2 || m_grid->usesPctls())
+        return nullptr;
+    if (!m_bandWorkers)
+    {
+        const std::size_t slots = (std::min)(BandWorkerCap,
+            hostworkers::rowWorkerCount(
+                BandWorkerCap * hostworkers::MinimumRowsPerWorker));
+        if (slots <= 1U)
+            return nullptr;
+        m_bandWorkers.reset(new BandWorkers(slots));
+    }
+    return m_bandWorkers.get();
+}
+
+// `coordinates(row, x, y, z)` yields point `row` of [0, rows) in order.
+template <typename Coordinates>
+void GDALWriter::accumulateBanded(BandWorkers& workers, std::size_t rows,
+    Coordinates&& coordinates)
+{
+    const std::size_t slots = workers.pool.slots();
+    const int height = m_grid->height();
+    const std::size_t bands = (std::min<std::size_t>)(
+        slots, static_cast<std::size_t>(height));
+    // Band b owns rows [bandBegin(b), bandBegin(b + 1)).
+    auto bandBegin = [&](std::size_t band)
+    {
+        return static_cast<int>(
+            (static_cast<std::size_t>(height) * band) / bands);
+    };
+    workers.x.resize(rows);
+    workers.y.resize(rows);
+    workers.z.resize(rows);
+    for (std::vector<std::uint32_t>& list : workers.lists)
+        list.clear();
+    for (std::size_t row = 0; row < rows; ++row)
+    {
+        double x, y, z;
+        coordinates(row, x, y, z);
+        workers.x[row] = x;
+        workers.y[row] = y;
+        workers.z[row] = z;
+        int rowBegin, rowEnd;
+        m_grid->rowSpan(y, rowBegin, rowEnd);
+        for (std::size_t band = 0; band < bands; ++band)
+        {
+            if (bandBegin(band + 1) <= rowBegin)
+                continue;
+            if (bandBegin(band) >= rowEnd)
+                break;
+            workers.lists[band].push_back(static_cast<std::uint32_t>(row));
+        }
+    }
+    workers.pool.run([&](std::size_t slot)
+    {
+        if (slot >= bands)
+            return;
+        const int rowBegin = bandBegin(slot);
+        const int rowEnd = bandBegin(slot + 1);
+        for (const std::uint32_t row : workers.lists[slot])
+            m_grid->addPoint(workers.x[row], workers.y[row], workers.z[row],
+                rowBegin, rowEnd);
+    });
+#if defined(PDG_ENABLE_TEST_HOOKS)
+    // Test-only trace so the matrix proves the path taken (D0273).
+    if (std::getenv("PDAL_TEST_TRACE_GDAL_BANDS"))
+    {
+        std::size_t listed = 0;
+        for (const std::vector<std::uint32_t>& list : workers.lists)
+            listed += list.size();
+        std::cerr << "gdal bands: rows=" << rows << " bands=" << bands <<
+            " listed=" << listed << " height=" << height << std::endl;
+    }
+#endif
+}
+
 void GDALWriter::writeView(const PointViewPtr view)
 {
     m_expandByPoint = false;
@@ -271,12 +382,83 @@ void GDALWriter::writeView(const PointViewPtr view)
         }
     }
 
+    if (BandWorkers* workers = bandWorkers(view->size()))
+    {
+        PointRef point(*view, 0);
+        accumulateBanded(*workers, view->size(),
+            [&](std::size_t row, double& x, double& y, double& z)
+        {
+            point.setPointId(static_cast<PointId>(row));
+            x = point.getFieldAs<double>(Dimension::Id::X);
+            y = point.getFieldAs<double>(Dimension::Id::Y);
+            z = point.getFieldAs<double>(m_interpDim);
+        });
+        return;
+    }
+
     PointRef point(*view, 0);
     for (PointId idx = 0; idx < view->size(); ++idx)
     {
         point.setPointId(idx);
         processOne(point);
     }
+}
+
+
+bool GDALWriter::processStreamBatch(StreamPointTable& table,
+    point_count_t pointLimit, const expr::ConditionalExpression* where)
+{
+    // With a grid that grows point by point, pinned PDAL's radius walk only
+    // reaches the cells that exist when each point arrives; cells added by a
+    // later expansion never receive earlier points. That interleaving is
+    // reproduced only by the per-point path, so a dynamic grid takes the
+    // batch path solely in bin mode (each point touches its own cell, which
+    // its own expansion has just created).
+    if (where || (m_expandByPoint && !m_binMode))
+        return false;
+    std::vector<PointId> rows;
+    rows.reserve(pointLimit);
+    for (PointId idx = 0; idx < pointLimit; ++idx)
+        if (!table.skip(idx))
+            rows.push_back(idx);
+    // Grid creation and per-point expansion are serial and in order, exactly
+    // as processOne() performs them; the accumulation follows.
+    PointRef point(table, 0);
+    if (m_expandByPoint)
+    {
+        for (const PointId idx : rows)
+        {
+            point.setPointId(idx);
+            const double x = point.getFieldAs<double>(Dimension::Id::X);
+            const double y = point.getFieldAs<double>(Dimension::Id::Y);
+            if (!m_grid)
+                createGrid(BOX2D(x, y, x, y));
+            else
+                m_grid->expandToInclude(x, y);
+        }
+    }
+    BandWorkers* workers = bandWorkers(rows.size());
+    if (!workers)
+    {
+        for (const PointId idx : rows)
+        {
+            point.setPointId(idx);
+            const double x = point.getFieldAs<double>(Dimension::Id::X);
+            const double y = point.getFieldAs<double>(Dimension::Id::Y);
+            const double z = point.getFieldAs<double>(m_interpDim);
+            m_grid->addPoint(x, y, z);
+        }
+        return true;
+    }
+    accumulateBanded(*workers, rows.size(),
+        [&](std::size_t row, double& x, double& y, double& z)
+    {
+        point.setPointId(rows[row]);
+        x = point.getFieldAs<double>(Dimension::Id::X);
+        y = point.getFieldAs<double>(Dimension::Id::Y);
+        z = point.getFieldAs<double>(m_interpDim);
+    });
+    return true;
 }
 
 
@@ -301,6 +483,7 @@ bool GDALWriter::processOne(PointRef& point)
 
 void GDALWriter::doneFile()
 {
+    m_bandWorkers.reset();
     if (!m_grid && !m_allowEmpty)
         throw pdal_error("Unable to write GDAL data with no points "
             "for output.");

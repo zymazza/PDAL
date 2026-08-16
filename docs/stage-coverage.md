@@ -602,6 +602,13 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0273/D0273 accumulate `writers.gdal` rasters on row bands in parallel
+(each band replays the full point order and updates only its own rows, so
+every cell sees pinned PDAL's exact update sequence; streaming dynamic
+radius grids and percentiles stay serial): final numbers are recorded in
+B0273. This is exact host-native writer behavior; coverage labels do not
+change.
+
 B0271/D0271 widen the `--fast` contract to resolve kNN distance ties in
 device order (`pdg::knnStatusMask()` clears `KnnDistanceTie` at the index,
 so no identity-observing consumer runs its host tie repair under `--fast`):

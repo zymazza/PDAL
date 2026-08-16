@@ -894,7 +894,16 @@ the route's lane). r4 **7.422330x/7.440248x**; aggregates
 wall, all exact. First recorded case of a host slice overtaking a qualified
 CUDA route; the plan's measured-selection rule anticipated it.
 
-**Next vertical slice.** Remaining warm candidate walls (B0272 suite): r6
+**D0273/B0273 banded raster accumulation: complete and selected.**
+`writers.gdal` accumulates on row bands (pinned walk per band restricted to
+its rows; standard mode, fixed streaming grids, and bin mode; streaming
+dynamic radius grids and percentiles stay serial to reproduce pinned
+interleaving): r3 **2.077188x/2.037489x** (from 1.59x), r7 unchanged;
+aggregates **2.772537x/2.727890x** geometric mean and
+**5.002094x/4.851449x** total wall, all exact; a 19-case pinned-oracle GDAL
+writer matrix with a test-only band trace is registered.
+
+**Next vertical slice.** Remaining warm candidate walls (B0273 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample
 0.27 s + LAZ), r11 0.68 s, r8 0.63 s, r3 0.41 s, r10 0.28 s, r12 0.26 s, r5

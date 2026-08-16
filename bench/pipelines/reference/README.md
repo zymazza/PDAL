@@ -220,6 +220,12 @@ at **7.422330x warm / 7.440248x cold** (from 5.31x). Current single-binary
 suite claims are **2.700250x/2.632576x** warm/cold equal-workload geometric
 mean and **4.853772x/4.644633x** total-wall speedup, all exact.
 
+B0273/D0273 accumulate `writers.gdal` rasters on row bands in parallel
+(each band replays the full point order and updates only its own rows):
+r3 **2.077188x warm / 2.037489x cold** (from 1.59x). Current single-binary
+suite claims are **2.772537x/2.727890x** warm/cold equal-workload geometric
+mean and **5.002094x/4.851449x** total-wall speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

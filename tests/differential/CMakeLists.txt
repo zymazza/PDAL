@@ -699,6 +699,22 @@ set_tests_properties(pdg_copc_reader_matrix_pinned_exact
     PROPERTIES LABELS
         "differential;host;exact;copc;reader;pinned;matrix")
 
+# D0273: exact banded parallel raster accumulation in writers.gdal against
+# pinned PDAL: dynamic and fixed grids, all statistics, IDW power/radius,
+# bin mode, window fill, percentiles (serial), skips, both modes, controls.
+add_test(NAME pdg_gdal_writer_matrix_pinned_exact
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/gdal_writer_matrix.py
+        --oracle $<TARGET_FILE:pdal>
+        --candidate $<TARGET_FILE:pdg_cli>
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py
+        --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+        --frozen-time-library $<TARGET_FILE:pdg_frozen_time>
+        ${PDG_REPROJECTION_PINNED_ORACLE_ARGS})
+set_tests_properties(pdg_gdal_writer_matrix_pinned_exact
+    PROPERTIES LABELS
+        "differential;host;exact;gdal;raster;writer;pinned;matrix")
+
 set(PDG_SMRF_PINNED_ORACLE_ARGS)
 if (PDG_PINNED_ORACLE_EXECUTABLE)
     set(PDG_SMRF_PINNED_ORACLE_ARGS

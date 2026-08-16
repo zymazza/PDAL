@@ -95,6 +95,14 @@ public:
 
     // Add a point to the raster grid.
     void addPoint(double x, double y, double z);
+    // D0273: the same walk, updating only cells whose row lies in
+    // [rowBegin, rowEnd). Distinct row bands touch distinct cells, so bands
+    // may run concurrently over the same point sequence and every cell still
+    // sees its points in the original order.
+    void addPoint(double x, double y, double z, int rowBegin, int rowEnd);
+    // Conservative superset of the rows addPoint(x, y, ...) can update,
+    // clamped to [0, height()).
+    void rowSpan(double y, int& rowBegin, int& rowEnd) const;
 
     // Compute final values after all points have been added.
     void finalize();
@@ -146,13 +154,23 @@ private:
     Cell pointToCell(const Point& p);
 
     // Update cells in the Nth quadrant about point at (x, y, z)
-    void updateFirstQuadrant(double x, double y, double z);
-    void updateSecondQuadrant(double x, double y, double z);
-    void updateThirdQuadrant(double x, double y, double z);
-    void updateFourthQuadrant(double x, double y, double z);
+    void updateFirstQuadrant(double x, double y, double z, int rowBegin,
+        int rowEnd);
+    void updateSecondQuadrant(double x, double y, double z, int rowBegin,
+        int rowEnd);
+    void updateThirdQuadrant(double x, double y, double z, int rowBegin,
+        int rowEnd);
+    void updateFourthQuadrant(double x, double y, double z, int rowBegin,
+        int rowEnd);
 
     // Update cell at i, j with value at a distance.
     void update(size_t i, size_t j, double val, double dist);
+    void updateInBand(int i, int j, double val, double dist, int rowBegin,
+        int rowEnd)
+    {
+        if (j >= rowBegin && j < rowEnd)
+            update(i, j, val, dist);
+    }
 
     // Fill cell at index \c i with the nondata value.
     // \i  I coordinate.

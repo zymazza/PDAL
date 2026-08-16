@@ -19,9 +19,105 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0272/D0272)
+#### Final session stop — 2026-08-15 UTC (B0273/D0273)
 
-**This subsection is the authoritative resume point.** Since the B0271 stop:
+**This subsection is the authoritative resume point.** Since the B0272 stop:
+`writers.gdal` accumulates rasters on row bands in parallel (B0273/D0273:
+each band replays the full point order with the pinned walk restricted to
+its rows; standard mode, fixed streaming grids, and bin mode; streaming
+dynamic radius grids and percentiles stay serial to reproduce pinned
+interleaving): r3 **2.077188x / 2.037489x** (from 1.59x), r7 unchanged
+within noise; aggregates **2.772537x / 2.727890x** geometric mean and
+**5.002094x / 4.851449x** total wall, all exact — the exact suite's first
+5x warm total. Host Debug 541/541; focused ASan/UBSan and TSan pass;
+CUDA-tree raster lanes 28/28; the full physical CUDA aggregate was 847/847
+at B0272 and no CUDA translation unit or executor changed since. No build,
+test, benchmark, profiler, or delegated review is left running.
+
+##### Session summary (B0257 -> B0273)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x |
+| B0268/D0268 | parallel LAS record packing (stream + standard) | r14 2.08x, r13 1.95x; suite 2.13x GM, 4.06x total |
+| B0269/D0269 | parallel LAS record unpacking (reader batch hook + per-tile) | r14 2.66x, r13 2.68x, r7 1.32x; suite 2.56x GM, 4.66x total |
+| B0270/D0270 | ordered parallel COPC decode under requests=1 | r5 1.83x; suite 2.61x GM, 4.56x total |
+| B0271/D0271 | `--fast` tie-order contract (device tie choices, no CPU repair) | fast: r6 11.59x, r2 2.04x; fast suite 2.71x GM, 4.92x total; exact unchanged |
+| B0272/D0272 | automatic r4 CUDA outlier selector retired (host path faster) | r4 7.42x; suite 2.70x GM, 4.85x total |
+| B0273/D0273 | banded parallel raster accumulation in writers.gdal | r3 2.08x; suite 2.77x GM, 5.00x total |
+
+Suite trajectory this session (exact contract): 1.267705x/1.278088x
+geometric mean and 1.656538x/1.665729x total wall (B0256) ->
+**2.772537x/2.727890x** and **5.002094x/4.851449x** (B0273), all fourteen
+headlines exact throughout. Fast contract (B0271, before B0272/B0273):
+2.711573x/2.712707x and 4.923939x/4.927839x.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `abd3cbe9c08535a99ca3eb6d928a89872adbb717bd53f8cbf89fbd993882eb7e` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `6de500c5ece48a2eb914f36c241edf7300d47eb1e751ee2570042e9663d40c34` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `5a602f7d5f651d824a52b4c9b73f06aead78b239e0faf0d8a83927ce1bf1e102` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r3 / r7 gates | `build/benchmarks/b0273-{r3-dtm,r7-dsm}-bands-final2-{warm,cold}.json` | `2989293c...`/`bd28878d...`, `401e20f3...`/`c61e2195...` |
+| warm / cold aggregate | `build/benchmarks/b0273-suite2-{warm,cold}.json` | `53bc49a5...` / `d46d0302...` |
+| GDAL writer / grid | `io/GDALWriter.cpp` / `io/private/GDALGrid.cpp` | `6aa39a57...` / `5f03747c...` |
+| GDAL matrix | `tests/differential/gdal_writer_matrix.py` | `2f0e1f8b...` |
+
+##### Validation completed at this boundary
+
+Host Debug 541/541 (four optional skips) including the new GDAL writer
+matrix; focused leak-disabled ASan/UBSan and TSan runs of the matrix pass;
+CUDA-tree raster/r7/r3 lanes 28/28; full physical CUDA aggregate 847/847 at
+B0272 (no CUDA or executor change since).
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint banded raster accumulation through B0273`. `git status --short`
+must be empty at handoff. Earlier checkpoints this session: `632ee0508`
+(B0272), `ba169bd73` (B0271), `68cc4e4fe` (B0270), `83da57b1e` (B0269),
+`ae1e088e2` (B0268), `159a45aec` (B0267), `101135c5c` (B0266), `942a4e285`
+(B0265), `1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc` (B0262),
+`3610e61ef` (--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260), `d01139f0a`
+(B0259), `a20cf3d29` (B0258).
+
+##### Next slice
+
+`IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r6
+0.95 s (CUDA init 0.18, LAZ encode of 100-byte records, columns, repair),
+r2 0.82 s, r11 0.67 s, r4 0.63 s, r8 0.62 s (reprojection knee at eight
+slots), r3 0.32 s (SMRF 0.17 s); remaining serial per-point streaming host
+passes (`filters.stats` dimension-parallel, `readers.copc` per-point
+filter/unpack); further `--fast`-only routes; colorization's GDAL sampling.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0273/D0273 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'FastMode|Kd3|Smrf|HybridPipeline|LasSummaryMerge|LasReaderUnpack|pdg_las_(writer_pack|reader_unpack)|pdg_copc_reader|pdg_gdal_writer|pdg_fast_tie|pdg_automatic_r4|pdg_reprojection|pdg_sample|pdg_(r11_classification|outlier|smrf|r14_conversion|r7_dsm)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process|pdg_reference_runner' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0272/D0272) — retained; superseded by B0273 above
+
+**This subsection was the authoritative resume point before B0273.** Since the B0271 stop:
 the automatic r4 CUDA outlier selector (B0227) is retired from default
 selection because the exact host path now measures faster (B0272/D0272:
 0.582 s host vs 0.718 s route at 1M, 2.55 s vs 2.78 s forced at 4M,

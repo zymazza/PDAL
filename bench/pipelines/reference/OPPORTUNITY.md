@@ -16,7 +16,7 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 | ---: | --- | ---: | ---: | --- |
 | closed | `r14-convert-compress` | B0269 final 9-pair 0.442823 / 0.166724 s (**2.656026x**) | B0269 final 9-pair 0.452086 / 0.172929 s (**2.614287x**) | B0251 selects exact two-worker fixed-50K chunk compression only for the literal 1M format-7 reference layout; B0252 requalifies the fail-closed final launcher. The production primitive is 1.735238x; 13 cases/21 executions prove bytes, activation, refusals, and determinism. Six variants remain serial host-selected. B0268 packs the writer's records in parallel in the streaming batch hook (from 1.52x). B0269 parallel record unpacking (from 2.08x). |
 | closed | `r10-decimate` | B0269 final 9-pair 0.390266 / 0.269736 s (**1.446846x**) | B0269 final 9-pair 0.393065 / 0.276087 s (**1.423698x**) | B0249 retains the literal direct-host route because it resolves 1.041226x/1.034230x warm/cold against the same-final engine path. B0254's four-worker prototype resolves warm but is unresolved cold at paired 1.002292x +/- 0.009367, so r10 retains the default reader; format-7 decode, not voxel selection, dominates. B0269 parallel record unpacking (from 1.14x). |
-| closed | `r7-dsm` | B0269 final 9-pair 0.217494 / 0.164705 s (**1.320508x**) | B0269 final 9-pair 0.220515 / 0.168685 s (**1.307258x**) | B0254 retains four ordered reader workers only for the literal 1M compressed format-7/36-byte r7 route. Complete TIFF metadata/bytes, streams, status, and refusals are exact; every neighboring shape keeps its prior path. B0269 parallel record unpacking (from 1.03x). |
+| closed | `r7-dsm` | B0273 final 9-pair 0.219415 / 0.169673 s (**1.293160x**) | B0273 final 9-pair 0.223505 / 0.177176 s (**1.261488x**) | B0254 retains four ordered reader workers only for the literal 1M compressed format-7/36-byte r7 route. Complete TIFF metadata/bytes, streams, status, and refusals are exact; every neighboring shape keeps its prior path. B0269 parallel record unpacking (from 1.03x). B0269 parallel record unpacking took it from parity to 1.32x; B0273 banded raster accumulation is neutral for bin-mode max (writer about 0.02 s). |
 | closed | `r9-polygon-clip` | B0269 final 9-pair 0.357511 / 0.188027 s (**1.901385x**) | B0269 final 9-pair 0.359444 / 0.188024 s (**1.911693x**) | B0247 fixed the axis-swapped empty workload and rejected direct-delegation prototypes; the exact host route stayed a 0.94x/0.95x loss until B0259 made four-worker LAZ chunk compression the writer default, which turns r9 positive without a route. B0269 parallel record unpacking (from 1.35x). |
 | closed | `r12-tile` | B0269 final 9-pair 0.480788 / 0.246977 s (**1.946695x**) | B0269 final 9-pair 0.483505 / 0.254122 s (**1.902648x**) | B0246 rejected direct delegation and 1/2/4/6/8 reader-worker tuning; the frozen engine route was a 0.97x loss until B0259 defaulted the seven LAZ tile writers to four compression workers. B0268 parallel record packing for all seven tiles (from 1.20x). B0269 parallel record unpacking (from 1.46x). |
 | closed | `r13-merge` | B0269 final 9-pair 0.498510 / 0.185848 s (**2.682353x**) | B0269 final 9-pair 0.501952 / 0.185886 s (**2.700326x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. B0268 parallel record packing (from 1.44x). B0269 parallel record unpacking (from 1.95x). |
@@ -114,7 +114,19 @@ Remaining warm candidate walls (B0272 warm suite medians): r6 0.97 s, r2
 0.84 s, r11 0.68 s, r8 0.63 s, r4 0.62 s, r3 0.43 s, r10 0.28 s, r12 0.27 s,
 r1 0.23 s.
 
-Current aggregate results (B0272):
+B0273 accumulates `writers.gdal` rasters on row bands (r3
+2.077188x/2.037489x from 1.59x; r7 unchanged). Remaining warm candidate
+walls (B0273 warm suite medians): r6 0.95 s, r2 0.82 s, r11 0.67 s, r4
+0.63 s, r8 0.62 s, r3 0.32 s, r10 0.28 s, r12 0.25 s, r1 0.23 s.
+
+Current aggregate results (B0273):
+
+- warm equal-workload geometric mean: **2.772537x**;
+- warm total-wall speedup: **5.002094x** (28.129230 / 5.623491 s);
+- cold equal-workload geometric mean: **2.727890x**;
+- cold total-wall speedup: **4.851449x** (28.104653 / 5.793043 s).
+
+Superseded aggregate results (B0272):
 
 - warm equal-workload geometric mean: **2.700250x**;
 - warm total-wall speedup: **4.853772x** (28.290238 / 5.828505 s);
