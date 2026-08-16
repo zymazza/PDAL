@@ -30,8 +30,14 @@ echo "oracle commit $ORACLE_COMMIT"
 
 # Pinned upstream oracle.
 if [ ! -x "$ROOT/oracle/bin/pdal" ]; then
-  git clone -q https://github.com/PDAL/PDAL.git "$ROOT/PDAL-upstream"
-  git -C "$ROOT/PDAL-upstream" checkout -q "$ORACLE_COMMIT"
+  rm -rf "$ROOT/PDAL-upstream"; mkdir -p "$ROOT/PDAL-upstream"
+  git -C "$ROOT/PDAL-upstream" init -q
+  git -C "$ROOT/PDAL-upstream" remote add origin https://github.com/PDAL/PDAL.git
+  for attempt in 1 2 3; do
+    git -C "$ROOT/PDAL-upstream" fetch -q --depth 1 origin "$ORACLE_COMMIT" && break
+    sleep 10
+  done
+  git -C "$ROOT/PDAL-upstream" checkout -q FETCH_HEAD
   cmake -S "$ROOT/PDAL-upstream" -B "$ROOT/oracle" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DWITH_TESTS=OFF -DBUILD_PLUGIN_HDF=OFF \
     -DBUILD_PLUGIN_TILEDB=OFF -DBUILD_PLUGIN_ICEBRIDGE=OFF >/tmp/oracle-configure.log 2>&1

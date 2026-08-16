@@ -18597,3 +18597,100 @@ box's PDG outputs — all byte-identical to the corresponding oracle outputs.
 - The Vast instance (contract 47837265) ran about 2.0 hours at $0.639/hr and
   was destroyed after the results archive was downloaded; the account shows
   about $1.28 spent of the authorized budget.
+
+## B0276 — Scale ladder on a datacenter GPU: 47M / 95M / 190M points on an H200
+
+Date: 2026-08-16 UTC. Scope decision: D0276. Product binaries unchanged
+(source tree `4c8f03c13`; product sources identical to B0274/B0275). This
+record answers the maintainer's question "are we even faster compared to
+stock PDAL on the largest workflows?" with measurements, not code.
+Report section 7b of `docs/reports/b0275-cross-machine-benchmark.html`
+(`b31f3d9d9ba807c0...`, regenerated with `--ladder-results`).
+
+### Machine (Vast.ai, one instance, destroyed after the archive was downloaded)
+
+NVIDIA H200 141 GB (driver 580.159.03), 2x Intel Xeon Platinum 8480+
+(224 threads visible; **container cgroup quota `cpu.max 2687999 100000`,
+i.e. about 26.9 cores** — the host-parallel paths were throttled to roughly
+the Threadripper box's core budget), 3 TB RAM, image
+`nvidia/cuda:13.3.1-devel-ubuntu24.04`. Oracle: upstream PDAL 2.10.0 at
+`f1e35f5c` built on the box (`a0ab6c637190d74e...`, same bytes as the B0275
+box oracle). Fork built by `bench/remote/vast_bootstrap.sh` with
+`PDG_CUDA_ARCHITECTURES=90` (`pdg` `eb22979e2b1c6c3d...` and library
+`442660700670a47b...` identical to the B0275 box build; engine
+`5273e79e475a5c17...` differs only by the SM 90 device code). Automatic CUDA
+selection stays profile-locked to the qualified RTX 4090, so the kNN graphs
+ran with `PDG_EXPERIMENTAL_CUDA_HYBRID=1`; the I/O-bound graphs ran the
+default host configuration.
+
+### Inputs
+
+AHN4 GeoTiles (`geotiles.citg.tudelft.nl/AHN4_T/`): 25GN1_01 as-is
+(47,478,228 points, 480 MB LAZ); 01+02 merged with `pdg` (`filters.merge`,
+93,886,838 points, 541 MB); 01–04 merged (190,083,571 points, 1,088 MB) —
+`bench/remote/vast_ladder.sh`, `results-ladder/inputs.txt`. All LAS 1.4
+format 8, EPSG:28992.
+
+### Results (warm, one pair per cell, `benchmark_reference.py --runs 1 --warmups 0`; every row byte-exact incl. stdout/stderr/status)
+
+| Workload / configuration | 47M pinned / PDG | Speedup | 95M pinned / PDG | Speedup | 190M pinned / PDG | Speedup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| r14 laz2las default | 23.7 / 7.3 s | 3.258x | 42.2 / 12.2 s | 3.457x | 87.4 / 24.0 s | 3.647x |
+| r1 translate default | 28.0 / 17.5 s | 1.606x | 53.0 / 38.2 s | 1.389x | 111.1 / 73.1 s | 1.520x |
+| r3 dtm default | 27.5 / 17.1 s | 1.611x | 50.0 / 31.7 s | 1.577x | 109.5 / 67.7 s | 1.617x |
+| r2 ground normalize CUDA hybrid | 108.7 / 77.5 s | 1.403x | 229.8 / 150.3 s | 1.529x | 416.1 / 252.7 s | 1.646x |
+| r4 denoise thin CUDA hybrid | 247.6 / 25.4 s | 9.744x | 485.2 / 47.7 s | 10.173x | 1002.0 / 107.3 s | 9.342x |
+| r6 features CUDA hybrid | 558.1 / 53.6 s | 10.403x | 1117.0 / 107.6 s | 10.380x | 2225.4 / 213.6 s | 10.420x |
+| r4 denoise thin default (host) | 248.8 / 37.0 s | 6.720x | — | — | — | — |
+| r6 features default (host) | 562.9 / 280.7 s | 2.005x | — | — | — | — |
+
+Peak RSS (pinned / PDG): r6 CUDA 7.1/13.7 GB, 12.5/25.4 GB, 25.2/51.1 GB at
+47/95/190M; r2 CUDA 5.7/6.5, 9.6/10.9, 19.3/22.0 GB; r4 CUDA 5.3/5.5,
+9.0/9.1, 18.1/18.1 GB; r3 within 0.1 GB of pinned; r14/r1 about 0.1–0.2 GB.
+Reports `build/benchmarks/b0276-h200/results-ladder/ladder-*.json`
+(`366529ce0d48a5d0...` 47M r14 … `086bf055976a6d92...` 190M r2; 20 files,
+plus `merge.json`, `machine.txt`, `inputs.txt`, per-run logs; archive
+`results-b0276.tar.gz`).
+
+### Reading
+
+- The kNN-heavy graphs sit on a **flat ~10x plateau** across 47M–190M
+  (r6 10.40/10.38/10.42x; r4 9.74/10.17/9.34x): pinned PDAL is one core doing
+  N kd-tree queries and PDG is the device doing the same N queries plus the
+  host doing the exact repairs, so both sides scale about linearly and the
+  ratio stays where the kernel throughput puts it. Bigger inputs do not raise
+  the ratio; the large device keeps the ratio from breaking down at sizes
+  where a 24 GB card would have to tile (the 190M r6 run holds 51 GB
+  resident on the host).
+- r2 (ground + normalize) is the only graph whose speedup climbs with size
+  (1.40 → 1.53 → 1.65x): its GPU-eligible share (kNN/HAG) grows relative to
+  the fixed host-only PMF ground filter.
+- I/O-bound graphs stay flat at their single-file LAZ decode/encode ceiling:
+  r14 3.26 → 3.65x, r1 1.4–1.6x, r3 ~1.6x. They do not exceed the
+  Threadripper box's rows because this container had about the same core
+  quota (26.9 cores) — the extra 197 visible threads were not usable.
+- Compared with the RTX 4090 box at 47M (r6 CUDA 13.6x, r4 12.0x) the H200's
+  ratios are lower, not higher, and PDG's absolute times are not better
+  (r6 53.6 s on the H200 vs 48.3 s on the 4090 box vs 30.7 s on the
+  workstation; r4 25.4 / 24.9 / 15.5 s; r2 77.5 / 81.8 / 45.9 s) while the
+  pinned baseline is faster per core than the Threadripper's (r6 558 vs
+  658 s). Interpretation, not measured: at these sizes the device is not the
+  bottleneck for these graphs — the exact host repair, the single-file LAZ
+  decode/encode and the host-side stages are — so a larger GPU changes
+  little and a faster single core lowers the ratio.
+
+### Validation and caveats
+
+- No product code changed; the B0274 lanes stand. New files:
+  `bench/remote/vast_ladder.sh`; `bench/remote/vast_bootstrap.sh` now fetches
+  the oracle commit shallowly with retries (the full clone hit "early EOF" on
+  this host); `bench/report/build_report.py` gained the `--ladder-results`
+  section.
+- One run per cell (no spread); the pinned side alone needed up to 37 minutes
+  per run at 190M, which is why the ladder is not three-pair.
+- Two H100 NVL offers were rented and destroyed before this box without
+  producing results (one with an unfixable sshd `authorized_keys` mode
+  error, one that went offline). The H200 (contract 47864532) ran about
+  3.3 hours; the account credit went from $98.72 to $84.53 across the three
+  instances (about $14.2), i.e. about $15.5 of the authorized ~$100 spent in
+  total (B0275 + B0276). No instances remain.

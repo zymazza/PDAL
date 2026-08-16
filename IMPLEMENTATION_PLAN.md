@@ -921,6 +921,17 @@ CUDA stages outside the measured selector loses on the light workflows,
 which validates measured selection; the automatic selector's profile lock
 means other GPUs run host-only until qualified (docs/vast-qualification.md).
 
+**D0276/B0276 scale ladder on a rented H200: measured.** AHN4 tiles at
+47M / 95M / 190M points, one exact pair per cell, all exact: the kNN-heavy
+graphs plateau at ~10x (r6 10.40/10.38/10.42x, r4 9.74/10.17/9.34x), r2
+climbs 1.40 → 1.65x, the I/O-bound graphs stay at 1.4–3.6x, and the H200
+runs the PDG side no faster than the RTX 4090 box in absolute time. Finding:
+at these sizes the device is not the bottleneck — the exact host repair,
+single-file LAZ decode/encode and host-only stages are; a larger GPU buys
+headroom (no tiling at 190M), not ratio. Directions that would move the
+ratio: device-side exact tie/incomplete repair, more work per point, and
+parallel LAZ chunk decode of a single input.
+
 **Next vertical slice.** Remaining warm candidate walls (B0274 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample

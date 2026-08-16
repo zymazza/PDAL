@@ -19,9 +19,44 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-16 UTC (B0275/D0275)
+#### Final session stop — 2026-08-16 UTC (B0276/D0276)
 
-**This subsection is the authoritative resume point.** Since the B0274 stop:
+**This subsection is the authoritative resume point.** Since the B0275 stop:
+the maintainer asked whether bigger clouds on a bigger GPU raise the ratio
+against stock PDAL, and B0276/D0276 answers it with a measured ladder on a
+rented H200 (141 GB; SM 90 build; kNN graphs under
+`PDG_EXPERIMENTAL_CUDA_HYBRID=1` because automatic selection stays
+profile-locked to the qualified RTX 4090): AHN4 25GN1 tiles at 47M / 95M /
+190M points, one exact pair per cell, all 20 cells byte-exact. The kNN-heavy
+graphs sit on a flat ~10x plateau (r6 10.40/10.38/10.42x, r4
+9.74/10.17/9.34x), r2 climbs 1.40 → 1.53 → 1.65x, the I/O-bound graphs stay
+at 1.4–3.6x (r14 3.26 → 3.65x, r1 1.4–1.6x, r3 ~1.6x), and the H200 does not
+run the PDG side faster than the RTX 4090 box in absolute time (r6 at 47M:
+53.6 s vs 48.3 s; workstation 30.7 s) — the device is not the bottleneck at
+these sizes; the exact host repair, single-file LAZ I/O and host-only stages
+are. The answer to the maintainer's question is therefore "no, the ratio
+does not climb with size; a larger card buys headroom, not ratio". Section
+7b of the report (`docs/reports/b0275-cross-machine-benchmark.html`,
+`b31f3d9d9ba807c0...`, republished at the same artifact URL) and the plain
+summary carry the numbers and caveats (single runs; a 26.9-core cgroup
+quota on the box; rebuilt oracle). Results:
+`build/benchmarks/b0276-h200/results-ladder/` (+ `results-b0276.tar.gz`).
+Vast: two H100 NVL offers were destroyed without results (sshd key-mode
+error; went offline); the H200 (contract 47864532) ran about 3.3 h and was
+destroyed after download; credit $84.53 remains of the ~$100 authorization;
+no instances remain. No product code changed; the B0274 lanes stand. New
+tooling: `bench/remote/vast_ladder.sh`; `vast_bootstrap.sh` shallow oracle
+fetch with retries; `build_report.py --ladder-results`. No build, test,
+benchmark, profiler, rented instance, or delegated review is left running.
+
+Checkpoint: committed locally on `p3-skewness-resident` (not pushed) as
+`HEAD`, subject `Checkpoint the H200 scale ladder through B0276`; previous
+checkpoint `4c8f03c13` (B0275). `git status --short` must be empty at
+handoff. Resume protocol: as for B0275 below, plus reread B0276/D0276.
+
+#### Final session stop — 2026-08-16 UTC (B0275/D0275) — retained; superseded by B0276 above
+
+**This subsection was the authoritative resume point before B0276.** Since the B0274 stop:
 the maintainer's benchmark report is delivered (B0275/D0275): the fourteen
 headlines on the reference workstation (B0274 exact claim
 **2.900213x/2.888163x** geometric mean, **5.404502x/5.360525x** total wall;
@@ -38,7 +73,7 @@ artifact). The Vast instance was destroyed after download (about $1.30
 spent). No product code changed; the B0274 lanes stand. No build, test,
 benchmark, profiler, rented instance, or delegated review is left running.
 
-##### Session summary (B0257 -> B0275)
+##### Session summary (B0257 -> B0276)
 
 | Record | Slice | Result |
 | --- | --- | --- |
@@ -62,6 +97,7 @@ benchmark, profiler, rented instance, or delegated review is left running.
 | B0273/D0273 | banded parallel raster accumulation in writers.gdal | r3 2.08x; suite 2.77x GM, 5.00x total |
 | B0274/D0274 | concurrent structure-identical KD builds | r6 10.69x, r11 12.89x, r4 8.38x; suite 2.90x GM, 5.40x total |
 | B0275/D0275 | cross-machine / big-cloud / LAStools report | box 2.39x GM host-only; AHN4 47M r6 13.6x CUDA; report published |
+| B0276/D0276 | 47M/95M/190M ladder on a rented H200 | kNN graphs flat ~10x, r2 1.40 → 1.65x, I/O-bound 1.4–3.6x; all exact |
 
 ##### Evidence anchors (rechecked at this handoff)
 

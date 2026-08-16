@@ -12145,3 +12145,33 @@ easiest upstream merges.
 **Consequences.** New reproducibility surface: `bench/remote/`,
 `bench/lastools/`, `bench/report/`, `docs/reports/`. No product behavior
 changes; the exact suite claim of record stays B0274.
+
+## D0276 — Scale ladder on a datacenter GPU
+
+The maintainer asked whether the remaining Vast budget could be used to test
+bigger point clouds on bigger GPUs "to compare the theoretical speedups at
+the limit", expecting the fork to pull further ahead of stock PDAL on the
+largest workflows.
+
+**Decision.** Rent one H200 (141 GB) offer under the existing Vast
+authorization, build the pinned oracle and the fork there (SM 90; the
+automatic CUDA routes remain profile-locked to the qualified RTX 4090, so
+the kNN graphs run with `PDG_EXPERIMENTAL_CUDA_HYBRID=1`), and run a
+three-rung ladder of public AHN4 tiles — 47M, 95M (two tiles merged), 190M
+(four tiles merged) — through six headline graphs, one exact pair per cell
+(`bench/remote/vast_ladder.sh`), the pinned side being too slow at 190M for
+three-pair medians. Report the result as measured even though it does not
+match the expectation: the kNN-heavy graphs plateau at about 10x across the
+whole ladder rather than climbing, r2 climbs modestly (1.40 → 1.65x), the
+I/O-bound graphs stay at 1.4–3.6x, and the H200's ratios at 47M are lower
+than the RTX 4090 box's because the pinned baseline CPU differs. The report
+(section 7b) and B0276 state the reading and the caveats (single runs, a
+26.9-core cgroup quota, forced hybrid selection, rebuilt oracle) next to
+the numbers.
+
+**Consequences.** No product behavior changes; the exact suite claim of
+record stays B0274. The remaining Vast credit is about $84.5. Should a
+future slice want the ratio to climb with size, the lever is more work per
+point (larger neighbourhoods, more features per query) or a device-side
+exact repair path, not more points; and a datacenter GPU is not qualified
+for automatic selection until a same-machine profile exists.

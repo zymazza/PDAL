@@ -67,6 +67,8 @@ def main() -> int:
     p.add_argument("--box-renders", type=pathlib.Path)
     p.add_argument("--fast-local", type=pathlib.Path,
                    help="prefix of local fast-contract aggregates (b0271-fast-suite2)")
+    p.add_argument("--ladder-results", type=pathlib.Path,
+                   help="results-ladder directory from bench/remote/vast_ladder.sh")
     p.add_argument("--out", type=pathlib.Path, required=True)
     a = p.parse_args()
 
@@ -102,6 +104,26 @@ def main() -> int:
         return out
     big_local = big_rows(repo.glob(a.big_local_glob))
     big_box = big_rows(box.glob("big-ahn4-*.json"))
+    ladder = []
+    ladder_machine = ""
+    ladder_inputs = ""
+    if a.ladder_results and a.ladder_results.is_dir():
+        for path in sorted(a.ladder_results.glob("ladder-*.json")):
+            d = load(path)
+            if not d:
+                continue
+            s_ = d["summary"]; c = d["comparison"]
+            parts_ = d["label"].split("-")
+            ladder.append({"size": parts_[1], "label": "-".join(parts_[2:]),
+                           "oracle": s_["oracle"]["median_seconds"],
+                           "pdg": s_["candidate"]["median_seconds"],
+                           "speedup": c["median_speedup"], "exact": c["exact_outputs"],
+                           "rss_oracle": s_["oracle"]["median_peak_rss_bytes"],
+                           "rss_pdg": s_["candidate"]["median_peak_rss_bytes"]})
+        m = a.ladder_results / "machine.txt"
+        ladder_machine = m.read_text() if m.is_file() else ""
+        i = a.ladder_results / "inputs.txt"
+        ladder_inputs = i.read_text() if i.is_file() else ""
     lt_local = load(a.lastools_local) if a.lastools_local else None
     lt_box = load(a.lastools_box) if a.lastools_box else None
 
@@ -170,6 +192,19 @@ def main() -> int:
                      f"<td>{r['rss_oracle']/1e9:.1f} / {r['rss_pdg']/1e9:.1f}</td></tr>")
         return f"<div class=scroll><table>{head}{body}</table></div>"
 
+    def ladder_table(rows):
+        if not rows:
+            return "<p><em>not available</em></p>"
+        head = ("<tr><th>Size</th><th>Workload / configuration</th><th>Pinned PDAL (s)</th><th>PDG (s)</th><th>Speedup</th>"
+                "<th>Exact</th><th>Peak RSS PDAL / PDG (GB)</th></tr>")
+        body = ""
+        order = {"47m": 0, "95m": 1, "190m": 2}
+        for r in sorted(rows, key=lambda r: (order.get(r["size"], 9), r["label"])):
+            body += (f"<tr><td class=name>{r['size'].upper()}</td><td class=name>{r['label']}</td><td>{fmt(r['oracle'],1)}</td>"
+                     f"<td>{fmt(r['pdg'],1)}</td><td class='{'good' if r['speedup']>=1.5 else ''}'>{fmt(r['speedup'],2)}x</td>"
+                     f"<td>{'yes' if r['exact'] else 'NO'}</td><td>{r['rss_oracle']/1e9:.1f} / {r['rss_pdg']/1e9:.1f}</td></tr>")
+        return f"<div class=scroll><table>{head}{body}</table></div>"
+
     def lastools_table(lt):
         if not lt:
             return "<p><em>not available</em></p>"
@@ -190,7 +225,7 @@ def main() -> int:
     BR = a.box_renders
     parts = []
     parts.append(f"""<title>PDAL-GPU Speed Report</title><style>{css}</style><main>
-<div class=eyebrow>PDAL-GPU · B0275 · {'' if not lsum else 'reference workstation, rented Threadripper PRO box, 47M-point AHN4 tile, LAStools'}</div>
+<div class=eyebrow>PDAL-GPU · B0275/B0276 · {'' if not lsum else 'reference workstation, rented Threadripper PRO box, 47M-point AHN4 tile, LAStools' + (', 47–190M-point ladder on an H200' if ladder else '')}</div>
 <h1>PDAL-GPU (pdg) speed report</h1>
 <div class=chips>
 <div class=chip><b>{fmt(lsum.get('gm'),2)}×</b><span>average speedup, 14 workflows (geometric mean, exact outputs)</span></div>
@@ -202,7 +237,7 @@ def main() -> int:
 <p class=lead>Cross-machine, big-cloud, and LAStools comparison of the CUDA/host-accelerated PDAL fork against
 stock PDAL 2.10.0 (the pinned oracle), with rendered outputs and an upstream-merge assessment. Every PDG number in the
 default configuration is <b>byte-identical to stock PDAL</b> (files, metadata, point order, stdout, stderr, exit status)
-unless a table says otherwise. Records B0268–B0275 in <code>BENCHMARKS.md</code> hold the raw evidence.</p>
+unless a table says otherwise. Records B0268–B0276 in <code>BENCHMARKS.md</code> hold the raw evidence.</p>
 
 <h2>1. Plain-language summary</h2>
 <div class=callout>
@@ -229,7 +264,11 @@ workflows down — which is exactly why the shipped product only picks the GPU w
 rasters, 10× for denoising, and 13× for feature extraction with the GPU. Against LAStools (a commercial competitor) our
 stock-PDAL-exact results are in the same range or faster on the comparable jobs; stock PDAL is typically the slowest of
 the three.</p>
-</div>
+"""+ ("""<p><b>Bigger clouds, bigger GPU.</b> On a rented datacenter card (NVIDIA H200, 141 GB) we ran the same jobs on 47, 95 and
+190 million points (section 7b). The GPU-heavy jobs stayed at a steady <b>~10×</b> across the whole range — bigger inputs did not
+raise the ratio and the bigger card did not finish sooner than the RTX 4090 box; what it buys is headroom at sizes where a
+24 GB card would have to split the work. The file-bound jobs stayed at 1.4–3.6×. Every one of those 20 runs was still byte-identical to stock PDAL.</p>
+""" if ladder else "") + f"""</div>
 
 <h2>2. Technical summary</h2>
 <p>The fork keeps upstream PDAL's stage semantics and adds three kinds of acceleration, each proven against a pinned
@@ -321,6 +360,39 @@ perturbs output, so this is a like-for-like timing of comparable jobs, not an ex
             parts.append("</div>")
 
     parts.append("""
+"""+ (f"""<h2>7b. Scale ladder on a datacenter GPU — where the speedup goes as clouds get bigger</h2>
+<pre>{html.escape(chr(10).join(l for l in ladder_machine.strip().splitlines() if not l.startswith('----')))}</pre>
+<p><small>Inputs: AHN4 GeoTiles 25GN1_01 (47.5 M points), 01+02 merged (~95 M), 01–04 merged (~190 M); one run each, warm cache
+(pinned PDAL alone needs up to tens of minutes per run at the top size). I/O-bound graphs (r14, r1, r3) run the default host
+configuration; the kNN graphs (r6, r4, r2) run with the CUDA hybrid forced on (SM 90 build; automatic selection is not
+qualified for this GPU); r6/r4 also appear in host-only form at 47 M for reference.</small></p>
+<pre>{html.escape(ladder_inputs.strip())}</pre>
+{ladder_table(ladder)}
+<div class=callout>
+<p><b>Reading the ladder (measured, not theoretical).</b> Every one of the 20 runs is byte-exact against the pinned PDAL, so
+the columns compare identical outputs. Two shapes appear. The kNN-heavy graphs run at a <b>flat ~10× plateau</b> across the whole
+ladder — r6 (covariance features) 10.40× / 10.38× / 10.42× and r4 (denoise + thin) 9.74× / 10.17× / 9.34× at 47 M / 95 M / 190 M —
+because both sides scale about linearly with N here: the pinned PDAL is one core doing N kd-tree queries, PDG is the GPU doing
+the same N queries and the host doing the exact repairs; the ratio stays where the kernel throughput puts it. r2 (ground +
+normalize) is the one graph whose speedup <b>climbs</b> with size, 1.40× → 1.53× → 1.65×, because its GPU-eligible fraction
+(the kNN/HAG part) grows relative to the fixed, host-only PMF ground filter. The I/O-bound graphs stay flat: r14 (LAZ→LAS)
+3.26× → 3.65×, r1 (translate + reproject) 1.4–1.6×, r3 (DTM raster) ~1.6× — those are already at the ceiling that single-file
+LAZ decode/encode and the pinned writer set. So the direct answer to "are we even faster at the largest workloads?" is:
+<b>no</b>. Bigger inputs do not raise the ratio, and the bigger GPU did not run the PDG side faster in absolute terms
+either (r6 at 47 M: 53.6 s on the H200, 48.3 s on the rented RTX 4090 box, 30.7 s on the workstation) — at these sizes the
+device is not the bottleneck for these graphs; the exact host repair, single-file LAZ decode/encode and the host-only stages
+are. What the large card buys is headroom: the ~10× ratio holds at sizes where a 24 GB card would have to tile (the 190 M r6
+run holds 51 GB resident on the host). What would raise the ratio further is not more points but more work per point (larger
+neighbourhoods, more features per query) or moving the exact repair onto the device — the same reason r6 already sits at 10×
+while r3 sits at 1.6×.</p>
+<p><small>Caveats: single run per cell (no spread); the container's cgroup CPU quota was ~26.9 cores of the 224 visible
+(<code>cpu.max 2687999 100000</code> in the machine block), so the host-parallel paths on this box were throttled to roughly the
+same core budget as the Threadripper box, which is why the I/O-bound rows do not exceed that box's numbers; SM 90 build with the
+CUDA hybrid forced on (automatic selection stays profile-locked to the qualified RTX 4090); the pinned oracle was rebuilt on
+the box from the same upstream commit, so absolute seconds are not comparable with the workstation tables — only the ratios
+are.</small></p>
+</div>
+""" if ladder else "") + """
 <h2>8. Which CUDA kernels are worth proposing upstream</h2>
 <p>Criteria: (a) exact against nanoflann/upstream semantics with the repair path included, (b) self-contained (depends only on
 the PointBatch/SpatialIndex layer, CUB, and Eigen), (c) measured complete-process gains on real pipelines, (d) portable across
