@@ -12068,3 +12068,37 @@ band trace.
 **Consequences.** Exact host-native writer behavior for every raster
 publication; functional coverage, GPU-native coverage, routes, grammar,
 placement models, and automatic envelopes do not change.
+
+## D0274 — Concurrent, structure-identical nanoflann builds for every KD2/KD3 index
+
+r6's exact-mode attribution after B0273 put 0.109 s of the 0.155 s tie
+repair in building the private cached KD3 tree for 2,343 rows; r11 and r4
+build the same 1M-point tree once each, and every other host neighborhood
+consumer (HAG-NN's compatibility ground index, LOF, SMRF's KD2 fills) pays
+the same serial nanoflann build.
+
+**Decision.** Patch vendored nanoflann 1.3.1 with `divideTreeConcurrent`
+(the upstream 1.5 pattern): the same recursion, splits, and bounding boxes
+as `divideTree`, node allocation serialized through one mutex, and the left
+child of a node built on a `std::async` thread while the thread count stays
+below `n_thread_build`. The tree is a deterministic function of the points,
+so the concurrent build yields the same structure, leaves, and split values,
+and every kNN and radius query — including its tie order — visits nodes in
+the same sequence. `KD2Impl`, `KD3ImplT`, and `KDFlexImpl` set the thread
+count from the shared host-worker policy (at most eight;
+`PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` restores the serial build), and the
+cached KD3 snapshot copy is filled on fixed row chunks. The critical path
+(the root's serial partition and each level's) bounds the gain: the r6
+repair tree falls from 0.104 s to 0.058 s.
+
+**Decision.** Accept the r6/r11/r4 gates and aggregates recorded in B0274.
+Proof: `Kd3Concurrency.ConcurrentBuildProducesTheSerialTree` (tie-dense
+arithmetic fixtures at 12K and 130K points and a 12,800-point integer
+lattice: identical kNN ids/distances and radius results at 1/2/3/5/8
+threads) plus every existing pinned-oracle matrix that forces three
+workers, which now also forces three build threads (r11, SMRF, outlier,
+HAG, LOF, sample-adjacent lanes).
+
+**Consequences.** Exact host-native behavior for every KD index build.
+Functional coverage, GPU-native coverage, routes, grammar, placement
+models, and automatic envelopes do not change.

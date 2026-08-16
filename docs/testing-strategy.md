@@ -2629,6 +2629,21 @@ explicit message when no pinned build exists. The r11 matrix now carries the
 outlier -> mutator -> nndistance/classifier and normal -> mutator -> outlier ->
 nndistance cases plus the pinned headline (23 cases/24 executions).
 
+### B0274 concurrent KD builds
+
+Every KD2/KD3/KDFlex index now builds its nanoflann tree concurrently under
+the shared host-worker policy. The proof is structural equality observed
+through queries: `Kd3Concurrency.ConcurrentBuildProducesTheSerialTree`
+compares kNN ids, squared distances, and radius results between a
+one-thread build and 2/3/5/8-thread builds on tie-dense fixtures (a
+modular-arithmetic cloud at 12K and 130K points and an integer lattice whose
+k=8 cuts through equal-distance groups). Every pinned-oracle matrix that
+forces `PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS=3` also forces three build
+threads, so r11, SMRF, outlier, HAG, and LOF lanes exercise the concurrent
+build against pinned PDAL. Any change to the vendored nanoflann build must
+keep `divideTree` and `divideTreeConcurrent` split-for-split identical and
+be proven with this unit and those matrices.
+
 ### B0273 banded raster accumulation
 
 `writers.gdal` is proven only against the pinned oracle

@@ -299,3 +299,86 @@ TEST(Kd3Refresh, DisableControlKeepsPublishedProductUncached)
     EXPECT_TRUE(sameAnswers(allQueries(cached, 2'000, 7),
                             allQueries(published, 2'000, 7)));
 }
+
+// D0274: nanoflann's concurrent build must produce the same tree as the
+// serial build, so every query — including its tie order — is identical.
+// The arithmetic fixture is tie-dense (Y and Z cycle through small moduli),
+// and the lattice fixture below places many neighbors at exactly equal
+// distances, the case where a structurally different tree would first show.
+TEST(Kd3Concurrency, ConcurrentBuildProducesTheSerialTree)
+{
+    ScopedEnvironment noDisable("PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS",
+                                nullptr);
+    for (const std::size_t pointCount : {12'000U, 130'000U})
+    {
+        SCOPED_TRACE(pointCount);
+        ArithmeticPointView fixture(pointCount);
+        std::vector<pdal::PointId> queries;
+        for (pdal::PointId point = 0; point < fixture.view->size();
+             point += 7U)
+            queries.push_back(point);
+        Kd3KnnExpectation serial;
+        {
+            ScopedEnvironment force("PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS",
+                                    "1");
+            pdal::KD3Index index(*fixture.view, true);
+            index.build();
+            serial = serialKnn(index, queries, 9U);
+        }
+        for (const char* threads : {"2", "3", "8"})
+        {
+            SCOPED_TRACE(threads);
+            ScopedEnvironment force("PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS",
+                                    threads);
+            pdal::KD3Index index(*fixture.view, true);
+            index.build();
+            const Kd3KnnExpectation concurrent = serialKnn(index, queries, 9U);
+            EXPECT_EQ(concurrent.ids, serial.ids);
+            EXPECT_EQ(concurrent.squaredDistances, serial.squaredDistances);
+            // Radius queries walk the same tree too.
+            for (pdal::PointId query = 0; query < 500U; query += 25U)
+            {
+                pdal::KD3Index serialIndex(*fixture.view, true);
+                {
+                    ScopedEnvironment one(
+                        "PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS", "1");
+                    serialIndex.build();
+                }
+                EXPECT_EQ(index.radius(query, 3.5), serialIndex.radius(query, 3.5));
+            }
+        }
+    }
+    // Lattice: every interior point has 6 axis neighbors at distance 1 and
+    // 12 at sqrt(2); k=8 cuts through the tie group.
+    pdal::PointTable table;
+    table.layout()->registerDims({pdal::Dimension::Id::X,
+                                  pdal::Dimension::Id::Y,
+                                  pdal::Dimension::Id::Z});
+    pdal::PointViewPtr lattice(new pdal::PointView(table));
+    pdal::PointId id = 0;
+    for (int x = 0; x < 40; ++x)
+        for (int y = 0; y < 40; ++y)
+            for (int z = 0; z < 8; ++z, ++id)
+            {
+                lattice->setField(pdal::Dimension::Id::X, id, double(x));
+                lattice->setField(pdal::Dimension::Id::Y, id, double(y));
+                lattice->setField(pdal::Dimension::Id::Z, id, double(z));
+            }
+    std::vector<pdal::PointId> queries;
+    for (pdal::PointId point = 0; point < lattice->size(); point += 3U)
+        queries.push_back(point);
+    Kd3KnnExpectation serial;
+    {
+        ScopedEnvironment force("PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS",
+                                "1");
+        pdal::KD3Index index(*lattice, true);
+        index.build();
+        serial = serialKnn(index, queries, 8U);
+    }
+    ScopedEnvironment force("PDAL_TEST_FORCE_HOST_NEIGHBORHOOD_WORKERS", "5");
+    pdal::KD3Index index(*lattice, true);
+    index.build();
+    const Kd3KnnExpectation concurrent = serialKnn(index, queries, 8U);
+    EXPECT_EQ(concurrent.ids, serial.ids);
+    EXPECT_EQ(concurrent.squaredDistances, serial.squaredDistances);
+}

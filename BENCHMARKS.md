@@ -18378,3 +18378,101 @@ is within three-pair noise of B0272.
 - No CUDA translation unit changed since B0271's Compute Sanitizer runs
   and B0272's full physical CUDA aggregate (847/847); the streaming
   executor is unchanged.
+
+## B0274 — Concurrent, structure-identical nanoflann builds for every KD index
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0273. Scope
+decision: D0274. Final launcher `abd3cbe9c08535a9...` (unchanged), engine
+`c7afa7ba2d596562c7d23f04d9a22d13fecee9f5ed8a8e2c3556438338e2fd26`, shared
+library `ea113c56be1498e81088c8900f6c15bf86a2deec34c8a3dfccebd440597084d7`.
+
+### Attribution
+
+`pdg-engine resident r6 --stats` after B0273: the exact eigen tie repair
+(2,343 rows) costs 0.155 s, of which 0.109 s is building the private
+cached KD3 tree (nanoflann leaf 100) — 0.004 s is the repair itself. The
+same serial build appears once in r11 and r4 (host outlier), in HAG-NN's
+compatibility ground index, LOF, and SMRF's KD2 fills.
+
+### Change under test
+
+`vendor/nanoflann/nanoflann.hpp` (`fad9880b620e3523...`) gains
+`divideTreeConcurrent` — the same recursion, `middleSplit_`, and bounding
+boxes as `divideTree`, node allocation serialized through one mutex, and the
+left child of a node built on a `std::async` thread while the count stays
+below `n_thread_build` (`set_build_threads`); `pdal/private/KDImpl.hpp`
+(`d1df91caad9eeb48...`) sets it from the shared host-worker policy (at most
+eight; trees under 256 points stay serial; the disable control restores the
+serial build) for `KD2Impl`, `KD3ImplT`, and `KDFlexImpl`, and fills the
+cached KD3 snapshot on fixed row chunks. The tree is a deterministic
+function of the points, so structure, leaves, split values, and therefore
+every query's node order and tie order are unchanged. Engine probe: the r6
+repair tree 0.104 s -> 0.058 s (0.070 s from the concurrent build alone;
+the snapshot fill was the rest); the critical path — the root's serial
+partition and each level's — bounds the gain.
+
+### Test-first exactness proof
+
+`Kd3Concurrency.ConcurrentBuildProducesTheSerialTree`: kNN ids, squared
+distances, and radius results identical between the one-thread build and
+2/3/5/8-thread builds on tie-dense modular fixtures (12K and 130K points)
+and a 12,800-point integer lattice whose k=8 cuts through equal-distance
+groups. Every pinned-oracle matrix that forces three workers now also
+forces three build threads: r11 (27 cases), SMRF, outlier, HAG, LOF, sample,
+reprojection lanes all exact against pinned PDAL. A first cut tripped the
+`PDAL_TEST_REQUIRE_HOST_NEIGHBORHOOD_WORKERS` hook on a four-point KD2 tree
+in the SMRF matrix; trees under 256 points no longer consult the policy.
+
+### Final-binary qualification (nine pairs per state)
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r6 warm | 9.071908165 s | 0.848680126 s | **10.689432x** | **10.793856x +/- 0.236173** | 9/9 | 230,072,320 / 577,769,472 B |
+| r6 cold | 9.098662680 s | 0.864624391 s | **10.523255x** | **10.602395x +/- 0.251508** | 9/9 | 231,833,600 / 579,125,248 B |
+| r11 warm | 7.095793598 s | 0.550370317 s | **12.892762x** | **12.945218x +/- 0.150703** | 9/9 | 192,126,976 / 238,456,832 B |
+| r11 cold | 7.381037476 s | 0.618991980 s | **11.924286x** | **12.231068x +/- 0.534233** | 9/9 | 197,603,328 / 238,198,784 B |
+| r4 warm | 4.625769725 s | 0.552173906 s | **8.377378x** | **8.294489x +/- 0.301813** | 9/9 | 171,200,512 / 195,092,480 B |
+| r4 cold | 4.648073314 s | 0.546865978 s | **8.499474x** | **8.518213x +/- 0.142893** | 9/9 | 170,840,064 / 192,815,104 B |
+
+Prior finals: r6 10.122291x/9.872648x (B0269), r11 8.867727x/8.863616x
+(B0264; 10.3x--10.8x in the B0270--B0273 suites), r4 7.422330x/7.440248x
+(B0272). Artifacts unchanged and exact: r6 `af3eee9a343583d2...`, r11
+`16eba4857103d13f...`, r4 `a7854c79c1d201c5...`. Reports hash to
+`82ef2f08...`/`bfd844ee...`, `4b2f8fe4...`/`5d1e07ff...`,
+`1ffe1242...`/`e802433d...`.
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **2.900213x** | 27.862333 s | 5.155393 s | **5.404502x** |
+| Cold | **2.888163x** | 27.823962 s | 5.190530 s | **5.360525x** |
+
+Warm aligned-suite ratios are 5.334705x, 5.392496x, and 5.327203x; cold
+5.323572x, 5.449638x, and 5.349689x. Reports hash to
+`c3ffaf2deb78540ddc5eff3ec22020955b8c50e7862824934e7f53b87cd1f8ac` and
+`5c9f7b8705a2a9dfa595ec3b90d796b8ec2cbfe5bf8f8f767f2d3af90034b093`. Warm
+rows: r1 2.081049x, r2 2.183221x, r3 2.362383x, r4 8.341627x, r5 1.780527x,
+r6 10.873073x, r7 1.282064x, r8 2.709038x, r9 1.889609x, r10 1.450336x, r11
+12.598025x, r12 1.952646x, r13 2.813535x, r14 2.608518x; cold rows: r1
+2.115563x, r2 2.072461x, r3 2.367306x, r4 7.843366x, r5 1.832943x, r6
+10.911020x, r7 1.273878x, r8 2.845968x, r9 1.898503x, r10 1.441864x, r11
+13.316954x, r12 1.897469x, r13 2.654586x, r14 2.592688x. Every KD-building
+row (r2, r3, r4, r6, r11) moves up; the rest are within three-pair noise of
+B0273.
+
+### Validation
+
+- Full physical CUDA aggregate with the KD3 snapshot verifier armed:
+  **849/849 passed** (21 documented optional skips), 514.72 s.
+- Full serialized Host Debug aggregate **542/542 passed** (four optional
+  skips); focused leak-disabled ASan/UBSan and TSan runs of the KD3 units and
+  the r11/SMRF/outlier matrices pass (10/10 each; TSan covers the concurrent
+  build's allocator mutex and index array partitions).
+- No CUDA translation unit changed since B0271's Compute Sanitizer runs.
+- Housekeeping: the workstation's disk filled during the first gate run
+  (kept differential case directories and benchmark work directories,
+  about 65 GB); regenerable case/work directories were removed and the
+  CTest registrations regenerated by reconfiguring every tree (the release
+  binaries were unchanged by the reconfigure).

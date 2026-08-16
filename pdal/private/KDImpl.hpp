@@ -35,12 +35,29 @@
 #pragma once
 
 #include <nanoflann/nanoflann.hpp>
+#include <pdal/private/HostNeighborhoodWorkers.hpp>
 
 #include <cstdlib>
 #include <cstring>
 
 namespace pdal
 {
+
+// D0274: nanoflann's tree is a deterministic function of the points; the
+// vendored concurrent build produces the same structure, so every KD2/KD3
+// index may build its subtrees on the shared host-worker policy (at most
+// eight threads; `PDG_DISABLE_HOST_NEIGHBORHOOD_WORKERS` restores the serial
+// build).
+inline int kdBuildThreads(std::size_t points)
+{
+    constexpr std::size_t Cap = 8U;
+    // A tree of a couple of leaves has nothing to split concurrently and
+    // must not consult (or trip) the worker policy's test hooks.
+    constexpr std::size_t MinimumPoints = 256U;
+    if (points < MinimumPoints)
+        return 1;
+    return static_cast<int>((std::min)(Cap, hostworkers::rowWorkerCount(points)));
+}
 
 class KD2Impl
 {
@@ -89,6 +106,7 @@ public:
 
     void build()
     {
+        m_index.set_build_threads(kdBuildThreads(m_buf.size()));
         m_index.buildIndex();
     }
 
@@ -268,14 +286,25 @@ public:
         if constexpr (CacheCoordinates)
         {
             m_points.resize(m_buf.size());
-            for (PointId point = 0U; point < m_buf.size(); ++point)
-                m_points[static_cast<std::size_t>(point)] = {
-                    m_buf.getFieldAs<double>(Dimension::Id::X, point),
-                    m_buf.getFieldAs<double>(Dimension::Id::Y, point),
-                    m_buf.getFieldAs<double>(Dimension::Id::Z, point) };
+            // D0274: the snapshot copy is a per-row read; fixed chunks on
+            // the shared worker policy fill it in parallel.
+            hostworkers::forEachRowChunk(m_buf.size(),
+                hostworkers::rowWorkerCount(m_buf.size()),
+                [&](std::size_t, std::size_t begin, std::size_t end)
+            {
+                for (std::size_t point = begin; point < end; ++point)
+                {
+                    const PointId id = static_cast<PointId>(point);
+                    m_points[point] = {
+                        m_buf.getFieldAs<double>(Dimension::Id::X, id),
+                        m_buf.getFieldAs<double>(Dimension::Id::Y, id),
+                        m_buf.getFieldAs<double>(Dimension::Id::Z, id) };
+                }
+            });
             if (std::getenv("PDG_TEST_KD3_CACHE_BUILD_FAILURE"))
                 throw pdal_error("injected cached KD3 build failure");
         }
+        m_index.set_build_threads(kdBuildThreads(m_buf.size()));
         m_index.buildIndex();
     }
 
@@ -425,6 +454,7 @@ public:
 
     void build()
     {
+        m_index.set_build_threads(kdBuildThreads(m_buf.size()));
         m_index.buildIndex();
     }
 

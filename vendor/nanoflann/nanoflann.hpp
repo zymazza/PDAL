@@ -53,8 +53,11 @@
 #include <cmath>   // for abs()
 #include <cstdio>  // for fwrite()
 #include <cstdlib> // for abs()
+#include <atomic>
 #include <functional>
+#include <future>
 #include <limits> // std::reference_wrapper
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
@@ -686,6 +689,93 @@ public:
     return node;
   }
 
+  /**
+   * PDAL-GPU (D0274): the same subdivision as divideTree(), building the two
+   * children of a node concurrently while `thread_count` stays below
+   * `n_thread_build`. The recursion, splits, and bounding boxes are
+   * identical to the serial build; only node allocation is serialized
+   * through `mutex`, so the resulting tree has the same structure, leaves,
+   * and split values and every query visits nodes in the same order.
+   */
+  NodePtr divideTreeConcurrent(Derived &obj, const IndexType left,
+                               const IndexType right, BoundingBox &bbox,
+                               std::atomic<int> &thread_count,
+                               const int n_thread_build, std::mutex &mutex) {
+    NodePtr node;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      node = obj.pool.template allocate<Node>(); // allocate memory
+    }
+
+    /* If too few exemplars remain, then make this a leaf node. */
+    if ((right - left) <= static_cast<IndexType>(obj.m_leaf_max_size)) {
+      node->child1 = node->child2 = NULL; /* Mark as leaf node. */
+      node->node_type.lr.left = left;
+      node->node_type.lr.right = right;
+
+      // compute bounding-box of leaf points
+      for (int i = 0; i < (DIM > 0 ? DIM : obj.dim); ++i) {
+        bbox[i].low = dataset_get(obj, obj.vind[left], i);
+        bbox[i].high = dataset_get(obj, obj.vind[left], i);
+      }
+      for (IndexType k = left + 1; k < right; ++k) {
+        for (int i = 0; i < (DIM > 0 ? DIM : obj.dim); ++i) {
+          if (bbox[i].low > dataset_get(obj, obj.vind[k], i))
+            bbox[i].low = dataset_get(obj, obj.vind[k], i);
+          if (bbox[i].high < dataset_get(obj, obj.vind[k], i))
+            bbox[i].high = dataset_get(obj, obj.vind[k], i);
+        }
+      }
+    } else {
+      IndexType idx;
+      int cutfeat;
+      DistanceType cutval;
+      middleSplit_(obj, &obj.vind[0] + left, right - left, idx, cutfeat, cutval,
+                   bbox);
+
+      node->node_type.sub.divfeat = cutfeat;
+
+      BoundingBox left_bbox(bbox);
+      left_bbox[cutfeat].high = cutval;
+      BoundingBox right_bbox(bbox);
+      right_bbox[cutfeat].low = cutval;
+
+      std::future<NodePtr> left_future;
+      if (thread_count.fetch_add(1) + 1 < n_thread_build) {
+        left_future = std::async(
+            std::launch::async,
+            [this, &obj, left, idx, &left_bbox, &thread_count, n_thread_build,
+             &mutex]() {
+              return divideTreeConcurrent(obj, left, left + idx, left_bbox,
+                                          thread_count, n_thread_build,
+                                          mutex);
+            });
+      } else {
+        thread_count.fetch_sub(1);
+        node->child1 = divideTreeConcurrent(obj, left, left + idx, left_bbox,
+                                            thread_count, n_thread_build,
+                                            mutex);
+      }
+      node->child2 = divideTreeConcurrent(obj, left + idx, right, right_bbox,
+                                          thread_count, n_thread_build,
+                                          mutex);
+      if (left_future.valid()) {
+        node->child1 = left_future.get();
+        thread_count.fetch_sub(1);
+      }
+
+      node->node_type.sub.divlow = left_bbox[cutfeat].high;
+      node->node_type.sub.divhigh = right_bbox[cutfeat].low;
+
+      for (int i = 0; i < (DIM > 0 ? DIM : obj.dim); ++i) {
+        bbox[i].low = std::min(left_bbox[i].low, right_bbox[i].low);
+        bbox[i].high = std::max(left_bbox[i].high, right_bbox[i].high);
+      }
+    }
+
+    return node;
+  }
+
   void middleSplit_(Derived &obj, IndexType *ind, IndexType count,
                     IndexType &index, int &cutfeat, DistanceType &cutval,
                     const BoundingBox &bbox) {
@@ -928,10 +1018,26 @@ public:
     if (BaseClassRef::m_size == 0)
       return;
     computeBoundingBox(BaseClassRef::root_bbox);
-    BaseClassRef::root_node =
-        this->divideTree(*this, 0, BaseClassRef::m_size,
-                         BaseClassRef::root_bbox); // construct the tree
+    if (n_thread_build > 1) {
+      // PDAL-GPU (D0274): identical tree, concurrent subtree construction.
+      std::atomic<int> thread_count(0);
+      std::mutex mutex;
+      BaseClassRef::root_node = this->divideTreeConcurrent(
+          *this, 0, BaseClassRef::m_size, BaseClassRef::root_bbox,
+          thread_count, n_thread_build, mutex);
+    } else {
+      BaseClassRef::root_node =
+          this->divideTree(*this, 0, BaseClassRef::m_size,
+                           BaseClassRef::root_bbox); // construct the tree
+    }
   }
+
+  /** PDAL-GPU (D0274): number of threads the next buildIndex() may use;
+   * 1 (default) is the original serial build. */
+  void set_build_threads(int threads) {
+    n_thread_build = threads < 1 ? 1 : threads;
+  }
+  int n_thread_build = 1;
 
   /** \name Query methods
    * @{ */

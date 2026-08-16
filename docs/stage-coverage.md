@@ -602,6 +602,12 @@ pipeline using either stage above the 4,096-rows-per-worker threshold benefits
 coverage. Forcing the experimental CUDA statistical outlier alone on r11 stays
 exact but is slower (4.069126x) than the host-worker path.
 
+B0274/D0274 build every KD2/KD3 nanoflann tree concurrently
+(structure-identical `divideTreeConcurrent`, at most eight threads, snapshot
+copy on fixed chunks): the r6 repair tree 0.104 s -> 0.058 s and every host
+neighborhood consumer's build likewise; final numbers are recorded in B0274.
+Exact host-native behavior; coverage labels do not change.
+
 B0273/D0273 accumulate `writers.gdal` rasters on row bands in parallel
 (each band replays the full point order and updates only its own rows, so
 every cell sees pinned PDAL's exact update sequence; streaming dynamic

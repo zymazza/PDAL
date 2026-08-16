@@ -226,6 +226,12 @@ r3 **2.077188x warm / 2.037489x cold** (from 1.59x). Current single-binary
 suite claims are **2.772537x/2.727890x** warm/cold equal-workload geometric
 mean and **5.002094x/4.851449x** total-wall speedup, all exact.
 
+B0274/D0274 build every KD2/KD3 nanoflann tree concurrently
+(structure-identical): r6 **10.689432x / 10.523255x**, r11 **12.892762x /
+11.924286x**, r4 **8.377378x / 8.499474x**. Current single-binary suite
+claims are **2.900213x/2.888163x** warm/cold equal-workload geometric mean
+and **5.404502x/5.360525x** total-wall speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

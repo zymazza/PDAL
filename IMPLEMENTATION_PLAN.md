@@ -903,7 +903,16 @@ aggregates **2.772537x/2.727890x** geometric mean and
 **5.002094x/4.851449x** total wall, all exact; a 19-case pinned-oracle GDAL
 writer matrix with a test-only band trace is registered.
 
-**Next vertical slice.** Remaining warm candidate walls (B0273 suite): r6
+**D0274/B0274 concurrent KD builds: complete and selected.** Vendored
+nanoflann gains a structure-identical concurrent `divideTreeConcurrent`
+(allocator mutex, `std::async` left children, at most eight threads under
+the shared policy; trees under 256 points serial), the cached KD3 snapshot
+fills on fixed chunks: r6 **10.689432x/10.523255x**, r11
+**12.892762x/11.924286x**, r4 **8.377378x/8.499474x**; aggregates
+**2.900213x/2.888163x** geometric mean and **5.404502x/5.360525x** total
+wall, all exact.
+
+**Next vertical slice.** Remaining warm candidate walls (B0274 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample
 0.27 s + LAZ), r11 0.68 s, r8 0.63 s, r3 0.41 s, r10 0.28 s, r12 0.26 s, r5
