@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Prove B0227's public r4 selector, header summary, and CUDA-use guard."""
+"""Prove B0227's r4 selector, header summary, and CUDA-use guard.
+
+D0272/B0272 retired the selector from automatic selection (the exact host
+path is faster at 1M and 4M); the route stays reachable behind
+PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA, which this lane sets so the
+selection, header, and refusal proofs keep exercising it. A final control
+proves that without the opt-in the same 1M layout is not selected.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +22,7 @@ from pathlib import Path
 
 
 PROOF = "PDG_REQUIRE_AUTOMATIC_R4_OUTLIER_CUDA"
+OPT_IN = "PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA"
 INJECT_FALLBACK = "PDG_TEST_R4_OUTLIER_RECOVERABLE_CUDA_FAILURE"
 SELECTED_DIAGNOSTIC = b"required automatic exact CUDA r4 outlier path was not selected"
 USED_DIAGNOSTIC = b"required automatic exact CUDA r4 outlier path was not used"
@@ -32,13 +40,18 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def clean_environment(**extra: str) -> dict[str, str]:
+def clean_environment(**extra: str | None) -> dict[str, str]:
     environment = os.environ.copy()
     for name in tuple(environment):
         if name.startswith("PDG_") and name != "PDG_DIFFERENTIAL_ASAN_PRELOAD":
             environment.pop(name)
     environment[PROOF] = "1"
-    environment.update(extra)
+    environment[OPT_IN] = "1"
+    for name, value in extra.items():
+        if value is None:
+            environment.pop(name, None)
+        else:
+            environment[name] = value
     return environment
 
 
@@ -248,6 +261,14 @@ def main() -> int:
             args.candidate, generated / "recoverable-fallback", args.fixture,
             USED_DIAGNOSTIC,
             **{INJECT_FALLBACK: "1"},
+        ):
+            return 1
+
+        # D0272: without the experimental opt-in the literal 1M layout is
+        # not selected; the exact host path runs instead.
+        if rejection_control(
+            args.candidate, generated / "retired-default", args.fixture,
+            SELECTED_DIAGNOSTIC, **{OPT_IN: None},
         ):
             return 1
     return 0

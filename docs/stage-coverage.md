@@ -361,7 +361,13 @@ its full-input fingerprint. Range uses the existing exact point program;
 `filters.sample` and LAZ I/O remain upstream. Other counts, layouts, option
 forms, CLI modes, device profiles, or input fingerprints retain host/delegated
 selection. This is neither generalized outlier placement nor GPU-native sample
-coverage.
+coverage. **Retired from automatic selection by B0272/D0272**: after B0258's
+host worker kNN passes and B0267's hashed sample table the exact host path
+measures faster than this route at 1M (0.58 s vs 0.72 s) and at 4M (2.55 s
+vs 2.78 s forced), because the route pays the fixed CUDA startup and a serial
+host coordinate gather. The route and its lane stay reachable behind
+`PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA`; the default r4 route is the
+exact host path.
 
 B0228/D0227 performance-qualifies a host-dispatch route for r5 without adding
 native stage coverage. The engine cannot consume `readers.copc`; for the

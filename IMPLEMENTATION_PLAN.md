@@ -884,7 +884,17 @@ wall; the exact suite on the same binaries is unchanged and byte-identical.
 The fast comparator (record-by-record, identical count/layout/coordinates,
 bounded differing records) and labeled fast aggregates are in the runners.
 
-**Next vertical slice.** Remaining warm candidate walls (B0269 suite): r6
+**D0272/B0272 automatic r4 CUDA outlier selector retired: complete.** The
+exact host path (worker kNN outlier, hashed sample, parallel LAS I/O)
+measures faster than B0227's literal 1M CUDA route at 1M (0.58 s vs 0.72 s)
+and 4M (2.55 s vs 2.78 s forced), byte-identical, so the selector no longer
+selects by default (opt-in `PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA` keeps
+the route's lane). r4 **7.422330x/7.440248x**; aggregates
+**2.700250x/2.632576x** geometric mean and **4.853772x/4.644633x** total
+wall, all exact. First recorded case of a host slice overtaking a qualified
+CUDA route; the plan's measured-selection rule anticipated it.
+
+**Next vertical slice.** Remaining warm candidate walls (B0272 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample
 0.27 s + LAZ), r11 0.68 s, r8 0.63 s, r3 0.41 s, r10 0.28 s, r12 0.26 s, r5

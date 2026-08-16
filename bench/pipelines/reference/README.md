@@ -214,6 +214,12 @@ r2 **2.043481x / 2.128425x** (125 records); fast aggregates are
 **2.711573x/2.712707x** geometric mean and **4.923939x/4.927839x** total
 wall, recorded separately from the exact claims above, which are unchanged.
 
+B0272/D0272 retire the B0227 automatic r4 CUDA outlier selector: the exact
+host path measures faster at 1M and 4M, so r4 runs the general host path
+at **7.422330x warm / 7.440248x cold** (from 5.31x). Current single-binary
+suite claims are **2.700250x/2.632576x** warm/cold equal-workload geometric
+mean and **4.853772x/4.644633x** total-wall speedup, all exact.
+
 ## Reused upstream and fork coverage
 
 The workload definitions intentionally compose maintained PDAL stages instead

@@ -1,4 +1,6 @@
 #include <pdg/Hybrid.hpp>
+
+#include <cstdlib>
 #include <pdg/Memory.hpp>
 #include <pdg/stages/Csf.hpp>
 #include <pdg/stages/Elm.hpp>
@@ -1692,9 +1694,18 @@ HybridPipelineRewrite rewriteHybridPipeline(std::string_view text,
 
     const bool automaticR4Candidate =
         measuredR4PipelineGrammar(root, *pipeline);
+    // D0272/B0272: the literal 1M r4 CUDA outlier selector (B0227) is
+    // retired from automatic selection. Since B0258's host worker kNN
+    // passes and B0267's hashed sample table, the exact host path measures
+    // faster than this route at 1M (0.58 s vs 0.72 s) and at 4M (2.55 s vs
+    // 2.78 s forced): the route pays the fixed CUDA startup and a serial
+    // host coordinate gather that the host path no longer has to beat. The
+    // exact route stays available for its differential lanes behind an
+    // explicit experimental opt-in; nothing else about it changes.
     const bool automaticR4Selected =
         automaticR4Candidate && !enableExperimentalReplacements &&
-        automaticPointCount == 1'000'000U && measuredR4Input;
+        automaticPointCount == 1'000'000U && measuredR4Input &&
+        std::getenv("PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA") != nullptr;
     const bool automaticLabelNnDistanceCandidate =
         measuredLabelNnDistancePipelineGrammar(root, *pipeline);
     const bool automaticLabelNnDistanceSelected =

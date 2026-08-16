@@ -19,9 +19,109 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-15 UTC (B0271/D0271)
+#### Final session stop — 2026-08-15 UTC (B0272/D0272)
 
-**This subsection is the authoritative resume point.** Since the B0270 stop:
+**This subsection is the authoritative resume point.** Since the B0271 stop:
+the automatic r4 CUDA outlier selector (B0227) is retired from default
+selection because the exact host path now measures faster (B0272/D0272:
+0.582 s host vs 0.718 s route at 1M, 2.55 s vs 2.78 s forced at 4M,
+byte-identical; the route stays behind
+`PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA` for its lane). r4 **7.422330x /
+7.440248x**; aggregates **2.700250x / 2.632576x** geometric mean and
+**4.853772x / 4.644633x** total wall, all exact (the cold suite ran under a
+heavier desktop load). Full physical CUDA 847/847 (21 optional skips), Host
+Debug 540/540. No build, test, benchmark, profiler, or delegated review is
+left running.
+
+Note for the maintainer: this is the first recorded case of a host slice
+overtaking a qualified CUDA route. It follows the plan's measured-selection
+rule (D0239, "choose the faster on the reference device") and is recorded
+plainly; if the marketing goal should keep the CUDA route selected despite
+the measured loss, D0272 is the entry to revisit.
+
+##### Session summary (B0257 -> B0272)
+
+| Record | Slice | Result |
+| --- | --- | --- |
+| B0257/D0256 | vote-tally hypothesis rejected by attribution; gprofng undersampling found | 0.1% of wall |
+| B0258/D0257 | fixed-chunk host worker kNN passes (outlier, classifier) | r11 1.03x -> 4.31x |
+| B0259/D0258 | default four-worker LAZ chunk compression | suite 1.40x -> 1.60x GM |
+| B0260/D0259 | r6 attribution diagnostic; B0256 exactness defect found | alert |
+| B0261/D0260 | pinned private-index outlier (cached backing); pinned-oracle differential lane | r11 5.21x |
+| D0261 | `--fast` record-exact contract, behavior-neutral | — |
+| B0262/D0262 | terminal-sink private repair tree; r2 marker arming fixed; first full CUDA aggregate | r6 8.65x |
+| B0263/D0263 | cached KD3 published default with mutation epoch | r11 7.37x |
+| B0264/D0264 | exact host workers inside upstream SMRF | r3 1.35x, r11 8.87x |
+| B0265/D0265 | pooled morphology in the fork SMRF port | r2 1.62x |
+| B0266/D0266 | slot-pooled exact reprojection (stream + standard) | r8 2.10x, r1 1.49x |
+| B0267/D0267 | hashed sample voxel table | r4 5.31x |
+| B0268/D0268 | parallel LAS record packing (stream + standard) | r14 2.08x, r13 1.95x; suite 2.13x GM, 4.06x total |
+| B0269/D0269 | parallel LAS record unpacking (reader batch hook + per-tile) | r14 2.66x, r13 2.68x, r7 1.32x; suite 2.56x GM, 4.66x total |
+| B0270/D0270 | ordered parallel COPC decode under requests=1 | r5 1.83x; suite 2.61x GM, 4.56x total |
+| B0271/D0271 | `--fast` tie-order contract (device tie choices, no CPU repair) | fast: r6 11.59x, r2 2.04x; fast suite 2.71x GM, 4.92x total; exact unchanged |
+| B0272/D0272 | automatic r4 CUDA outlier selector retired (host path faster) | r4 7.42x; suite 2.70x GM, 4.85x total |
+
+Suite trajectory this session (exact contract): 1.267705x/1.278088x
+geometric mean and 1.656538x/1.665729x total wall (B0256) ->
+**2.700250x/2.632576x** and **4.853772x/4.644633x** (B0272), all fourteen
+headlines exact throughout. Fast contract (B0271, before B0272's r4 change):
+2.711573x/2.712707x and 4.923939x/4.927839x.
+
+##### Evidence anchors (rechecked at this handoff)
+
+| Item | Path | SHA-256 |
+| --- | --- | --- |
+| public launcher | `build/pdg-cuda-release/bin/pdg` | `abd3cbe9c08535a99ca3eb6d928a89872adbb717bd53f8cbf89fbd993882eb7e` |
+| engine | `build/pdg-cuda-release/bin/pdg-engine` | `0a2db805546e0d79b2ec7568124fbf87eba8901a4e2d99312481b394c8536aaf` |
+| selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `456adf3f7b0f8c9205f422a6e3d679421c8fd9a1c66a48ca97fe4d9830fcb668` |
+| pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
+| r4 warm / cold | `build/benchmarks/b0272-r4-denoise-thin-host-final-{warm,cold}.json` | `c8a05639...` / `ed4974d9...` |
+| warm / cold aggregate | `build/benchmarks/b0272-suite-{warm,cold}.json` | `fb2b54d6...` / `2ab49263...` |
+| hybrid planner / launcher inventory | `src/plan/Hybrid.cpp` / `src/cli/Dispatch.cpp` | `bd5589f1...` / `7a99a86b...` |
+| r4 lane | `tests/differential/automatic_r4_outlier.py` | `f6198627...` |
+
+##### Validation completed at this boundary
+
+Full physical CUDA aggregate **847/847** with the KD3 snapshot verifier
+armed (21 documented optional skips, 528.79 s); Host Debug 540/540 (four
+optional skips). No CUDA translation unit changed since B0271's Compute
+Sanitizer runs.
+
+##### Workspace checkpoint
+
+Committed locally on `p3-skewness-resident` (not pushed) as `HEAD`, subject
+`Checkpoint the retired r4 CUDA selector through B0272`. `git status
+--short` must be empty at handoff. Earlier checkpoints this session:
+`ba169bd73` (B0271), `68cc4e4fe` (B0270), `83da57b1e` (B0269), `ae1e088e2`
+(B0268), `159a45aec` (B0267), `101135c5c` (B0266), `942a4e285` (B0265),
+`1ab13243b` (B0264), `f41d5404b` (B0263), `71b7fd4fc` (B0262), `3610e61ef`
+(--fast), `834f3abdb` (B0261), `d7f37fc63` (B0260), `d01139f0a` (B0259),
+`a20cf3d29` (B0258).
+
+##### Next slice
+
+`IMPLEMENTATION_PLAN.md` "Next vertical slice": remaining warm walls r6
+0.97 s, r2 0.84 s, r11 0.68 s, r8 0.63 s (reprojection knee at eight
+slots), r4 0.62 s, r3 0.43 s; remaining serial per-point streaming host
+passes (`filters.stats` dimension-parallel, `readers.copc` per-point
+filter/unpack) through the batch hooks; further `--fast`-only routes;
+r6's CUDA startup/preflight fixed costs; colorization's GDAL sampling.
+
+##### Exact resume protocol
+
+Reread the governing documents, then B0272/D0272 and this subsection. Verify
+the anchors with `sha256sum`, then:
+
+```sh
+free -h; nvidia-smi; git status --short
+ctest --test-dir build/pdg-cuda-release \
+  -R 'FastMode|Kd3|Smrf|HybridPipeline|LasSummaryMerge|LasReaderUnpack|pdg_las_(writer_pack|reader_unpack)|pdg_copc_reader|pdg_fast_tie|pdg_automatic_r4|pdg_reprojection|pdg_sample|pdg_(r11_classification|outlier|smrf|r14_conversion)_process_matrix_host_exact|ResidentPipeline\.|pdg_dispatcher_process|pdg_reference_runner' \
+  --output-on-failure -j1
+```
+
+#### Final session stop — 2026-08-15 UTC (B0271/D0271) — retained; superseded by B0272 above
+
+**This subsection was the authoritative resume point before B0272.** Since the B0270 stop:
 the maintainer's `--fast` tie-order request is implemented (B0271/D0271):
 under `pdg --fast` the spatial index publishes no `KnnDistanceTie`
 (per-build `__constant__` mask in both gather kernels and the host-index

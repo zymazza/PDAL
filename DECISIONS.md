@@ -12003,3 +12003,35 @@ data) and is faster there. The default contract, functional coverage,
 GPU-native coverage, routes, grammar, placement models, and automatic
 envelopes do not change. `docs/fast-mode.md` and `spec.md` carry the widened
 contract.
+
+## D0272 — Retire the automatic r4 CUDA outlier selector; the exact host path is faster
+
+B0227/D0226 selected the CUDA statistical outlier for the literal 1M r4
+layout when it measured 3.69x against a serial host path. Since then the
+host path gained fixed-chunk worker kNN passes (B0258), the hashed sample
+table (B0267), parallel record packing and unpacking (B0268/B0269), and the
+CUDA route did not: on the same graph and data `pdg` (route) now measures
+0.718 s against the sibling host path's 0.582 s at 1M, and 2.78 s (forced)
+against 2.55 s at 4M, byte-identical. The route's cost is the fixed CUDA
+startup plus a serial host coordinate gather (0.13 s at 1M) that the host
+path no longer has to beat.
+
+**Decision.** Apply the D0239 speed-first rule literally: the r4 selector
+no longer selects the CUDA route by default. `rewriteHybridPipeline` keeps
+the grammar candidate but selects it only behind
+`PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA=1`, so the route's exact
+differential lane (selection, header summary, refusals, recoverable
+fallback) and its proof gate keep exercising it, plus a control that the
+literal 1M layout is not selected without the opt-in. Nothing else about the
+route changes; the general host path is what `pdg` runs for r4.
+
+**Decision.** Accept the r4 host-path gates and aggregates recorded in
+B0272. Optimizing the route itself (parallel host gather) was measured to
+tie the host path at best at 1M and is not pursued; a future selector must
+be re-measured against the current host path before it can be selected.
+
+**Consequences.** Automatic CUDA envelopes shrink by one bounded literal
+route; functional and GPU-native coverage labels do not change (the hybrid
+outlier stays functionally covered). This is the first case in the record
+of a host slice overtaking a qualified CUDA route, and it is a consequence
+the plan's measured-selection rule anticipates.

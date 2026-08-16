@@ -22,6 +22,7 @@ file-scoped `POSIX_FADV_DONTNEED` before every process and no warmup.
 | closed | `r13-merge` | B0269 final 9-pair 0.498510 / 0.185848 s (**2.682353x**) | B0269 final 9-pair 0.501952 / 0.185886 s (**2.700326x**) | B0245 rejected the one-worker route (warm-positive, cold-unresolved). B0259 makes four-worker LAZ chunk compression the writer default; r13 becomes a resolved 9/9 win in both states without reviving the prototype. B0268 parallel record packing (from 1.44x). B0269 parallel record unpacking (from 1.95x). |
 | closed | `r8-colorize` | B0266 final 9-pair 1.659275 / 0.788347 s (**2.104750x**) | B0266 final 9-pair 1.665351 / 0.795523 s (**2.093405x**) | B0243 rejected the exact direct-delegation prototype. B0266 attributes the wall to two per-point PROJ reprojections and makes `filters.reprojection` exact and parallel in streaming and standard modes (fixed-slot pool, cloned transformations, scratch-then-commit with serial fallback on any failure); colorization and LAZ I/O are unchanged. |
 | closed | `r5-copc-query` | B0270 final 9-pair 0.267451 / 0.146114 s (**1.830419x**) | B0270 final 9-pair 0.287872 / 0.148106 s (**1.943686x**) | Parity since D0239 because the reference pins `requests=1` for deterministic tile order. B0270 keeps the one request thread but decompresses on a decode pool and emits tiles in pinned fetch order; `filters.stats` (0.03 s) is now the exposed serial remainder. |
+| closed | `r4-denoise-thin` | B0272 final 9-pair 4.672830 / 0.629564 s (**7.422330x**) | B0272 final 9-pair 4.671066 / 0.627811 s (**7.440248x**) | B0227 selected a literal 1M CUDA statistical-outlier route (3.69x). B0258's worker kNN passes, B0267's hashed sample table, and B0268/B0269's parallel LAS I/O made the exact host path faster at 1M and 4M, so B0272 retires the selector; r4 now runs the general host path (from 5.31x). |
 | active | `r11-classify-refine` | B0263 final 9-pair 7.136874 / 0.968046 s (**7.372457x**) | B0263 final 9-pair 7.101922 / 0.974657 s (**7.286586x**) | B0258 fixed-chunk host worker passes; B0259 default four-worker LAZ compression; B0261 pinned private-index outlier on cached backing; B0263 cached-coordinate KD3 as the published default with a mutation epoch (classifier tree/pass 3--4x cheaper). Forcing the CUDA statistical outlier alone is exact but slower; a shared-device SMRF -> outlier -> classifier composition remains the recorded device candidate. |
 
 All eight added headlines now have a complete measured slice. B0254 completes
@@ -106,8 +107,22 @@ ordering (r5 1.830419x/1.943686x, from parity). Remaining warm candidate
 walls (B0270 warm repeat medians): r6 0.98 s, r2 0.86 s, r4 0.81 s, r11
 0.68 s, r8 0.62 s, r3 0.41 s, r10 0.28 s, r12 0.26 s, r1 0.23 s.
 
-Current aggregate results (B0270; first pair is the claim, warm repeat in
-parentheses):
+B0271 widens `--fast` (tie order; fast aggregates 2.711573x/2.712707x and
+4.923939x/4.927839x, recorded separately). B0272 retires the automatic r4
+CUDA outlier selector (r4 7.422330x/7.440248x on the exact host path).
+Remaining warm candidate walls (B0272 warm suite medians): r6 0.97 s, r2
+0.84 s, r11 0.68 s, r8 0.63 s, r4 0.62 s, r3 0.43 s, r10 0.28 s, r12 0.27 s,
+r1 0.23 s.
+
+Current aggregate results (B0272):
+
+- warm equal-workload geometric mean: **2.700250x**;
+- warm total-wall speedup: **4.853772x** (28.290238 / 5.828505 s);
+- cold equal-workload geometric mean: **2.632576x**;
+- cold total-wall speedup: **4.644633x** (28.747381 / 6.189377 s).
+
+Superseded aggregate results (B0270; first pair was the claim, warm repeat
+in parentheses):
 
 - warm equal-workload geometric mean: **2.613780x** (2.674064x);
 - warm total-wall speedup: **4.559263x** (28.911513 / 6.341269 s; repeat

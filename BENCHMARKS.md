@@ -18193,3 +18193,84 @@ ones; the exact suite claims of record remain B0270's.
   test pass (29/29 each).
 - Compute Sanitizer memcheck/racecheck/initcheck/synccheck over the changed
   gather kernels: clean (above).
+
+## B0272 — Retire the automatic r4 CUDA outlier selector: the exact host path is faster
+
+Date: 2026-08-15 UTC. Same reference workstation, CUDA 13.3 Release tree,
+pinned oracle `ea66f6a9...`, frozen epoch, and fixtures as B0271. Scope
+decision: D0272. Final launcher
+`abd3cbe9c08535a99ca3eb6d928a89872adbb717bd53f8cbf89fbd993882eb7e`, engine
+`0a2db805546e0d79b2ec7568124fbf87eba8901a4e2d99312481b394c8536aaf`, shared
+library `456adf3f7b0f8c92...` (unchanged since B0270).
+
+### Attribution
+
+Same-graph, same-data probes on the r4 headline (frozen clock, best of
+three): the public `pdg` route (B0227's literal 1M CUDA statistical outlier
+selection) 0.718 s; the sibling host path (B0258 worker kNN outlier, B0267
+hashed sample, B0268/B0269 parallel LAS I/O) 0.582 s; `pdg-engine
+pipeline` 0.717 s; all three publish the identical 2,337,290-byte LAZ
+`a7854c79c1d201c5...`. `PDG_DEBUG_HYBRID_OUTLIER_PHASES` attributes the route:
+serial host coordinate gather 0.132 s, device resource 0.016 s, gather
+submit 0.028 s, no incomplete rows — plus the fixed CUDA startup the host
+path never pays. At 4M points (`download-3101-prefix-4m.las`) the host path
+measures 2.547 s and the forced CUDA hybrid 2.780 s (0.202 s host gather,
+0.144 s gather, one incomplete row costing a 0.367 s KD3 build), again
+identical bytes. Parallelizing the route's host gather would at best tie
+the host path at 1M; the CUDA startup cost is not reopened (D0204).
+
+### Change under test
+
+`src/plan/Hybrid.cpp` (`bd5589f1db4cc26c...`): `automaticR4Selected`
+additionally requires `PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA`; the
+grammar candidate, the route, and its proof gate are unchanged, so the r4
+lane (`automatic_r4_outlier.py` `f61986278b7b7001...`, opting in) still
+proves selection, header summary, refusals, and the recoverable fallback,
+and adds a control that the literal 1M layout is not selected without the
+opt-in. `src/cli/Dispatch.cpp` (`7a99a86be868a693...`) inventories the new
+control; `hybrid_test.cpp` covers retired-by-default and opted-in selection.
+
+### Final-binary qualification (nine pairs per state; the public `pdg` route is now the exact host path)
+
+| Cache | Pinned median | PDG median | Median speedup | Paired result | Wins | Median peak RSS pinned / PDG |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| r4 warm | 4.672829992 s | 0.629563724 s | **7.422330x** | **7.456969x +/- 0.062961** | 9/9 | 170,958,848 / 192,888,832 B |
+| r4 cold | 4.671066143 s | 0.627810531 s | **7.440248x** | **7.387438x +/- 0.087821** | 9/9 | 170,893,312 / 192,417,792 B |
+
+r4 was 5.306974x/5.271122x (B0267) and 5.93x--6.08x in the B0269--B0271
+three-pair suites. The artifact is the unchanged 2,337,290-byte LAZ
+`a7854c79c1d201c5...` with exact metadata, order, streams, and status.
+Reports hash to `c8a05639...` (warm) and `ed4974d9...` (cold). Peak RSS
+falls by about 200 MB (no device context or hybrid buffers).
+
+Fourteen-headline three-pair aggregates on the final binaries, all exact:
+
+| Cache | Equal-workload geometric mean | PDAL summed medians | PDG summed medians | Total-wall speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Warm | **2.700250x** | 28.290238 s | 5.828505 s | **4.853772x** |
+| Cold | **2.632576x** | 28.747381 s | 6.189377 s | **4.644633x** |
+
+Warm aligned-suite ratios are 4.981930x, 4.868650x, and 4.841577x; cold
+4.629814x, 4.679960x, and 4.622740x. Reports hash to
+`fb2b54d6141024426d6497743b4c09f266b36a3dd68e14a2d3aac9906c25cb39` and
+`2ab49263ee6c9a5b577fd1d8354c0c51a9420231760cbed8709dbd1cb25432a9`. Warm
+rows: r1 2.111768x, r2 1.886170x, r3 1.562477x, r4 7.513762x, r5 1.788988x,
+r6 9.483493x, r7 1.298375x, r8 2.657944x, r9 1.934789x, r10 1.455410x, r11
+10.641857x, r12 1.919602x, r13 2.626235x, r14 2.648834x; cold rows: r1
+2.047408x, r2 1.867177x, r3 1.587403x, r4 6.369011x, r5 2.009171x, r6
+8.897961x, r7 1.291150x, r8 2.608713x, r9 1.824130x, r10 1.369099x, r11
+10.523798x, r12 1.865265x, r13 2.641265x, r14 2.548338x. The cold suite ran
+under a heavier desktop load (its r4, r6, and r10 rows sit below the warm
+and nine-pair figures); the warm/cold nine-pair r4 gates above are the
+selection evidence. Every other row is within three-pair noise of B0270/
+B0271.
+
+### Validation
+
+- Full physical CUDA aggregate with the KD3 snapshot verifier armed:
+  **847/847 passed** (21 documented optional skips), 528.79 s, including the
+  opted-in r4 lane with its new retired-default control and the hybrid and
+  dispatcher units.
+- Full serialized Host Debug aggregate **540/540 passed** (four optional
+  skips).
+- No CUDA translation unit changed since B0271's Compute Sanitizer runs.

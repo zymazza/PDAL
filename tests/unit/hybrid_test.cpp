@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -1012,8 +1014,21 @@ TEST(HybridPipeline, SelectsR4OutlierOnlyForMeasuredReferenceFacts)
     EXPECT_EQ(occurrences(wrongLayout.json, pdg::HybridOutlierStage), 0U);
     EXPECT_EQ(occurrences(wrongLayout.json, pdg::HybridPointProgramStage), 0U);
 
+    // D0272: the literal 1M layout no longer selects the route by default;
+    // the exact host path is faster. The explicit experimental opt-in keeps
+    // the route reachable for its differential lanes.
+    const pdg::HybridPipelineRewrite retired =
+        pdg::rewriteHybridPipeline(Pipeline, false, false, 1'000'000, true);
+    EXPECT_TRUE(retired.hasPointCountDependentCudaCandidate);
+    EXPECT_FALSE(retired.automaticR4OutlierCuda);
+    EXPECT_EQ(retired.replacementRegions, 0U);
+    EXPECT_EQ(occurrences(retired.json, pdg::HybridOutlierStage), 0U);
+    EXPECT_EQ(occurrences(retired.json, pdg::HybridPointProgramStage), 0U);
+
+    ::setenv("PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA", "1", 1);
     const pdg::HybridPipelineRewrite selected =
         pdg::rewriteHybridPipeline(Pipeline, false, false, 1'000'000, true);
+    ::unsetenv("PDG_EXPERIMENTAL_AUTOMATIC_R4_OUTLIER_CUDA");
     EXPECT_TRUE(selected.automaticR4OutlierCuda);
     EXPECT_EQ(occurrences(selected.json, pdg::HybridOutlierStage), 1U);
     EXPECT_EQ(occurrences(selected.json, "\"pdg_auto_cuda\":true"), 1U);
