@@ -61,7 +61,7 @@ adopted:
   aggregate pair) — see B0279.
 
 Checkpoint: committed locally on `p3-skewness-resident` (not pushed) as
-`CHECKPOINT_HASH`, subject `Re-issue the shipped placement profiles at a
+`bb9abfdd6`, subject `Re-issue the shipped placement profiles at a
 1.7x margin (D0280/B0279)`; previous checkpoints `c26e60a4b` (plain report),
 `6928b98d9`/`47b31cc82` (B0278). `git status --short` must be empty at
 handoff. Resume protocol: reread D0279/D0280, B0278/B0279 and
