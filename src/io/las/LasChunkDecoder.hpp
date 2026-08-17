@@ -15,6 +15,7 @@
 // must be measured, not assumed.
 
 #include <cstddef>
+#include <filesystem>
 #include <vector>
 
 namespace pdg::las
@@ -30,5 +31,15 @@ class FileView;
 // record length — a short or long decode is a corrupt read, never a partial
 // success.
 std::vector<std::byte> decodeCompressedPointRecords(const FileView& view);
+
+// Validates the named LAZ publication without decoding the point cloud a
+// second time. The LASzip chunk table must parse, describe the declared point
+// count, and cover exactly the compressed point-payload extent. This is
+// bounded in the number of chunks rather than the number of points.
+//
+// Throws when the file/header counts differ, the chunk table is missing or
+// truncated, or its point/byte extents disagree with the public header.
+void validateCompressedPointRecords(const std::filesystem::path& path,
+                                    const FileView& view);
 
 } // namespace pdg::las

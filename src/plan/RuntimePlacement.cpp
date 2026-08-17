@@ -291,6 +291,8 @@ measuredNormalCovarianceRegion(const Plan& plan,
         return std::nullopt;
 
     const auto* writer = std::get_if<FileStagePlan>(&stages.back().payload);
+    if (!writer)
+        return std::nullopt;
     // B0223/B0224 add two performance-qualified wider sinks to B0187's
     // plain-writer ladder: the exact uncompressed and compressed publication
     // rows. Do not project either across the full 50K--4M model or across
@@ -311,6 +313,48 @@ measuredNormalCovarianceRegion(const Plan& plan,
         const bool measuredCompressedSink =
             commonMeasuredLayout && facts.outputCompressed;
         if (!measuredUncompressedSink && !measuredCompressedSink)
+            return std::nullopt;
+    }
+    // Model presence is never permission to interpolate across LAS layouts.
+    // Keep the original B0223/B0224 1M format-7 rows and B0285's two large
+    // complete-process tuples explicit. Compression, source PDRF/stride, and
+    // emitted stride are independent performance facts; every cross-product
+    // not listed here remains on host until it has retained evidence.
+    if (writer && writer->extraDimensionsAll && extraDimsAllProfileModel)
+    {
+        const bool originalOneMillionRow =
+            facts.inputPointCount == 1'000'000U &&
+            facts.inputPointFormat == 7U && facts.inputCompressed &&
+            facts.inputRecordBytes == 36U &&
+            facts.outputRecordBytes == 100U;
+        const bool veilRow = facts.inputPointFormat == 6U &&
+                             facts.inputCompressed &&
+                             facts.inputRecordBytes == 30U &&
+                             facts.outputCompressed &&
+                             facts.outputRecordBytes == 100U;
+        const bool ahn4Row = facts.inputPointFormat == 8U &&
+                             facts.inputCompressed &&
+                             facts.inputRecordBytes == 44U &&
+                             facts.outputCompressed &&
+                             facts.outputRecordBytes == 120U;
+        if (!originalOneMillionRow && !veilRow && !ahn4Row)
+            return std::nullopt;
+    }
+    // The enlarged plain-publication model is likewise not a layout wildcard.
+    // B0187 measured an uncompressed format-7/36 source and B0280 measured the
+    // compressed AHN4 format-8/44 source; both publish uncompressed format-7/36
+    // output. Other physical pairs keep the host path until independently
+    // qualified.
+    if (!writer->extraDimensionsAll)
+    {
+        const bool originalPlainRow =
+            facts.inputPointFormat == 7U && !facts.inputCompressed &&
+            facts.inputRecordBytes == 36U;
+        const bool ahn4PlainRow = facts.inputPointFormat == 8U &&
+                                  facts.inputCompressed &&
+                                  facts.inputRecordBytes == 44U;
+        if ((!originalPlainRow && !ahn4PlainRow) || facts.outputCompressed ||
+            facts.outputRecordBytes != 36U)
             return std::nullopt;
     }
 
@@ -1070,8 +1114,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
     // D0279: a profile that measured the extra_dims=all publication of the
     // normal/covariance composition (`normal-covariancefeatures-compose-
     // extradims`, calibrated by `pdg calibrate` on plain and compressed
-    // sinks) lifts B0224's one-layout bound; the embedded reference profile
-    // keeps it.
+    // sinks) lifts B0224's one-layout bound. B0280 did that for shipped GPU
+    // classes; B0280/B0281 then qualified and refreshed the embedded
+    // reference profile after its higher precedence shadowed that evidence.
     const bool extraDimsAllComposeModel =
         terminalWriter && terminalWriter->extraDimensionsAll &&
         placementStageCalibration(

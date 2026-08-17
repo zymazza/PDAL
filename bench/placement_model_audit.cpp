@@ -12,6 +12,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -290,11 +291,14 @@ int run(const Options& options)
 
     std::size_t correct = 0U;
     std::size_t total = 0U;
+    std::set<std::string> coveredModels;
+    std::map<std::string, std::size_t> maximumWinningEvidencePoints;
     std::map<std::string, std::vector<std::pair<double, double>>> modelSamples;
     std::cout << std::fixed << std::setprecision(6);
     for (const Json& value : document.at("cases"))
     {
         const CalibrationCase calibrationCase = parseCase(document, value);
+        coveredModels.insert(calibrationCase.model);
         pdg::DimensionRegistry dimensions;
         const pdg::Plan plan =
             pdg::compilePipeline(calibrationCase.pipeline, dimensions);
@@ -326,6 +330,10 @@ int run(const Options& options)
             calibrationCase.deviceSeconds < calibrationCase.hostSeconds
                 ? pdg::PlacementChoice::Device
                 : pdg::PlacementChoice::Host;
+        if (measured == pdg::PlacementChoice::Device)
+            maximumWinningEvidencePoints[calibrationCase.model] = std::max(
+                maximumWinningEvidencePoints[calibrationCase.model],
+                calibrationCase.inputPoints);
         if (options.suggestModels)
         {
             const double measuredDeltaNanoseconds =
@@ -376,6 +384,27 @@ int run(const Options& options)
                       << choiceName(planEstimate.choice) << '\t'
                       << (planEstimate.choice == measured ? "match" : "MISS");
         std::cout << '\n';
+    }
+    for (const auto& [name, unused] : document.at("stage_models").items())
+    {
+        static_cast<void>(unused);
+        if (!coveredModels.contains(name))
+            throw std::invalid_argument(
+                "embedded placement stage model has no calibration case: " +
+                name);
+        const pdg::StagePlacementCost stageCost =
+            parseStageCost(document, name);
+        const Json& stageModel = document.at("stage_models").at(name);
+        // Legacy models without an explicit upper bound predate this audit.
+        // Enforce the evidence ceiling whenever the profile claims one; D0281's
+        // two repaired composition models are both explicitly bounded.
+        if (stageModel.contains("maximum_device_points") &&
+            stageCost.maximumDevicePointCount >
+            maximumWinningEvidencePoints[name])
+            throw std::invalid_argument(
+                "embedded placement stage model exceeds its largest recorded "
+                "device-winning case: " +
+                name);
     }
     if (options.suggestModels)
     {

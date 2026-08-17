@@ -265,8 +265,8 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
     const pdg::PlacementCalibrationProfile* profile =
         pdg::placementCalibrationFor(sm89);
     ASSERT_NE(profile, nullptr);
-    EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
-    EXPECT_EQ(profile->stageModels.size(), 41U);
+    EXPECT_EQ(profile->id, "sm89-2026-08-17-r6-large-layouts");
+    EXPECT_EQ(profile->stageModels.size(), 42U);
     const pdg::StagePlacementCost* approximate =
         pdg::placementStageCalibration(*profile, "approximatecoplanar");
     ASSERT_NE(approximate, nullptr);
@@ -389,6 +389,36 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
                      6228.969755310317);
     EXPECT_EQ(radiusComposition->minimumDevicePointCount, 250000U);
     EXPECT_EQ(radiusComposition->maximumDevicePointCount, 4000000U);
+    const pdg::StagePlacementCost* normalCovariance =
+        pdg::placementStageCalibration(
+            *profile, "normal-covariancefeatures-compose");
+    ASSERT_NE(normalCovariance, nullptr);
+    EXPECT_EQ(normalCovariance->minimumDevicePointCount, 50000U);
+    EXPECT_EQ(normalCovariance->maximumDevicePointCount, 47478228U);
+    const pdg::StagePlacementCost* normalCovarianceExtraDimensions =
+        pdg::placementStageCalibration(
+            *profile, "normal-covariancefeatures-compose-extradims");
+    ASSERT_NE(normalCovarianceExtraDimensions, nullptr);
+    EXPECT_EQ(normalCovarianceExtraDimensions->minimumDevicePointCount,
+              250000U);
+    EXPECT_EQ(normalCovarianceExtraDimensions->maximumDevicePointCount,
+              47478228U);
+
+    // A higher-priority exact-machine profile must never hide a model from the
+    // shipped profile for the same GPU class. B0280 caught this on the
+    // reference machine. Envelopes remain independently bounded: the embedded
+    // ceiling is the real 47,478,228-point local row, not the shipped profile's
+    // rounded 48M class ceiling.
+    const pdg::PlacementCalibrationProfile* shipped =
+        pdg::shippedPlacementProfileFor(sm89);
+    ASSERT_NE(shipped, nullptr);
+    for (const pdg::PlacementStageCalibration& shippedModel :
+         shipped->stageModels)
+    {
+        const pdg::StagePlacementCost* embeddedModel =
+            pdg::placementStageCalibration(*profile, shippedModel.name);
+        ASSERT_NE(embeddedModel, nullptr) << shippedModel.name;
+    }
     EXPECT_EQ(pdg::placementStageCalibration(*profile, "unknown"), nullptr);
 
     // The embedded reference profile itself is keyed to the exact

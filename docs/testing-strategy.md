@@ -38,6 +38,27 @@ intentionally varies one. Monotonic clocks remain live for timing. No test
 normalizes timestamps, VLRs, metadata, NaNs, or point order: unexplained bytes
 are part of the compatibility contract.
 
+Complete-process placement qualifications additionally scrub ambient `LD_*`
+and must resolve and hash the library actually loaded by both real ELF
+executables. The candidate manifest must include the public launcher, its
+adjacent ELF `pdg-engine`, and the loaded fork `libpdalcpp`; an `ldd` failure or
+missing component rejects the report. `--qualification-model` records the
+physical LAS/LAZ layout in the generated report, and the registered provenance
+test binds those fields, timings, hashes, exactness, active profile, and
+required automatic-route switch to the calibration case.
+
+An automatic resident command is not successful merely because its retained
+PDAL writer returned zero. After publication, parse the output header and
+VLR/EVLR extents, require the header count to equal the resident executor's
+observed output count, and prove the uncompressed record extent. For LAZ, parse
+its chunk table and require its point counts and relative byte sizes to cover
+the declared points and compressed payload exactly. This keeps the guard
+O(chunks) instead of decoding the cloud twice. The physical selection matrix
+truncates a just-published LAZ midway through the compressed payload and also
+creates a partial plain LAS with a stale zero count; both require a nonzero
+exit. Because output side effects have committed, the command must not retry
+the original host pipeline.
+
 ## Differential harness
 
 For each case the harness creates isolated oracle and candidate directories,
@@ -3033,18 +3054,40 @@ Dimensionality) -> extra_dims=all` through the public `pdg pipeline` command.
 The measured compressed format-7, 1M-point, 36 -> 100-byte case sets
 `PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`, requires an all-native
 plan, verifies that placement's output width equals the emitted stride, and
-requires the `planner_resident_shared_index` executor. A separate format-7
-source with carried Extra Bytes must remain artifact/stdout/stderr/status exact
-while placement reports `mixed_calibration_models` and selects
-`pdal_standard_host`. A public proof mutation combines the required-route
-switch with `PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE=1` and must exit 124
-without creating an output, proving that placement alone cannot satisfy the
-route contract after rewrite or resident preflight declines. The strict
-direct-sort and direct-skewness CUDA processes
+requires the `planner_resident_shared_index` executor. B0285 adds a deterministic
+274,625-point generated format-6/30 positive and neighboring format-6/31,
+format-8/38, compression, and carried-Extra-Bytes refusals to the automated
+matrix. Separately retained complete-process reports qualify only the blind
+35.98M-point format-6/30 -> format-7/100 VEIL tuple and the 47.48M-point
+format-8/44 -> format-7/120 AHN4 tuple against a clean independently built
+upstream oracle. A separate compact format-7/48 -> format-7/112 source with
+carried Extra Bytes must remain artifact/stdout/stderr/status exact while
+automatic placement fails closed with `mixed_calibration_models`. Width ranges
+and their interior cross-products are not evidence. The plain
+composition has separate exact-pair controls: only uncompressed format-7/36 or
+compressed format-8/44 input may publish uncompressed format-7/36 output;
+format 6, compressed format 7, waveform, wider, compressed-output, and changed-
+stride variants must refuse automatic placement. A public proof
+mutation combines the required-route switch with
+`PDG_TEST_AUTOMATIC_RESIDENT_PREFLIGHT_FAILURE=1` and must exit 124 without
+creating an output, proving that placement alone cannot satisfy the route
+contract after rewrite or resident preflight declines. Post-publication proofs
+also require a midpoint-truncated LAZ and a partial plain LAS with a stale zero
+header count to fail nonzero. The strict direct-sort
+and direct-skewness CUDA processes
 remain mandatory because their permutation-only publication exposed the
 original zero-column failure. Run the focused planner and process cases under
 Host ASan/UBSan. No new Compute Sanitizer run is implied when this host/planner
 contract changes without a CUDA translation-unit change.
+
+The explicit tuple gate is not an exact fixture-count gate. Once layout,
+compression, graph, and writer shape match, the active profile estimates
+interior cardinalities from its calibrated point-count curve, bounded to
+250,000--47,478,228 on the embedded SM89 profile. Unit tests cover interior
+format-6/30 and format-8/44 counts, while the 274,625-point physical format-6
+case proves the public route remains exact. Those controls validate selection
+and compatibility only; performance publication remains limited to retained
+same-machine oracle pairs such as B0285's named full-size tiles.
 
 B0224/D0223 extend that gate only for exact `.laz + extra_dims=all`. Planner
 units must admit implicit compression and boolean/string true with no other

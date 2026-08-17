@@ -12,7 +12,7 @@ namespace pdg
 {
 namespace
 {
-constexpr std::array<PlacementStageCalibration, 41> Sm89StageModels{{
+constexpr std::array<PlacementStageCalibration, 42> Sm89StageModels{{
     {"fused-point-program",
      {.hostFixedNanoseconds = 3860.000000477,
       .hostNanosecondsPerPoint = 21.972376347771,
@@ -288,13 +288,30 @@ constexpr std::array<PlacementStageCalibration, 41> Sm89StageModels{{
     // RuntimePlacement admits this residual only for the measured knn=8
     // normal -> covariancefeatures pair; the individual stage models are
     // unchanged and every other combination keeps mixed-model rejection.
+    // B0280 independently qualified the reference machine through its real
+    // 47,478,228-point AHN4 row. Keep the original exact-machine coefficients
+    // and floor, and stop at that observed ceiling rather than copying the
+    // shipped class profile's rounded 48M bound.
     {"normal-covariancefeatures-compose",
      {.hostFixedNanoseconds = 0.0,
       .deviceFixedNanoseconds = 0.0,
       .hostNanosecondsPerPoint = 8428.236852266,
       .deviceNanosecondsPerPoint = 1087.699620198,
       .minimumDevicePointCount = 50000U,
-      .maximumDevicePointCount = 4000000U,
+      .maximumDevicePointCount = 47478228U,
+      .calibrated = true}},
+    // B0280 proves both the previously shadowed 35,976,465-point format-6 row
+    // and the reference machine's 47,478,228-point format-8 AHN4 row. Boundary
+    // packing, transfer, output stride, and memory remain derived from runtime
+    // facts, so the compute residual is the same conservative exact-machine
+    // curve. The runtime matcher separately bounds the qualified layout family.
+    {"normal-covariancefeatures-compose-extradims",
+     {.hostFixedNanoseconds = 0.0,
+      .deviceFixedNanoseconds = 0.0,
+      .hostNanosecondsPerPoint = 8428.236852266,
+      .deviceNanosecondsPerPoint = 1087.699620198,
+      .minimumDevicePointCount = 250000U,
+      .maximumDevicePointCount = 47478228U,
       .calibrated = true}},
     {"neighborclassifier",
      {.hostFixedNanoseconds = 0.0,
@@ -351,7 +368,7 @@ constexpr std::array<PlacementStageCalibration, 41> Sm89StageModels{{
 }};
 
 constexpr PlacementCalibrationProfile Sm89Profile{
-    .id = "sm89-2026-08-07-pre-p1.5-matrix",
+    .id = "sm89-2026-08-17-r6-large-layouts",
     .device = {.name = "NVIDIA GeForce RTX 4090",
                .computeCapability = "8.9",
                .driverVersion = "610.43.03",

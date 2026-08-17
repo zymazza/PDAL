@@ -119,7 +119,7 @@ class ReferenceRunnerEnvironmentTest(unittest.TestCase):
                 {"PDG_REQUIRE_AUTOMATIC_R2_GROUND_NORMALIZE": "1"},
             )
             self.assertEqual(report["environment"]["scrubbed_prefixes"],
-                             ["PDG_", "PDAL_TEST_"])
+                             ["PDG_", "PDAL_TEST_", "LD_"])
             self.assertEqual(
                 report["environment"]["scrubbed_variables"],
                 ["PDAL_TEST_FROZEN_EPOCH"],

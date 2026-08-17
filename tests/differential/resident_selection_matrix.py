@@ -66,12 +66,19 @@ def sha256(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def las_stride(path: pathlib.Path) -> int:
+def las_layout(path: pathlib.Path) -> tuple[int, int, bool]:
     with path.open("rb") as stream:
         header = stream.read(107)
     if len(header) != 107:
         raise ValueError(f"truncated LAS header: {path}")
-    return struct.unpack_from("<H", header, 105)[0]
+    raw_format = header[104]
+    return (raw_format & 0x3f,
+            struct.unpack_from("<H", header, 105)[0],
+            bool(raw_format & 0x80))
+
+
+def las_stride(path: pathlib.Path) -> int:
+    return las_layout(path)[1]
 
 
 def feature_pipeline(source: pathlib.Path,
@@ -147,26 +154,97 @@ def main() -> int:
             "measured": {
                 "path": root / "features-measured-source.laz",
                 "bounds": "([0,100],[0,100],[0,100])",
-                "carried": False,
+                "dataformat_id": 7,
+                "ferries": [],
+                "expected_layout": (7, 36, True),
+            },
+            "plain-measured": {
+                "path": root / "features-plain-measured-source.las",
+                "bounds": "([0,100],[0,100],[0,100])",
+                "dataformat_id": 7,
+                "ferries": [],
+                "expected_layout": (7, 36, False),
             },
             "carried-extra": {
                 "path": root / "features-carried-source.las",
                 "bounds": "([0,20],[0,20],[0,20])",
-                "carried": True,
+                "dataformat_id": 7,
+                "ferries": ["X=>ExistingValue"],
+            },
+            "carried-extra-large": {
+                "path": root / "features-carried-large-source.las",
+                "bounds": "([0,65],[0,65],[0,65])",
+                "dataformat_id": 7,
+                "ferries": ["X=>ExistingValue"],
+            },
+            "veil-f6-laz": {
+                "path": root / "features-format6-source.laz",
+                "bounds": "([0,65],[0,65],[0,65])",
+                "dataformat_id": 6,
+                "ferries": [],
+                "expected_layout": (6, 30, True),
+            },
+            "veil-f6-u8-laz": {
+                "path": root / "features-format6-u8-source.laz",
+                "bounds": "([0,65],[0,65],[0,65])",
+                "dataformat_id": 6,
+                "seed_standard_layout": True,
+                "ferries": ["UserData=>ExistingU8"],
+                "expected_layout": (6, 31, True),
+            },
+            "modern-f8-min": {
+                "path": root / "features-format8-source.laz",
+                "bounds": "([0,65],[0,65],[0,65])",
+                "dataformat_id": 8,
+                "ferries": [],
+                "expected_layout": (8, 38, True),
+            },
+            "modern-f8-carried": {
+                "path": root / "features-format8-carried-source.las",
+                "bounds": "([0,65],[0,65],[0,65])",
+                "dataformat_id": 8,
+                "seed_standard_layout": True,
+                "ferries": [
+                    "Intensity=>ExistingU16",
+                    "UserData=>ExistingU8",
+                    "X=>ExistingDouble",
+                ],
             },
         }
         for fixture_name, fixture in feature_sources.items():
             source = fixture["path"]
-            stages = [
-                {"type": "readers.faux", "bounds": fixture["bounds"],
-                 "mode": "grid"},
-            ]
-            if fixture["carried"]:
+            if fixture.get("seed_standard_layout"):
+                seed = root / f"{fixture_name}-standard-seed.las"
+                seed_recipe = root / f"{fixture_name}-standard-seed.json"
+                seed_recipe.write_text(json.dumps({"pipeline": [
+                    {"type": "readers.faux", "bounds": fixture["bounds"],
+                     "mode": "grid"},
+                    {"type": "writers.las", "filename": str(seed),
+                     "minor_version": 4,
+                     "dataformat_id": fixture["dataformat_id"]},
+                ]}, indent=1), encoding="utf-8")
+                seeded = subprocess.run(
+                    [str(args.oracle), "pipeline", str(seed_recipe)],
+                    env=environment, capture_output=True)
+                if seeded.returncode != 0 or not seed.exists():
+                    print(f"resident selection matrix could not build "
+                          f"{fixture_name} standard seed: "
+                          + seeded.stderr.decode("utf-8", "replace")[:200],
+                          file=sys.stderr)
+                    return 1
+                stages = [{"type": "readers.las", "filename": str(seed)}]
+            else:
+                stages = [
+                    {"type": "readers.faux", "bounds": fixture["bounds"],
+                     "mode": "grid"},
+                ]
+            for dimensions in fixture["ferries"]:
                 stages.append({"type": "filters.ferry",
-                               "dimensions": "X=>ExistingValue"})
+                               "dimensions": dimensions})
             writer = {"type": "writers.las", "filename": str(source),
-                      "minor_version": 4, "dataformat_id": 7}
-            if fixture["carried"]:
+                      "minor_version": 4,
+                      "dataformat_id": fixture["dataformat_id"]}
+            if fixture["ferries"]:
                 writer["extra_dims"] = "all"
             stages.append(writer)
             recipe = root / f"{fixture_name}-source.json"
@@ -181,7 +259,14 @@ def main() -> int:
                       + built.stderr.decode("utf-8", "replace")[:200],
                       file=sys.stderr)
                 return 1
-            if fixture_name == "carried-extra":
+            expected_layout = fixture.get("expected_layout")
+            if (expected_layout is not None and
+                    las_layout(source) != expected_layout):
+                print(f"resident selection matrix expected {fixture_name} "
+                      f"layout={expected_layout}, got {las_layout(source)}",
+                      file=sys.stderr)
+                return 1
+            if fixture_name in ("carried-extra", "carried-extra-large"):
                 stride = las_stride(source)
                 if stride != 48:
                     print(f"resident selection matrix expected carried-extra "
@@ -252,7 +337,10 @@ def main() -> int:
         # adds the exact compressed sink used by r6 without widening the named
         # Extra Bytes or writer-option envelope.
         def prove_feature_case(case: str, suffix: str,
-                               compression_spelling: str = "string") -> None:
+                               compression_spelling: str = "string",
+                               source_name: str = "measured",
+                               expected_output: tuple[int, int, bool] | None =
+                               None) -> None:
             results = {}
             candidate_stats = root / f"{case}-stats.json"
             for role, executable in (("oracle", args.oracle),
@@ -260,7 +348,7 @@ def main() -> int:
                 out = root / f"{case}-{role}{suffix}"
                 pipeline = root / f"{case}-{role}.json"
                 pipeline.write_text(json.dumps(feature_pipeline(
-                    feature_sources["measured"]["path"], out,
+                    feature_sources[source_name]["path"], out,
                     compression_spelling), indent=1),
                     encoding="utf-8")
                 role_environment = dict(environment)
@@ -282,15 +370,22 @@ def main() -> int:
                     "stderr": completed.stderr,
                     "sha256": sha256(out),
                     "stride": las_stride(out),
+                    "layout": las_layout(out),
                 }
             if results["oracle"] != results["candidate"]:
                 failures.append(f"{case}: complete process result differs")
+                return
+            if (expected_output is not None and
+                    results["candidate"]["layout"] != expected_output):
+                failures.append(
+                    f"{case}: expected output layout {expected_output}, got "
+                    f"{results['candidate']['layout']}")
                 return
 
             resident_out = root / f"{case}-resident{suffix}"
             resident_pipeline = root / f"{case}-resident.json"
             resident_pipeline.write_text(json.dumps(feature_pipeline(
-                feature_sources["measured"]["path"], resident_out,
+                feature_sources[source_name]["path"], resident_out,
                 compression_spelling), indent=1),
                 encoding="utf-8")
             resident = subprocess.run(
@@ -315,17 +410,59 @@ def main() -> int:
                 failures.append(
                     f"{case}: exact but ran {execution.get('executor')}")
 
-        for case, suffix, compression_spelling in (
+        for case, suffix, compression_spelling, expected_output in (
                 ("normal-covariancefeatures-extra-dims-all", ".las",
-                 "string"),
+                 "string", (7, 100, False)),
                 ("normal-covariancefeatures-laz-extra-dims-all", ".laz",
-                 "string"),
+                 "string", (7, 100, True)),
                 ("normal-covariancefeatures-laz-extra-dims-all-boolean",
-                 ".laz", "boolean"),
+                 ".laz", "boolean", (7, 100, True)),
                 ("normal-covariancefeatures-laz-extra-dims-all-implicit",
-                 ".laz", "implicit")):
+                 ".laz", "implicit", (7, 100, True))):
             executed += 1
-            prove_feature_case(case, suffix, compression_spelling)
+            prove_feature_case(case, suffix, compression_spelling,
+                               expected_output=expected_output)
+
+        # D0284: admit retained physical tuples, not a rectangle of layout
+        # cross-products. The generated format-6/30 LAZ tuple mirrors VEIL;
+        # B0285's final-engine AHN4 report separately proves
+        # format-8/44 -> 7/120.
+        executed += 1
+        prove_feature_case(
+            "normal-covariancefeatures-format6-laz-to-laz", ".laz", "string",
+            "veil-f6-laz", (7, 100, True))
+
+        def prove_feature_refusal(case: str, suffix: str,
+                                  source_name: str) -> None:
+            out = root / f"{case}-required{suffix}"
+            pipeline = root / f"{case}-required.json"
+            pipeline.write_text(json.dumps(feature_pipeline(
+                feature_sources[source_name]["path"], out), indent=1),
+                encoding="utf-8")
+            required_environment = dict(environment)
+            required_environment[
+                "PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT"] = "1"
+            refused = subprocess.run(
+                [str(args.candidate), "pipeline", str(pipeline)],
+                env=required_environment, capture_output=True)
+            if refused.returncode != 124 or out.exists():
+                failures.append(
+                    f"{case}: unmeasured tuple was not refused "
+                    f"(status={refused.returncode}, output={out.exists()})")
+
+        for case, suffix, source_name in (
+                ("normal-covariancefeatures-format6-laz-to-las", ".las",
+                 "veil-f6-laz"),
+                ("normal-covariancefeatures-format6-u8-laz-to-laz", ".laz",
+                 "veil-f6-u8-laz"),
+                ("normal-covariancefeatures-format8-min-to-laz", ".laz",
+                 "modern-f8-min"),
+                ("normal-covariancefeatures-format8-carried-to-laz", ".laz",
+                 "modern-f8-carried"),
+                ("normal-covariancefeatures-carried-extra-large-to-laz",
+                 ".laz", "carried-extra-large")):
+            executed += 1
+            prove_feature_refusal(case, suffix, source_name)
 
         # The public proof must cover the executable rewrite and resident
         # preflight, not merely the earlier placement estimate.  Inject a
@@ -351,10 +488,63 @@ def main() -> int:
                 f"preflight refusal (status={refused.returncode}, "
                 f"output={refusal_out.exists()})")
 
+        # B0280 follow-up: the unchanged PDAL writer was observed returning
+        # success after tmpfs pressure left a partial LAS with an unfinalized
+        # header. Model that bounded failure after the automatic route commits;
+        # the public command must return nonzero instead of blessing the file.
+        executed += 1
+        publication_out = root / f"{case}-publication-truncated.laz"
+        publication_pipeline = root / f"{case}-publication-truncated.json"
+        publication_pipeline.write_text(json.dumps(feature_pipeline(
+            feature_sources["measured"]["path"], publication_out), indent=1),
+            encoding="utf-8")
+        publication_environment = dict(environment)
+        publication_environment[
+            "PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT"] = "1"
+        publication_environment[
+            "PDG_TEST_AUTOMATIC_RESIDENT_PUBLICATION_TRUNCATION"] = "1"
+        publication_failure = subprocess.run(
+            [str(args.candidate), "pipeline", str(publication_pipeline)],
+            env=publication_environment, capture_output=True)
+        if (publication_failure.returncode == 0 or
+                b"automatic resident LAS publication is invalid" not in
+                publication_failure.stderr):
+            failures.append(
+                f"{case}: invalid publication was not rejected "
+                f"(status={publication_failure.returncode}, "
+                f"stderr={publication_failure.stderr[:200]!r})")
+
+        # The original incident was an uncompressed LAS with a stale zero
+        # count and partial raw payload. File extent alone cannot reject that
+        # shape, so the command must compare the publication count with the
+        # resident executor's observed output cardinality.
+        executed += 1
+        plain_case = "normal-covariancefeatures-plain-publication-stale-count"
+        plain_out = root / f"{plain_case}.las"
+        plain_pipeline = root / f"{plain_case}.json"
+        plain_pipeline.write_text(json.dumps({"pipeline": [
+            {"type": "readers.las",
+             "filename": str(feature_sources["plain-measured"]["path"])},
+            {"type": "filters.normal", "knn": 8},
+            {"type": "filters.covariancefeatures", "knn": 8,
+             "feature_set": "Dimensionality"},
+            {"type": "writers.las", "filename": str(plain_out)},
+        ]}, indent=1), encoding="utf-8")
+        plain_failure = subprocess.run(
+            [str(args.candidate), "pipeline", str(plain_pipeline)],
+            env=publication_environment, capture_output=True)
+        if (plain_failure.returncode == 0 or
+                b"published LAS point count does not match resident output" not
+                in plain_failure.stderr):
+            failures.append(
+                f"{plain_case}: stale count was not rejected "
+                f"(status={plain_failure.returncode}, "
+                f"stderr={plain_failure.stderr[:200]!r})")
+
         # A source with preexisting Extra Bytes exercises the variable-width
-        # layout and full-record preservation contract. It is exact, but its
-        # derived stride is outside B0223's one measured automatic row and must
-        # stay on the pinned host executor.
+        # layout and full-record preservation contract. Its format-7/48 ->
+        # 7/112 tuple has no retained performance evidence, so model presence
+        # must not make it automatic even though execution remains exact.
         case = "normal-covariancefeatures-carried-extra-dims"
         executed += 1
         results = {}
@@ -407,7 +597,8 @@ def main() -> int:
                         placement.get("unavailable_reason") !=
                         "mixed_calibration_models"):
                     failures.append(
-                        f"{case}: wider layout did not fail calibration closed")
+                        f"{case}: unmeasured layout did not fail placement "
+                        f"closed")
                 if execution.get("executor") != "pdal_standard_host":
                     failures.append(
                         f"{case}: wider layout ran "

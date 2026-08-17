@@ -13,11 +13,11 @@
    the host run without the profile; without the profile the same gate fails
    closed (exit 124), and so does a profile whose machine key differs; the
    calibration placement override never widens the automatic route.
-5. (D0278) A file whose extra-bytes VLR declares a standard dimension name
-   with another type is followed by the resident path when no device stage
-   touches that dimension (device route used, output identical to host and
-   oracle); a graph whose device stage computes on it fails closed to the
-   host and stays exact.
+5. (D0278/D0281) A file whose extra-bytes VLR declares a standard dimension
+   name with another type stays exact but is not automatically admitted by a
+   profile calibrated on the standard-width source, and the calibration
+   override cannot widen that shape. A graph whose device stage computes on a
+   mismatched file type also fails resident preflight to host.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def main() -> int:
         raise SystemExit(f"dry-run misbehaved:\n{dry.stdout}")
 
     # 2. On the reference machine, calibrate declines without --force.
-    reference = "sm89-2026-08-07-pre-p1.5-matrix" in status.stdout
+    reference = "sm89-2026-08-17-r6-large-layouts" in status.stdout
     if reference:
         declined = run([args.candidate, "calibrate", "--quick"],
                        env={"PDG_PROFILE_PATH": str(profile)})
@@ -201,10 +201,9 @@ def main() -> int:
 
     # 5. D0278: a file whose extra-bytes VLR declares a standard dimension
     # name with another type (Deviation as uint16; PDAL's standard is double)
-    # is followed by the resident path when no device stage touches that
-    # dimension: the automatic device route is still used and the output is
-    # byte-identical to the host/oracle. A graph whose device stage computes
-    # on the mismatched dimension keeps failing closed to the host.
+    # is outside the standard-width calibration shape. Automatic placement
+    # must stay host-selected even when no device stage touches the dimension,
+    # and the calibration override must not widen that automatic shape.
     eb_fixture = out_dir / "eb-typed.las"
     (out_dir / "make-eb.json").write_text(json.dumps({"pipeline": [
         str(fixture),
@@ -227,19 +226,21 @@ def main() -> int:
         path.write_text(json.dumps({"pipeline": stages}))
         return path
 
-    run([args.candidate, "pipeline", eb_pipeline("eb-device", False)],
-        env={**hide, **require})
+    eb_required = run(
+        [args.candidate, "pipeline", eb_pipeline("eb-required", False)],
+        env={**hide, **require}, check=False)
+    if eb_required.returncode != 124 or (out_dir / "eb-required.las").exists():
+        raise SystemExit("file-typed dimension widened automatic placement")
     run([args.candidate, "pipeline", eb_pipeline("eb-default", False)], env=hide)
     run([args.candidate, "pipeline", eb_pipeline("eb-host", False)],
         env={**hide, "PDG_PROFILE_PATH": str(root / "missing.json")})
-    eb_device = sha256(out_dir / "eb-device.las")
-    if eb_device != sha256(out_dir / "eb-default.las") or \
-            eb_device != sha256(out_dir / "eb-host.las"):
-        raise SystemExit("file-typed dimension: device and host outputs differ")
+    eb_default = sha256(out_dir / "eb-default.las")
+    if eb_default != sha256(out_dir / "eb-host.las"):
+        raise SystemExit("file-typed dimension: default and host outputs differ")
     if args.pinned_oracle and args.pinned_oracle.exists():
         run([args.pinned_oracle, "pipeline", eb_pipeline("eb-oracle", False)])
-        if sha256(out_dir / "eb-oracle.las") != eb_device:
-            raise SystemExit("file-typed dimension: device output differs from "
+        if sha256(out_dir / "eb-oracle.las") != eb_default:
+            raise SystemExit("file-typed dimension: default output differs from "
                              "the pinned oracle")
     # The explicit resident command under the calibration override places
     # every stage on the device; a stage that computes on the file-typed
@@ -287,16 +288,22 @@ def main() -> int:
                 sha256(out_dir / "eb-touched.las"):
             raise SystemExit("touched file-typed dimension: host fallback "
                              "output differs from the pinned oracle")
-    # And the positive case really ran on the device.
+    # The calibration placement override also cannot turn an unmeasured
+    # physical layout into an automatic/resident performance claim.
     stats = out_dir / "eb-device-run.stats.json"
     run([args.candidate, "resident", eb_pipeline("eb-device-run", False),
-         "--stats", stats], env=hide)
+         "--stats", stats],
+        env={**hide, "PDG_CALIBRATION_FORCE_DEVICE_PLACEMENT": "1"})
     document = json.loads(stats.read_text())
-    if document["placement"].get("choice") != "device" or \
-            document["execution"].get("executor") == "pdal_standard_host":
-        raise SystemExit(f"file-typed dimension: the device executor was not "
-                         f"used: {document['placement']} "
+    if document["placement"].get("available") is not False or \
+            document["placement"].get("unavailable_reason") != \
+            "mixed_calibration_models" or \
+            document["execution"].get("executor") != "pdal_standard_host":
+        raise SystemExit(f"file-typed dimension: calibration override widened "
+                         f"the layout: {document['placement']} "
                          f"{document['execution'].get('executor')}")
+    if sha256(out_dir / "eb-device-run.las") != eb_default:
+        raise SystemExit("file-typed dimension: explicit resident output differs")
     # 6. D0279 tiers: a shipped GPU-class profile (embedded table stand-in via
     # PDG_TEST_SHIPPED_PROFILE_DIR) enables the device route with no local
     # profile; a generic profile applies inside its bounds and not outside;

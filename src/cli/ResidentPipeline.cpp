@@ -4,6 +4,7 @@
 #include "../pdal/PdgResidentContext.hpp"
 #include "DirectResidentLas.hpp"
 #include "MappedFile.hpp"
+#include "../io/las/LasChunkDecoder.hpp"
 
 #include <pdg/ExecutionStats.hpp>
 #include <pdg/Hybrid.hpp>
@@ -1434,6 +1435,95 @@ std::optional<LasHeaderFacts> lasHeaderFacts(const Plan& plan,
         return std::nullopt;
     return LasHeaderFacts{static_cast<std::size_t>(points), pointFormat,
                           recordBytes, compressedReader, compressedWriter};
+}
+
+void validateAutomaticLasPublication(const Plan& plan,
+                                     std::size_t expectedPointCount)
+{
+    if (plan.stages().empty())
+        throw pdal::pdal_error(
+            "automatic resident LAS publication has no terminal stage");
+    const auto* writer =
+        std::get_if<FileStagePlan>(&plan.stages().back().payload);
+    if (!writer || writer->filename.empty())
+        throw pdal::pdal_error(
+            "automatic resident LAS publication has no output path");
+
+    const std::filesystem::path outputPath(writer->filename);
+    // A deterministic process test truncates the just-published artifact at
+    // this boundary. It models the failure observed when PDAL's unchanged
+    // writer exhausted a tmpfs, left an unfinalized header, and nevertheless
+    // returned success. The hook is internal and dispatches only to the engine.
+    if (std::getenv(
+            "PDG_TEST_AUTOMATIC_RESIDENT_PUBLICATION_TRUNCATION"))
+    {
+        std::error_code error;
+        const std::uintmax_t bytes = std::filesystem::file_size(outputPath, error);
+        if (error)
+            throw std::system_error(
+                error, "unable to inspect resident publication for truncation");
+        std::ifstream header(outputPath, std::ios::binary);
+        std::array<char, 375> prefix{};
+        header.read(prefix.data(), static_cast<std::streamsize>(prefix.size()));
+        if (header.gcount() != static_cast<std::streamsize>(prefix.size()))
+            throw pdal::pdal_error(
+                "resident publication is too short for truncation injection");
+        const std::uint32_t pointDataOffset =
+            readLittleEndian<std::uint32_t>(prefix, 96U);
+        if (pointDataOffset >= bytes || bytes - pointDataOffset < 2U)
+            throw pdal::pdal_error(
+                "resident publication has no payload for truncation injection");
+        const bool compressed =
+            (static_cast<unsigned char>(prefix[104U]) & 0x80U) != 0U;
+        if (!compressed)
+        {
+            // Model the observed unfinalized plain-LAS header: the public
+            // count remains zero while a partial raw payload is present.
+            std::fill(prefix.begin() + 107U, prefix.begin() + 111U, 0);
+            if (static_cast<unsigned char>(prefix[25U]) >= 4U)
+                std::fill(prefix.begin() + 247U, prefix.begin() + 255U, 0);
+            std::fstream output(outputPath,
+                                std::ios::binary | std::ios::in | std::ios::out);
+            output.write(prefix.data(),
+                         static_cast<std::streamsize>(prefix.size()));
+            output.flush();
+            if (!output)
+                throw pdal::pdal_error(
+                    "unable to inject stale resident publication count");
+        }
+        const std::uintmax_t truncated =
+            pointDataOffset + (bytes - pointDataOffset) / 2U;
+        std::filesystem::resize_file(outputPath, truncated, error);
+        if (error)
+            throw std::system_error(
+                error, "unable to inject resident publication truncation");
+    }
+
+    try
+    {
+        const MappedInput mapping(outputPath);
+        const pdg::las::FileView output(mapping.bytes());
+        const bool compressed = lowercaseExtension(writer->filename) == ".laz";
+        if (output.header().compressed != compressed)
+            throw pdg::las::Error(
+                "published LAS compression does not match its filename");
+        if (output.header().pointCount != expectedPointCount)
+            throw pdg::las::Error(
+                "published LAS point count does not match resident output");
+        // FileView proves the complete uncompressed record extent and all
+        // public header/VLR/EVLR extents. For LAZ, validate the LASzip chunk
+        // table's declared point coverage and exact compressed-byte extent in
+        // O(chunks). A retained header plus a partial payload is corrupt, not
+        // a successful publication.
+        if (output.header().compressed)
+            pdg::las::validateCompressedPointRecords(outputPath, output);
+    }
+    catch (const std::exception& exception)
+    {
+        throw pdal::pdal_error(
+            std::string("automatic resident LAS publication is invalid: ") +
+            exception.what());
+    }
 }
 
 const char* placementChoiceName(PlacementChoice choice) noexcept
@@ -4623,6 +4713,21 @@ std::optional<int> runResidentPipelineImpl(int argc, char** argv,
                     if (publicationStarted)
                         commandPhases->canonicalLasPublication =
                             elapsedSeconds(*publicationStarted);
+                }
+
+                // PDAL's writer can leave an unfinalized artifact yet return
+                // success after an asynchronous/storage failure. Automatic
+                // resident execution has already committed output side effects
+                // at this point, so validate the public file and fail nonzero;
+                // never report the accelerated route as successful merely
+                // because the unchanged writer returned zero.
+                if (automaticAdmission)
+                {
+                    if (!residentOutputPointCount)
+                        throw pdal::pdal_error(
+                            "automatic resident output point count is unavailable");
+                    validateAutomaticLasPublication(
+                        plan, *residentOutputPointCount);
                 }
             }
             else

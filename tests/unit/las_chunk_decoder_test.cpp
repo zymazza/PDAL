@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include <unistd.h>
+
 namespace
 {
 
@@ -93,4 +95,40 @@ TEST(LasChunkDecoder, RejectsAnUncompressedFile)
     const pdg::las::FileView view{plain};
     EXPECT_THROW(pdg::las::decodeCompressedPointRecords(view),
                  pdg::las::Error);
+}
+
+TEST(LasChunkDecoder, ChunkTableValidationRejectsAPartialCompressedPayload)
+{
+    const std::filesystem::path source = benchData("reference/ref-1m.laz");
+    const std::vector<std::byte> compressed = readFile(source);
+    if (compressed.empty())
+        GTEST_SKIP() << "LAZ bench fixture is unavailable";
+
+    const pdg::las::FileView complete{compressed};
+    ASSERT_TRUE(complete.header().compressed);
+    EXPECT_NO_THROW(pdg::las::validateCompressedPointRecords(source, complete));
+
+    const std::filesystem::path truncated =
+        std::filesystem::temp_directory_path() /
+        ("pdg-laz-validation-truncated-" + std::to_string(::getpid()) +
+         ".laz");
+    std::error_code error;
+    std::filesystem::remove(truncated, error);
+    error.clear();
+    ASSERT_TRUE(std::filesystem::copy_file(source, truncated, error)) << error;
+    const std::uintmax_t offset = complete.header().pointDataOffset;
+    ASSERT_LT(offset + 1U, compressed.size());
+    std::filesystem::resize_file(
+        truncated, offset + (compressed.size() - offset) / 2U, error);
+    ASSERT_FALSE(error) << error;
+
+    const std::vector<std::byte> partial = readFile(truncated);
+    ASSERT_FALSE(partial.empty());
+    // Public LAS/VLR facts remain parseable; only the compressed payload and
+    // chunk table are incomplete, which is the failure the structural
+    // validator exists to detect.
+    const pdg::las::FileView partialView{partial};
+    EXPECT_ANY_THROW(
+        pdg::las::validateCompressedPointRecords(truncated, partialView));
+    std::filesystem::remove(truncated, error);
 }

@@ -1,7 +1,7 @@
 {
   "schema": "pdg-placement-calibration-v1",
-  "calibration_id": "sm89-2026-08-07-pre-p1.5-matrix",
-  "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through B0236 with separately named exact direct-output approximate-coplanar, direct-LAS radiusassign, direct-LAS outlier/NNDistance, direct-LAS same-radius outlier/radialdensity, neighborclassifier, mapped-source/permutation sort and skewness composition ladders, the label/NNDistance hybrid ladder, the mapped-source/direct-double HAG-NN count-one ladder, and the mapped-source/direct-double HAG-Delaunay count-three ladder; the ordinary shared-index stage rows and coefficients remain unchanged.",
+  "calibration_id": "sm89-2026-08-17-r6-large-layouts",
+  "description": "Decision-cited standalone round-trip calibration rows available when D0050 froze breadth. These rows calibrate placement only and are not stage acceptance evidence. Extended through B0236 with separately named exact direct-output approximate-coplanar, direct-LAS radiusassign, direct-LAS outlier/NNDistance, direct-LAS same-radius outlier/radialdensity, neighborclassifier, mapped-source/permutation sort and skewness composition ladders, the label/NNDistance hybrid ladder, the mapped-source/direct-double HAG-NN count-one ladder, and the mapped-source/direct-double HAG-Delaunay count-three ladder. B0280 adds independent exact-machine, clean-upstream complete-process rows for the 35,976,465-point VEIL format-6/LAZ extra-dimensions graph and both normal/covariance publications on the 47,478,228-point format-8 AHN4 tile. The embedded envelope ends at that locally observed ceiling rather than copying the shipped profile's rounded 48M class bound; the other ordinary shared-index stage rows and coefficients remain unchanged.",
   "device": {
     "name": "NVIDIA GeForce RTX 4090",
     "compute_capability": "8.9",
@@ -307,7 +307,15 @@
       "host_ns_per_point": 8428.236852266,
       "device_ns_per_point": 1087.699620198,
       "minimum_device_points": 50000,
-      "maximum_device_points": 4000000
+      "maximum_device_points": 47478228
+    },
+    "normal-covariancefeatures-compose-extradims": {
+      "host_fixed_ns": 0.0,
+      "device_fixed_ns": 0.0,
+      "host_ns_per_point": 8428.236852266,
+      "device_ns_per_point": 1087.699620198,
+      "minimum_device_points": 250000,
+      "maximum_device_points": 47478228
     }
   },
   "pipelines": {
@@ -830,6 +838,27 @@
         "feature_set": "Dimensionality"
       },
       "output.las"
+    ],
+    "normal-covariancefeatures-compose-extradims": [
+      {
+        "type": "readers.las",
+        "filename": "input.laz"
+      },
+      {
+        "type": "filters.normal",
+        "knn": 8
+      },
+      {
+        "type": "filters.covariancefeatures",
+        "knn": 8,
+        "feature_set": "Dimensionality"
+      },
+      {
+        "type": "writers.las",
+        "filename": "output.laz",
+        "compression": "true",
+        "extra_dims": "all"
+      }
     ]
   },
   "cases": [
@@ -3470,6 +3499,75 @@
         "path": "build/benchmarks/b0187-normal-covariancefeatures-resident-4m.json",
         "sha256": "62ee110f7efbf0d669d4640e5db6fea70ab97d6deb5745d9b0f930384c827492",
         "status": "clean-resident-shared-index"
+      }
+    },
+    {
+      "id": "resident-normal-covariancefeatures-compose-ahn4-47478228",
+      "model": "normal-covariancefeatures-compose",
+      "pipeline": "normal-covariancefeatures-compose",
+      "input_points": 47478228,
+      "output_points": 47478228,
+      "input_point_format": 8,
+      "input_record_bytes": 44,
+      "input_compressed": true,
+      "output_point_format": 7,
+      "output_record_bytes": 36,
+      "output_compressed": false,
+      "host_seconds": 367.2125988530024,
+      "device_seconds": 20.128839349999907,
+      "report": {
+        "path": "docs/reports/b0285-ahn4-plain-explicit-tuple.json",
+        "sha256": "9ff201040215a8c85f64c7479d5e1a44d0f871183882ea85e47e4df959dddd27",
+        "pipeline_sha256": "6a11a0d24982bbad689ea6d31cca24c19fe5c005804d9262eb3e4112086b1151",
+        "input_sha256": "b4a4334cdcd850f41d103917f596860bc6bf26612a7f129d79121f472ac5b9ec",
+        "output_sha256": "fefb4689775fe1e1877836843ee0580573d6ed110e73c3e2f94f392ca824a6ec",
+        "status": "independent-clean-upstream-complete-process-upper-envelope"
+      }
+    },
+    {
+      "id": "resident-normal-covariancefeatures-compose-extradims-veil-35976465",
+      "model": "normal-covariancefeatures-compose-extradims",
+      "pipeline": "normal-covariancefeatures-compose-extradims",
+      "input_points": 35976465,
+      "output_points": 35976465,
+      "input_point_format": 6,
+      "input_record_bytes": 30,
+      "input_compressed": true,
+      "output_point_format": 7,
+      "output_record_bytes": 100,
+      "output_compressed": true,
+      "host_seconds": 313.31744553799945,
+      "device_seconds": 20.18999183000051,
+      "report": {
+        "path": "docs/reports/b0285-veil-r6-explicit-tuple.json",
+        "sha256": "b50eeeec11deeef1ea6141d555353c7fa08aabea9390b4c352e247df8c823de5",
+        "pipeline_sha256": "843223e15f866ece2eb807982ea75bb23f22e8fd56435d4ba67acc1ace223c70",
+        "input_sha256": "73fb5a0e6d3fffe3a2c82f91ff9ee50b88475f65d94805db498d64d987ddbe3f",
+        "output_sha256": "c0a0f44f80e01c9a31cf57b0f2cda8f328c6cb4a8afeedafd55c27fefe9ba36b",
+        "status": "independent-clean-upstream-complete-process-qualification"
+      }
+    },
+    {
+      "id": "resident-normal-covariancefeatures-compose-extradims-ahn4-47478228",
+      "model": "normal-covariancefeatures-compose-extradims",
+      "pipeline": "normal-covariancefeatures-compose-extradims",
+      "input_points": 47478228,
+      "output_points": 47478228,
+      "input_point_format": 8,
+      "input_record_bytes": 44,
+      "input_compressed": true,
+      "output_point_format": 7,
+      "output_record_bytes": 120,
+      "output_compressed": true,
+      "host_seconds": 412.8661295480015,
+      "device_seconds": 30.87571179600127,
+      "report": {
+        "path": "docs/reports/b0285-ahn4-r6-explicit-tuple.json",
+        "sha256": "c11e5f906ae494c4ad3ef0c97a3f5444e4aaf7b186b25505d30abef5b1252986",
+        "pipeline_sha256": "843223e15f866ece2eb807982ea75bb23f22e8fd56435d4ba67acc1ace223c70",
+        "input_sha256": "b4a4334cdcd850f41d103917f596860bc6bf26612a7f129d79121f472ac5b9ec",
+        "output_sha256": "8d8b81018219f2183e6de1d59269f5f0bcb26d629d1d59986849c83e3ca45238",
+        "status": "independent-clean-upstream-complete-process-upper-envelope"
       }
     },
     {

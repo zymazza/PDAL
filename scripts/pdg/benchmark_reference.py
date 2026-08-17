@@ -39,6 +39,79 @@ def sha256(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
+def is_elf(path: pathlib.Path) -> bool:
+    """Return whether *path* is an ELF executable/library."""
+    try:
+        with path.open("rb") as stream:
+            return stream.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def resolved_pdal_library(executable: pathlib.Path,
+                          environment: dict[str, str]) -> pathlib.Path:
+    """Resolve libpdalcpp or reject incomplete benchmark provenance."""
+    try:
+        completed = subprocess.run(
+            ["ldd", str(executable)], env=environment, capture_output=True,
+            text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(
+            f"could not resolve the PDAL library loaded by {executable}: "
+            f"{error}") from error
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"ldd failed for {executable} with exit {completed.returncode}: "
+            f"{completed.stderr.strip()[:400]}")
+    for line in completed.stdout.splitlines():
+        left, separator, right = line.partition("=>")
+        if not separator or not left.strip().startswith("libpdalcpp.so."):
+            continue
+        rendered = right.strip().split(maxsplit=1)[0]
+        library = pathlib.Path(rendered)
+        if library.is_file():
+            return library.resolve()
+    raise RuntimeError(
+        f"ldd did not resolve libpdalcpp for benchmark executable {executable}")
+
+
+def binary_manifest(path: pathlib.Path, *, candidate: bool,
+                    environment: dict[str, str]) -> dict:
+    """Hash the public executable and runtime components that carry behavior."""
+    result: dict[str, object] = {"path": str(path), "sha256": sha256(path)}
+    components: list[dict[str, str]] = []
+    seen: set[pathlib.Path] = set()
+    dependency_carrier = path
+
+    if candidate and is_elf(path):
+        engine = path.with_name("pdg-engine")
+        if not engine.is_file() or not is_elf(engine):
+            raise RuntimeError(
+                f"ELF candidate {path} has no ELF pdg-engine beside it")
+        resolved = engine.resolve()
+        seen.add(resolved)
+        dependency_carrier = engine
+        components.append({"role": "engine", "path": str(engine),
+                           "sha256": sha256(engine)})
+
+    # `pdg` and `pdal` dynamically load the fork/oracle PDAL library. Resolve
+    # the dependency with the exact loader environment used for the measured
+    # process rather than assuming the adjacent build-tree library won.
+    if is_elf(dependency_carrier):
+        library = resolved_pdal_library(dependency_carrier, environment)
+        if library in seen:
+            raise RuntimeError(
+                f"resolved PDAL library aliases another runtime component: "
+                f"{library}")
+        seen.add(library)
+        components.append({"role": "loaded_pdal_shared_library",
+                           "path": str(library), "sha256": sha256(library)})
+
+    if components:
+        result["runtime_components"] = components
+    return result
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--oracle", required=True, type=pathlib.Path)
@@ -85,6 +158,11 @@ def parse_args() -> argparse.Namespace:
         "--candidate-arg", action="append", default=[], metavar="ARG",
         help="argument inserted before the candidate's command (for example "
              "--fast); recorded in the report",
+    )
+    parser.add_argument(
+        "--qualification-model",
+        help="record physical LAS input/output facts for a placement-model "
+             "qualification; requires the automatic normal/covariance route",
     )
     parser.add_argument(
         "--fast-max-differing-records-fraction", type=float, default=0.01,
@@ -190,7 +268,8 @@ def clean_environment(common: dict[str, str]) -> dict[str, str]:
     environment = {
         name: value for name, value in os.environ.items()
         if not name.startswith("PDG_") and
-        not name.startswith("PDAL_TEST_")
+        not name.startswith("PDAL_TEST_") and
+        not name.startswith("LD_")
     }
     environment.update({"LC_ALL": "C", "TZ": "UTC"})
     environment.update(common)
@@ -405,6 +484,26 @@ def las_point_count(path: pathlib.Path) -> int | None:
             return None
         return struct.unpack_from("<Q", header, 247)[0]
     return struct.unpack_from("<I", header, 107)[0]
+
+
+def las_physical_facts(path: pathlib.Path) -> dict | None:
+    """Read the placement-relevant physical facts from a LAS/LAZ header."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(375)
+    except OSError:
+        return None
+    if len(header) < 227 or header[:4] != b"LASF" or header[24] != 1:
+        return None
+    raw_format = header[104]
+    record_bytes = struct.unpack_from("<H", header, 105)[0]
+    if raw_format & 0x40 or raw_format & 0x3f > 10 or not record_bytes:
+        return None
+    return {
+        "point_format": raw_format & 0x3f,
+        "record_bytes": record_bytes,
+        "compressed": bool(raw_format & 0x80),
+    }
 
 
 def las_record_digest(path: pathlib.Path,
@@ -932,9 +1031,12 @@ def main() -> int:
             "extent": extent,
         },
         "binaries": {
-            "oracle": {"path": str(args.oracle), "sha256": sha256(args.oracle)},
-            "candidate": {"path": str(args.candidate),
-                          "sha256": sha256(args.candidate)},
+            "oracle": binary_manifest(
+                args.oracle, candidate=False,
+                environment=environments["oracle"]),
+            "candidate": binary_manifest(
+                args.candidate, candidate=True,
+                environment=environments["candidate"]),
         },
         "environment": {
             "platform": platform.platform(),
@@ -944,7 +1046,7 @@ def main() -> int:
                 if args.cache_state == "cold" else
                 "%d untimed warmup(s) per executable; no explicit page-cache eviction"
                 % args.warmups),
-            "scrubbed_prefixes": ["PDG_", "PDAL_TEST_"],
+            "scrubbed_prefixes": ["PDG_", "PDAL_TEST_", "LD_"],
             "scrubbed_variables": ["PDAL_TEST_FROZEN_EPOCH"],
             "common_overrides": common_overrides,
             "candidate_overrides": candidate_overrides,
@@ -998,6 +1100,31 @@ def main() -> int:
                       "stderr_head": r["stderr_head"]} for r in failures],
         "runs": runs,
     }
+    if args.qualification_model and exact:
+        output_paths = artifact_matches(plans["oracle"][1][0]) \
+            if len(plans["oracle"][1]) == 1 else []
+        if len(input_paths) != 1 or len(output_paths) != 1:
+            raise SystemExit(
+                "placement qualification requires one LAS input and one output")
+        input_facts = las_physical_facts(input_paths[0])
+        output_facts = las_physical_facts(output_paths[0])
+        if input_facts is None or output_facts is None:
+            raise SystemExit(
+                "placement qualification could not read physical LAS facts")
+        if candidate_overrides.get(
+                "PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT") != "1":
+            raise SystemExit(
+                "placement qualification requires the automatic resident route")
+        report["qualification"] = {
+            "model": args.qualification_model,
+            "input_point_format": input_facts["point_format"],
+            "input_record_bytes": input_facts["record_bytes"],
+            "input_compressed": input_facts["compressed"],
+            "output_point_format": output_facts["point_format"],
+            "output_record_bytes": output_facts["record_bytes"],
+            "output_compressed": output_facts["compressed"],
+            "required_automatic_resident_route": True,
+        }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

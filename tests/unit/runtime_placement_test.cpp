@@ -2128,8 +2128,29 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredNormalCovarianceCompositionModel)
     const pdg::Plan plan =
         pdg::compilePipeline(NormalCovarianceComposePipeline, dimensions);
     ASSERT_EQ(plan.summary().residentRegions, 1U);
+    const auto originalPlainFacts = [&plan](std::size_t pointCount)
+    {
+        pdg::RuntimePlacementFacts facts = factsFor(plan, pointCount);
+        facts.inputPointFormat = 7U;
+        facts.inputCompressed = false;
+        facts.outputCompressed = false;
+        facts.inputRecordBytes = 36U;
+        facts.outputRecordBytes = 36U;
+        return facts;
+    };
+    const auto ahn4PlainFacts = [&plan](std::size_t pointCount)
+    {
+        pdg::RuntimePlacementFacts facts = factsFor(plan, pointCount);
+        facts.inputPointFormat = 8U;
+        facts.inputCompressed = true;
+        facts.outputCompressed = false;
+        facts.inputRecordBytes = 44U;
+        facts.outputRecordBytes = 36U;
+        return facts;
+    };
+
     const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
-        plan, factsFor(plan, 1'000'000U), sm89Profile());
+        plan, originalPlainFacts(1'000'000U), sm89Profile());
     ASSERT_TRUE(result.available());
     ASSERT_EQ(result.regionCalibrations.size(), 1U);
     EXPECT_EQ(result.regionCalibrations[0].model,
@@ -2142,19 +2163,77 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredNormalCovarianceCompositionModel)
     EXPECT_TRUE(result.request.stageCosts[2].calibrated);
     EXPECT_DOUBLE_EQ(result.request.stageCosts[2].hostNanosecondsPerPoint, 0.0);
 
-    // The measured envelope is 50K..4M. B0187 forced the pair onto device at
-    // 50K and measured 1.458x, so the floor admits rather than declines; 8M is
-    // above the top measured row and must fall back.
+    // The reference profile retains B0187's measured 50K floor and ends at
+    // B0280's independent 47,478,228-point exact-machine row. The built-in
+    // profile must not shadow a separately calibrated composition merely
+    // because it has higher tier precedence.
     const pdg::RuntimePlacementResult floorRow = pdg::buildRuntimePlacement(
-        plan, factsFor(plan, 50'000U), sm89Profile());
+        plan, originalPlainFacts(50'000U), sm89Profile());
     ASSERT_TRUE(floorRow.available());
     EXPECT_EQ(floorRow.estimate.choice, pdg::PlacementChoice::Device);
+    const pdg::RuntimePlacementResult largeMeasuredRow = pdg::buildRuntimePlacement(
+        plan, ahn4PlainFacts(47'478'228U), sm89Profile());
+    ASSERT_TRUE(largeMeasuredRow.available());
+    EXPECT_EQ(largeMeasuredRow.estimate.choice,
+              pdg::PlacementChoice::Device);
     const pdg::RuntimePlacementResult beyondMeasuredMaximum =
-        pdg::buildRuntimePlacement(plan, factsFor(plan, 8'000'000U),
+        pdg::buildRuntimePlacement(plan, ahn4PlainFacts(47'478'229U),
                                    sm89Profile());
     ASSERT_TRUE(beyondMeasuredMaximum.available());
     EXPECT_EQ(beyondMeasuredMaximum.estimate.choice,
               pdg::PlacementChoice::Host);
+
+    // Neither model presence nor the point-count envelope admits unrelated
+    // physical layouts. These are exact functional fallbacks but lack matching
+    // complete-process performance evidence for automatic placement.
+    for (const pdg::RuntimePlacementFacts& unsupported :
+         {
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = originalPlainFacts(1'000'000U);
+                 value.inputPointFormat = 6U;
+                 value.inputRecordBytes = 30U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = originalPlainFacts(1'000'000U);
+                 value.inputCompressed = true;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = ahn4PlainFacts(1'000'000U);
+                 value.inputRecordBytes = 45U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = ahn4PlainFacts(1'000'000U);
+                 value.inputPointFormat = 9U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = originalPlainFacts(1'000'000U);
+                 value.outputCompressed = true;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = originalPlainFacts(1'000'000U);
+                 value.outputRecordBytes = 37U;
+                 return value;
+             }(),
+         })
+    {
+        const pdg::RuntimePlacementResult refused =
+            pdg::buildRuntimePlacement(plan, unsupported, sm89Profile());
+        EXPECT_FALSE(refused.available());
+        EXPECT_EQ(
+            refused.unavailableReason,
+            pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels);
+    }
 
     // Every neighbouring shape stays a mixed-model rejection. knn is pinned
     // because the model carries no neighbour-count term; `mode` and
@@ -2168,7 +2247,7 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredNormalCovarianceCompositionModel)
         pdg::DimensionRegistry other;
         const pdg::Plan rejectedPlan = pdg::compilePipeline(text, other);
         const pdg::RuntimePlacementResult refused = pdg::buildRuntimePlacement(
-            rejectedPlan, factsFor(rejectedPlan, 1'000'000U), sm89Profile());
+            rejectedPlan, originalPlainFacts(1'000'000U), sm89Profile());
         EXPECT_FALSE(refused.available()) << text;
         EXPECT_EQ(
             refused.unavailableReason,
@@ -2185,13 +2264,13 @@ TEST(RuntimePlacement, UsesOnlyTheMeasuredNormalCovarianceCompositionModel)
             R"(["in.las",{"type":"filters.normal","knn":8},{"type":"filters.covariancefeatures","knn":8,"feature_set":"Density"},"out.las"])",
             other);
         const pdg::RuntimePlacementResult refused = pdg::buildRuntimePlacement(
-            densityPlan, factsFor(densityPlan, 1'000'000U), sm89Profile());
+            densityPlan, originalPlainFacts(1'000'000U), sm89Profile());
         EXPECT_FALSE(refused.available());
     }
 }
 
 TEST(RuntimePlacement,
-     AdmitsOnlyTheMeasuredExtraDimensionsAllNormalCovarianceLayout)
+     UsesTheSeparateExtraDimensionsNormalCovarianceModelAcrossQualifiedLayouts)
 {
     pdg::DimensionRegistry dimensions;
     const pdg::Plan plan = pdg::compilePipeline(
@@ -2210,44 +2289,7 @@ TEST(RuntimePlacement,
     EXPECT_EQ(selected.estimate.choice, pdg::PlacementChoice::Device);
     ASSERT_EQ(selected.regionCalibrations.size(), 1U);
     EXPECT_EQ(selected.regionCalibrations[0].model,
-              "normal-covariancefeatures-compose");
-
-    for (const pdg::RuntimePlacementFacts& outside :
-         {
-             [&]
-             {
-                 pdg::RuntimePlacementFacts value = measured;
-                 value.inputPointCount = 250'000U;
-                 return value;
-             }(),
-             [&]
-             {
-                 pdg::RuntimePlacementFacts value = measured;
-                 value.inputRecordBytes = 44U;
-                 value.outputRecordBytes = 108U;
-                 return value;
-             }(),
-             [&]
-             {
-                 pdg::RuntimePlacementFacts value = measured;
-                 value.inputPointFormat = 6U;
-                 return value;
-             }(),
-             [&]
-             {
-                 pdg::RuntimePlacementFacts value = measured;
-                 value.inputCompressed = false;
-                 return value;
-             }(),
-         })
-    {
-        const pdg::RuntimePlacementResult refused =
-            pdg::buildRuntimePlacement(plan, outside, sm89Profile());
-        EXPECT_FALSE(refused.available());
-        EXPECT_EQ(
-            refused.unavailableReason,
-            pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels);
-    }
+              "normal-covariancefeatures-compose-extradims");
 
     pdg::DimensionRegistry lazDimensions;
     const pdg::Plan lazPlan = pdg::compilePipeline(
@@ -2265,7 +2307,126 @@ TEST(RuntimePlacement,
     EXPECT_EQ(lazSelected.estimate.choice, pdg::PlacementChoice::Device);
     ASSERT_EQ(lazSelected.regionCalibrations.size(), 1U);
     EXPECT_EQ(lazSelected.regionCalibrations[0].model,
-              "normal-covariancefeatures-compose");
+              "normal-covariancefeatures-compose-extradims");
+
+    pdg::RuntimePlacementFacts veil = lazMeasured;
+    veil.inputPointCount = 35'976'465U;
+    veil.inputPointFormat = 6U;
+    veil.inputCompressed = true;
+    veil.outputCompressed = true;
+    veil.inputRecordBytes = 30U;
+    veil.outputRecordBytes = 100U;
+    const pdg::RuntimePlacementResult veilSelected =
+        pdg::buildRuntimePlacement(lazPlan, veil, sm89Profile());
+    ASSERT_TRUE(veilSelected.available());
+    EXPECT_EQ(veilSelected.estimate.choice, pdg::PlacementChoice::Device);
+    ASSERT_EQ(veilSelected.regionCalibrations.size(), 1U);
+    EXPECT_EQ(veilSelected.regionCalibrations[0].model,
+              "normal-covariancefeatures-compose-extradims");
+
+    pdg::RuntimePlacementFacts ahn4 = lazMeasured;
+    ahn4.inputPointCount = 47'478'228U;
+    ahn4.inputPointFormat = 8U;
+    ahn4.inputCompressed = true;
+    ahn4.outputCompressed = true;
+    ahn4.inputRecordBytes = 44U;
+    ahn4.outputRecordBytes = 120U;
+    const pdg::RuntimePlacementResult ahn4Selected =
+        pdg::buildRuntimePlacement(lazPlan, ahn4, sm89Profile());
+    ASSERT_TRUE(ahn4Selected.available());
+    EXPECT_EQ(ahn4Selected.estimate.choice, pdg::PlacementChoice::Device);
+    ASSERT_EQ(ahn4Selected.regionCalibrations.size(), 1U);
+    EXPECT_EQ(ahn4Selected.regionCalibrations[0].model,
+              "normal-covariancefeatures-compose-extradims");
+
+    // A qualified physical tuple uses the profile's calibrated cardinality
+    // curve; it is not restricted to the identity/count of the retained
+    // full-size corpus tile. Keep interior counts selected so the stale-profile
+    // failure cannot recur merely because another ordinary tile is smaller.
+    for (const std::size_t points : {274'625U, 4'000'000U})
+    {
+        for (pdg::RuntimePlacementFacts interior : {veil, ahn4})
+        {
+            interior.inputPointCount = points;
+            const pdg::RuntimePlacementResult result =
+                pdg::buildRuntimePlacement(lazPlan, interior, sm89Profile());
+            ASSERT_TRUE(result.available());
+            EXPECT_EQ(result.estimate.choice, pdg::PlacementChoice::Device);
+            ASSERT_EQ(result.regionCalibrations.size(), 1U);
+            EXPECT_EQ(result.regionCalibrations[0].model,
+                      "normal-covariancefeatures-compose-extradims");
+        }
+    }
+
+    for (const std::size_t points : {249'999U, 47'478'229U})
+    {
+        pdg::RuntimePlacementFacts outside = veil;
+        outside.inputPointCount = points;
+        const pdg::RuntimePlacementResult host =
+            pdg::buildRuntimePlacement(lazPlan, outside, sm89Profile());
+        ASSERT_TRUE(host.available());
+        EXPECT_EQ(host.estimate.choice, pdg::PlacementChoice::Host);
+        EXPECT_EQ(host.estimate.reason,
+                  pdg::PlacementReason::OutsideCalibrationEnvelope);
+    }
+
+    // Model presence is not a wildcard for width/compression cross-products.
+    // Even an interior value next to a measured tuple remains fail-closed.
+    for (const pdg::RuntimePlacementFacts& unsupported :
+         {
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = lazMeasured;
+                 value.inputPointFormat = 5U;
+                 value.inputRecordBytes = 63U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = veil;
+                 value.inputRecordBytes = 31U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = veil;
+                 value.outputCompressed = false;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = ahn4;
+                 value.inputRecordBytes = 38U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = ahn4;
+                 value.inputRecordBytes = 63U;
+                 value.outputRecordBytes = 127U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = lazMeasured;
+                 value.inputPointCount = 999'999U;
+                 return value;
+             }(),
+             [&]
+             {
+                 pdg::RuntimePlacementFacts value = lazMeasured;
+                 value.inputCompressed = false;
+                 return value;
+             }(),
+         })
+    {
+        const pdg::RuntimePlacementResult refused = pdg::buildRuntimePlacement(
+            lazPlan, unsupported, sm89Profile());
+        EXPECT_FALSE(refused.available());
+        EXPECT_EQ(
+            refused.unavailableReason,
+            pdg::RuntimePlacementUnavailableReason::MixedCalibrationModels);
+    }
 
     // A compressed extra_dims=all sink changes publication cost.  No other
     // composition model may inherit B0224's one measured normal/covariance
@@ -2307,8 +2468,14 @@ TEST(RuntimePlacement, NormalCovarianceCompositionIgnoresAlwaysUp)
     {
         pdg::DimensionRegistry dimensions;
         const pdg::Plan plan = pdg::compilePipeline(text, dimensions);
+        pdg::RuntimePlacementFacts facts = factsFor(plan, 1'000'000U);
+        facts.inputPointFormat = 7U;
+        facts.inputCompressed = false;
+        facts.outputCompressed = false;
+        facts.inputRecordBytes = 36U;
+        facts.outputRecordBytes = 36U;
         const pdg::RuntimePlacementResult result = pdg::buildRuntimePlacement(
-            plan, factsFor(plan, 1'000'000U), sm89Profile());
+            plan, facts, sm89Profile());
         ASSERT_TRUE(result.available()) << text;
         ASSERT_EQ(result.regionCalibrations.size(), 1U) << text;
         EXPECT_EQ(result.regionCalibrations[0].model,

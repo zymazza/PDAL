@@ -254,7 +254,7 @@ TEST(LocalProfile, ReferenceKeyStillMapsToEmbeddedProfile)
     const pdg::PlacementCalibrationProfile* profile =
         pdg::placementCalibrationFor(reference);
     ASSERT_NE(profile, nullptr);
-    EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
+    EXPECT_EQ(profile->id, "sm89-2026-08-17-r6-large-layouts");
     // An unknown device below every shipped/generic bound fails closed
     // (D0279: the generic fallback applies from compute capability 8.0 and
     // only inside its memory bound; a 7.0 key is outside).
@@ -294,10 +294,10 @@ TEST(LocalProfile, CalibrationOverrideOnlyUnderItsEnvironment)
         pdg::calibrationForcedDevicePlacementProfile(key);
     ASSERT_NE(forced, nullptr);
     EXPECT_EQ(forced->id, "calibration-forced-device");
-    // Every embedded model plus the calibrate-only models (D0279:
-    // normal-covariancefeatures-compose-extradims).
+    // Every embedded model. B0280 folded D0279's formerly calibrate-only
+    // normal-covariancefeatures-compose-extradims model into the refreshed
+    // reference profile.
     std::vector<std::string_view> names = pdg::embeddedPlacementModelNames();
-    names.push_back("normal-covariancefeatures-compose-extradims");
     EXPECT_EQ(forced->stageModels.size(), names.size());
     for (std::string_view name : names)
     {

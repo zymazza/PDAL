@@ -474,9 +474,6 @@ calibrationForcedDevicePlacementProfile(const PlacementDeviceKey& device) noexce
             // keeps every device estimate below the host estimate.
             profile->coefficients = {};
             std::vector<std::string_view> names = embeddedPlacementModelNames();
-            // Models measurable by `pdg calibrate` that the embedded reference
-            // profile never carried (D0279).
-            names.push_back("normal-covariancefeatures-compose-extradims");
             for (std::string_view name : names)
             {
                 profile->modelNames.emplace_back(name);

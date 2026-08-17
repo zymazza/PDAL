@@ -9,7 +9,7 @@ Automatic device selection in `pdg pipeline` is a *performance* promise on
 top of the exactness promise: a stage runs on the GPU only where a same-machine
 measurement showed the complete process finishes sooner. The shipped build
 carries exactly one such measurement — the embedded SM-89 profile
-(`sm89-2026-08-07-pre-p1.5-matrix`, RTX 4090 / driver 610.43.03 / CUDA 13.3,
+(`sm89-2026-08-17-r6-large-layouts`, RTX 4090 / driver 610.43.03 / CUDA 13.3,
 evidence in `test/data/pdg/placement-calibration-sm89.json`). Every other
 machine therefore fails closed to the host path, even when it has a capable
 GPU (B0275: forcing the hybrid on a rented RTX 4090 with another driver took
@@ -117,8 +117,29 @@ coefficients and envelopes; they do not widen shapes. One gate is now
 measurable: `normal`+`covariancefeatures` with `extra_dims=all` (the r6
 reference graph) is admitted through the separately calibrated
 `normal-covariancefeatures-compose-extradims` model when a profile carries it
-(D0279); on the embedded reference profile, which never measured it, the
-one-layout bound of B0224 remains.
+(D0279). B0285 refreshes the embedded reference profile with independent
+same-machine, clean-upstream rows for the 35,976,465-point VEIL format-6/LAZ
+graph and both publications on the 47,478,228-point format-8 AHN4 tile. Its
+envelope stops at that observed local ceiling rather than inheriting the
+shipped profile's rounded 48M class bound. The extra-dimensions route is also
+bounded to explicit physical tuples rather than a width range: B0223/B0224's
+exactly-1M format-7/36 compressed input may write format-7/100 LAS or LAZ;
+B0285's format-6/30 compressed VEIL tuple may write format-7/100 LAZ; and its
+format-8/44 compressed AHN4 tuple may write format-7/120 LAZ. Every other
+format, stride, compression, or output-width cross-product fails closed to the
+host until it has retained evidence.
+The enlarged plain-publication model is narrower still: only the original
+uncompressed format-7/36 input and the independently measured compressed
+format-8/44 AHN4 input may write its uncompressed format-7/36 output.
+
+Layout admission and cardinality estimation are deliberately separate. Within
+one admitted physical tuple, the profile's measured point-count curve may
+select device at interior counts from 250,000 through the exact 47,478,228
+ceiling; it does not require a fixture-identity or endpoint-count match. The
+physical matrix exercises the format-6/30 tuple at 274,625 points and placement
+units exercise interior counts. This is a placement prediction, not a claim
+that every interior tile achieves B0285's measured speedup. A public speed
+claim still requires its own same-machine oracle pair and retained report.
 
 Default-mode outputs remain byte-identical to the pinned oracle whatever the
 profile says: the profile only chooses between two exact executors.
@@ -146,6 +167,22 @@ pdg doctor                          # shows placement_profile / local_profile
 
 Benchmark reports from `scripts/pdg/benchmark_reference.py` record the
 candidate's `calibrate --status` under `environment.candidate_placement_profile`.
+For a placement qualification, pass `--qualification-model MODEL`; the harness
+derives the physical LAS/LAZ input and output facts from the measured files and
+requires `PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`. It also scrubs
+ambient `LD_*` and fails closed unless it can hash the adjacent ELF
+`pdg-engine` and the `libpdalcpp` actually resolved for candidate and oracle
+under their measured environments. The registered calibration-provenance test
+requires those fields rather than accepting a report with omitted components.
+
+Automatic resident execution validates a published LAS/LAZ before it returns
+success. The public header and VLR/EVLR extents must parse; uncompressed point
+records must fit the advertised count/stride, and the header count must equal
+the resident executor's observed output count. For LAZ, the LASzip chunk table
+must parse, cover the declared point count, and describe exactly the compressed
+point-payload byte extent. The LAZ check is O(chunks), not a second O(points)
+decode. This is a post-side-effect failure boundary: an invalid publication
+returns nonzero and is never retried through the host pipeline.
 
 ## Tests
 
@@ -159,6 +196,11 @@ candidate's `calibrate --status` under `environment.candidate_placement_profile`
   normal/covariance resident route (proof gate), a missing or mismatched
   profile and the calibration override all fail closed (124); default output
   with the profile equals the host output and the pinned oracle.
+- `tests/differential/resident_selection_matrix.py`: physical layout positives
+  and explicit unmeasured-tuple refusals, required automatic-route proof,
+  preflight refusal, a deterministic compressed-payload truncation, and a
+  partial plain LAS with a stale zero count; both publications must return
+  nonzero.
 
 ## Limits (v1)
 

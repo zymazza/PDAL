@@ -19246,3 +19246,322 @@ and not by a workflow run.
 Open item: a re-proof sweep at 1.7x (`vast_sweep_proof.sh` on ten boxes,
 about $22 and a few hours) if the record is to carry drop-in numbers for
 the shipped set as built; the maintainer has not asked for it.
+
+## B0280 — Independent audit repair: the 35.98M VEIL r6 route is exact and 14.697x after embedded-profile refresh
+
+Date: 2026-08-17 EDT. Decision: D0281. Machine: AMD Ryzen 9 7900 (24 logical
+CPUs), NVIDIA GeForce RTX 4090 (SM 8.9, 24,564 MiB), driver 610.43.03, CUDA
+13.3. Candidate: base commit `89b6f753aa316c0bd935bc12826c575f62f7e812`
+plus the D0281 worktree changes; binary SHA-256
+`154b1960d51be92a7c8c4be78a9387ca0d01b395f4652020f21086215443faf3`
+for the public launcher. The accepted VEIL pair pins candidate engine
+`40d8df8b779ef51651c5f70928bce01daedf2ac87c92c6149ee32fbb86c7fcdc`;
+the final bounded-layout AHN4 pairs pin engine
+`c3a1511b4db5f4ad66c251d1b84571978226785b90478e6795f48260c3dc0541`.
+The post-measurement plain-layout/provenance hardening build validated below is
+engine `c450519ce15e6029c4b4b4b6a7a354d31bf8a604333ca31e0d59d4b283a62b87`;
+no new timing is attributed to that later binary.
+All three pin fork PDAL shared library
+`ea113c56be1498e81088c8900f6c15bf86a2deec34c8a3dfccebd440597084d7`.
+Oracle: a separately built clean upstream PDAL 2.10.0 checkout at pinned commit
+`f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`, binary SHA-256
+`804a7b160fe57bf6294afb2204e1891cb4f6ad567e56d965bc76479f872cc013`
+and shared-library SHA-256
+`0117e264c16bf45f84e9bc1b0eea163edbab643d2e5d8baa98bc55287d617e4e`.
+
+### Root cause and test-first repair
+
+The original independent blind report selected embedded profile
+`sm89-2026-08-07-pre-p1.5-matrix` and measured 303.165 s upstream versus
+118.724 s candidate (**2.554x**). Placement refused the device composition as
+`mixed_calibration_models`: the exact-machine embedded profile took precedence
+over the shipped RTX-4090 profile but lacked
+`normal-covariancefeatures-compose-extradims`; its plain composition also
+stopped at 4M while the shipped profile carried both shapes to 48M. This was
+profile shadowing, not a CUDA error, memory refusal, unsupported LAS format, or
+resident exactness failure.
+
+The regression was written first: a VEIL-sized 35,976,465-point format-6/30
+byte input with a format-7/100 byte compressed `extra_dims=all` sink must select
+the separately named device composition, and the embedded record must carry
+every same-class shipped model name. Those tests failed against the old
+profile. D0281 then refreshed the embedded model and bounded its envelope by
+independent exact-machine rows through 47,478,228 points. The runtime gate now
+admits only formats 6--8, input widths through 63 bytes, and output widths
+100--127; legacy, waveform, undersized, and wider records are negative controls.
+The enlarged plain model is independently limited to its two exact physical
+pairs: uncompressed format-7/36 input or compressed format-8/44 input, each to
+uncompressed format-7/36 output.
+The compiled placement audit rejects models with no recorded case or explicit
+upper envelopes beyond their largest recorded device-winning case, and a
+registered provenance test requires the retained reports, verifies their hashes,
+and binds exactness, timings, point/layout facts, profile, pipeline/input/output
+hashes, and the required-route switch back to the calibration cases.
+
+### Accepted complete-process measurement
+
+Harness: `scripts/pdg/benchmark_reference.py`, exact contract, warm cache, zero
+warmups, one alternating measured pair, frozen epoch 1704067200. Pipeline:
+`bench/pipelines/reference/r6-features.json`. Input: local VEIL LAZ,
+266,539,183 bytes, 35,976,465 points, format 6 / 30-byte records, SHA-256
+`73fb5a0e6d3fffe3a2c82f91ff9ee50b88475f65d94805db498d64d987ddbe3f`.
+The candidate environment included
+`PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`; a silent fallback would
+therefore fail rather than produce a timing.
+
+| Process | Wall time | Peak RSS | Output |
+| --- | ---: | ---: | --- |
+| clean pinned upstream | 313.165909 s | 4,919,758,848 B | 2,178,019,955 B |
+| repaired default `pdg` | 21.308468 s | 10,321,358,848 B | 2,178,019,955 B |
+
+Complete-process speedup: **14.696782x**. Artifact bytes, stdout, stderr, and
+exit status were identical. Both outputs contain 35,976,465 points and have
+SHA-256 `c0a0f44f80e01c9a31cf57b0f2cda8f328c6cb4a8afeedafd55c27fefe9ba36b`.
+An explicit resident telemetry pass independently reported `choice=device`,
+one selected region, profile `shipped-rtx4090-sm89-cuda13.3`, input/output
+record widths 30/100, and executor `planner_resident_shared_index`; the final
+official pair reported active embedded profile
+`sm89-2026-08-17-r6-large-layouts`. Raw report:
+`docs/reports/b0280-veil-r6-fixed.json`, SHA-256
+`956967e75567dcbe2de77c0830dd430c5f8b7c42ae2d074d6a0e3648360411a2`.
+
+### Independent upper-envelope measurements
+
+The same clean oracle and required automatic-route switch then ran the real
+47,478,228-point AHN4 tile (format 8, 44-byte compressed input, SHA-256
+`b4a4334cdcd850f41d103917f596860bc6bf26612a7f129d79121f472ac5b9ec`)
+through both calibrated publications. These are exact-machine evidence for the
+embedded ceiling; the rounded 48M shipped-class ceiling is not inherited.
+
+| Pipeline | Clean upstream | Repaired default `pdg` | Speedup | Exact output |
+| --- | ---: | ---: | ---: | --- |
+| plain normal/covariance → format-7/36 LAS | 364.950303 s | 21.185646 s | **17.226300x** | 1,709,218,507 B, `fefb4689775fe1e1877836843ee0580573d6ed110e73c3e2f94f392ca824a6ec` |
+| `extra_dims=all` → format-7/120 LAZ | 410.960858 s | 32.188092 s | **12.767481x** | 3,346,558,932 B, `8d8b81018219f2183e6de1d59269f5f0bcb26d629d1d59986849c83e3ca45238` |
+
+Stdout, stderr, exit status, and artifacts match in both pairs. Raw reports:
+`docs/reports/b0280-ahn4-plain-fixed.json` (SHA-256
+`6234a281cadd2903d2c469bb17da7ed4b0da723b2b5ffb59acfe0e25b2610616`)
+and `docs/reports/b0280-ahn4-r6-fixed.json` (SHA-256
+`85603ffdc7cd3be30c548a797a66f45edde3fbad4a5869aa2f00517768a433b0`).
+
+### Related blind layouts and validation
+
+Two other earlier r6 blind cases had the same host-selection symptom and were
+rerun through the repaired default with the required automatic-route switch:
+
+- 5,114,283-point LAS format 8 RGB/NIR source: repaired candidate completed in
+  3.505 s diagnostic wall time; its 373,984,897-byte output exactly matches the
+  retained clean-upstream artifact SHA-256
+  `87a8ce8dc1660821f05b1d6f0522295b3b244ae420c34fe10f236ce973b4b2cb`.
+  The prior accepted pair was 47.849 s upstream / 17.888 s host-selected
+  candidate; no new speedup is claimed from the diagnostic timing alone.
+- 1,798,092-point wide-record compressed LAZ source: repaired candidate
+  completed in 1.235 s diagnostic wall time; its 111,049,740-byte output
+  exactly matches clean upstream SHA-256
+  `fed412e4c8ad199b7c22c02da74c49e6e5ee48d50ef50b868eac8eed265d7755`.
+  The prior accepted upstream/candidate medians were 17.50 s / 7.18 s; again,
+  the new diagnostic timing is selection evidence, not an accepted speed claim.
+
+Validation on the final repaired tree: 42/42 focused
+profile/runtime/local-profile units in Host Debug; 44/44 focused units plus
+compiled model/provenance audits in CUDA Release; all 227/227 raw calibration
+report hashes verified with `--require-all`; placement model audit 217/221
+(0.981900, the four historical conservative misses unchanged); end-to-end
+`pdg_calibrate_local_profile_cuda_exact` passed on the physical RTX 4090; and
+24/24 resident-selection matrix cases passed, including generated modern-
+layout positives, out-of-layout unit refusals, preflight refusal, and the
+deliberate below-250K host control. The same 42 focused units passed under
+ASan/UBSan with LeakSanitizer disabled for the managed ptrace environment. No
+CUDA translation unit changed, so no new Compute Sanitizer claim is made.
+
+## B0282 — Hardened VEIL/AHN4 qualification: exact automatic routes at 13.192–17.521x
+
+Date: 2026-08-17 EDT. Decision: D0282. Machine and clean oracle are the same
+as B0280: AMD Ryzen 9 7900, RTX 4090 (SM 8.9), driver 610.43.03, CUDA 13.3,
+and separately built upstream PDAL commit
+`f1e35f5c3e416b8c6a2c39966c8205cfae54afe2`. The oracle executable is
+`804a7b160fe57bf6294afb2204e1891cb4f6ad567e56d965bc76479f872cc013`
+and the library actually resolved by its loader is
+`0117e264c16bf45f84e9bc1b0eea163edbab643d2e5d8baa98bc55287d617e4e`.
+The final candidate launcher is
+`cf5470c6c065756e038823bf1c668903a7786de5149e125c6b05bab7e4b2d410`,
+engine `452a8029b62792e3cad56f7322666b78a7aff7d46983304a4cec83334c59d5d0`,
+and actually loaded fork library
+`ea113c56be1498e81088c8900f6c15bf86a2deec34c8a3dfccebd440597084d7`.
+
+An independent re-review found that B0280's forward harness could omit loader
+provenance if `ldd` failed, while its retained-report verifier did not require
+the new component roles. The harness now fails closed for an ELF candidate
+without an ELF `pdg-engine` and for either real executable without a resolved
+`libpdalcpp`. It scrubs ambient `LD_*`, records any explicit reintroduction,
+and generates the physical qualification block itself. The retained verifier
+requires one candidate engine, one loaded library per process, valid component
+hashes, the loader scrub, and all prior exactness/layout/route bindings.
+
+The first hardened AHN4 plain attempt also exposed an environmental failure
+worth retaining: accumulated derived files left `/tmp` under pressure, PDAL's
+unchanged writer produced a 528,801,792-byte partial LAS with an unfinalized
+header and nevertheless returned zero. The exact benchmark contract rejected
+the result; no speed claim was accepted. After removing only reproducible
+derived audit outputs, a candidate-only reproduction emitted the full
+1,709,218,507-byte file with the clean-oracle hash. Automatic resident
+execution now parses the published LAS/LAZ header and VLR/EVLR extents before
+returning success; uncompressed outputs also prove the complete point-record
+extent. A deterministic truncation injection in the physical selection matrix
+must return nonzero with `automatic resident LAS publication is invalid`.
+
+### Final complete-process pairs
+
+Harness: `scripts/pdg/benchmark_reference.py`, exact contract, warm cache, zero
+warmups, one alternating measured pair, frozen epoch 1704067200. Every
+candidate used `PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`, so a host
+fallback would fail. Every report records active profile
+`sm89-2026-08-17-r6-large-layouts`, the physical input/output layout, and the
+resolved binaries above.
+
+| Pipeline / input | Clean upstream | Hardened default `pdg` | Speedup | Exact output |
+| --- | ---: | ---: | ---: | --- |
+| VEIL r6, 35,976,465 points, format-6/30 LAZ → format-7/100 LAZ | 322.816040 s | 20.153262 s | **16.018054x** | 2,178,019,955 B, `c0a0f44f80e01c9a31cf57b0f2cda8f328c6cb4a8afeedafd55c27fefe9ba36b` |
+| AHN4 plain, 47,478,228 points, format-8/44 LAZ → format-7/36 LAS | 369.758722 s | 21.103924 s | **17.520851x** | 1,709,218,507 B, `fefb4689775fe1e1877836843ee0580573d6ed110e73c3e2f94f392ca824a6ec` |
+| AHN4 r6, 47,478,228 points, format-8/44 LAZ → format-7/120 LAZ | 418.982824 s | 31.760648 s | **13.191885x** | 3,346,558,932 B, `8d8b81018219f2183e6de1d59269f5f0bcb26d629d1d59986849c83e3ca45238` |
+
+Artifacts, stdout, stderr, exit status, and decoded point count match in every
+pair. Retained reports and SHA-256:
+
+- `docs/reports/b0282-veil-r6-hardened.json`:
+  `537846f94446886af8304ce4e3bd2ae6cdfe29b6f7f1e6a31b1e87738541472c`.
+- `docs/reports/b0282-ahn4-plain-hardened.json`:
+  `f3f7ad4be8ac1b53ef090da610545f648b09d4a6fcb7257a49d9ff07fd68aea6`.
+- `docs/reports/b0282-ahn4-r6-hardened.json`:
+  `efd82143368fd38a378a8ef8ff739c051c0379dee399c4d8a2fc8c25a54dd99a`.
+
+B0280 and its three prior reports remain unchanged as the append-only record;
+the active calibration now references the stronger B0282 reruns. The physical
+resident-selection process matrix passes all 25 cases including publication
+truncation. Benchmark harness unit tests pass 8/8. These are one-pair,
+same-machine, dataset/layout-specific qualification results; they do not
+restore a general claim that arbitrary large tiles should achieve 10–25x.
+
+## B0283 — Rejected full-LAZ-redecode publication guard
+
+Date: 2026-08-17 EDT. Decision: D0283. A read-only review correctly identified
+that D0282's compressed publication check could accept a LAZ truncated after
+some point payload. The first correction streamed and decoded every declared
+point after the writer had already encoded the same output. It was correct but
+not acceptable on the timed default route.
+
+On the B0282 machine/oracle and VEIL r6 case, the route-proof candidate remained
+byte-exact but took 69.848751 s versus 312.547894 s upstream: **4.474638x**.
+The extra full decode cost about 49.6 seconds relative to B0284's structural
+guard on the same candidate route and erased most of the acceleration. This
+implementation was rejected before updating the active placement evidence.
+
+Retained rejected report:
+`docs/reports/b0283-veil-r6-full-laz-validation.json`, SHA-256
+`e14819d3256ae38d2250f16111c920ad809454fac6c2f4fb78406e1b9b48df5e`.
+It pins candidate engine
+`46742bc9ac6b673910fee175f42a6e386d8253a3d58433b8bde70e14cbb4f293`
+and records exact output, stdout, stderr, exit status, point count, active
+profile, and the required automatic-resident proof switch.
+
+## B0284 — Final chunk-table guard: exact automatic routes at 13.441–17.996x
+
+Date: 2026-08-17 EDT. Decision: D0283. Machine, pinned upstream commit, oracle
+executable/library, candidate launcher, and loaded fork library are unchanged
+from B0282. The final candidate engine is
+`1e6d3319e3e054b798c11a07cb078453b1cd89693d97b4c673331c9f2271a046`.
+
+The accepted LAZ publication guard parses the LASzip VLR and chunk table,
+requires the table to cover the declared point count, and requires its relative
+chunk byte sizes to cover exactly the compressed point-payload extent. It is
+O(chunks), not O(points). The physical selection matrix's deliberate
+mid-payload truncation is rejected nonzero, while the full valid LAZ check is
+effectively lost in run-to-run noise.
+
+Harness: `scripts/pdg/benchmark_reference.py`, exact contract, warm cache, zero
+warmups, one alternating measured pair, frozen epoch 1704067200. Every
+candidate used `PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`; therefore
+a host fallback would fail the run. Reports bind the physical layout and active
+profile `sm89-2026-08-17-r6-large-layouts` to the final binary components.
+
+| Pipeline / input | Clean upstream | Final default `pdg` | Speedup | Exact output |
+| --- | ---: | ---: | ---: | --- |
+| VEIL r6, 35,976,465 points, format-6/30 LAZ → format-7/100 LAZ | 317.654242 s | 20.224801 s | **15.706174x** | 2,178,019,955 B, `c0a0f44f80e01c9a31cf57b0f2cda8f328c6cb4a8afeedafd55c27fefe9ba36b` |
+| AHN4 plain, 47,478,228 points, format-8/44 LAZ → format-7/36 LAS | 372.393765 s | 20.693597 s | **17.995604x** | 1,709,218,507 B, `fefb4689775fe1e1877836843ee0580573d6ed110e73c3e2f94f392ca824a6ec` |
+| AHN4 r6, 47,478,228 points, format-8/44 LAZ → format-7/120 LAZ | 413.402848 s | 30.756934 s | **13.440964x** | 3,346,558,932 B, `8d8b81018219f2183e6de1d59269f5f0bcb26d629d1d59986849c83e3ca45238` |
+
+Artifacts, stdout, stderr, exit status, and decoded point count match in every
+pair. Retained reports and SHA-256:
+
+- `docs/reports/b0284-veil-r6-chunk-table-validation.json`:
+  `6acde1c73b7ff44d66579cc5abea18128d675a29d00f2bce799e1b375b7a2855`.
+- `docs/reports/b0284-ahn4-plain-chunk-table-validation.json`:
+  `998c1e3a017622ae579057547e9844ee8916113272c02429efceebfd1860ca1a`.
+- `docs/reports/b0284-ahn4-r6-chunk-table-validation.json`:
+  `8af8a36c9035312c048e642de9addd4201211bdd817efe6ca4f575e76a16e994`.
+
+B0280/B0282/B0283 and their reports remain unchanged. Active calibration now
+references B0284. These remain single-pair, machine-, graph-, layout-, and
+dataset-specific qualifications, not a promise that arbitrary large tiles
+will achieve 10–25x. Final validation includes 227/227 referenced-report hashes
+and semantics, the compiled placement/provenance audits, 45/45 focused
+placement/profile/LAZ units in Host Debug and under ASan/UBSan, the three LAZ
+decoder tests with their real fixture in Host Debug and CUDA Release, all 25
+physical resident-selection cases, the benchmark harness contracts, and the
+end-to-end physical calibration proof. No CUDA translation unit changed, so no
+new Compute Sanitizer claim is made.
+
+## B0285 — Final explicit-tuple qualification: exact routes at 13.372–18.243x
+
+Date: 2026-08-17 EDT. Decision: D0284. A final independent review found two
+overclaims after B0284. First, a 30--63/100--127 width rectangle admitted
+unmeasured format/stride/compression cross-products even though B0284 proved
+only specific layouts. Second, raw LAS extent validation could accept the
+observed failure shape if an unfinalized header advertised zero points while a
+partial payload remained. Both are corrected in this final binary.
+
+Automatic extra-dimension placement now admits explicit retained tuples:
+B0223/B0224's exactly-1M format-7/36 compressed input to format-7/100 LAS or
+LAZ, B0285's format-6/30 compressed VEIL input to format-7/100 LAZ, and B0285's
+format-8/44 compressed AHN4 input to format-7/120 LAZ. Neighboring format-6/31,
+format-8/38, compression-swapped, and carried-Extra-Bytes tuples fail closed.
+Every automatic publication must also advertise the resident executor's
+observed output count; the physical matrix proves both a midpoint-truncated LAZ
+and a partial plain LAS with a stale zero count return nonzero.
+
+Machine, pinned upstream commit, oracle executable/library, candidate launcher,
+and loaded fork library are unchanged from B0284. The final candidate engine is
+`4f9f0d62f181461c166840970669279e4f093e55745a1a8c64abdddcf473e1ba`.
+Harness: `scripts/pdg/benchmark_reference.py`, exact contract, warm cache, zero
+warmups, one alternating measured pair, frozen epoch 1704067200. Every
+candidate used `PDG_REQUIRE_AUTOMATIC_NORMAL_COVARIANCE_RESIDENT=1`; a host
+fallback therefore fails instead of producing a timing.
+
+| Pipeline / input | Clean upstream | Final default `pdg` | Speedup | Exact output |
+| --- | ---: | ---: | ---: | --- |
+| VEIL r6, 35,976,465 points, format-6/30 LAZ → format-7/100 LAZ | 313.317446 s | 20.189992 s | **15.518453x** | 2,178,019,955 B, `c0a0f44f80e01c9a31cf57b0f2cda8f328c6cb4a8afeedafd55c27fefe9ba36b` |
+| AHN4 plain, 47,478,228 points, format-8/44 LAZ → format-7/36 LAS | 367.212599 s | 20.128839 s | **18.243108x** | 1,709,218,507 B, `fefb4689775fe1e1877836843ee0580573d6ed110e73c3e2f94f392ca824a6ec` |
+| AHN4 r6, 47,478,228 points, format-8/44 LAZ → format-7/120 LAZ | 412.866130 s | 30.875712 s | **13.371874x** | 3,346,558,932 B, `8d8b81018219f2183e6de1d59269f5f0bcb26d629d1d59986849c83e3ca45238` |
+
+Artifacts, stdout, stderr, exit status, and decoded point count match in every
+pair. Retained reports and SHA-256:
+
+- `docs/reports/b0285-veil-r6-explicit-tuple.json`:
+  `b50eeeec11deeef1ea6141d555353c7fa08aabea9390b4c352e247df8c823de5`.
+- `docs/reports/b0285-ahn4-plain-explicit-tuple.json`:
+  `9ff201040215a8c85f64c7479d5e1a44d0f871183882ea85e47e4df959dddd27`.
+- `docs/reports/b0285-ahn4-r6-explicit-tuple.json`:
+  `c11e5f906ae494c4ad3ef0c97a3f5444e4aaf7b186b25505d30abef5b1252986`.
+
+Correction to B0284: its single alternating pair cannot establish that guard
+overhead was "lost in run-to-run noise" because it has no paired spread or
+isolated guard control. B0284 proves only its recorded complete-process timing.
+B0285 likewise makes no variance or isolated-overhead claim. B0280--B0284 and
+their reports remain unchanged; active calibration now references B0285.
+These are still single-pair, machine-, graph-, layout-, and dataset-specific
+qualifications, not a general 10–25x promise for arbitrary large tiles. Final
+validation includes 227/227 referenced-report hashes and semantic bindings,
+compiled placement/provenance audits, 45/45 focused units in Host Debug, CUDA
+Release, and ASan/UBSan, all 28 physical selection cases, the three benchmark
+harness contracts, and the end-to-end physical calibration proof. No CUDA
+translation unit changed, so no new Compute Sanitizer claim is made.

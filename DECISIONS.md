@@ -12407,3 +12407,216 @@ few hours on Vast). Also fixed here: `src/CMakeLists.txt` now lists the
 profile files as `CMAKE_CONFIGURE_DEPENDS`, so a content-only change to a
 profile re-embeds it (before, only adding or removing a file re-ran
 configure). Evidence: B0279.
+
+## D0281 — An exact-machine profile may not shadow newer same-class placement evidence
+
+The independent B0280 audit found a precedence bug on the reference machine.
+`placementCalibrationFor` correctly chose the exact-machine embedded SM-89
+profile before the shipped RTX-4090 profile, but the embedded profile was
+older: its `normal-covariancefeatures-compose` envelope ended at 4M points and
+it had no `normal-covariancefeatures-compose-extradims` model. The shipped
+profile already carried both compositions through 48M. Consequently the
+ordinary 35,976,465-point VEIL r6 graph reached the safe
+`mixed_calibration_models` refusal and delegated to the host. That fallback
+was the correct fail-closed response to the profile it was given, but the
+profile state was wrong: a higher-priority record had silently discarded
+newer applicable evidence for the same GPU class.
+
+**Decision.** Refresh the embedded profile as
+`sm89-2026-08-17-r6-large-layouts`. Retain its exact-machine coefficients and
+50K floor for the plain normal/covariance composition and add the separately
+named `normal-covariancefeatures-compose-extradims` model at a 250K floor. Both
+end at 47,478,228 points: the largest independently rerun exact-machine row,
+not the shipped profile's rounded 48M same-class bound. A higher-priority exact-
+machine profile must carry every same-device-class model name, but its envelope
+must remain bounded by its own device-winning evidence rather than copied from
+another host.
+
+The extra-dimensions publication still gets its own model. Its automatic shape
+is limited to LAS formats 6, 7, and 8; at least the standard record width;
+input records no wider than 63 bytes; and output records from 100 through 127
+bytes. Compressed and uncompressed input/output combinations inside that family
+are qualified. Legacy formats, waveform formats, malformed narrow records, and
+wider records remain host-selected until separately proved. Writer stride,
+packing, transfer, memory budget, plan-shape recognition, and resident preflight
+remain runtime facts.
+
+The enlarged plain-publication route is narrower: it admits only B0187's
+uncompressed format-7/36 input or B0280's compressed format-8/44 AHN4 input,
+both writing uncompressed format-7/36 output. Point-count admission alone never
+authorizes another physical layout.
+
+Three regression rules make that maintenance requirement executable. The
+profile unit requires every shipped RTX-4090 model name in the higher-priority
+embedded record. The compiled placement-model audit rejects an embedded model
+that lacks a calibration case or whose explicitly declared maximum exceeds its
+largest recorded device-winning row. A registered provenance test requires
+every case to name a report; it requires retained reports to remain present,
+hash-verifies them, and semantically binds qualified complete-process reports
+to their case's exactness, timing, point/layout, pipeline/input/output, active-
+profile, and required-route fields. The reference benchmark harness now scrubs
+ambient loader variables and resolves and hashes `pdg-engine` and the
+`libpdalcpp` selected by `ldd` under the measured environment, as well as the
+public launcher, so a stable launcher can no longer hide a changed
+implementation.
+
+**Rejected.** Leave the 2.55x host fallback because it was safe; reorder the
+shipped tier ahead of an exact-machine local record; force every r6 layout to
+CUDA independent of profile/envelope/preflight; or add a runtime timing probe.
+
+**Consequences.** Default VEIL r6 now automatically selects the resident
+shared-index CUDA executor and remains byte-identical to clean pinned upstream.
+The official complete-process pair is 313.166 s upstream versus 21.308 s
+candidate, **14.697x**, with the required automatic-route proof switch active.
+At the 47,478,228-point ceiling, the plain graph is 364.950 s versus 21.186 s
+(**17.226x**) and the `extra_dims=all` graph is 410.961 s versus 32.188 s
+(**12.767x**), again exact and guarded against fallback. Deterministic format-
+6/8 and carried-Extra-Bytes matrix cases exercise the admitted shape family;
+explicit out-of-family controls continue to refuse it. Evidence: B0280.
+
+## D0282 — Automatic acceleration and benchmark provenance fail closed after publication
+
+B0280 repaired the stale placement profile, but a final independent review
+found two acceptance gaps. First, benchmark loader resolution returned no
+component on `ldd` failure and the retained verifier did not require the new
+roles. Second, a storage-pressure reproduction showed that the unchanged PDAL
+LAS writer can leave a partial, unfinalized file yet return success. The exact
+benchmark comparison rejected that artifact, but the public `pdg pipeline`
+command itself had returned zero.
+
+**Decision.** A real ELF reference benchmark must identify the candidate
+launcher, adjacent ELF `pdg-engine`, and the `libpdalcpp` actually resolved for
+both candidate and oracle under their measured loader environments. Failure to
+run or parse `ldd`, a missing engine, a missing library, or aliasing component
+paths rejects the benchmark. Ambient `LD_*` is scrubbed; any explicit loader
+override is recorded. A qualified placement report records its physical LAS
+input/output facts in the original generated JSON, and the registered verifier
+requires the loader scrub, exact component roles and hashes, route proof,
+profile, timings, and pipeline/fixture/artifact bindings.
+
+After any accepted automatic resident execution publishes a LAS/LAZ file,
+`pdg` maps it read-only and validates the public header plus VLR/EVLR extents
+before returning zero. For uncompressed LAS, the advertised point count and
+record stride must fit completely in the file. A nonempty compressed output
+must contain a point payload. This check occurs after output side effects are
+committed: failure returns nonzero and never delegates the original pipeline,
+which could overwrite or duplicate side effects. The existing direct publisher
+remains atomic; this rule covers routes that retain PDAL's writer.
+
+**Rejected.** Treat process exit zero as sufficient publication evidence;
+silently omit unresolved loader components; relabel old reports as having
+captured evidence they did not capture; fall back after a writer side effect;
+or validate by scanning/hashing the complete point payload on every ordinary
+command.
+
+**Consequences.** The deterministic publication-truncation process case now
+fails nonzero. All three B0282 qualification pairs pass with the hardened
+launcher/engine, exact clean-upstream artifacts, required automatic-route
+switch, and fail-closed loader evidence: VEIL r6 16.018x, AHN4 plain 17.521x,
+and AHN4 r6 13.192x. B0280 is retained unchanged; active calibration provenance
+points to B0282. Evidence: B0282.
+
+## D0283 — Validate LAZ publication structurally, not by a second full decode
+
+D0282's requirement that a nonempty LAZ merely contain point-payload bytes did
+not prove that a writer had finalized the complete compressed publication. A
+read-only review supplied the concrete counterexample: retain the header and a
+prefix of compressed points, truncate the rest, and the shallow test could
+still return success. The first repair decoded all declared points and closed
+the correctness gap, but B0283 measured a VEIL candidate regression from about
+20 seconds to 69.849 seconds. That duplicated an O(points) operation on every
+successful compressed-output command.
+
+**Decision.** After the public header and VLR/EVLR extents parse, a compressed
+publication must also have a finalized LASzip chunk-table pointer, supported
+table version, and bounded chunk count. Lazperf must parse its LASzip VLR and
+chunk table. Fixed-size tables must contain exactly the number of chunks needed
+for the declared points; variable-size tables must sum exactly to the declared
+point count. In either form, every chunk must be nonempty and the sum of its
+relative compressed byte sizes must equal exactly the interval from the first
+chunk through the chunk-table offset. This check is O(chunks) in time and
+memory. The exact differential harness continues to hash and compare the whole
+artifact; this publication guard is a fail-closed completeness check, not a
+replacement for the oracle.
+
+**Rejected.** Header-plus-nonempty-payload validation; accepting a missing or
+`-1` chunk-table pointer; decoding/hashing every point a second time on the
+ordinary command path; or retrying the host pipeline after publication side
+effects.
+
+**Consequences.** The physical process test now truncates a published LAZ
+midway through its compressed payload and returns nonzero, while complete LAZ
+outputs pass without the B0283 regression. Final route-proof B0284 pairs are
+byte-exact and measure VEIL r6 15.706x, AHN4 plain 17.996x, and AHN4 r6 13.441x
+against the independently built pinned upstream oracle. Active calibration
+provenance points to B0284; B0282 and rejected B0283 remain historical evidence.
+Evidence: B0283, B0284.
+
+## D0284 — Placement admits retained physical tuples and publication counts match execution
+
+A final independent review found two remaining fail-open boundaries. D0281's
+format/width ranges formed a rectangle: they admitted unmeasured combinations
+such as format-6/31, format-8/38, format-8/63 -> 7/127, plain inputs, and
+compression-swapped outputs even though retained large-file reports proved
+only format-6/30 -> 7/100 and format-8/44 -> 7/120 compressed tuples. Separately,
+D0282/D0283 validated a raw LAS extent against its own advertised count. An
+unfinalized header advertising zero points plus a partial payload therefore
+still passed, which was the original storage-pressure failure shape.
+
+**Decision.** A placement profile supplies cost coefficients and a cardinality
+envelope, never a Cartesian product of physical layouts. Automatic
+normal/covariance `extra_dims=all` placement admits only these tuples:
+
+- exactly 1,000,000 format-7/36 compressed input to format-7/100 LAS or LAZ
+  (B0223/B0224);
+- format-6/30 compressed input to format-7/100 LAZ (VEIL, B0285);
+- format-8/44 compressed input to format-7/120 LAZ (AHN4 r6, B0285).
+
+The plain composition remains limited to uncompressed format-7/36 or compressed
+format-8/44 input writing uncompressed format-7/36. Any other format, stride,
+compression, or emitted-width tuple remains host-selected until retained
+same-machine evidence and physical tests qualify it.
+
+Every automatic LAS/LAZ publication must advertise exactly the output point
+count observed by the resident executor. FileView's raw extent check remains,
+and compressed publications retain D0283's exact chunk-table point/byte
+coverage. Missing observed cardinality fails nonzero. These checks occur after
+side effects, so failure never retries the host writer.
+
+**Rejected.** Width-range interpolation across physical layouts; treating a
+unit placement-facts test as physical evidence; assuming trailing bytes prove a
+raw LAS header was finalized; or claiming run-to-run noise from a one-pair
+benchmark with no spread. B0284's noise wording is corrected by B0285 without
+rewriting the historical entry.
+
+**Consequences.** The expanded physical matrix passes 28 cases, including
+explicit tuple/layout assertions, neighboring unmeasured refusals, a
+mid-payload LAZ truncation, and a partial plain LAS with stale zero count. Final
+route-proof B0285 pairs are byte-exact at VEIL r6 15.518x, AHN4 plain 18.243x,
+and AHN4 r6 13.372x against the independently built pinned upstream oracle.
+Active calibration provenance points to B0285; prior reports remain historical
+evidence. Evidence: B0285.
+
+## D0285 — Qualified physical tuples use bounded cardinality models
+
+D0284 closed layout interpolation but left implicit whether its two large
+physical tuples were admitted only at the retained corpus counts. An
+identity/count gate would make an otherwise identical format-6/30 VEIL-family
+tile fall back merely because it contains fewer points, recreating the class of
+selection failure that prompted this audit.
+
+**Decision.** Physical-layout admission and point-count placement remain
+separate. The format/stride/compression/output tuple must exactly match one of
+D0284's qualified tuples. Within that tuple, the active machine profile may
+estimate host and device cost across its bounded cardinality curve. The
+embedded SM89 extra-dimensions model is bounded to 250,000--47,478,228 points;
+below or above it remains host-selected. No interpolation across point format,
+record width, compression, output layout, graph, or writer options is allowed.
+
+**Consequences.** Placement units select both format-6/30 and format-8/44
+tuples at 274,625 and 4,000,000 points and retain outside-envelope controls.
+The public physical matrix proves the 274,625-point format-6/30 route exact and
+the final full-size B0285 reports prove the named VEIL and AHN4 pairs. Interior
+selection is a profile prediction, not a published speedup: each public
+performance claim still requires a same-machine pinned-oracle measurement and
+retained report. Evidence: B0285 and the resident-selection matrix.

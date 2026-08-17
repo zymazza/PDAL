@@ -5,11 +5,26 @@ target_include_directories(pdg_placement_audit PRIVATE
     ${NLOHMANN_INCLUDE_DIR})
 
 if(PDG_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME pdg_placement_model_matrix_audit
         COMMAND pdg_placement_audit --calibration
             ${PROJECT_SOURCE_DIR}/test/data/pdg/placement-calibration-sm89.json)
     set_tests_properties(pdg_placement_model_matrix_audit
         PROPERTIES LABELS "pdg;placement;benchmark-audit")
+
+    # D0281: the compiled direction/model audit is not provenance validation.
+    # Independently require every case to name a report and verify every raw
+    # report that is present in the checkout.  Large historical local reports
+    # may be absent; newly retained reports under docs/reports are always
+    # present and therefore hash-checked in CI.
+    add_test(NAME pdg_placement_calibration_provenance
+        COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/pdg/verify_placement_calibration.py
+            ${PROJECT_SOURCE_DIR}/test/data/pdg/placement-calibration-sm89.json
+            --repo-root ${PROJECT_SOURCE_DIR}
+            --require-retained)
+    set_tests_properties(pdg_placement_calibration_provenance
+        PROPERTIES LABELS "pdg;placement;benchmark-audit;provenance")
 endif()
 
 if (MSVC)
