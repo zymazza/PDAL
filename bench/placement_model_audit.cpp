@@ -1,4 +1,5 @@
 #include <pdg/Placement.hpp>
+#include <pdg/PlacementCalibration.hpp>
 #include <pdg/Plan.hpp>
 
 #include <nlohmann/json.hpp>
@@ -211,133 +212,32 @@ sameCoefficients(const pdg::PlacementModelCoefficients& left,
     return result;
 }
 
-[[nodiscard]] bool deviceStage(const pdg::PlannedStage& stage)
+[[nodiscard]] pdg::PlacementCalibrationShape
+shapeOf(const CalibrationCase& calibrationCase)
 {
-    return stage.native && stage.preferredResidency == pdg::MemoryKind::Device;
+    return {.id = calibrationCase.id,
+            .model = calibrationCase.model,
+            .pipelineJson = calibrationCase.pipeline,
+            .inputPoints = calibrationCase.inputPoints,
+            .outputPoints = calibrationCase.outputPoints,
+            .pointCapacity = calibrationCase.pointCapacity,
+            .inputRecordBytes = calibrationCase.inputRecordBytes,
+            .outputRecordBytes = calibrationCase.outputRecordBytes,
+            .fallbackRecordBytes = calibrationCase.fallbackRecordBytes,
+            .additionalSynchronizations =
+                calibrationCase.additionalSynchronizations,
+            .deviceMemoryBudgetBytes = calibrationCase.deviceMemoryBudgetBytes,
+            .cudaContextWarm = calibrationCase.cudaContextWarm,
+            .intrinsicSingleLaneExecutor =
+                calibrationCase.intrinsicSingleLaneExecutor};
 }
 
+// D0277: the request builder is shared with `pdg calibrate` so a local
+// profile is fitted by exactly the audit's procedure.
 [[nodiscard]] pdg::PlacementRequest
 makeRequest(const pdg::Plan& plan, const CalibrationCase& calibrationCase)
 {
-    pdg::PlacementRequest request;
-    const std::size_t count = plan.stages().size();
-    request.stageInputPointCounts.resize(count);
-    request.stageOutputPointCounts.resize(count);
-    request.stagePointCapacities.resize(count);
-    request.stageScratchBytes.assign(count, 0U);
-    request.stageCosts.resize(count);
-
-    std::size_t currentPoints = calibrationCase.inputPoints;
-    bool outputCardinalityApplied = false;
-    for (std::size_t index = 0; index < count; ++index)
-    {
-        const pdg::PlannedStage& stage = plan.stages()[index];
-        request.stageInputPointCounts[index] =
-            stage.role == pdg::StageRole::Reader ? 0U : currentPoints;
-        if (stage.role == pdg::StageRole::Reader)
-            currentPoints = calibrationCase.inputPoints;
-        else if (stage.role == pdg::StageRole::Filter &&
-                 !stage.descriptor.fusion.cardinalityPreserving &&
-                 !outputCardinalityApplied)
-        {
-            currentPoints = calibrationCase.outputPoints;
-            outputCardinalityApplied = true;
-        }
-        request.stageOutputPointCounts[index] = currentPoints;
-        request.stagePointCapacities[index] = calibrationCase.pointCapacity;
-        if (deviceStage(stage))
-            request.stageCosts[index].calibrated = true;
-    }
-    if (std::none_of(plan.stages().begin(), plan.stages().end(), deviceStage))
-        throw std::invalid_argument("calibration case has no device stage: " +
-                                    calibrationCase.id);
-
-    request.inputRecordBytes = calibrationCase.inputRecordBytes;
-    request.outputRecordBytes = calibrationCase.outputRecordBytes;
-    request.fallbackRecordBytes = calibrationCase.fallbackRecordBytes;
-    request.deviceMemoryBudgetBytes = calibrationCase.deviceMemoryBudgetBytes;
-    request.additionalSynchronizations =
-        calibrationCase.additionalSynchronizations;
-    request.cudaContextWarm = calibrationCase.cudaContextWarm;
-    if (calibrationCase.intrinsicSingleLaneExecutor)
-    {
-        if ((calibrationCase.model != "radiusassign-direct" &&
-             calibrationCase.model != "outlier-nndistance-direct-compose" &&
-             calibrationCase.model !=
-                 "radius-outlier-radialdensity-direct-compose" &&
-             calibrationCase.model != "skewness-direct-compose" &&
-             calibrationCase.model != "hag-nn-count1-direct-compose" &&
-             calibrationCase.model != "hag-delaunay-count3-direct-compose" &&
-             calibrationCase.model != "sort-direct-compose") ||
-            calibrationCase.pointCapacity != calibrationCase.inputPoints)
-            throw std::invalid_argument(
-                "intrinsic single-lane calibration case has wrong shape: " +
-                calibrationCase.id);
-        request.executorLaneCount = 1U;
-        request.intrinsicSingleLaneExecutor = true;
-        const bool directSort = calibrationCase.model == "sort-direct-compose";
-        const bool directSkewness =
-            calibrationCase.model == "skewness-direct-compose";
-        const bool directHagNn =
-            calibrationCase.model == "hag-nn-count1-direct-compose";
-        const bool directHagDelaunay =
-            calibrationCase.model == "hag-delaunay-count3-direct-compose";
-        const bool directPermutation = directSort || directSkewness;
-        if (directPermutation || directHagNn || directHagDelaunay)
-        {
-            if (count != 3U ||
-                calibrationCase.inputPoints >
-                    (std::numeric_limits<std::size_t>::max)() /
-                        (directHagNn
-                             ? pdg::HagNnCountOneExactDevicePeakBytesPerPoint
-                         : directHagDelaunay
-                             ? pdg::
-                                   HagDelaunayCountThreeExactDevicePeakBytesPerPoint
-                         : directSkewness
-                             ? pdg::SkewnessExactDevicePeakBytesPerPoint
-                             : pdg::OrderingExactDevicePeakBytesPerPoint))
-                throw std::invalid_argument(
-                    "direct whole-view calibration memory overflows: " +
-                    calibrationCase.id);
-            request.stageScratchBytes[1U] =
-                calibrationCase.inputPoints *
-                (directHagNn ? pdg::HagNnCountOneExactDeviceScratchBytesPerPoint
-                 : directHagDelaunay
-                     ? pdg::HagDelaunayCountThreeExactDeviceScratchBytesPerPoint
-                 : directSkewness
-                     ? pdg::SkewnessExactDeviceScratchBytesPerPoint
-                     : pdg::OrderingExactDeviceScratchBytesPerPoint);
-            request.executorUntiledDeviceBytes =
-                calibrationCase.inputPoints *
-                (directHagNn ? pdg::HagNnCountOneExactDevicePeakBytesPerPoint
-                 : directHagDelaunay
-                     ? pdg::HagDelaunayCountThreeExactDevicePeakBytesPerPoint
-                 : directSkewness ? pdg::SkewnessExactDevicePeakBytesPerPoint
-                                  : pdg::OrderingExactDevicePeakBytesPerPoint);
-            request.executorPeakDeviceBytes =
-                request.executorUntiledDeviceBytes;
-        }
-        for (std::size_t boundaryId = 0U;
-             boundaryId < plan.summary().residencyBoundaries.size();
-             ++boundaryId)
-        {
-            const pdg::ResidencyBoundary& boundary =
-                plan.summary().residencyBoundaries[boundaryId];
-            std::size_t transferBytesPerPoint = boundary.bytesPerPoint;
-            if (directSkewness)
-                transferBytesPerPoint = sizeof(double);
-            else if (directSort &&
-                     boundary.kind == pdg::ResidencyBoundaryKind::Spill)
-                transferBytesPerPoint = sizeof(std::uint64_t);
-            request.boundaryExecutionFacts.push_back(
-                {.boundaryId = boundaryId,
-                 .transferBytesPerPoint = transferBytesPerPoint,
-                 .packingBytesPerPoint = 0U,
-                 .deviceStagingBytesPerPoint =
-                     calibrationCase.inputRecordBytes});
-        }
-    }
-    return request;
+    return pdg::makePlacementCalibrationRequest(plan, shapeOf(calibrationCase));
 }
 
 [[nodiscard]] const char* choiceName(pdg::PlacementChoice choice)
@@ -482,36 +382,24 @@ int run(const Options& options)
         std::cout << std::setprecision(12);
         for (const auto& [name, samples] : modelSamples)
         {
-            double intercept = 0.0;
-            double slope = 0.0;
-            if (samples.size() == 1U)
-                slope = samples.front().second / samples.front().first;
-            else
+            std::vector<pdg::PlacementResidualSample> residuals;
+            residuals.reserve(samples.size());
+            for (const auto& [points, residual] : samples)
+                residuals.push_back({points, residual});
+            pdg::StagePlacementCost fit;
+            try
             {
-                double sumX = 0.0;
-                double sumY = 0.0;
-                double sumXX = 0.0;
-                double sumXY = 0.0;
-                for (const auto& [points, residual] : samples)
-                {
-                    sumX += points;
-                    sumY += residual;
-                    sumXX += points * points;
-                    sumXY += points * residual;
-                }
-                const double count = static_cast<double>(samples.size());
-                const double denominator = count * sumXX - sumX * sumX;
-                if (denominator == 0.0)
-                    throw std::invalid_argument(
-                        "placement model calibration has duplicate counts: " +
-                        name);
-                slope = (count * sumXY - sumX * sumY) / denominator;
-                intercept = (sumY - slope * sumX) / count;
+                fit = pdg::fitPlacementResidualModel(residuals);
             }
-            std::cout << name << '\t' << (intercept < 0.0 ? -intercept : 0.0)
-                      << '\t' << (intercept > 0.0 ? intercept : 0.0) << '\t'
-                      << (slope < 0.0 ? -slope : 0.0) << '\t'
-                      << (slope > 0.0 ? slope : 0.0) << '\n';
+            catch (const std::invalid_argument& error)
+            {
+                throw std::invalid_argument(std::string(error.what()) + ": " +
+                                            name);
+            }
+            std::cout << name << '\t' << fit.hostFixedNanoseconds << '\t'
+                      << fit.deviceFixedNanoseconds << '\t'
+                      << fit.hostNanosecondsPerPoint << '\t'
+                      << fit.deviceNanosecondsPerPoint << '\n';
         }
         return 0;
     }

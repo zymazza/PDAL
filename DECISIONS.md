@@ -12175,3 +12175,112 @@ future slice want the ratio to climb with size, the lever is more work per
 point (larger neighbourhoods, more features per query) or a device-side
 exact repair path, not more points; and a datacenter GPU is not qualified
 for automatic selection until a same-machine profile exists.
+
+## D0277 — `pdg calibrate`: locally measured placement profiles for non-reference machines
+
+The maintainer chose, from the post-B0276 recommendations, to let other
+machines use the GPU by default: automatic device selection is a
+performance promise measured on exactly one physical profile (the embedded
+SM-89 record, D0049/D0054 lineage), so every other machine — including the
+rented RTX 4090 in B0275, where the forced hybrid took r6 from 2.7x to
+11.2x — runs the host path by default. The maintainer's constraint was
+explicit: no silent first-run calibration, no behaviour or UX change in the
+default path.
+
+**Decision.** Add an explicit command, `pdg calibrate`, that re-measures the
+placement calibration cases on the machine it runs on with the same
+procedure that produced the embedded profile, and writes a local profile
+keyed to that exact machine. Nothing invokes it implicitly. The runtime keeps
+spec D4's fixed linear rule with no timing probe, search, or autotuner: the
+new inputs are a file, produced offline, and consulted only when its
+seven-field machine key (device name, compute capability, kernel driver,
+compiled CUDA toolkit, CPU model, logical CPU count, `pdg` version) equals
+the current machine's; any mismatch is inert and reported by
+`pdg calibrate --status` and `pdg doctor`.
+
+- Measurement: complete-process wall clock, alternating host/device pairs,
+  medians; host = the sibling `pdal` (the fork's exact host build, the
+  executor the planner would otherwise choose); device = `pdg-engine
+  resident` under a calibration-only override
+  (`PDG_CALIBRATION_FORCE_DEVICE_PLACEMENT`) that prices every stage as a
+  device win so the resident executor runs before any profile exists — and
+  under which the automatic `pipeline` route declines, so the override can
+  never widen the promise. Every pair's outputs are byte-compared; a model
+  whose outputs ever differ, or whose device path never won, is not written.
+- Fit: the audit's residual model (`pdg_placement_audit --suggest-models`),
+  factored into `PlacementCalibration.{hpp,cpp}` and shared by both, over
+  planner-owned terms measured locally (CUDA cold start, host↔device
+  transfer, synchronization, index build per persistent byte; LAS packing
+  inherited from the reference profile and marked so). Envelope: minimum =
+  the smallest measured size where the device won, maximum = the largest
+  measured size — fail closed above it. `--append` extends a profile at
+  more sizes or models while reusing its coefficient set.
+- Scope of models: the shared-neighborhood family and the two point-program
+  models of the embedded plan (fifteen). Direct whole-view executors stay
+  uncalibrated on non-reference machines. Structural gates are unchanged —
+  the profile supplies coefficients and envelopes, not shapes; the
+  `extra_dims=all` normal/covariance sink stays bounded to the measured 1M
+  layout as on the reference machine.
+- Inputs: a deterministic synthetic lidar-like cloud by default
+  (`SyntheticCloudGenerator`, LAS 1.4 format 7), or `--input FILE` head
+  subsets of the user's own data, which is the recommended way to calibrate
+  for a workload.
+- Records: `benchmark_reference.py` reports carry the candidate's
+  `calibrate --status` so a default-mode measurement states its own selection
+  evidence.
+
+**Rejected alternatives.** Loosening the embedded lock to an SM class or
+driver range (an untested performance promise); shipping a Vast-qualified
+allowlist (D0049's protocol stays available but qualifies one profile at a
+time and does not reach the maintainer's own machines); silent first-run
+self-tuning (a multi-minute surprise and a hidden behaviour change); pipelined
+stage overlap (#2 of the recommendations) — deferred because its neutrality
+would have to be engineered rather than fall out of a fold.
+
+**Consequences.** New: `src/cli/Calibrate.cpp`, `src/plan/LocalProfile.cpp`,
+`src/plan/PlacementCalibration.cpp`, `src/core/SyntheticCloud.cpp`,
+`src/core/CalibrationProbes.cu` (+ stub), `docs/calibration.md`,
+`bench/remote/vast_calibrate.sh`, unit and process tests. `pdg doctor` gains
+`placement_profile`/`local_profile` lines; the launcher forwards `calibrate`
+to the engine like `doctor`. Default-mode outputs remain byte-identical to
+the pinned oracle whatever the profile says; the exact suite claim of record
+on the reference machine stays B0274 (the embedded profile takes precedence
+there). Evidence: B0277.
+
+## D0278 — The resident layout follows a file's extra-bytes dimension types
+
+While measuring B0277 the AHN4 GeoTiles exposed a resident-executor refusal
+that no profile can lift: their extra-bytes VLR declares `Deviation` as
+uint16 and `Amplitude`/`Reflectance` as double, while PDAL's standard
+dimension table (and therefore PDG's generated registry) types them
+otherwise. The resident context's layout binding compared every PointView
+dimension's physical type with the registry definition of the same name and
+threw "resident PointView dimension type differs from PDG", so a calibrated
+machine still ran the tile's feature/LOF graphs on the host (2.4x) although
+the forced hybrid on the same tile was 16x and byte-exact. Stock PDAL simply
+follows the file.
+
+**Decision.** In `bindLayout` (src/pdal/PdgResidentContext.cpp), a
+PointView dimension whose name is registered with another concrete type is
+now redefined in the per-execution registry to the file's type
+(`DimensionRegistry::redefineType`, id and name unchanged, per registry
+instance) when no planned stage reads or writes that dimension
+(`Plan::summary().touchedDimensions` by name): such a dimension travels in
+the physical row through the packed tile layout and is never interpreted
+through the PDG definition — packing, boundaries and publication already use
+the PointView layout's types and offsets. A dimension the plan touches keeps
+the refusal with a specific reason ("... for a device-computed dimension:
+NAME") because device stages compute through the planned type, and it falls
+back to the exact host pipeline as before. Genuinely unsupported types still
+throw. Nothing outside the resident path changes; the host/oracle route
+already handled these files.
+
+**Evidence.** Locally, the 47,478,228-point AHN4 tile's plain feature graph
+now runs on the resident device executor (23.1 s vs 156.9 s host; placement
+device, executor `planner_resident_shared_index`) and its output is
+byte-identical to the pinned oracle's; the process test extends
+`pdg_calibrate_local_profile_cuda_exact` with a file that carries
+`Deviation=uint16` (device route used, identical to host and oracle) and a
+file that carries `Rank=uint16` under `filters.estimaterank` (refused with the
+device-computed reason, host fallback identical to the oracle). Box
+measurements are in B0277.

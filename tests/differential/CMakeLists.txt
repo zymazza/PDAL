@@ -1076,6 +1076,26 @@ if(PDG_ENABLE_CUDA AND PDG_QUALIFY_AUTOMATIC_APPROXIMATECOPLANAR)
 endif()
 
 if(PDG_ENABLE_CUDA)
+    # D0277: `pdg calibrate` and the local placement profile.
+    set(PDG_CALIBRATE_PINNED_ORACLE_ARGS)
+    if (PDG_PINNED_ORACLE_EXECUTABLE)
+        set(PDG_CALIBRATE_PINNED_ORACLE_ARGS
+            --pinned-oracle ${PDG_PINNED_ORACLE_EXECUTABLE})
+    endif()
+    add_test(NAME pdg_calibrate_local_profile_cuda_exact
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/calibrate_test.py
+            --candidate $<TARGET_FILE:pdg_cli>
+            --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            ${PDG_CALIBRATE_PINNED_ORACLE_ARGS})
+    set_tests_properties(pdg_calibrate_local_profile_cuda_exact
+        PROPERTIES
+            LABELS "differential;cuda;exact;calibrate;placement;automatic;default-mode"
+            RUN_SERIAL TRUE
+            TIMEOUT 2400)
+endif()
+
+if(PDG_ENABLE_CUDA)
     # D0271: the `--fast` tie-order contract on the CUDA hybrid route.
     add_test(NAME pdg_fast_tie_contract_cuda
         COMMAND ${Python3_EXECUTABLE}

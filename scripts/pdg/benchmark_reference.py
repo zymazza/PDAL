@@ -151,6 +151,33 @@ def environment_overrides(values: list[str], *, candidate_only: bool) -> dict[st
     return dict(sorted(overrides.items()))
 
 
+def candidate_placement_profile(candidate: Path,
+                                environment: dict[str, str]) -> dict | None:
+    """`pdg calibrate --status` of the candidate, if it supports it."""
+    try:
+        completed = subprocess.run(
+            [str(candidate), "calibrate", "--status"], env=environment,
+            capture_output=True, text=True, timeout=120,
+            stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode not in (0, 2):
+        return None
+    result: dict = {}
+    for line in completed.stdout.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip()
+        if key in ("device_name", "compute_capability", "driver", "cuda",
+                   "cpu_model", "logical_cpus", "embedded_profile",
+                   "local_profile_path", "local_profile", "local_profile_id",
+                   "local_profile_created_utc", "local_profile_models",
+                   "active_profile"):
+            result[key] = value.strip()
+    return result or None
+
+
 def clean_environment(common: dict[str, str]) -> dict[str, str]:
     # Never let an unrecorded proof, selector, worker, backend, or diagnostic
     # switch influence a baseline. Explicit common/candidate overrides below
@@ -930,6 +957,12 @@ def main() -> int:
             "peak_ram_measurement": (
                 "2 ms /proc sampling; sum of resident bytes across the public "
                 "process and its descendants"),
+            # D0277: which placement profile the candidate would use on this
+            # machine (embedded reference, a local `pdg calibrate` profile,
+            # or none). Recorded from the candidate itself so a default-mode
+            # run states its own selection evidence.
+            "candidate_placement_profile": candidate_placement_profile(
+                args.candidate, environments["candidate"]),
         },
         "protocol": "alternating oracle/candidate, outputs removed before each run",
         "summary": summary,

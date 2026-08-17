@@ -18,7 +18,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -1822,6 +1824,35 @@ private:
     };
 #endif
 
+    // True when a planned stage reads or writes the dimension named `name`
+
+    // (by the plan registry's naming); such dimensions must keep the
+
+    // planned type on the device.
+
+    [[nodiscard]] bool planTouchesDimension(std::string_view name) const
+
+    {
+
+        if (!m_plan || !m_planDimensions)
+
+            return true;
+
+        for (pdg::DimensionId id : m_plan->summary().touchedDimensions)
+
+            if (const pdg::DimensionDefinition* planned =
+
+                    m_planDimensions->find(id);
+
+                planned && planned->name == name)
+
+                return true;
+
+        return false;
+
+    }
+
+
     void bindLayout(PointLayout& layout, std::size_t pointCount)
     {
         if (m_layoutBound)
@@ -1845,6 +1876,7 @@ private:
         std::size_t packedStride = 0U;
         m_physicalColumns.clear();
         m_physicalColumns.reserve(m_dimTypes.size());
+        m_fileTypedDimensions.clear();
         for (const DimType& dim : m_dimTypes)
         {
             const pdg::DimensionType type = toPdgType(dim.m_type);
@@ -1867,8 +1899,28 @@ private:
             if (!existing)
                 m_dimensions.registerCustom(name, type);
             else if (existing->type != type)
-                throw std::invalid_argument(
-                    "resident PointView dimension type differs from PDG");
+            {
+                // D0278: a file's extra-bytes VLR may declare a standard
+                // dimension name with another concrete type (AHN4 tiles carry
+                // Deviation as uint16 where PDAL's standard is double). Stock
+                // PDAL follows the file; so does the resident path for a
+                // dimension no planned device stage reads or writes — it
+                // travels in the physical row and is never interpreted
+                // through the PDG definition. A dimension the plan touches
+                // keeps the refusal: device stages compute through the
+                // planned type, and this is exactly the case the runtime
+                // mapping check below would reject.
+                if (planTouchesDimension(name))
+                    throw std::invalid_argument(
+                        "resident PointView dimension type differs from PDG "
+                        "for a device-computed dimension: " + name);
+                m_dimensions.redefineType(existing->id, type);
+                m_fileTypedDimensions.push_back(name);
+                if (std::getenv("PDG_DEBUG_HYBRID"))
+                    std::cerr << "pdg: resident layout follows the file's type "
+                                 "for dimension "
+                              << name << '\n';
+            }
         }
         if (packedStride != m_pointStride)
             throw std::invalid_argument(
@@ -2076,6 +2128,9 @@ private:
     std::size_t m_deviceMemoryBudgetBytes = 0U;
     std::size_t m_tilePointCapacity = 0U;
     pdg::DimensionRegistry m_dimensions;
+    // Names whose runtime type was taken from the file (D0278), for
+    // diagnostics; empty for every layout that agrees with the registry.
+    std::vector<std::string> m_fileTypedDimensions;
     PointView* m_view = nullptr;
     DimTypeList m_dimTypes;
     std::vector<pdg::PackedPointColumn> m_activeColumns;

@@ -12,6 +12,7 @@ set(PDG_CORE_SOURCES
     core/memory.cpp
     core/point_batch.cpp
     core/scheduler.cpp
+    core/SyntheticCloud.cpp
     expr/Expression.cpp
     index/SpatialIndex.cpp
     index/RasterGrid.cpp
@@ -22,7 +23,9 @@ set(PDG_CORE_SOURCES
     io/las/LasPointIo.cpp
     io/las/LasTranslate.cpp
     plan/Hybrid.cpp
+    plan/LocalProfile.cpp
     plan/Placement.cpp
+    plan/PlacementCalibration.cpp
     plan/PlacementProfile.cpp
     plan/ResidentPipeline.cpp
     plan/RuntimePlacement.cpp
@@ -52,6 +55,7 @@ set(PDG_CORE_SOURCES
 if (PDG_ENABLE_CUDA)
     list(APPEND PDG_CORE_SOURCES
         core/allocator.cu
+        core/CalibrationProbes.cu
         core/compaction.cu
         core/packed_point_batch.cu
         index/SpatialIndexKernels.cu
@@ -79,6 +83,7 @@ if (PDG_ENABLE_CUDA)
         stages/TransformationKernels.cu)
 else()
     list(APPEND PDG_CORE_SOURCES
+        core/CalibrationProbesCudaStub.cpp
         core/compaction_stub.cpp
         stages/AssignCudaStub.cpp
         stages/ColorMapCudaStub.cpp
@@ -183,6 +188,7 @@ target_compile_features(pdg_dispatch PUBLIC cxx_std_20)
 target_include_directories(pdg_dispatch PRIVATE ${NLOHMANN_INCLUDE_DIR})
 
 add_executable(pdg_engine
+    cli/Calibrate.cpp
     cli/HybridPipeline.cpp
     cli/ResidentPipeline.cpp
     cli/main.cpp

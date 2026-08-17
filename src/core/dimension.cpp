@@ -82,6 +82,22 @@ const DimensionDefinition& DimensionRegistry::registerCustom(std::string name,
     return definition;
 }
 
+const DimensionDefinition& DimensionRegistry::redefineType(DimensionId id,
+                                                          DimensionType type)
+{
+    if (type == DimensionType::None || dimensionTypeSize(type) == 0)
+        throw std::invalid_argument(
+            "dimension redefinition requires a concrete type");
+    const auto position = m_ids.find(id.value());
+    if (position == m_ids.end())
+        throw std::invalid_argument("dimension redefinition of an unknown id");
+    // Definitions live in the deques; the maps hold pointers to them, so an
+    // in-place mutation is visible through every lookup.
+    auto* definition = const_cast<DimensionDefinition*>(position->second);
+    definition->type = type;
+    return *definition;
+}
+
 std::size_t DimensionRegistry::standardCount() const noexcept
 {
     return m_standard.size();

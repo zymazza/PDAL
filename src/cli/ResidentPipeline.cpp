@@ -7,6 +7,7 @@
 
 #include <pdg/ExecutionStats.hpp>
 #include <pdg/Hybrid.hpp>
+#include <pdg/LocalProfile.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/ResidentPipeline.hpp>
@@ -4695,6 +4696,17 @@ std::optional<int> tryAutomaticResidentLasPipeline(int argc, char** argv)
         if (std::getenv("PDG_DEBUG_HYBRID"))
             std::cerr << "pdg: automatic resident probe declined for r2 "
                          "hybrid\n";
+        return std::nullopt;
+    }
+    // D0277: the calibrate command's forced-device override prices every
+    // stage as a device win; it exists only so the explicit `resident`
+    // command can time the device executor.  It must never widen the
+    // automatic performance promise, so the automatic route declines here.
+    if (std::getenv(CalibrationForceDeviceEnvironment.data()))
+    {
+        if (std::getenv("PDG_DEBUG_HYBRID"))
+            std::cerr << "pdg: automatic resident probe declined under the "
+                         "calibration placement override\n";
         return std::nullopt;
     }
     char residentCommand[] = "resident";

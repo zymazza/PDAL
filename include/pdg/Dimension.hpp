@@ -85,6 +85,12 @@ public:
 
     const DimensionDefinition& registerCustom(std::string name,
                                               DimensionType type);
+    // Replaces the type of an existing definition (standard or custom) in
+    // this registry only, keeping its id and name. A resident execution uses
+    // it to follow a file whose extra-bytes VLR declares a standard dimension
+    // name with another concrete type, exactly as stock PDAL does (D0278).
+    // Throws for an unknown id or a non-concrete type.
+    const DimensionDefinition& redefineType(DimensionId id, DimensionType type);
 
     [[nodiscard]] std::size_t standardCount() const noexcept;
     [[nodiscard]] std::size_t customCount() const noexcept;

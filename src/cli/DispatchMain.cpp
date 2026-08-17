@@ -256,7 +256,7 @@ bool commandRequiresEngine(int argc, char** argv,
         return false;
     const std::string_view command(argv[1]);
     if (command == "version" || command == "doctor" || command == "resident" ||
-        command == "translate")
+        command == "calibrate" || command == "translate")
         return true;
     if (command != "pipeline")
         return false;

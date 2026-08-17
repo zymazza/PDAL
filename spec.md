@@ -490,6 +490,11 @@ D4  Plan-level host/device placement model accounting for transfer bytes, packin
     startup. Implementation bound: a linear cost model with coefficients measured
     from the existing standalone round-trip matrix. Revise coefficients only on
     demonstrated wrong placement calls that matter. No general optimizer.
+    Coefficients for a machine other than the reference come only from the
+    explicit, maintainer-run `pdg calibrate` command (D0277), which re-measures
+    the same calibration cases there and writes a profile keyed to that exact
+    machine; the runtime never times, fits, or tunes anything, and an unknown
+    machine without such a profile stays on the host path.
 
 3. VALIDATION LOADS (all must run under the new machinery)
 V1  Fused assign/ferry/expression chains.

@@ -19,9 +19,83 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-16 UTC (B0276/D0276)
+#### Final session stop — 2026-08-17 UTC (B0277/D0277/D0278)
 
-**This subsection is the authoritative resume point.** Since the B0275 stop:
+**This subsection is the authoritative resume point.** Since the B0276 stop
+the maintainer chose recommendation #1 ("let other machines use the GPU by
+default") and asked for a report with test results. Delivered:
+
+- **`pdg calibrate` (D0277).** An explicit command that re-measures the
+  placement calibration cases on the machine it runs on with the same
+  residual-fit procedure as the embedded SM-89 profile (`pdg_placement_audit
+  --suggest-models`, factored into `PlacementCalibration.{hpp,cpp}`), and
+  writes `pdg-local-placement-profile-v1` JSON keyed to the exact machine
+  (device name, CC, driver, compiled CUDA, CPU model, logical CPUs, `pdg`
+  version) at `$PDG_PROFILE_PATH` or `~/.config/pdg/placement-profile.json`.
+  `placementCalibrationFor` consults embedded → calibration override
+  (explicit `resident` only; the automatic route declines under it) → local
+  profile if the machine key matches. Host = sibling `pdal`, device =
+  `pdg-engine resident` under `PDG_CALIBRATION_FORCE_DEVICE_PLACEMENT=1`;
+  outputs byte-compared; models admitted only for byte-exact device wins,
+  envelope = smallest winning size … largest measured; `--append` refits
+  over every size in the profile's evidence; `--input` calibrates on the
+  user's data; `--status`, `--dry-run`, `--force`; `pdg doctor` reports the
+  active profile; benchmark reports record `candidate_placement_profile`.
+  Files: `src/cli/Calibrate.cpp`, `src/plan/LocalProfile.cpp`,
+  `src/plan/PlacementCalibration.cpp`, `src/core/SyntheticCloud.cpp`,
+  `src/core/CalibrationProbes.cu` (+stub), `docs/calibration.md`,
+  `bench/remote/vast_calibrate{,_post,_post2}.sh`,
+  `bench/report/build_calibration_report.py`, tests
+  `tests/unit/local_profile_test.cpp` (8) and
+  `tests/differential/calibrate_test.py` (`pdg_calibrate_local_profile_cuda_exact`).
+- **Resident layout follows file EB types (D0278).** Found by the AHN4
+  measurement: the tile's extra-bytes VLR types (`Deviation` uint16,
+  `Amplitude`/`Reflectance` double) made the resident preflight refuse the
+  layout, so a calibrated box still ran the tile on the host. `bindLayout`
+  now redefines the per-execution registry type to the file's for dimensions
+  no planned stage touches (`DimensionRegistry::redefineType`), and keeps a
+  specific refusal for device-computed dimensions. Locally the 47.5M-point
+  tile's feature graph runs on the resident device executor in 23.1 s (host
+  156.9 s), byte-identical to the pinned oracle.
+- **B0277 measurements** on two rented boxes (RTX 4090/EPYC 7742 with
+  driver 580.95.05; RTX 5090/EPYC 7B12), fourteen workflows at 1M in default
+  mode: uncalibrated **2.338x GM / 3.175x total → calibrated 2.510x /
+  4.296x** (4090; forced hybrid 2.275x / 4.039x), **1.877x / 2.651x →
+  2.078x / 3.551x** (5090; forced 1.874x / 3.333x); r6 2.66x → 9.05x and
+  2.49x → 7.78x; every cell exact; the calibrated default beats the forced
+  hybrid on both aggregates. AHN4 47.5M tile in default mode after D0278:
+  features 10.09x / 14.79x, LOF 22.10x / 25.46x, exact (before D0278: 2.4x /
+  1.5x host). Report `docs/reports/b0277-local-calibration.html`
+  (`70af7351bac1356c...`, published as a private artifact); raw results
+  `build/benchmarks/b0277-{4090,5090}/results-b0277/`.
+- Validation: CUDA Release aggregate **858/858** (21 optional skips,
+  540.87 s), Host Debug **550/550** (4 optional skips, 233.25 s), unit tests
+  under ASan/UBSan, placement audit unchanged (214/218). Two defects fixed
+  during the run before checkpoint (point-program device runs refused to
+  overwrite outputs; first `--append` replaced envelopes) — see B0277.
+- Vast: both instances destroyed; credit **$80.55** of the ~$100
+  authorization remains (about $19.5 spent across B0275–B0277); no
+  instances remain.
+- Reference machine unchanged: embedded profile precedence, `pdg calibrate`
+  declines without `--force`; B0274 exact claim of record stands.
+
+Checkpoint: committed locally on `p3-skewness-resident` (not pushed) as
+`HEAD`, subject `Checkpoint pdg calibrate and file-typed resident layouts
+through B0277`; previous checkpoints `187c3a961`/`ba4f6761f` (B0276). `git
+status --short` must be empty at handoff. Resume protocol: reread
+D0277/D0278/B0277 and `docs/calibration.md`, then the B0274 resume ctest set
+plus `ctest -R pdg_calibrate_local_profile_cuda_exact`.
+
+Next slice candidates (unchanged from the post-B0276 recommendations, minus
+#1 which is done): exact SMRF morphology on the device (r2/r3), `--fast`
+GPU reprojection (r1/r8/r9), LAZ encode scale-out for wide records (r6/r11/
+r4), pipelined streaming overlap only as an opt-in after a phase-split
+measurement; a packing-rate probe for `pdg calibrate` (the one inherited
+coefficient) and calibrating the direct whole-view executors.
+
+#### Final session stop — 2026-08-16 UTC (B0276/D0276) — retained; superseded by B0277 above
+
+**This subsection was the authoritative resume point before B0277.** Since the B0275 stop:
 the maintainer asked whether bigger clouds on a bigger GPU raise the ratio
 against stock PDAL, and B0276/D0276 answers it with a measured ladder on a
 rented H200 (141 GB; SM 90 build; kNN graphs under
@@ -73,7 +147,7 @@ artifact). The Vast instance was destroyed after download (about $1.30
 spent). No product code changed; the B0274 lanes stand. No build, test,
 benchmark, profiler, rented instance, or delegated review is left running.
 
-##### Session summary (B0257 -> B0276)
+##### Session summary (B0257 -> B0277)
 
 | Record | Slice | Result |
 | --- | --- | --- |
@@ -98,6 +172,7 @@ benchmark, profiler, rented instance, or delegated review is left running.
 | B0274/D0274 | concurrent structure-identical KD builds | r6 10.69x, r11 12.89x, r4 8.38x; suite 2.90x GM, 5.40x total |
 | B0275/D0275 | cross-machine / big-cloud / LAStools report | box 2.39x GM host-only; AHN4 47M r6 13.6x CUDA; report published |
 | B0276/D0276 | 47M/95M/190M ladder on a rented H200 | kNN graphs flat ~10x, r2 1.40 → 1.65x, I/O-bound 1.4–3.6x; all exact |
+| B0277/D0277/D0278 | `pdg calibrate` local placement profiles; resident layouts follow file EB types | 4090 box default 2.34x → 2.51x GM (3.18x → 4.30x total), r6 2.7x → 9.1x; 5090 1.88x → 2.08x; AHN4 47M default 10.1x/14.8x features, 22.1x/25.5x LOF; all exact |
 
 ##### Evidence anchors (rechecked at this handoff)
 

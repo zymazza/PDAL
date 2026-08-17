@@ -1,8 +1,10 @@
 #include <pdg/Placement.hpp>
 
+#include <pdg/LocalProfile.hpp>
 #include <pdg/Plan.hpp>
 
 #include <array>
+#include <cstdlib>
 #include <string_view>
 #include <vector>
 
@@ -363,16 +365,45 @@ constexpr PlacementCalibrationProfile Sm89Profile{
     .stageModels = Sm89StageModels};
 } // unnamed namespace
 
+std::vector<std::string_view> embeddedPlacementModelNames()
+{
+    std::vector<std::string_view> names;
+    names.reserve(Sm89StageModels.size());
+    for (const PlacementStageCalibration& model : Sm89StageModels)
+        names.push_back(model.name);
+    return names;
+}
+
 const PlacementCalibrationProfile*
 placementCalibrationFor(const PlacementDeviceKey& device) noexcept
 {
+    // 1. The embedded, physically measured reference profile (D0049 lineage).
+    //    A test hook hides it so the local-profile path below can be
+    //    exercised on the reference machine.
     const PlacementDeviceKey& expected = Sm89Profile.device;
-    if (device.name != expected.name ||
-        device.computeCapability != expected.computeCapability ||
-        device.driverVersion != expected.driverVersion ||
-        device.cudaToolkitVersion != expected.cudaToolkitVersion)
+    if (device.name == expected.name &&
+        device.computeCapability == expected.computeCapability &&
+        device.driverVersion == expected.driverVersion &&
+        device.cudaToolkitVersion == expected.cudaToolkitVersion &&
+        !std::getenv(IgnoreBuiltinProfileTestEnvironment.data()))
+        return &Sm89Profile;
+    // 2. The calibrate command's forced-device override (explicit `resident`
+    //    runs only; the automatic route declines while it is set).
+    if (const PlacementCalibrationProfile* forced =
+            calibrationForcedDevicePlacementProfile(device))
+        return forced;
+    // 3. A locally calibrated profile keyed to this exact machine (D0277).
+    //    Any other device fails closed to the host path.
+    const LocalProfileLookup& local = loadedLocalProfile();
+    if (local.status != LocalProfileStatus::Applied || !local.profile)
         return nullptr;
-    return &Sm89Profile;
+    static const PlacementCalibrationProfile localView = local.profile->view();
+    if (localView.device.name != device.name ||
+        localView.device.computeCapability != device.computeCapability ||
+        localView.device.driverVersion != device.driverVersion ||
+        localView.device.cudaToolkitVersion != device.cudaToolkitVersion)
+        return nullptr;
+    return &localView;
 }
 
 const StagePlacementCost*

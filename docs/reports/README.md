@@ -29,3 +29,23 @@ The remote side is `bench/remote/vast_bootstrap.sh`, `vast_run.sh`,
 renders come from `bench/report/render_outputs.py`. Every number in the report
 is traceable to a JSON report under `build/benchmarks/` and to `BENCHMARKS.md`
 B0268–B0276.
+
+`b0277-local-calibration.html` is the B0277 report: the `pdg calibrate`
+command (D0277), its tests, and what it did on two rented machines (an RTX
+4090 with a non-reference driver on an EPYC 7742 host, and an RTX 5090 on an
+EPYC 7B12 host): the fourteen reference workflows in default mode before and
+after calibration and with the hybrid forced, the profiles written, a
+real-data calibration for comparison, and the AHN4 47.5M-point tile in
+default mode with the profile active. Regenerate:
+
+```sh
+python3 bench/report/build_calibration_report.py \
+  --box "RTX 4090 (driver 580.95.05) + 2x EPYC 7742=build/benchmarks/b0277-4090/results-b0277" \
+  --box "RTX 5090 (driver 580.159.03) + 2x EPYC 7B12=build/benchmarks/b0277-5090/results-b0277" \
+  --tests-summary "..." \
+  --out docs/reports/b0277-local-calibration.html
+```
+
+The remote protocol is `bench/remote/vast_calibrate.sh`, followed on the
+boxes by `vast_calibrate_post.sh` (after the `--append` merge fix) and
+`vast_calibrate_post2.sh` (after D0278).

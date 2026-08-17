@@ -932,6 +932,19 @@ headroom (no tiling at 190M), not ratio. Directions that would move the
 ratio: device-side exact tie/incomplete repair, more work per point, and
 parallel LAZ chunk decode of a single input.
 
+**D0277/B0277 `pdg calibrate` and D0278 file-typed resident layouts:
+delivered.** Explicit local calibration writes a machine-keyed placement
+profile (same fit as the embedded SM-89 record, byte-exact device wins only,
+fail-closed envelopes, `--append`, `--input`, `--status`); the resident
+layout follows a file's extra-bytes dimension types for dimensions no device
+stage touches. Two rented boxes: default mode 2.338x → 2.510x GM (4090,
+r6 2.66x → 9.05x) and 1.877x → 2.078x (5090), calibrated default above the
+forced hybrid on both; AHN4 47.5M default 10.1x/14.8x features and
+22.1x/25.5x LOF, all exact. Reference machine unchanged (B0274 stands).
+Open follow-ups: a packing-rate probe (the one inherited coefficient),
+calibrating the direct whole-view executors, and the r6 `extra_dims=all`
+sink beyond the measured 1M layout.
+
 **Next vertical slice.** Remaining warm candidate walls (B0274 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample

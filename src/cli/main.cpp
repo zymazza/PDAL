@@ -1,9 +1,11 @@
 #include "../pdal/PdgNeighborhood.hpp"
 #include "DirectResidentLas.hpp"
+#include "Calibrate.hpp"
 #include "HybridPipeline.hpp"
 #include "MappedFile.hpp"
 #include "ResidentPipeline.hpp"
 #include <pdg/ExecutionStats.hpp>
+#include <pdg/LocalProfile.hpp>
 #include <pdg/Memory.hpp>
 #include <pdg/Placement.hpp>
 #include <pdg/Plan.hpp>
@@ -90,6 +92,32 @@ int doctor()
                       << (device.memoryPoolsSupported ? "supported"
                                                       : "unsupported")
                       << '\n';
+        if (!devices.empty())
+        {
+            // D0277: which placement profile automatic selection would use.
+            const pdg::CudaDeviceSummary& device = devices.front();
+            const std::string capability =
+                std::to_string(device.computeMajor) + "." +
+                std::to_string(device.computeMinor);
+            const std::string driver = pdg::nvidiaKernelDriverVersion();
+            const std::string toolkit = pdg::formatCudaToolkitVersion(
+                pdg::cudaCompiledToolkitVersion());
+            const pdg::PlacementCalibrationProfile* profile =
+                pdg::placementCalibrationFor(
+                    {.name = device.name,
+                     .computeCapability = capability,
+                     .driverVersion = driver,
+                     .cudaToolkitVersion = toolkit});
+            const pdg::LocalProfileLookup& local = pdg::loadedLocalProfile();
+            std::cout << "placement_profile "
+                      << (profile ? std::string(profile->id)
+                                  : std::string("none (host path; run `pdg "
+                                                "calibrate`)"))
+                      << '\n'
+                      << "local_profile "
+                      << pdg::localProfileStatusName(local.status) << ' '
+                      << local.path.string() << '\n';
+        }
         return devices.empty() ? 2 : 0;
     }
     catch (const std::exception& error)
@@ -1647,6 +1675,8 @@ int main(int argc, char** argv)
     }
     if (command == "doctor")
         return doctor();
+    if (command == "calibrate")
+        return pdg::cli::runCalibrate(argc, argv);
     if (command == "resident")
         return pdg::cli::runResidentPipeline(argc, argv);
     if (command == "pipeline")
