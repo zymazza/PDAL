@@ -65,3 +65,10 @@ followed by `vast_sweep_proof.sh` (rebuild with the embedded profiles, no
 local profile, default-mode suite); `bench/report/make_shipped_profile.py`
 converts calibrate profiles into shipped ones and builds the generic profile;
 `bench/report/sweep_tables.py` prints the BENCHMARKS.md tables.
+
+`pdg-drop-in-report.html` is the plain-language companion to B0278 for the
+maintainer and an open-source audience: where the wins are, what did not
+work, what to expect on a given machine (tier table, envelopes, switches),
+how to test, and the release checklist. Hand-written from B0274–B0278; its
+tables come from `build/benchmarks/b0278-sweep/` and
+`data/placement-profiles/` (published as a private artifact, 2026-08-17).

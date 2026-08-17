@@ -83,6 +83,12 @@ archived evidence, ran the aggregates, and wrote B0278 and this handoff.
   222.29 s), 52 profile/placement unit tests under ASan/UBSan, placement
   audit unchanged; every shipped profile regenerated and diffed against
   `data/`.
+- Plain-language report for the maintainer's open-source release:
+  `docs/reports/pdg-drop-in-report.html` (published as a private artifact
+  on 2026-08-17; wins / what did not work / what to expect per tier /
+  testing / release checklist — incl. the CUDA-13.3 profile key, fat-binary
+  architectures, PDG-version key on local profiles, and the missing
+  "explain placement" output as release to-dos).
 - Docs: `spec.md` D4 (profile tiers; the runtime still never times or
   tunes), `IMPLEMENTATION_PLAN.md` (delivered paragraph),
   `docs/calibration.md` (tier order, `--status` output, the shipping
