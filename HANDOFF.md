@@ -80,8 +80,9 @@ default") and asked for a report with test results. Delivered:
   declines without `--force`; B0274 exact claim of record stands.
 
 Checkpoint: committed locally on `p3-skewness-resident` (not pushed) as
-`HEAD`, subject `Checkpoint pdg calibrate and file-typed resident layouts
-through B0277`; previous checkpoints `187c3a961`/`ba4f6761f` (B0276). `git
+`12503ef72`, subject `Checkpoint pdg calibrate and file-typed resident
+layouts through B0277` (plus the hash-recording follow-up commit at `HEAD`);
+previous checkpoints `187c3a961`/`ba4f6761f` (B0276). `git
 status --short` must be empty at handoff. Resume protocol: reread
 D0277/D0278/B0277 and `docs/calibration.md`, then the B0274 resume ctest set
 plus `ctest -R pdg_calibrate_local_profile_cuda_exact`.
