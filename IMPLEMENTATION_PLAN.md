@@ -948,7 +948,8 @@ sink beyond the measured 1M layout.
 **D0279/B0278 shipped GPU-class profiles and the generic fallback:
 delivered.** Drop-in by default: `pdg calibrate` was run on rented boxes of
 ten GPU classes (A10, A100, L40S, RTX 3060/3090/4060 Ti/4080/4090/5090,
-RTX A6000), each local profile converted with a 3x shipping margin into
+RTX A6000), each local profile converted with a shipping margin (3x at
+B0278, re-issued at 1.7x under D0280 the same day) into
 `data/placement-profiles/*.json` (embedded at build time, keyed by GPU
 name / compute capability / toolkit) plus a generic profile (intersection
 under the same margin, CC ≥ 8.0, ≥ 12.24 GB); tier order embedded → local →

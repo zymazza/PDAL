@@ -12346,3 +12346,64 @@ use (spec D4: no timing probe or autotuner in the runtime).
 `bench/remote/vast_sweep.sh` and `vast_sweep_proof.sh`, the extradims case
 in `pdg calibrate`, tests in `calibrate_test.py` (tier order, generic bounds).
 Evidence: B0278.
+
+## D0280 — Shipped GPU-class profiles admit at a 1.7x margin; the generic fallback keeps 3x
+
+The same day as D0279 the maintainer read the B0278 record and asked why the
+GPU should need a 3x measured win before it is used by default — first for
+the RTX 5090 (whose r6 case measured 2.984x at 1M and was left on the host)
+and the RTX 3090 (whose slow rented host left the 47M tile on the host at
+2.4x against 8.1x calibrated), then in general: "prefer the GPU at 1.7x or
+above; is there a reason not to?"
+
+The reasons examined: the shipping margin exists only to cover the transfer
+of a host-side measurement from a rented EPYC/Xeon host to the user's CPU
+(the device side is stable within a GPU class). Across the ten rented hosts
+the same GPU-vs-CPU ratio spread by about 1.8x (compose at 4M: 3.6x on the
+3090's ten-core Xeon E5 v4 to 6.6x on the EPYC 9124), and the reference
+Ryzen 9 7900 desktop with a 4090 landed inside the 4090 box's figures (r6
+10.69x local vs 11.11x shipped), so a host 3x faster than the rented ones is
+not in evidence while 1.7x is about the real spread. The cost of a wrong call
+is bounded (a stage admitted at 1.7x on a host 2x faster than the rented one
+runs at about 0.85x — a loss on that stage, not a cliff), and every box's
+local profile (margin 1, every byte-exact device win admitted) never made
+the fourteen-workflow suite slower than the host path beyond run-to-run
+noise (B0278). The embedded reference profile and every local profile
+already admit at margin 1. Against: the 16M/48M points are single-pair
+measurements (±10–20%), so a 1.74x admission may be ~1.5x in truth; and the
+generic tier's margin also has to cover an unknown GPU that may be slower
+than the slowest swept class (RTX 3060).
+
+**Decision.** Shipped GPU-class profiles are converted at a **1.7x** margin;
+the generic fallback stays at **3x**. All ten profiles in
+`data/placement-profiles/` were regenerated from the archived B0278
+calibrate evidence (`make_shipped_profile.py`, whose default is now 1.7 for
+a class profile and 3 for `--generic`; the margin is recorded per profile as
+`shipping_margin`); the generic profile is unchanged. Net effect: every
+single-feature filter (normal, eigenvalues, covariancefeatures,
+approximatecoplanar) is admitted from 1M instead of 4M on every class; the
+compose graphs, rank/optimal and optimalneighborhood from 250K on most; the
+RTX 5090 admits the r6 extradims composition from 1M (was 4M) and the RTX
+3090 admits the compose models 1M–48M (was 4M only / never); nndistance
+widens; `neighborclassifier` remains unadmitted everywhere and the point
+programs remain 4M-only on most classes because the measurements, not the
+margin, exclude them. Minimum admitted win per class ≥ 1.70x, medians
+2.7x–5.2x. The tier-4 promise wording becomes "measured on this GPU class on
+an EPYC/Xeon-class rented host and admitted only where the device won by
+1.7x at every measured size".
+
+**Rejected.** Margin 1 for shipped profiles (single-pair noise at the big
+sizes and the transfer risk argue for keeping some margin); lowering the
+generic margin (unknown-GPU risk); per-class margins (the maintainer's rule
+is general).
+
+**Consequences.** No new measurement: the B0278 proof was run with the 3x
+set, so its shipped-tier numbers are a floor for the 1.7x set, and each
+box's local-profile runs (a superset of the 1.7x admissions) are the nearest
+evidence for what the wider admissions do (5090 r6 8.66x at 1M; 3090 AHN4
+features 8.06x, r6 graph 8.18x, LOF 18.77x). A re-proof sweep at 1.7x is the
+open item if the maintainer wants the record to carry it (about $22 and a
+few hours on Vast). Also fixed here: `src/CMakeLists.txt` now lists the
+profile files as `CMAKE_CONFIGURE_DEPENDS`, so a content-only change to a
+profile re-embeds it (before, only adding or removing a file re-ran
+configure). Evidence: B0279.

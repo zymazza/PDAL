@@ -19154,3 +19154,95 @@ measured).
   proof, then idle until this session found and destroyed it). Credit
   **$80.55 → $59.04** of the ~$100 authorization (about $41 spent across
   B0275–B0278); no instances remain.
+
+## B0279 — Shipped profiles re-issued at a 1.7x margin (D0280); no new box measurement
+
+Date: 2026-08-17 UTC (same day as B0278). Scope decision: D0280. Product
+change: the ten `data/placement-profiles/*.json` GPU-class profiles were
+regenerated from the archived B0278 calibrate evidence with
+`make_shipped_profile.py --margin 1.7` (the tool's new default for a class
+profile; the generic fallback keeps `--margin 3` and is unchanged), and
+`src/CMakeLists.txt` lists the profile files as `CMAKE_CONFIGURE_DEPENDS` so
+a content-only change re-embeds them (verified: both trees re-ran configure
+and rebuilt `ShippedProfilesData.cpp` on the change). Reference machine
+unchanged (`active_profile_tier: embedded`); B0274 stands. The B0278 report
+`docs/reports/b0278-drop-in-defaults.html` was regenerated with a postscript
+stating the re-issue and margin-aware captions (`23fe43a2a88f508d...`); the
+plain-language `docs/reports/pdg-drop-in-report.html` was rewritten for the
+1.7x rule and republished at the same private artifact URL.
+
+### What the 1.7x set admits (points on the device; "host" = not admitted)
+
+| Model | A10 | A100 | L40S | RTX 3060 | RTX 3090 | RTX 4060 Ti | RTX 4080 | RTX 4090 | RTX 5090 | RTX A6000 | generic |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| approximatecoplanar | 250K–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | host |
+| covariancefeatures | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | host |
+| eigen-family-compose | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 1M–4M |
+| eigenvalues | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | host |
+| estimaterank | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 4M–4M |
+| fused-point-program | 1M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 1M–4M | 4M–4M | 4M–4M |
+| lof | 250K–48M | 250K–48M | 250K–48M | 250K–16M | 250K–48M | 250K–16M | 250K–16M | 250K–48M | 250K–48M | 250K–48M | 250K–16M |
+| neighborclassifier | host | host | host | host | host | host | host | host | host | host | host |
+| nndistance | 250K–48M | 1M–48M | 1M–48M | 1M–16M | 1M–48M | 1M–16M | 250K–16M | 1M–48M | 1M–48M | 1M–48M | 4M–16M |
+| normal | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | 1M–4M | host |
+| normal-covariancefeatures-compose | 250K–48M | 250K–48M | 250K–48M | 250K–16M | 250K–48M | 250K–16M | 250K–16M | 250K–48M | 250K–48M | 250K–48M | 4M–4M |
+| normal-covariancefeatures-compose-extradims | 250K–48M | 250K–48M | 250K–48M | 250K–16M | 1M–48M | 250K–16M | 250K–16M | 250K–48M | 1M–48M | 250K–48M | host |
+| optimalneighborhood | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 1M–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | host |
+| radiusassign | 250K–4M | 1M–4M | 250K–4M | 250K–4M | 1M–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 4M–4M |
+| rank-optimal-compose | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 250K–4M | 1M–4M |
+| simple-ferry | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | 4M–4M | host | host |
+Per class: A10 15 models, minimum admitted win 1.73x, median 4.01x; A100
+15 / 1.70x / 4.48x; L40S 15 / 2.19x / 4.78x; RTX 3060 15 / 1.96x / 3.98x;
+RTX 3090 15 / 1.74x / 2.68x; RTX 4060 Ti 15 / 1.85x / 3.69x; RTX 4080 15 /
+1.73x / 4.28x; RTX 4090 15 / 2.01x / 4.96x; RTX 5090 15 / 1.74x / 3.64x;
+RTX A6000 14 / 1.87x / 5.01x. Against the 3x set of B0278: the four
+single-feature filters move from 4M-only (or host) to 1M on every class;
+the compose graphs, `rank-optimal-compose` and `optimalneighborhood` to
+250K on most; `nndistance` to 250K/1M; the RTX 5090's extradims composition
+from 4M to 1M; the RTX 3090 from 8 admitted models to 15 with the compose
+models at 1M–48M. `neighborclassifier` stays host everywhere (its local
+admissions on the A10 / RTX 3060 / RTX 4090 were 1.1x–1.3x wins at 4M and
+are dropped); the point programs stay 4M-only on most classes; a lone
+`simple-ferry` is admitted at 4M only where it measured ≥ 1.7x there (not
+on the RTX A6000).
+
+### Expected effect, from existing measurements
+
+No box was re-rented. The B0278 proof (3x set) is the measured floor of the
+new set on every class; each box's local-profile suite and AHN4 runs
+(margin 1 — a superset of the 1.7x admissions with the same coefficients)
+are the nearest evidence for the wider admissions and are all in B0278: RTX
+5090 r6 **8.66x** at 1M under the local profile (2.44x under the 3x set);
+RTX 3090 AHN4 features **8.06x**, r6 graph **8.18x**, LOF **18.77x** under
+the local profile (2.38x / 2.52x under the 3x set); on no box did the local
+profile make the fourteen-workflow suite slower than the host path beyond
+run-to-run noise. The single-feature filters at 1M (measured 2.2x–3.6x on
+the EPYC/Xeon hosts, 1.7x–2.3x on the 3090's) are new admissions no suite
+workflow reaches on its own — the r-suite composes them — so their 1M
+behaviour is covered by the calibrate pairs (byte-exact, three pairs each)
+and not by a workflow run.
+
+### Validation
+
+- Both trees re-ran configure on the profile change and rebuilt
+  `ShippedProfilesData.cpp`. CUDA Release `ctest -j1` **858/858** (21
+  documented optional skips, 527.64 s; `pdg_calibrate_local_profile_cuda_exact`
+  16.32 s); Host Debug **550/550** — the aggregate run showed one failure,
+  `pdg_copc_reader_matrix_pinned_exact`, on `[Errno 28] No space left on
+  device` while seeding its fixture: `/home` had filled to 100% with 38 GB
+  of retained differential scratch (`copc-reader-full-text-stream-*`, 885
+  MB per run, kept by `--keep-success`, 338 directories from three days of
+  aggregates); after removing that scratch the test passed alone (44.98 s;
+  4 optional skips in the aggregate). 52 profile/placement unit tests under
+  ASan/UBSan on the rebuilt sanitizer binary. Reference machine
+  `active_profile_tier: embedded`, `shipped_profile:
+  shipped-rtx4090-sm89-cuda13.3` present. `pdg calibrate --status` and the
+  reports' `candidate_placement_profile` block are unchanged in shape.
+- Note for the next session: the retained scratch under
+  `build/*/tests/differential/copc-reader-*` regrows by ~1.8 GB per full
+  aggregate pair; prune it or teach the runner to keep only the latest
+  successful case directory.
+
+Open item: a re-proof sweep at 1.7x (`vast_sweep_proof.sh` on ten boxes,
+about $22 and a few hours) if the record is to carry drop-in numbers for
+the shipped set as built; the maintainer has not asked for it.

@@ -1,7 +1,7 @@
 {
  "schema": "pdg-local-placement-profile-v1",
  "id": "shipped-rtx3060-sm86-cuda13.3",
- "created_utc": "2026-08-17T06:48:16Z",
+ "created_utc": "2026-08-17T16:04:22Z",
  "tier": "shipped",
  "machine": {
   "compute_capability": "8.6",
@@ -27,7 +27,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 2800.0227363328077,
    "maximum_device_points": 4000000,
-   "minimum_device_points": 4000000
+   "minimum_device_points": 1000000
   },
   "covariancefeatures": {
    "device_fixed_ns": 121012402.66666667,
@@ -35,7 +35,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 2936.1332648268644,
    "maximum_device_points": 4000000,
-   "minimum_device_points": 4000000
+   "minimum_device_points": 1000000
   },
   "eigen-family-compose": {
    "device_fixed_ns": 250851252.83333588,
@@ -51,7 +51,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 3015.0773777562013,
    "maximum_device_points": 4000000,
-   "minimum_device_points": 4000000
+   "minimum_device_points": 1000000
   },
   "estimaterank": {
    "device_fixed_ns": 221139368.49999872,
@@ -91,7 +91,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 2857.1581645411507,
    "maximum_device_points": 4000000,
-   "minimum_device_points": 4000000
+   "minimum_device_points": 1000000
   },
   "normal-covariancefeatures-compose": {
    "device_fixed_ns": 210442178.5174141,
@@ -99,7 +99,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 6045.392855557613,
    "maximum_device_points": 16000000,
-   "minimum_device_points": 1000000
+   "minimum_device_points": 250000
   },
   "normal-covariancefeatures-compose-extradims": {
    "device_fixed_ns": 272550732.8557167,
@@ -107,7 +107,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 6068.0582035259495,
    "maximum_device_points": 16000000,
-   "minimum_device_points": 1000000
+   "minimum_device_points": 250000
   },
   "optimalneighborhood": {
    "device_fixed_ns": 158563539.33333334,
@@ -115,7 +115,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 4669.4383185693705,
    "maximum_device_points": 4000000,
-   "minimum_device_points": 1000000
+   "minimum_device_points": 250000
   },
   "radiusassign": {
    "device_fixed_ns": 0.0,
@@ -123,7 +123,7 @@
    "host_fixed_ns": 199960791.99999937,
    "host_ns_per_point": 2410.365386181229,
    "maximum_device_points": 4000000,
-   "minimum_device_points": 1000000
+   "minimum_device_points": 250000
   },
   "rank-optimal-compose": {
    "device_fixed_ns": 419842139.99999744,
@@ -131,7 +131,7 @@
    "host_fixed_ns": 0.0,
    "host_ns_per_point": 8848.126518940915,
    "maximum_device_points": 4000000,
-   "minimum_device_points": 1000000
+   "minimum_device_points": 250000
   },
   "simple-ferry": {
    "device_fixed_ns": 136300432.50000015,
@@ -145,13 +145,13 @@
  "summaries": [
   {
    "model": "approximatecoplanar",
-   "minimum_device_points": 4000000,
+   "minimum_device_points": 1000000,
    "maximum_device_points": 4000000,
    "host_seconds_at_maximum": 14.080698725,
    "device_seconds_at_maximum": 3.33311323,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 1.574,
     "1000000": 2.754,
@@ -160,13 +160,13 @@
   },
   {
    "model": "covariancefeatures",
-   "minimum_device_points": 4000000,
+   "minimum_device_points": 1000000,
    "maximum_device_points": 4000000,
    "host_seconds_at_maximum": 15.670771458,
    "device_seconds_at_maximum": 4.320046253,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 1.61,
     "1000000": 2.767,
@@ -181,7 +181,7 @@
    "device_seconds_at_maximum": 8.823480123,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 3.397,
     "1000000": 4.958,
@@ -190,13 +190,13 @@
   },
   {
    "model": "eigenvalues",
-   "minimum_device_points": 4000000,
+   "minimum_device_points": 1000000,
    "maximum_device_points": 4000000,
    "host_seconds_at_maximum": 15.449308036,
    "device_seconds_at_maximum": 3.932367022,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 1.494,
     "1000000": 2.658,
@@ -211,7 +211,7 @@
    "device_seconds_at_maximum": 3.508575932,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 1.522,
     "1000000": 3.099,
@@ -226,7 +226,7 @@
    "device_seconds_at_maximum": 0.494327637,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 0.541,
     "1000000": 1.668,
@@ -241,7 +241,7 @@
    "device_seconds_at_maximum": 14.261119485,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 4.971,
     "1000000": 11.2,
@@ -257,7 +257,7 @@
    "device_seconds_at_maximum": 8.753048691,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 1.501,
     "1000000": 3.146,
@@ -267,13 +267,13 @@
   },
   {
    "model": "normal",
-   "minimum_device_points": 4000000,
+   "minimum_device_points": 1000000,
    "maximum_device_points": 4000000,
    "host_seconds_at_maximum": 15.194507736,
    "device_seconds_at_maximum": 4.178294898,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 1.614,
     "1000000": 2.604,
@@ -282,13 +282,13 @@
   },
   {
    "model": "normal-covariancefeatures-compose",
-   "minimum_device_points": 1000000,
+   "minimum_device_points": 250000,
    "maximum_device_points": 16000000,
    "host_seconds_at_maximum": 118.214986094,
    "device_seconds_at_maximum": 22.191185261,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 2.501,
     "1000000": 4.181,
@@ -298,13 +298,13 @@
   },
   {
    "model": "normal-covariancefeatures-compose-extradims",
-   "minimum_device_points": 1000000,
+   "minimum_device_points": 250000,
    "maximum_device_points": 16000000,
    "host_seconds_at_maximum": 120.167493436,
    "device_seconds_at_maximum": 23.812106694,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 2.441,
     "1000000": 3.982,
@@ -314,13 +314,13 @@
   },
   {
    "model": "optimalneighborhood",
-   "minimum_device_points": 1000000,
+   "minimum_device_points": 250000,
    "maximum_device_points": 4000000,
    "host_seconds_at_maximum": 24.592781487,
    "device_seconds_at_maximum": 6.352887544,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 1.955,
     "1000000": 3.287,
@@ -329,13 +329,13 @@
   },
   {
    "model": "radiusassign",
-   "minimum_device_points": 1000000,
+   "minimum_device_points": 250000,
    "maximum_device_points": 4000000,
    "host_seconds_at_maximum": 12.27975728,
    "device_seconds_at_maximum": 2.703228113,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 2.08,
     "1000000": 3.534,
@@ -344,13 +344,13 @@
   },
   {
    "model": "rank-optimal-compose",
-   "minimum_device_points": 1000000,
+   "minimum_device_points": 250000,
    "maximum_device_points": 4000000,
    "host_seconds_at_maximum": 42.984234306,
    "device_seconds_at_maximum": 8.270316424,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 2.64,
     "1000000": 4.461,
@@ -365,7 +365,7 @@
    "device_seconds_at_maximum": 0.518159135,
    "byte_exact": true,
    "device_wins_somewhere": true,
-   "shipping_margin": 3.0,
+   "shipping_margin": 1.7,
    "measured_speedups": {
     "250000": 0.356,
     "1000000": 1.063,
@@ -376,7 +376,7 @@
  "evidence": {
   "source_profile_id": "local-NVIDIA-GeForce-RTX-3060-2026-08-17T03-59-58Z",
   "source_created_utc": "2026-08-17T03:59:58Z",
-  "shipping_margin": 3.0,
+  "shipping_margin": 1.7,
   "dropped_models": [
    "neighborclassifier"
   ],

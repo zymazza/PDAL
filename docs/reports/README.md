@@ -72,3 +72,8 @@ work, what to expect on a given machine (tier table, envelopes, switches),
 how to test, and the release checklist. Hand-written from B0274–B0278; its
 tables come from `build/benchmarks/b0278-sweep/` and
 `data/placement-profiles/` (published as a private artifact, 2026-08-17).
+
+After D0280 (shipped margin 1.7x) the B0278 page is regenerated with
+`--postscript "…"` stating the re-issue; its section 5/6 captions read the
+margin from the profiles. `pdg-drop-in-report.html` was rewritten for the
+1.7x rule (B0279).

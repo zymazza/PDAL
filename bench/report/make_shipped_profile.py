@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Convert `pdg calibrate` profiles into shipped GPU-class profiles (D0279).
 
-    make_shipped_profile.py PROFILE.json --slug rtx4090 --margin 3 \
+    make_shipped_profile.py PROFILE.json --slug rtx4090 --margin 1.7 \
         --out data/placement-profiles/rtx4090.json
     make_shipped_profile.py --generic data/placement-profiles/*.json \
         --margin 3 --memory-bytes ID=BYTES ... --out data/placement-profiles/generic-cuda.json
+
+Margins of record (D0280): 1.7x for a shipped GPU-class profile, 3x for the
+generic fallback (an unknown GPU may be slower than the slowest swept class,
+so its margin also covers the device side).
 
 A shipped profile keeps a local profile's coefficients and only the stage
 models whose measured device win cleared the margin (device_seconds * margin
@@ -223,13 +227,16 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("profiles", nargs="+", type=pathlib.Path)
     p.add_argument("--slug")
-    p.add_argument("--margin", type=float, default=3.0)
+    p.add_argument("--margin", type=float, default=None,
+                   help="shipping margin; defaults to 1.7 for a class profile and 3 for --generic (D0280)")
     p.add_argument("--generic", action="store_true")
     p.add_argument("--memory-bytes", action="append", default=[],
                    metavar="PROFILE_ID=BYTES",
                    help="device memory of a shipped profile's GPU (for the generic bounds)")
     p.add_argument("--out", type=pathlib.Path, required=True)
     a = p.parse_args()
+    if a.margin is None:
+        a.margin = 3.0 if a.generic else 1.7
     if a.generic:
         docs = [json.loads(x.read_text()) for x in a.profiles]
         docs = [d for d in docs if d.get("tier") == "shipped"]

@@ -80,14 +80,16 @@ default. `placementCalibrationFor` consults, in order:
    machine with the same GPU model, compute capability and compiled CUDA
    toolkit (`bench/remote/vast_sweep.sh`), converted by
    `bench/report/make_shipped_profile.py`, which keeps only the stage models
-   whose device win cleared the shipping margin (3x) at every measured size
+   whose device win cleared the shipping margin (1.7x, D0280; 3x when first
+   shipped, D0279) at every measured size
    and bounds the envelope to those sizes; embedded from
    `data/placement-profiles/*.json` at build time; the driver and the host are
    recorded but not matched;
 5. the **generic fallback** for any other CUDA device inside its `applies`
    bounds (compute capability and device memory of the smallest GPU that
    contributed): the intersection of the shipped profiles' models under the
-   same 3x margin in every profile, with the slowest device and fastest host
+   3x margin in every profile (its margin also covers an unknown, possibly
+   slower GPU), with the slowest device and fastest host
    coefficients seen.
 
 `pdg calibrate --status` prints `active_profile_tier` (embedded / local /

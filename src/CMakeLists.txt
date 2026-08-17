@@ -112,6 +112,10 @@ endif()
 # D0279: embed data/placement-profiles/*.json as shipped placement profiles.
 file(GLOB PDG_SHIPPED_PROFILE_FILES CONFIGURE_DEPENDS
     ${PROJECT_SOURCE_DIR}/data/placement-profiles/*.json)
+# The profile text is read at configure time, so a content change (not only
+# an added/removed file) must re-run configure to re-embed it.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${PDG_SHIPPED_PROFILE_FILES})
 set(PDG_SHIPPED_PROFILES_CPP
     ${PROJECT_BINARY_DIR}/generated/pdg/ShippedProfilesData.cpp)
 set(_pdg_shipped_body "")

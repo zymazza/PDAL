@@ -496,9 +496,9 @@ D4  Plan-level host/device placement model accounting for transfer bytes, packin
     calibration cases there and is keyed to that exact machine; failing that,
     a shipped GPU-class profile measured by the same command on a rented
     machine of that GPU model / compute capability / toolkit and admitted
-    only where the device won by the shipping margin (3x) at every measured
-    size (D0279); failing that, a generic fallback that is the intersection
-    of the shipped profiles under the same margin, inside its measured
+    only where the device won by the shipping margin (1.7x, D0280) at every
+    measured size (D0279); failing that, a generic fallback that is the
+    intersection of the shipped profiles under a 3x margin, inside its measured
     compute-capability and memory bounds (D0279). The runtime never times,
     fits, or tunes anything; a machine no tier covers stays on the host path.
 

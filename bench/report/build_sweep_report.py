@@ -95,6 +95,7 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 10px 0 
 .scroll { overflow-x: auto; } th, td { border-bottom: 1px solid var(--line); padding: 4px 7px; text-align: right; vertical-align: top; }
 th:first-child, td:first-child, td.name { text-align: left; } th { background: var(--soft); font-weight: 600; }
 .callout { background: var(--soft); border-left: 4px solid var(--accent); padding: 12px 16px; margin: 14px 0; max-width: 80ch; }
+.note { background: var(--soft); border-left: 4px solid var(--muted); padding: 12px 16px; margin: 14px 0; max-width: 80ch; }
 .callout p { margin: 6px 0; }
 code { background: var(--soft); padding: 1px 4px; border-radius: 3px; font-size: 13px; }
 pre { white-space: pre-wrap; font-size: 12.5px; background: var(--soft); padding: 8px 10px; border-radius: 4px; overflow-x: auto; }
@@ -108,6 +109,8 @@ def main() -> int:
     p.add_argument("--sweep", type=pathlib.Path, required=True)
     p.add_argument("--profiles", type=pathlib.Path, required=True)
     p.add_argument("--tests-summary", default="")
+    p.add_argument("--postscript", default="",
+                   help="text shown under the technical summary (e.g. a later re-issue of the profiles)")
     p.add_argument("--out", type=pathlib.Path, required=True)
     a = p.parse_args()
 
@@ -139,6 +142,11 @@ def main() -> int:
     profiles = [load(f) for f in sorted(a.profiles.glob("*.json"))]
     shipped = [x for x in profiles if x and x.get("tier") == "shipped"]
     generic = next((x for x in profiles if x and x.get("tier") == "generic"), None)
+    margins = sorted({s.get("shipping_margin") for x in shipped for s in x.get("summaries", []) if s.get("shipping_margin")})
+    margin = margins[0] if margins else 3.0
+    margin_txt = f"{margin:g}×"
+    gen_margin = ((generic or {}).get("evidence") or {}).get("shipping_margin", 3.0)
+    gen_margin_txt = f"{gen_margin:g}×"
 
     parts = [f"""<title>Drop-in Defaults</title><style>{CSS}</style><main>
 <div class=eyebrow>PDAL-GPU · B0278 · shipped GPU-class profiles</div>
@@ -203,6 +211,8 @@ profile admits them; the direct whole-view executors remain uncalibrated off-ref
 </ul>
 """)
 
+    if a.postscript:
+        parts.append(f"<div class=note><b>Postscript.</b> {html.escape(a.postscript)}</div>")
     parts.append(f"""<h2>3. Tests</h2><p>{html.escape(a.tests_summary)}</p>
 <ul>
 <li>Process test <code>pdg_calibrate_local_profile_cuda_exact</code> now also proves the tier order: a shipped profile enables the
@@ -267,13 +277,13 @@ fallback.</small></p>
             if rb:
                 cell += f" ({sp(16000000, rb)} / {sp(48000000, rb)})"
             worst = min((v[2] for v in list(r.values()) + list(rb.values())), default=None)
-            cls = "good" if (worst or 0) >= 3 else ""
+            cls = "good" if (worst or 0) >= margin else ""
             body += f"<td class='{cls}'>{cell}</td>"
         body += "</tr>"
     parts.append(f"""<h2>5. What <code>pdg calibrate</code> measured on each GPU (host ÷ device, complete process)</h2>
 <p><small>Synthetic terrain cloud, medians of three alternating pairs at 250K/1M/4M and one pair at 16M/48M for the four
 big-cloud models (48M only on cards with ≥ 24 GB). Every pair byte-identical between host and device. Green: the device won
-by ≥ 3× at every measured size on that GPU (the shipping margin).</small></p>
+by ≥ {margin_txt} at every measured size on that GPU (the shipping margin of the profiles as built).</small></p>
 <div class=scroll><table>{head}{body}</table></div>
 """)
 
@@ -293,9 +303,9 @@ by ≥ 3× at every measured size on that GPU (the shipping margin).</small></p>
             gen_txt = (f"<p><small>Generic fallback: applies to CUDA devices with compute capability ≥ "
                        f"{html.escape(str(generic['applies'].get('minimum_compute_capability')))} and ≥ "
                        f"{int(generic['applies'].get('minimum_device_memory_bytes', 0))/1e9:.0f} GB, built from "
-                       f"{len(generic["evidence"]["from_profiles"])} shipped profiles under a 3× margin in every profile.</small></p>")
+                       f"{len(generic["evidence"]["from_profiles"])} shipped profiles under a {gen_margin_txt} margin in every profile.</small></p>")
         parts.append(f"""<h2>6. The shipped profiles: admitted models and envelopes (points)</h2>
-<p><small>A model is admitted for a GPU only where the device won by ≥ 3× at every measured size; the envelope is the range of
+<p><small>A model is admitted for a GPU only where the device won by ≥ {margin_txt} at every measured size; the envelope is the range of
 sizes that cleared it. Outside the envelope, or for a model not listed, the graph runs on the host. "host" cells are not
 failures — they are where the measurement said the CPU path is as good or better (neighborclassifier everywhere, the point
 programs at small sizes).</small></p>{gen_txt}
