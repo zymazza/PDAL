@@ -38,6 +38,8 @@ def parse_args() -> argparse.Namespace:
                         help="pdg launcher")
     parser.add_argument("--work-dir", required=True, type=pathlib.Path)
     parser.add_argument("--pinned-oracle", type=pathlib.Path)
+    parser.add_argument("--make-shipped", type=pathlib.Path,
+                        help="bench/report/make_shipped_profile.py (D0279 tiers)")
     return parser.parse_args()
 
 
@@ -98,8 +100,12 @@ def main() -> int:
             raise SystemExit(f"calibrate did not decline:\n{declined.stdout}")
 
     # 3. Quick calibration with the embedded profile hidden.
+    # The embedded reference profile and the shipped/generic tiers are hidden
+    # for the local-profile steps so the host baseline is clean; the tier
+    # steps below use a directory stand-in for the shipped table.
     hide = {"PDG_PROFILE_PATH": str(profile),
-            "PDG_TEST_IGNORE_BUILTIN_PLACEMENT_PROFILE": "1"}
+            "PDG_TEST_IGNORE_BUILTIN_PLACEMENT_PROFILE": "1",
+            "PDG_DISABLE_SHIPPED_PROFILES": "1"}
     work = root / "calibrate-work"
     calibrated = run([args.candidate, "calibrate", "--points", "100000,250000",
                       "--repeats", "1", "--models",
@@ -291,6 +297,66 @@ def main() -> int:
         raise SystemExit(f"file-typed dimension: the device executor was not "
                          f"used: {document['placement']} "
                          f"{document['execution'].get('executor')}")
+    # 6. D0279 tiers: a shipped GPU-class profile (embedded table stand-in via
+    # PDG_TEST_SHIPPED_PROFILE_DIR) enables the device route with no local
+    # profile; a generic profile applies inside its bounds and not outside;
+    # a local profile takes precedence over both.
+    if args.make_shipped and args.make_shipped.exists():
+        shipped_dir = root / "shipped"
+        shipped_dir.mkdir()
+        run([sys.executable, args.make_shipped, profile, "--slug", "test-gpu",
+             "--margin", "1.2", "--out", shipped_dir / "test-gpu.json"])
+        shipped_doc = json.loads((shipped_dir / "test-gpu.json").read_text())
+        if "normal-covariancefeatures-compose" not in shipped_doc["stage_models"]:
+            raise SystemExit("shipped conversion dropped the compose model")
+        tiers = {"PDG_TEST_IGNORE_BUILTIN_PLACEMENT_PROFILE": "1",
+                 "PDG_TEST_SHIPPED_PROFILE_DIR": str(shipped_dir),
+                 "PDG_TEST_SHIPPED_PROFILE_DIR_ONLY": "1",
+                 "PDG_PROFILE_PATH": str(root / "missing.json")}
+        status = run([args.candidate, "calibrate", "--status"], env=tiers)
+        if "active_profile_tier: shipped" not in status.stdout:
+            raise SystemExit(f"shipped tier not active:\n{status.stdout}")
+        run([args.candidate, "pipeline", pipeline("shipped-device")],
+            env={**tiers, **require})
+        if sha256(out_dir / "shipped-device.las") != device_bytes:
+            raise SystemExit("shipped-tier output differs")
+        # A local profile wins over the shipped one.
+        status = run([args.candidate, "calibrate", "--status"],
+                     env={**tiers, "PDG_PROFILE_PATH": str(profile)})
+        if "active_profile_tier: local" not in status.stdout:
+            raise SystemExit(f"local tier should take precedence:\n{status.stdout}")
+        # Generic tier: derived from a shipped profile keyed to another GPU so
+        # the shipped match fails and only the generic applies.
+        other_dir = root / "generic"
+        other_dir.mkdir()
+        other = dict(shipped_doc)
+        other["machine"] = dict(shipped_doc["machine"], device_name="Some Other GPU")
+        other["id"] = "shipped-other"
+        (other_dir / "other.json").write_text(json.dumps(other))
+        run([sys.executable, args.make_shipped, "--generic", other_dir / "other.json",
+             "--margin", "1.2", "--out", other_dir / "generic.json"])
+        generic_doc = json.loads((other_dir / "generic.json").read_text())
+        # Bound the generic to this device's capability so it applies here.
+        cc = shipped_doc["machine"]["compute_capability"]
+        generic_doc["applies"]["minimum_compute_capability"] = cc
+        (other_dir / "generic.json").write_text(json.dumps(generic_doc))
+        (other_dir / "other.json").unlink()
+        gen_env = {**tiers, "PDG_TEST_SHIPPED_PROFILE_DIR": str(other_dir)}
+        status = run([args.candidate, "calibrate", "--status"], env=gen_env)
+        if "active_profile_tier: generic" not in status.stdout:
+            raise SystemExit(f"generic tier not active:\n{status.stdout}")
+        run([args.candidate, "pipeline", pipeline("generic-device")],
+            env={**gen_env, **require})
+        if sha256(out_dir / "generic-device.las") != device_bytes:
+            raise SystemExit("generic-tier output differs")
+        # Outside its bounds the generic profile is inert (host path).
+        generic_doc["applies"]["minimum_compute_capability"] = "99.0"
+        (other_dir / "generic.json").write_text(json.dumps(generic_doc))
+        outside = run([args.candidate, "pipeline", pipeline("generic-outside")],
+                      env={**gen_env, **require}, check=False)
+        if outside.returncode != 124:
+            raise SystemExit(f"generic profile applied outside its bounds "
+                             f"({outside.returncode})")
     print("calibrate process proof passed:", root)
     return 0
 

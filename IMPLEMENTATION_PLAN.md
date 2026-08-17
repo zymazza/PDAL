@@ -945,6 +945,24 @@ Open follow-ups: a packing-rate probe (the one inherited coefficient),
 calibrating the direct whole-view executors, and the r6 `extra_dims=all`
 sink beyond the measured 1M layout.
 
+**D0279/B0278 shipped GPU-class profiles and the generic fallback:
+delivered.** Drop-in by default: `pdg calibrate` was run on rented boxes of
+ten GPU classes (A10, A100, L40S, RTX 3060/3090/4060 Ti/4080/4090/5090,
+RTX A6000), each local profile converted with a 3x shipping margin into
+`data/placement-profiles/*.json` (embedded at build time, keyed by GPU
+name / compute capability / toolkit) plus a generic profile (intersection
+under the same margin, CC ≥ 8.0, ≥ 12.24 GB); tier order embedded → local →
+shipped → generic → host; the r6 `extra_dims=all` sink got its own
+calibration case and model. Proof on every box with the profiles embedded
+and no local profile: eight of ten classes lifted at 1M (4090 box 2.64x →
+2.93x GM / 3.48x → 5.03x total; r6 2.3–2.8x → 7.3–12.0x), the 5090
+(extradims 2.984x at 1M) and 3090 (weak host) stay on the host under the
+margin, AHN4 47.5M features 9.8x–17.2x and the r6 graph 8.6x–12.5x on the
+device, all exact; reference machine unchanged (B0274 stands). Open
+follow-ups: measure the generic tier on a big cloud on an unswept GPU; a
+profile refresh protocol when cases or the toolkit change; the earlier
+list (packing-rate probe, direct whole-view executors).
+
 **Next vertical slice.** Remaining warm candidate walls (B0274 suite): r6
 0.97 s (preflight/CUDA init 0.18, LAZ decode/encode, repair 0.14, columns
 0.13), r2 0.84 s, r4 0.78 s (CUDA outlier route + range + hashed sample

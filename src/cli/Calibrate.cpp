@@ -68,6 +68,7 @@ constexpr std::string_view EmbeddedCalibrationPlan = R"json({
     "approximatecoplanar": ["input.las", {"type": "filters.approximatecoplanar", "knn": 8}, "output.las"],
     "radiusassign": ["input.las", {"type": "filters.radiusassign", "radius": 2.0, "src_domain": "ReturnNumber[1:1]", "reference_domain": "ReturnNumber[2:15]", "is3d": true, "update_expression": "UserData = 9"}, "output.las"],
     "normal-covariancefeatures-compose": ["input.las", {"type": "filters.normal", "knn": 8}, {"type": "filters.covariancefeatures", "knn": 8, "feature_set": "Dimensionality"}, "output.las"],
+    "normal-covariancefeatures-compose-extradims": ["input.las", {"type": "filters.normal", "knn": 8}, {"type": "filters.covariancefeatures", "knn": 8, "feature_set": "Dimensionality"}, {"type": "writers.las", "filename": "output.las", "extra_dims": "all"}],
     "eigen-family-compose": ["input.las", {"type": "filters.normal", "knn": 12, "always_up": false}, {"type": "filters.eigenvalues", "knn": 12, "normalize": true}, {"type": "filters.covariancefeatures", "knn": 12, "mode": "raw", "feature_set": "dimensionality"}, {"type": "filters.assign", "value": ["Classification = Linearity * 10", "Intensity = Curvature * 1000", "UserData = Eigenvalue0 * 100"]}, "output.las"],
     "rank-optimal-compose": ["input.las", {"type": "filters.estimaterank", "knn": 14, "thresh": 0.01}, {"type": "filters.optimalneighborhood", "min_k": 10, "max_k": 14}, {"type": "filters.assign", "value": ["Classification = Rank", "Intensity = OptimalKNN", "PointSourceId = OptimalRadius"]}, "output.las"],
     "fused": ["input.las", {"type": "filters.assign", "value": ["Scratch = Intensity * 2 - 1", "Classification = 7 WHERE Scratch >= 1000 && ReturnNumber >= 1"]}, {"type": "filters.ferry", "dimensions": "Classification=>UserData"}, {"type": "filters.assign", "value": ["PointSourceId = Scratch / 2 WHERE Scratch <= 131070", "ReturnNumber = UserData WHERE UserData >= 1 && UserData <= 15"]}, "output.las"],
@@ -75,6 +76,7 @@ constexpr std::string_view EmbeddedCalibrationPlan = R"json({
   },
   "models": [
     {"model": "normal-covariancefeatures-compose", "pipeline": "normal-covariancefeatures-compose"},
+    {"model": "normal-covariancefeatures-compose-extradims", "pipeline": "normal-covariancefeatures-compose-extradims"},
     {"model": "covariancefeatures", "pipeline": "covariancefeatures"},
     {"model": "normal", "pipeline": "normal"},
     {"model": "eigenvalues", "pipeline": "eigenvalues"},
@@ -554,8 +556,22 @@ int printStatus(std::ostream& out)
                     << (summary.deviceWinsSomewhere ? "yes" : "no") << '\n';
         }
     }
+    // D0279: shipped GPU-class and generic tiers.
+    const PlacementCalibrationProfile* shipped = shippedPlacementProfileFor(key);
+    const PlacementCalibrationProfile* generic = genericPlacementProfileFor(key);
+    out << "shipped_profile: "
+        << (shipped ? std::string(shipped->id) : std::string("none for this GPU"))
+        << '\n'
+        << "generic_profile: "
+        << (generic ? std::string(generic->id)
+                    : std::string("not applicable"))
+        << '\n';
     out << "active_profile: "
         << (active ? std::string(active->id) : std::string("none (host path)"))
+        << '\n'
+        << "active_profile_tier: "
+        << (active ? std::string(placementProfileTier(active))
+                   : std::string("none"))
         << '\n';
     return 0;
 }
@@ -600,6 +616,18 @@ std::string materializePipeline(const Json& pipeline,
             result.push_back(input.string());
         else if (stage.is_string() && stage.get<std::string>() == "output.las")
             result.push_back(output.string());
+        else if (stage.is_object() && stage.value("filename", std::string()) == "output.las")
+        {
+            Json copy = stage;
+            copy["filename"] = output.string();
+            result.push_back(std::move(copy));
+        }
+        else if (stage.is_object() && stage.value("filename", std::string()) == "input.las")
+        {
+            Json copy = stage;
+            copy["filename"] = input.string();
+            result.push_back(std::move(copy));
+        }
         else
             result.push_back(stage);
     }

@@ -67,23 +67,56 @@ or tunes anything.
    key, coefficients, stage models, a per-model summary, and the raw evidence
    (all timings, byte-exactness, probes, cgroup CPU quota if visible).
 
+## Profile tiers (D0279): drop-in first, calibrate second
+
+Since D0279 a machine does not have to be calibrated to use the GPU by
+default. `placementCalibrationFor` consults, in order:
+
+1. the **embedded reference profile** (the maintainer's RTX 4090, exact
+   device/driver/toolkit key);
+2. the calibration override (explicit `resident` command only);
+3. a **local profile** written by `pdg calibrate` on this exact machine;
+4. a **shipped GPU-class profile** — measured by `pdg calibrate` on a rented
+   machine with the same GPU model, compute capability and compiled CUDA
+   toolkit (`bench/remote/vast_sweep.sh`), converted by
+   `bench/report/make_shipped_profile.py`, which keeps only the stage models
+   whose device win cleared the shipping margin (3x) at every measured size
+   and bounds the envelope to those sizes; embedded from
+   `data/placement-profiles/*.json` at build time; the driver and the host are
+   recorded but not matched;
+5. the **generic fallback** for any other CUDA device inside its `applies`
+   bounds (compute capability and device memory of the smallest GPU that
+   contributed): the intersection of the shipped profiles' models under the
+   same 3x margin in every profile, with the slowest device and fastest host
+   coefficients seen.
+
+`pdg calibrate --status` prints `active_profile_tier` (embedded / local /
+shipped / generic / none) and `pdg doctor` shows the tier next to the profile
+id. A local profile always takes precedence over the shipped and generic
+tiers, so `pdg calibrate` remains the way to tighten placement to a
+particular CPU or dataset; it is no longer a prerequisite.
+
+The promise of tiers 4 and 5 is weaker than tier 3's by construction and is
+stated in the profile itself: "measured on this GPU class on an EPYC/Xeon-
+class rented host, admitted only where the device won by the stated margin".
+
 ## Where the profile lives and how it is used
 
 `$PDG_PROFILE_PATH`, else `${XDG_CONFIG_HOME:-~/.config}/pdg/placement-profile.json`.
 The previous file is kept as `.previous`.
 
-At runtime `placementCalibrationFor` consults, in order: the embedded
-reference profile; the calibration override (explicit `resident` command only —
-the automatic route declines while it is set); the local profile if and only if
-its machine key equals the current machine key in every field. A different
-GPU, driver, CUDA build, CPU, core count, or `pdg` version makes the file
-inert (`pdg calibrate --status` reports `machine-mismatch` and why).
+A local profile applies if and only if its machine key equals the current
+machine key in every field. A different GPU, driver, CUDA build, CPU, core
+count, or `pdg` version makes the file inert (`pdg calibrate --status`
+reports `machine-mismatch` and why) and the shipped/generic tiers take over.
 
-Automatic admission keeps every structural gate it had: the local profile
-supplies coefficients and envelopes; it does not widen shapes. In particular
-`normal`+`covariancefeatures` with `extra_dims=all` remains admitted only at the
-one measured 1M-point LAZ layout, as on the reference machine (its publication
-cost was never part of the compose model).
+Automatic admission keeps every structural gate it had: profiles supply
+coefficients and envelopes; they do not widen shapes. One gate is now
+measurable: `normal`+`covariancefeatures` with `extra_dims=all` (the r6
+reference graph) is admitted through the separately calibrated
+`normal-covariancefeatures-compose-extradims` model when a profile carries it
+(D0279); on the embedded reference profile, which never measured it, the
+one-layout bound of B0224 remains.
 
 Default-mode outputs remain byte-identical to the pinned oracle whatever the
 profile says: the profile only chooses between two exact executors.
@@ -106,6 +139,8 @@ pdg doctor                          # shows placement_profile / local_profile
 | `PDG_DISABLE_LOCAL_PROFILE` | never load a local profile |
 | `PDG_CALIBRATION_FORCE_DEVICE_PLACEMENT` | calibration override for explicit `resident` runs; the automatic `pipeline` route declines under it |
 | `PDG_TEST_IGNORE_BUILTIN_PLACEMENT_PROFILE` | test hook: hide the embedded profile so the local path can be exercised on the reference machine |
+| `PDG_DISABLE_SHIPPED_PROFILES` | never consult the shipped GPU-class or generic tiers ("measured on this machine only") |
+| `PDG_TEST_SHIPPED_PROFILE_DIR` (+ `_ONLY`) | test hooks: load extra shipped/generic profiles from a directory in addition to (or instead of) the embedded table |
 
 Benchmark reports from `scripts/pdg/benchmark_reference.py` record the
 candidate's `calibrate --status` under `environment.candidate_placement_profile`.

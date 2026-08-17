@@ -1,6 +1,6 @@
 # PDAL-GPU resident-execution handoff
 
-Date: 2026-08-15
+Date: 2026-08-17
 
 This is an operational handoff, not a specification. If anything here conflicts
 with `spec.md` or `DECISIONS.md`, those two files are the sole source of truth.
@@ -19,9 +19,99 @@ record how each conclusion was reached, wrong turns included, which is
 deliberate — but do not quote a figure from them without checking it here
 first.
 
-#### Final session stop — 2026-08-17 UTC (B0277/D0277/D0278)
+#### Final session stop — 2026-08-17 UTC (B0278/D0279)
 
-**This subsection is the authoritative resume point.** Since the B0276 stop
+**This subsection is the authoritative resume point.** Since the B0277 stop
+the maintainer restated the goal as a drop-in replacement — same pipelines,
+same bytes, faster on the user's machine with nothing to run first — and
+D0279/B0278 deliver it. The driving session lost its connection near the
+end; this stop was assembled by a resuming session that found the last
+rented box (RTX 3090) still running with both phases complete, pulled its
+results, destroyed it, verified every shipped profile regenerates from the
+archived evidence, ran the aggregates, and wrote B0278 and this handoff.
+
+- **Shipped GPU-class profiles and a generic fallback (D0279).** Two tiers
+  below the embedded reference profile and any local profile:
+  `data/placement-profiles/{a10,a100,l40s,rtx3060,rtx3090,rtx4060ti,rtx4080,
+  rtx4090,rtx5090,rtxa6000}.json` (tier `shipped`, keyed by exact device
+  name + compute capability + compiled CUDA toolkit; measured by `pdg
+  calibrate` on rented boxes, `bench/remote/vast_sweep.sh`, converted by
+  `bench/report/make_shipped_profile.py` with a 3x shipping margin — a model
+  is kept only where the device won by ≥ 3x at every measured size, envelope
+  bounded to those sizes) and `generic-cuda.json` (tier `generic`; the
+  intersection of the shipped models under the same margin in every
+  profile, slowest-device/fastest-host coefficients, `applies` bounds CC ≥
+  8.0 and ≥ 12.24 GB). Embedded at build time (`src/CMakeLists.txt` →
+  `generated/pdg/ShippedProfilesData.cpp`), looked up by
+  `shippedPlacementProfileFor` / `genericPlacementProfileFor` in
+  `src/plan/LocalProfile.cpp`, consulted by `placementCalibrationFor` as
+  tiers 4 and 5 (`src/plan/PlacementProfile.cpp`); `pdg calibrate --status`
+  and `pdg doctor` name the active tier; `PDG_DISABLE_SHIPPED_PROFILES`
+  turns both off; test hooks `PDG_TEST_SHIPPED_PROFILE_DIR[_ONLY]`. The r6
+  reference graph's `extra_dims=all` LAZ layout gained its own calibration
+  case and model (`normal-covariancefeatures-compose-extradims`,
+  `src/plan/RuntimePlacement.cpp`): a profile that carries it lifts B0224's
+  one-layout bound; the embedded reference profile keeps it. Reference
+  machine unchanged: `active_profile_tier: embedded`.
+- **B0278 measurements**: ten GPU classes, each box calibrated then rebuilt
+  with the shipped set and no local profile, fourteen workflows at 1M in
+  default mode: shipped tier (no calibration) vs before — A10 1.889x/2.655x
+  → **2.126x/3.605x**, A100 2.285x/3.145x → **2.520x/4.324x**, L40S
+  2.031x/2.836x → **2.242x/4.005x**, RTX 3060 2.016x/2.845x →
+  **2.443x/4.665x**, RTX 3090 2.108x/2.720x → 2.075x/3.024x (thin-margin
+  host; compose only from 4M), RTX 4060 Ti 1.991x/2.825x →
+  **2.182x/3.768x**, RTX 4080 2.452x/3.232x → **2.619x/4.374x**, RTX 4090
+  2.642x/3.477x → **2.928x/5.033x**, RTX 5090 1.973x/2.764x → 1.839x/2.625x
+  (extradims measured 2.984x at 1M, under the margin by 0.016; r6 stays host
+  at 1M; the difference is that box's host-side noise), RTX A6000
+  2.783x/3.529x → **3.050x/5.150x**; r6 2.3x–2.8x → 7.3x–12.0x on the eight
+  lifted boxes. Generic tier (own profile excluded; A10, RTX 3060, RTX 4080)
+  inert at 1M within noise — its models begin at 4M except eigen-family /
+  rank-optimal / LOF. AHN4 47.5M under the shipped tier: features 9.8x
+  (A10), 16.1x (A100), 17.2x (L40S), 15.2x (RTX 4090), 11.9x (A6000); the
+  r6 reference graph 8.6x–12.5x on the device for the first time; RTX 3090
+  host (2.4x; local profile 8.1x). Every cell exact. Vast $21.52 (23
+  instances, 10 productive), credit $80.55 → **$59.04**; no instances remain.
+- Report `docs/reports/b0278-drop-in-defaults.html` (`9c24476e9c98e7a1...`,
+  `bench/report/build_sweep_report.py`); tables by
+  `bench/report/sweep_tables.py`; raw results
+  `build/benchmarks/b0278-sweep/<slug>/results-sweep/` (the RTX 3090's
+  tarball was re-fetched without the 458 MB AHN4 LAZ as
+  `results-sweep-nolaz.tar.gz`, `82593c423d004f99...`).
+- Validation (this session, D0279 tree): CUDA Release aggregate **858/858**
+  (21 optional skips, 514.00 s), Host Debug **550/550** (4 optional skips,
+  222.29 s), 52 profile/placement unit tests under ASan/UBSan, placement
+  audit unchanged; every shipped profile regenerated and diffed against
+  `data/`.
+- Docs: `spec.md` D4 (profile tiers; the runtime still never times or
+  tunes), `IMPLEMENTATION_PLAN.md` (delivered paragraph),
+  `docs/calibration.md` (tier order, `--status` output, the shipping
+  margin), `data/placement-profiles/README.md`, `docs/reports/README.md`.
+  Wording corrected in D0279 and the docs: the swept hosts were EPYC/Xeon
+  class (no Threadripper among them).
+
+Checkpoint: committed locally on `p3-skewness-resident` (not pushed) as
+`CHECKPOINT_HASH`, subject `Checkpoint shipped GPU-class placement profiles
+through B0278`; previous checkpoints `ed00492ac`/`12503ef72` (B0277). `git
+status --short` must be empty at handoff. Resume protocol: reread
+D0279/B0278, `docs/calibration.md` and `data/placement-profiles/README.md`,
+then the B0274 resume ctest set plus `ctest -R
+'pdg_calibrate_local_profile_cuda_exact|LocalProfile|Placement'`.
+
+Next slice candidates: measure the generic tier on a big cloud on an
+unswept GPU (the one unmeasured promise in D0279); a shipped-profile
+refresh protocol when the calibration cases or the toolkit change (the
+profiles are keyed to CUDA 13.3 — a build against another toolkit gets no
+shipped tier); the RTX 5090 extradims 1M miss (2.984x) — either accept, or
+re-measure with more pairs before the next refresh; then the unchanged
+engineering list (exact SMRF morphology on the device, `--fast` GPU
+reprojection, LAZ encode scale-out, pipelined streaming overlap as an
+opt-in after a phase-split measurement, a packing-rate probe for `pdg
+calibrate`, calibrating the direct whole-view executors).
+
+#### Final session stop — 2026-08-17 UTC (B0277/D0277/D0278) — retained; superseded by B0278 above
+
+**This subsection was the authoritative resume point before B0278.** Since the B0276 stop
 the maintainer chose recommendation #1 ("let other machines use the GPU by
 default") and asked for a report with test results. Delivered:
 
@@ -148,7 +238,7 @@ artifact). The Vast instance was destroyed after download (about $1.30
 spent). No product code changed; the B0274 lanes stand. No build, test,
 benchmark, profiler, rented instance, or delegated review is left running.
 
-##### Session summary (B0257 -> B0277)
+##### Session summary (B0257 -> B0278)
 
 | Record | Slice | Result |
 | --- | --- | --- |
@@ -174,6 +264,7 @@ benchmark, profiler, rented instance, or delegated review is left running.
 | B0275/D0275 | cross-machine / big-cloud / LAStools report | box 2.39x GM host-only; AHN4 47M r6 13.6x CUDA; report published |
 | B0276/D0276 | 47M/95M/190M ladder on a rented H200 | kNN graphs flat ~10x, r2 1.40 → 1.65x, I/O-bound 1.4–3.6x; all exact |
 | B0277/D0277/D0278 | `pdg calibrate` local placement profiles; resident layouts follow file EB types | 4090 box default 2.34x → 2.51x GM (3.18x → 4.30x total), r6 2.7x → 9.1x; 5090 1.88x → 2.08x; AHN4 47M default 10.1x/14.8x features, 22.1x/25.5x LOF; all exact |
+| B0278/D0279 | shipped GPU-class profiles (ten-GPU sweep, 3x margin) + generic fallback; extradims compose model; calibrate = tightening | drop-in default (no calibration) vs before: 4090 box 2.64x → 2.93x GM (3.48x → 5.03x total), A6000 2.78x → 3.05x, RTX 3060 2.02x → 2.44x, eight of ten lifted, r6 2.3–2.8x → 7.3–12.0x; 5090/3090 host under the margin; AHN4 shipped 9.8x–17.2x features, r6 graph 8.6x–12.5x on device; all exact |
 
 ##### Evidence anchors (rechecked at this handoff)
 
@@ -184,6 +275,9 @@ benchmark, profiler, rented instance, or delegated review is left running.
 | selected Release library | `build/pdg-cuda-release/lib/libpdalcpp.so.20.0.0` | `ea113c56be1498e81088c8900f6c15bf86a2deec34c8a3dfccebd440597084d7` |
 | pinned oracle | `build/pdal-upstream-tests/bin/pdal` | `ea66f6a9ebb833fef1ba6d3def99ba0b36385632deeefebe8e6a9c7e034af7a2` |
 | report | `docs/reports/b0275-cross-machine-benchmark.html` | `262410c2c5881467...` |
+| B0278 report | `docs/reports/b0278-drop-in-defaults.html` | `9c24476e9c98e7a16932c6110a4ed9b3fd49faf13eaf704b5c134227c45a9e60` |
+| B0278 sweep results | `build/benchmarks/b0278-sweep/<slug>/results-sweep/` (ten slugs) | rtx3090 `results-sweep-nolaz.tar.gz` `82593c423d004f99...` |
+| shipped profiles | `data/placement-profiles/*.json` (11 files) | regenerate byte-identically (modulo `created_utc`) via `make_shipped_profile.py` |
 | box results archive | `build/benchmarks/b0275-box/results-b0275.tar.gz` (extracted alongside) | suites `6481017d...` / `183867ea...` / `845afb77...` |
 | local AHN4 / LAStools reports | `build/benchmarks/b0275-local-ahn4-*.json`, `b0275-lastools-local.json` | LAStools `f7dcf2f5...` |
 

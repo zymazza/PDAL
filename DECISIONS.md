@@ -12284,3 +12284,65 @@ byte-identical to the pinned oracle's; the process test extends
 file that carries `Rank=uint16` under `filters.estimaterank` (refused with the
 device-computed reason, host fallback identical to the oracle). Box
 measurements are in B0277.
+
+## D0279 — Drop-in by default: shipped GPU-class profiles, a generic fallback, and calibrate as the tightening tool
+
+After B0277 the maintainer restated the goal: a drop-in replacement for
+PDAL — same pipelines, same bytes, faster on the user's machine with nothing
+to run first. `pdg calibrate` (D0277) closed the promise gap correctly but
+made GPU use conditional on a step stock PDAL does not have. The
+measurements behind B0276/B0277 show why a shipped default is defensible:
+the device side of every kNN-family case was nearly identical across the
+reference 4090, a rented 4090 on another driver/host, a 5090 and an H200,
+because the device is not the bottleneck at these sizes; what varies is the
+host side. So a profile keyed to the GPU class transfers where the margin is
+large and is a guess where it is thin.
+
+**Decision.** Three tiers below the embedded reference profile, consulted in
+order after any local profile: (4) **shipped GPU-class profiles**, measured
+by `pdg calibrate` on rented machines of that GPU model
+(`bench/remote/vast_sweep.sh`), converted by
+`bench/report/make_shipped_profile.py` with a shipping margin of 3x — a stage
+model is kept only where the device won by at least that margin at every
+measured size, and its envelope is bounded to those sizes — embedded from
+`data/placement-profiles/*.json` at build time and keyed by exact device
+name, compute capability and compiled CUDA toolkit (driver and host recorded
+as evidence, not matched); (5) a **generic fallback** for any other CUDA
+device inside `applies` bounds (the smallest compute capability and device
+memory among the contributing GPUs): the intersection of the shipped
+profiles' models under the same 3x margin in every profile, with the slowest
+device and fastest host coefficients seen — a 5x margin was tried first and
+left only LOF, because one rented host (the 3090's ten-core Xeon E5 v4)
+halves every ratio; the intersection over ten GPU classes with worst-case
+coefficients is the conservatism, not a taller margin; (3, unchanged) a **local profile** from `pdg calibrate`
+takes precedence over both, so calibrate becomes the optional way to tighten
+placement to a CPU or dataset. `pdg calibrate --status` and `pdg doctor`
+name the tier. Thin-margin models (point programs, neighborclassifier,
+everything at sizes below the margin) stay on the host unless calibrated
+locally. This deliberately changes the automatic-selection promise for tiers
+4–5 from "measured on this exact machine" to "measured on this GPU class on
+an EPYC/Xeon-class rented host and admitted only where the device won by
+the stated margin"; the exactness promise is untouched.
+
+Also under this decision, two drop-in gaps that no profile could lift:
+`normal`+`covariancefeatures` with `extra_dims=all` (the r6 reference graph)
+gains its own calibration case and model
+(`normal-covariancefeatures-compose-extradims`); a profile that carries it
+lifts B0224's one-layout bound, the embedded reference profile keeps it. The
+direct whole-view executors (sort/skewness/HAG/radius/outlier direct
+compositions) remain uncalibrated off-reference: they need executor-specific
+proof flags and mapped uncompressed inputs that the reference workflows do
+not present, and none of the fourteen headline graphs reaches them; they are
+listed as an open follow-up rather than shipped on inference.
+
+**Rejected.** Loosening the embedded key to an SM class without new
+measurements; shipping thin-margin models; a runtime microbenchmark at first
+use (spec D4: no timing probe or autotuner in the runtime).
+
+**Consequences.** New: `data/placement-profiles/` (embedded via
+`src/CMakeLists.txt` → `ShippedProfilesData.cpp`), tier lookup in
+`LocalProfile.cpp` (`shippedPlacementProfileFor`, `genericPlacementProfileFor`,
+`placementProfileTier`), `bench/report/make_shipped_profile.py`,
+`bench/remote/vast_sweep.sh` and `vast_sweep_proof.sh`, the extradims case
+in `pdg calibrate`, tests in `calibrate_test.py` (tier order, generic bounds).
+Evidence: B0278.

@@ -110,7 +110,10 @@ int doctor()
                      .cudaToolkitVersion = toolkit});
             const pdg::LocalProfileLookup& local = pdg::loadedLocalProfile();
             std::cout << "placement_profile "
-                      << (profile ? std::string(profile->id)
+                      << (profile ? std::string(profile->id) + " (" +
+                                        std::string(
+                                            pdg::placementProfileTier(profile)) +
+                                        ")"
                                   : std::string("none (host path; run `pdg "
                                                 "calibrate`)"))
                       << '\n'

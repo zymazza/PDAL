@@ -5,9 +5,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -268,6 +270,18 @@ std::optional<LocalPlacementProfile> parseLocalProfile(std::string_view json,
         LocalPlacementProfile profile;
         profile.id = requiredString(document, "id");
         profile.createdUtc = requiredString(document, "created_utc");
+        profile.tier = document.value("tier", std::string("local"));
+        if (profile.tier != "local" && profile.tier != "shipped" &&
+            profile.tier != "generic")
+            throw std::invalid_argument("unknown profile tier: " + profile.tier);
+        if (const auto applies = document.find("applies");
+            applies != document.end() && applies->is_object())
+        {
+            profile.minimumComputeCapability =
+                applies->value("minimum_compute_capability", std::string());
+            profile.minimumDeviceMemoryBytes =
+                applies->value("minimum_device_memory_bytes", std::uint64_t{0});
+        }
         profile.machine = parseMachine(document.at("machine"));
         const Json& coefficients = document.at("coefficients");
         profile.coefficients = {
@@ -381,6 +395,7 @@ std::string serializeLocalProfile(const LocalPlacementProfile& profile,
         {"schema", std::string(LocalProfileSchema)},
         {"id", profile.id},
         {"created_utc", profile.createdUtc},
+        {"tier", profile.tier},
         {"machine", machineJson(profile.machine)},
         {"coefficients",
          {{"cuda_startup_ns", profile.coefficients.cudaStartupNanoseconds},
@@ -395,6 +410,11 @@ std::string serializeLocalProfile(const LocalPlacementProfile& profile,
            profile.coefficients.synchronizationNanoseconds}}},
         {"stage_models", std::move(models)},
         {"summaries", std::move(summaries)}};
+    if (!profile.minimumComputeCapability.empty() ||
+        profile.minimumDeviceMemoryBytes != 0U)
+        document["applies"] = {
+            {"minimum_compute_capability", profile.minimumComputeCapability},
+            {"minimum_device_memory_bytes", profile.minimumDeviceMemoryBytes}};
     if (!evidenceJson.empty())
         document["evidence"] = Json::parse(evidenceJson);
     return document.dump(2) + "\n";
@@ -453,7 +473,11 @@ calibrationForcedDevicePlacementProfile(const PlacementDeviceKey& device) noexce
             // Planner-owned terms are irrelevant to the forced choice; zero
             // keeps every device estimate below the host estimate.
             profile->coefficients = {};
-            for (std::string_view name : embeddedPlacementModelNames())
+            std::vector<std::string_view> names = embeddedPlacementModelNames();
+            // Models measurable by `pdg calibrate` that the embedded reference
+            // profile never carried (D0279).
+            names.push_back("normal-covariancefeatures-compose-extradims");
+            for (std::string_view name : names)
             {
                 profile->modelNames.emplace_back(name);
                 profile->stageModels.push_back(
@@ -480,6 +504,224 @@ calibrationForcedDevicePlacementProfile(const PlacementDeviceKey& device) noexce
     catch (const std::exception&)
     {
         return nullptr;
+    }
+}
+
+namespace
+{
+struct ShippedProfileTable
+{
+    std::vector<LocalPlacementProfile> profiles;
+    // Views into `profiles` (stable: the vector is never resized after
+    // construction).
+    std::vector<PlacementCalibrationProfile> views;
+    // Generic-tier view bound to the current device key at first use.
+    std::unique_ptr<LocalPlacementProfile> genericBound;
+    std::unique_ptr<PlacementCalibrationProfile> genericView;
+    std::string tierOfGeneric;
+};
+
+ShippedProfileTable& shippedTable()
+{
+    static ShippedProfileTable table = []
+    {
+        ShippedProfileTable result;
+        const char* extraDir = std::getenv(ShippedProfileDirTestEnvironment.data());
+        const bool onlyExtra =
+            extraDir && *extraDir &&
+            std::getenv(ShippedProfileDirOnlyTestEnvironment.data());
+        for (const ShippedProfileSource& source : shippedProfileSources())
+        {
+            if (onlyExtra)
+                break;
+            std::string error;
+            std::optional<LocalPlacementProfile> profile =
+                parseLocalProfile(source.json, error);
+            if (!profile)
+            {
+                if (std::getenv("PDG_DEBUG_HYBRID"))
+                    std::cerr << "pdg: shipped placement profile "
+                              << source.name << " ignored: " << error << '\n';
+                continue;
+            }
+            profile->sourcePath = std::string(source.name);
+            result.profiles.push_back(std::move(*profile));
+        }
+        // Test hook: additional shipped/generic profiles from a directory, so
+        // the tier order can be exercised without rebuilding the embedded
+        // table.
+        if (const char* extra = extraDir; extra && *extra)
+        {
+            std::error_code error;
+            std::vector<std::filesystem::path> files;
+            for (const auto& entry :
+                 std::filesystem::directory_iterator(extra, error))
+                if (entry.path().extension() == ".json")
+                    files.push_back(entry.path());
+            std::sort(files.begin(), files.end());
+            for (const std::filesystem::path& file : files)
+            {
+                std::ifstream in(file, std::ios::binary);
+                const std::string text((std::istreambuf_iterator<char>(in)),
+                                       std::istreambuf_iterator<char>());
+                std::string parseError;
+                std::optional<LocalPlacementProfile> profile =
+                    parseLocalProfile(text, parseError);
+                if (!profile)
+                    continue;
+                profile->sourcePath = file.string();
+                result.profiles.push_back(std::move(*profile));
+            }
+        }
+        result.views.reserve(result.profiles.size());
+        for (const LocalPlacementProfile& profile : result.profiles)
+            result.views.push_back(profile.view());
+        return result;
+    }();
+    return table;
+}
+
+[[nodiscard]] bool capabilityAtLeast(std::string_view actual,
+                                     std::string_view minimum) noexcept
+{
+    const auto parse = [](std::string_view text, int& major, int& minor)
+    {
+        const std::size_t dot = text.find('.');
+        try
+        {
+            major = std::stoi(std::string(text.substr(0, dot)));
+            minor = dot == std::string_view::npos
+                        ? 0
+                        : std::stoi(std::string(text.substr(dot + 1)));
+            return true;
+        }
+        catch (const std::exception&)
+        {
+            return false;
+        }
+    };
+    int aMajor = 0, aMinor = 0, mMajor = 0, mMinor = 0;
+    if (!parse(actual, aMajor, aMinor) || !parse(minimum, mMajor, mMinor))
+        return false;
+    return aMajor > mMajor || (aMajor == mMajor && aMinor >= mMinor);
+}
+} // unnamed namespace
+
+const std::vector<LocalPlacementProfile>& shippedProfiles()
+{
+    return shippedTable().profiles;
+}
+
+const PlacementCalibrationProfile*
+shippedPlacementProfileFor(const PlacementDeviceKey& device) noexcept
+{
+    if (std::getenv(DisableShippedProfilesEnvironment.data()))
+        return nullptr;
+    try
+    {
+        const ShippedProfileTable& table = shippedTable();
+        for (std::size_t index = 0; index < table.profiles.size(); ++index)
+        {
+            const LocalPlacementProfile& profile = table.profiles[index];
+            if (profile.tier != "shipped")
+                continue;
+            if (profile.machine.deviceName == device.name &&
+                profile.machine.computeCapability == device.computeCapability &&
+                profile.machine.cudaToolkitVersion == device.cudaToolkitVersion)
+                return &table.views[index];
+        }
+        return nullptr;
+    }
+    catch (const std::exception&)
+    {
+        return nullptr;
+    }
+}
+
+const PlacementCalibrationProfile*
+genericPlacementProfileFor(const PlacementDeviceKey& device) noexcept
+{
+    if (std::getenv(DisableShippedProfilesEnvironment.data()))
+        return nullptr;
+    try
+    {
+        ShippedProfileTable& table = shippedTable();
+        const LocalPlacementProfile* generic = nullptr;
+        for (const LocalPlacementProfile& profile : table.profiles)
+            if (profile.tier == "generic")
+            {
+                generic = &profile;
+                break;
+            }
+        if (!generic || !cudaBackendCompiled())
+            return nullptr;
+        if (!generic->minimumComputeCapability.empty() &&
+            !capabilityAtLeast(device.computeCapability,
+                               generic->minimumComputeCapability))
+            return nullptr;
+        if (generic->machine.cudaToolkitVersion != device.cudaToolkitVersion)
+            return nullptr;
+        if (generic->minimumDeviceMemoryBytes != 0U)
+        {
+            const std::vector<CudaDeviceSummary> devices = cudaDevices();
+            if (devices.empty() ||
+                devices.front().totalMemory < generic->minimumDeviceMemoryBytes)
+                return nullptr;
+        }
+        // Bind the generic view to the first device key that asked for it, so
+        // the planner's exact-profile identity check holds for this process.
+        if (!table.genericBound)
+        {
+            table.genericBound =
+                std::make_unique<LocalPlacementProfile>(*generic);
+            table.genericBound->machine.deviceName = std::string(device.name);
+            table.genericBound->machine.computeCapability =
+                std::string(device.computeCapability);
+            table.genericBound->machine.driverVersion =
+                std::string(device.driverVersion);
+            table.genericBound->machine.cudaToolkitVersion =
+                std::string(device.cudaToolkitVersion);
+            table.genericView = std::make_unique<PlacementCalibrationProfile>(
+                table.genericBound->view());
+        }
+        const PlacementCalibrationProfile& view = *table.genericView;
+        if (view.device.name != device.name ||
+            view.device.computeCapability != device.computeCapability ||
+            view.device.driverVersion != device.driverVersion ||
+            view.device.cudaToolkitVersion != device.cudaToolkitVersion)
+            return nullptr;
+        return &view;
+    }
+    catch (const std::exception&)
+    {
+        return nullptr;
+    }
+}
+
+std::string_view
+placementProfileTier(const PlacementCalibrationProfile* profile) noexcept
+{
+    if (!profile)
+        return "";
+    try
+    {
+        const ShippedProfileTable& table = shippedTable();
+        for (const PlacementCalibrationProfile& view : table.views)
+            if (&view == profile)
+                return "shipped";
+        if (table.genericView && table.genericView.get() == profile)
+            return "generic";
+        const LocalProfileLookup& local = loadedLocalProfile();
+        if (local.status == LocalProfileStatus::Applied && local.profile &&
+            profile->id == local.profile->id)
+            return "local";
+        if (profile->id == "calibration-forced-device")
+            return "";
+        return "embedded";
+    }
+    catch (const std::exception&)
+    {
+        return "";
     }
 }
 

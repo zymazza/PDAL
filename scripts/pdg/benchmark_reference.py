@@ -173,7 +173,8 @@ def candidate_placement_profile(candidate: Path,
                    "cpu_model", "logical_cpus", "embedded_profile",
                    "local_profile_path", "local_profile", "local_profile_id",
                    "local_profile_created_utc", "local_profile_models",
-                   "active_profile"):
+                   "shipped_profile", "generic_profile", "active_profile",
+                   "active_profile_tier"):
             result[key] = value.strip()
     return result or None
 

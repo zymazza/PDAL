@@ -255,15 +255,25 @@ TEST(LocalProfile, ReferenceKeyStillMapsToEmbeddedProfile)
         pdg::placementCalibrationFor(reference);
     ASSERT_NE(profile, nullptr);
     EXPECT_EQ(profile->id, "sm89-2026-08-07-pre-p1.5-matrix");
+    // An unknown device below every shipped/generic bound fails closed
+    // (D0279: the generic fallback applies from compute capability 8.0 and
+    // only inside its memory bound; a 7.0 key is outside).
     const pdg::PlacementDeviceKey other{.name = "Some Other GPU",
-                                        .computeCapability = "9.0",
+                                        .computeCapability = "7.0",
                                         .driverVersion = "610.43.03",
                                         .cudaToolkitVersion = "13.3"};
-    // No local profile is loaded in this process (the lookup is cached on
-    // first use with whatever PDG_PROFILE_PATH pointed to; the unit binary
-    // is run without one), so an unknown key fails closed.
     if (pdg::loadedLocalProfile().status != pdg::LocalProfileStatus::Applied)
         EXPECT_EQ(pdg::placementCalibrationFor(other), nullptr);
+    // With the shipped tiers disabled, nothing but the embedded profile and
+    // a local profile can answer.
+    ScopedEnvironment disabled(
+        std::string(pdg::DisableShippedProfilesEnvironment).c_str(), "1");
+    const pdg::PlacementDeviceKey modern{.name = "Some Other GPU",
+                                         .computeCapability = "9.0",
+                                         .driverVersion = "610.43.03",
+                                         .cudaToolkitVersion = "13.3"};
+    if (pdg::loadedLocalProfile().status != pdg::LocalProfileStatus::Applied)
+        EXPECT_EQ(pdg::placementCalibrationFor(modern), nullptr);
 }
 
 TEST(LocalProfile, CalibrationOverrideOnlyUnderItsEnvironment)
@@ -284,8 +294,10 @@ TEST(LocalProfile, CalibrationOverrideOnlyUnderItsEnvironment)
         pdg::calibrationForcedDevicePlacementProfile(key);
     ASSERT_NE(forced, nullptr);
     EXPECT_EQ(forced->id, "calibration-forced-device");
-    const std::vector<std::string_view> names =
-        pdg::embeddedPlacementModelNames();
+    // Every embedded model plus the calibrate-only models (D0279:
+    // normal-covariancefeatures-compose-extradims).
+    std::vector<std::string_view> names = pdg::embeddedPlacementModelNames();
+    names.push_back("normal-covariancefeatures-compose-extradims");
     EXPECT_EQ(forced->stageModels.size(), names.size());
     for (std::string_view name : names)
     {

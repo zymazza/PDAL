@@ -640,8 +640,10 @@ bool selectedAutomaticNormalCovariancePlacement(
            runtime.estimate.choice == PlacementChoice::Device &&
            runtime.estimate.selectedRegionCount == 1U &&
            runtime.regionCalibrations.size() == 1U &&
-           runtime.regionCalibrations.front().model ==
-               "normal-covariancefeatures-compose";
+           (runtime.regionCalibrations.front().model ==
+                "normal-covariancefeatures-compose" ||
+            runtime.regionCalibrations.front().model ==
+                "normal-covariancefeatures-compose-extradims");
 }
 
 bool automaticResidentRankOptimalEnvelope(

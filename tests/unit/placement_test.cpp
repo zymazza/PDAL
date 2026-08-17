@@ -1,3 +1,4 @@
+#include <pdg/LocalProfile.hpp>
 #include <pdg/Placement.hpp>
 #include <pdg/Plan.hpp>
 #include <pdg/Scheduler.hpp>
@@ -6,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -389,6 +391,12 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
     EXPECT_EQ(radiusComposition->maximumDevicePointCount, 4000000U);
     EXPECT_EQ(pdg::placementStageCalibration(*profile, "unknown"), nullptr);
 
+    // The embedded reference profile itself is keyed to the exact
+    // model/SM/driver/toolkit. Since D0279 the shipped GPU-class and generic
+    // tiers may answer for other keys; with those tiers disabled, every
+    // mismatch must fail closed exactly as before.
+    ::setenv(std::string(pdg::DisableShippedProfilesEnvironment).c_str(), "1",
+             1);
     for (const pdg::PlacementDeviceKey mismatch : {
              pdg::PlacementDeviceKey{.name = "NVIDIA GeForce RTX 4080",
                                      .computeCapability = "8.9",
@@ -408,6 +416,23 @@ TEST(PlacementProfile, MatchesOnlyThePhysicallyCalibratedEnvironment)
                                      .cudaToolkitVersion = "13.4"},
          })
         EXPECT_EQ(pdg::placementCalibrationFor(mismatch), nullptr);
+    ::unsetenv(std::string(pdg::DisableShippedProfilesEnvironment).c_str());
+    // With the tiers enabled: a shipped RTX 4090 profile answers for a 4090
+    // on another driver (driver is not part of the shipped key), a shipped
+    // 4080 profile answers for a 4080, and a toolkit mismatch still fails
+    // closed (every embedded profile is keyed to the compiled toolkit).
+    if (const pdg::PlacementCalibrationProfile* other = pdg::placementCalibrationFor(
+            {.name = "NVIDIA GeForce RTX 4090",
+             .computeCapability = "8.9",
+             .driverVersion = "future",
+             .cudaToolkitVersion = "13.3"}))
+        EXPECT_EQ(pdg::placementProfileTier(other), "shipped");
+    EXPECT_EQ(pdg::placementCalibrationFor(
+                  {.name = "NVIDIA GeForce RTX 4090",
+                   .computeCapability = "8.9",
+                   .driverVersion = "610.43.03",
+                   .cudaToolkitVersion = "13.4"}),
+              nullptr);
 }
 
 TEST(PlacementProfile, AppliesOneMeasuredResidualPerResidentRegion)

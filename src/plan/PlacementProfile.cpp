@@ -393,17 +393,30 @@ placementCalibrationFor(const PlacementDeviceKey& device) noexcept
             calibrationForcedDevicePlacementProfile(device))
         return forced;
     // 3. A locally calibrated profile keyed to this exact machine (D0277).
-    //    Any other device fails closed to the host path.
     const LocalProfileLookup& local = loadedLocalProfile();
-    if (local.status != LocalProfileStatus::Applied || !local.profile)
-        return nullptr;
-    static const PlacementCalibrationProfile localView = local.profile->view();
-    if (localView.device.name != device.name ||
-        localView.device.computeCapability != device.computeCapability ||
-        localView.device.driverVersion != device.driverVersion ||
-        localView.device.cudaToolkitVersion != device.cudaToolkitVersion)
-        return nullptr;
-    return &localView;
+    if (local.status == LocalProfileStatus::Applied && local.profile)
+    {
+        static const PlacementCalibrationProfile localView =
+            local.profile->view();
+        if (localView.device.name == device.name &&
+            localView.device.computeCapability == device.computeCapability &&
+            localView.device.driverVersion == device.driverVersion &&
+            localView.device.cudaToolkitVersion == device.cudaToolkitVersion)
+            return &localView;
+    }
+    // 4. A shipped GPU-class profile measured on a rented host of this GPU
+    //    model / compute capability / toolkit (D0279): admits only the models
+    //    whose device win cleared the shipping margin at every measured size.
+    if (const PlacementCalibrationProfile* shipped =
+            shippedPlacementProfileFor(device))
+        return shipped;
+    // 5. The generic fallback for any other CUDA device inside its measured
+    //    compute-capability / memory bounds (D0279): the big-margin family
+    //    only. Everything else fails closed to the host path.
+    if (const PlacementCalibrationProfile* generic =
+            genericPlacementProfileFor(device))
+        return generic;
+    return nullptr;
 }
 
 const StagePlacementCost*

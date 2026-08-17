@@ -13,8 +13,10 @@
 #include <pdg/Placement.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +62,15 @@ struct LocalPlacementProfile
     std::string id;
     std::string createdUtc;
     std::string sourcePath;
+    // "local" (measured on this exact machine, the default), "shipped" (a
+    // GPU-class profile measured on a rented host and embedded in the build,
+    // D0279), or "generic" (the conservative fallback for any other CUDA
+    // device, D0279). Only "local" profiles are keyed on the host fields.
+    std::string tier = "local";
+    // Generic-tier applicability: the smallest compute capability and device
+    // memory the profile was measured on (empty/zero = no bound).
+    std::string minimumComputeCapability;
+    std::uint64_t minimumDeviceMemoryBytes = 0;
     LocalProfileMachineKey machine;
     PlacementModelCoefficients coefficients;
     // Storage for the string_view names inside stageModels.
@@ -88,6 +99,17 @@ inline constexpr std::string_view LocalProfileDisableEnvironment =
     "PDG_DISABLE_LOCAL_PROFILE";
 inline constexpr std::string_view IgnoreBuiltinProfileTestEnvironment =
     "PDG_TEST_IGNORE_BUILTIN_PLACEMENT_PROFILE";
+// D0279: never consult the shipped GPU-class or generic tiers (a user knob to
+// force "measured on this machine only", and what the tests use to obtain a
+// clean host baseline).
+inline constexpr std::string_view DisableShippedProfilesEnvironment =
+    "PDG_DISABLE_SHIPPED_PROFILES";
+// Test hooks: load additional shipped/generic profiles from a directory, and
+// optionally use only those (ignoring the embedded table).
+inline constexpr std::string_view ShippedProfileDirTestEnvironment =
+    "PDG_TEST_SHIPPED_PROFILE_DIR";
+inline constexpr std::string_view ShippedProfileDirOnlyTestEnvironment =
+    "PDG_TEST_SHIPPED_PROFILE_DIR_ONLY";
 // Calibration-only override honoured by the explicit `resident` command: the
 // planner sees a profile that prices every calibrated stage as a device win
 // so `pdg calibrate` can time the device executor before any local profile
@@ -158,5 +180,30 @@ calibrationForcedDevicePlacementProfile(
 // The embedded stage-model names, so the forced profile and the calibrate
 // command can enumerate them without duplicating the table.
 [[nodiscard]] std::vector<std::string_view> embeddedPlacementModelNames();
+
+// D0279: profiles embedded in the build from data/placement-profiles/*.json.
+struct ShippedProfileSource
+{
+    std::string_view name;
+    std::string_view json;
+};
+[[nodiscard]] std::span<const ShippedProfileSource> shippedProfileSources();
+
+// The shipped GPU-class profile for this device (name, compute capability,
+// compiled CUDA toolkit; not driver or host), or nullptr. Parsed once per
+// process; the returned pointer stays valid for the process lifetime.
+[[nodiscard]] const PlacementCalibrationProfile*
+shippedPlacementProfileFor(const PlacementDeviceKey& device) noexcept;
+// The generic fallback for any CUDA device inside its applicability bounds
+// (compute capability and device memory of CUDA ordinal zero), or nullptr.
+[[nodiscard]] const PlacementCalibrationProfile*
+genericPlacementProfileFor(const PlacementDeviceKey& device) noexcept;
+// Which tier an active profile came from: "embedded", "local", "shipped",
+// "generic", or "" for none / the calibration override.
+[[nodiscard]] std::string_view placementProfileTier(
+    const PlacementCalibrationProfile* profile) noexcept;
+// Every parsed shipped/generic profile (for `pdg calibrate --status`).
+[[nodiscard]] const std::vector<LocalPlacementProfile>& shippedProfiles();
+
 
 } // namespace pdg

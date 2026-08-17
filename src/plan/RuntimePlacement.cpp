@@ -268,7 +268,8 @@ std::optional<std::size_t> measuredEigenFamilyRegion(const Plan& plan)
 // a qualified route unreachable.
 std::optional<std::size_t>
 measuredNormalCovarianceRegion(const Plan& plan,
-                               const RuntimePlacementFacts& facts)
+                               const RuntimePlacementFacts& facts,
+                               bool extraDimsAllProfileModel = false)
 {
     const std::vector<PlannedStage>& stages = plan.stages();
     if (stages.size() != 4U || plan.summary().residentRegions != 1U ||
@@ -296,8 +297,10 @@ measuredNormalCovarianceRegion(const Plan& plan,
     // carried source Extra Bytes: both change publication work that the
     // composition residual never measured. Functional execution remains exact
     // through resident/host fallback; automatic device selection is bounded
-    // to the measured format-7 36 -> 100-byte, 1M-point rows.
-    if (writer && writer->extraDimensionsAll)
+    // to the measured format-7 36 -> 100-byte, 1M-point rows — unless the
+    // active profile carries the separately measured extra_dims=all
+    // composition model (D0279), which the caller substitutes below.
+    if (writer && writer->extraDimensionsAll && !extraDimsAllProfileModel)
     {
         const bool commonMeasuredLayout =
             facts.inputPointCount == 1'000'000U &&
@@ -1061,11 +1064,20 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         measuredEigenFamilyRegion(plan);
     const std::optional<std::size_t> rankOptimalRegion =
         measuredRankOptimalRegion(plan);
-    const std::optional<std::size_t> normalCovarianceRegion =
-        measuredNormalCovarianceRegion(plan, facts);
     const auto* terminalWriter =
         stages.empty() ? nullptr
                        : std::get_if<FileStagePlan>(&stages.back().payload);
+    // D0279: a profile that measured the extra_dims=all publication of the
+    // normal/covariance composition (`normal-covariancefeatures-compose-
+    // extradims`, calibrated by `pdg calibrate` on plain and compressed
+    // sinks) lifts B0224's one-layout bound; the embedded reference profile
+    // keeps it.
+    const bool extraDimsAllComposeModel =
+        terminalWriter && terminalWriter->extraDimensionsAll &&
+        placementStageCalibration(
+            profile, "normal-covariancefeatures-compose-extradims") != nullptr;
+    const std::optional<std::size_t> normalCovarianceRegion =
+        measuredNormalCovarianceRegion(plan, facts, extraDimsAllComposeModel);
     // B0224 qualifies compressed extra_dims=all publication only for the
     // measured normal/covariance row above.  Functional writer admission must
     // not let the older eigen-family, rank/optimal, or per-stage models inherit
@@ -1257,7 +1269,9 @@ buildRuntimePlacement(const Plan& plan, const RuntimePlacementFacts& facts,
         regionModels[*rankOptimalRegion] = "rank-optimal-compose";
     if (normalCovarianceRegion)
         regionModels[*normalCovarianceRegion] =
-            "normal-covariancefeatures-compose";
+            extraDimsAllComposeModel
+                ? "normal-covariancefeatures-compose-extradims"
+                : "normal-covariancefeatures-compose";
     if (facts.exactDirectRadiusAssignExecutor)
         regionModels[*directRadiusAssignBoundaryRegion] = "radiusassign-direct";
     if (directNeighborClassifierRegion)

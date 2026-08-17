@@ -49,3 +49,19 @@ python3 bench/report/build_calibration_report.py \
 The remote protocol is `bench/remote/vast_calibrate.sh`, followed on the
 boxes by `vast_calibrate_post.sh` (after the `--append` merge fix) and
 `vast_calibrate_post2.sh` (after D0278).
+
+`b0278-drop-in-defaults.html` is the B0278 report: the shipped GPU-class
+profiles from the ten-GPU Vast sweep, the generic fallback, and default-mode
+results with no calibration step on every swept GPU (D0279). Regenerate:
+
+```sh
+python3 bench/report/build_sweep_report.py --sweep build/benchmarks/b0278-sweep \
+  --profiles data/placement-profiles --tests-summary "..." \
+  --out docs/reports/b0278-drop-in-defaults.html
+```
+
+The remote protocol is `bench/remote/vast_sweep.sh` (calibrate on a box)
+followed by `vast_sweep_proof.sh` (rebuild with the embedded profiles, no
+local profile, default-mode suite); `bench/report/make_shipped_profile.py`
+converts calibrate profiles into shipped ones and builds the generic profile;
+`bench/report/sweep_tables.py` prints the BENCHMARKS.md tables.

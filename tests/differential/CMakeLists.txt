@@ -1087,6 +1087,7 @@ if(PDG_ENABLE_CUDA)
             ${CMAKE_CURRENT_SOURCE_DIR}/calibrate_test.py
             --candidate $<TARGET_FILE:pdg_cli>
             --work-dir ${PROJECT_BINARY_DIR}/tests/differential
+            --make-shipped ${PROJECT_SOURCE_DIR}/bench/report/make_shipped_profile.py
             ${PDG_CALIBRATE_PINNED_ORACLE_ARGS})
     set_tests_properties(pdg_calibrate_local_profile_cuda_exact
         PROPERTIES
