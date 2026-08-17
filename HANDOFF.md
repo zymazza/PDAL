@@ -91,7 +91,7 @@ archived evidence, ran the aggregates, and wrote B0278 and this handoff.
   class (no Threadripper among them).
 
 Checkpoint: committed locally on `p3-skewness-resident` (not pushed) as
-`CHECKPOINT_HASH`, subject `Checkpoint shipped GPU-class placement profiles
+`47b31cc82`, subject `Checkpoint shipped GPU-class placement profiles
 through B0278`; previous checkpoints `ed00492ac`/`12503ef72` (B0277). `git
 status --short` must be empty at handoff. Resume protocol: reread
 D0279/B0278, `docs/calibration.md` and `data/placement-profiles/README.md`,
