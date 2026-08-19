@@ -31,9 +31,10 @@
     "primary_copc": {
       "kind": "immutable-local-derived",
       "path": "build/bench-data/reference/ref-1m.copc.laz",
-      "bytes": 6999294,
-      "sha256": "d20b1514625c801a8dc98645d86f1fd17082af2c44774dbadb21df185edd46f8",
-      "provenance": "COPC pinned-PDAL derivation of the retained AHN reference points; established by B0146",
+      "bytes": 7008890,
+      "sha256": "5e32d0dd3091dbe562cfee4f883ddce1a3f2a5d650e2ac62e492ee22faa80fb7",
+      "provenance": "deterministic COPC pinned-PDAL derivation of the retained AHN reference points; regenerated twice byte-identically with frozen time, threads=1, and fixed_seed=true",
+      "recipe": "scripts/pdg/prepare_reference_fixtures.py",
       "redistribution": "not asserted; remain local and hash-pinned"
     },
     "orthophoto_rgb": {

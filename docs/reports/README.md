@@ -66,14 +66,29 @@ local profile, default-mode suite); `bench/report/make_shipped_profile.py`
 converts calibrate profiles into shipped ones and builds the generic profile;
 `bench/report/sweep_tables.py` prints the BENCHMARKS.md tables.
 
-`pdg-drop-in-report.html` is the plain-language companion to B0278 for the
-maintainer and an open-source audience: where the wins are, what did not
-work, what to expect on a given machine (tier table, envelopes, switches),
-how to test, and the release checklist. Hand-written from B0274–B0278; its
-tables come from `build/benchmarks/b0278-sweep/` and
-`data/placement-profiles/` (published as a private artifact, 2026-08-17).
+`pdg-drop-in-report.html` is the plain-language release report for the
+maintainer and an open-source audience: where the wins are, where they are
+not, what to expect on a given machine (tier table, envelopes, switches), how
+to test, and the release checklist. It now leads with B0286's exact frozen
+1.7x artifact proof: fourteen 1M workflows on all ten named GPU/host machines
+and the 47.5M r6 graph on exactly seven named machines, with three pairs per
+cell. The B0278 3x tables remain explicitly historical. The evidence is
+author-produced rather than third-party validation, and no 3DEP population
+claim is made. The frozen no-rebuild protocol is
+`bench/remote/freeze_release_artifact.sh` plus
+`bench/remote/vast_release_reproof.sh`; retained publication artifacts are
+under `b0286-frozen-reproof/`.
 
 After D0280 (shipped margin 1.7x) the B0278 page is regenerated with
 `--postscript "…"` stating the re-issue; its section 5/6 captions read the
 margin from the profiles. `pdg-drop-in-report.html` was rewritten for the
 1.7x rule (B0279).
+
+`pdg-independent-benchmark.pdf` is retained at its historical filename for
+stable links, but its title and description are now **separate comparative
+benchmark**. Its bundle covers three machines and is separate only from the
+maintained reference-suite implementation; it is not independent third-party
+validation. Current harness runs preserve nonzero unlicensed-LAStools results,
+hash every directory member, freeze staged-input provenance, and use at least
+three measured repeats for large jobs. Historical one/two-repeat rows remain
+labelled as such rather than being retroactively upgraded.

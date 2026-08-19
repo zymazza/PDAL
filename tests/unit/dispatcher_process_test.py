@@ -44,6 +44,37 @@ with tempfile.TemporaryDirectory(prefix="pdg-dispatch-") as temp:
     wrapper(root / "pdal", log, "oracle")
     wrapper(root / "pdg-engine", log, "engine")
 
+    # `pdg verify` is a first-class public command.  It invokes the packaged
+    # helper directly, before ambient PDG_* routing, and pins the candidate and
+    # oracle arguments after all user-supplied options.
+    verify_log = root / "verify.log"
+    (root / "pdg-verify.py").write_text(
+        "import os, pathlib, sys\n"
+        "pathlib.Path(os.environ['PDG_VERIFY_TEST_LOG']).write_text("
+        "'\\n'.join(sys.argv[1:]))\n"
+        "raise SystemExit(37)\n")
+    verify_environment = os.environ.copy()
+    verify_environment["PDG_VERIFY_TEST_LOG"] = str(verify_log)
+    verify_environment["PDG_FUTURE_UNLISTED_PROOF_CONTROL"] = "1"
+    result = subprocess.run([str(pdg), "verify", "--output-dir", "proof"],
+                            text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=verify_environment)
+    assert result.returncode == 37, result
+    verify_arguments = verify_log.read_text().splitlines()
+    assert verify_arguments == ["--output-dir", "proof", "--candidate",
+                                str(pdg), "--oracle", str(root / "pdal"),
+                                "--oracle-source", "sibling-pdal"], \
+        verify_arguments
+    redirected = verify_environment.copy()
+    redirected["PDG_ORACLE_PDAL"] = str(root / "configured-pdal")
+    result = subprocess.run([str(pdg), "verify"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=redirected)
+    assert result.returncode == 2 and "silently attest" in result.stderr
+    result = subprocess.run([str(pdg), "--fast", "verify"], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert result.returncode == 2 and "default exact mode" in result.stderr
+
     opaque = '["input.e57", {"type":"filters.opaque_plugin"}, "output.las"]'
     result = run(pdg, opaque)
     assert result.returncode == 0, result.stderr

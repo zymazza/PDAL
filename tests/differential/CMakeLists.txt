@@ -43,12 +43,38 @@ add_test(NAME pdg_reference_suite_manifest_contract
 set_tests_properties(pdg_reference_suite_manifest_contract
     PROPERTIES LABELS "pdg;benchmark;reference;suite;manifest;aggregate;infrastructure")
 
-add_library(pdg_frozen_time SHARED support/frozen_time.c)
-target_compile_definitions(pdg_frozen_time PRIVATE _GNU_SOURCE)
-# POSIX specifies conversion of dlsym's void pointer to a function pointer;
-# ISO C's -Wpedantic rejects that required interposition pattern.
-target_compile_options(pdg_frozen_time PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(pdg_frozen_time PRIVATE ${CMAKE_DL_LIBS})
+add_test(NAME pdg_conformance_runner_contract
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/conformance_runner_test.py
+        --runner ${PROJECT_SOURCE_DIR}/scripts/pdg/conformance.py
+        --recipes ${PROJECT_SOURCE_DIR}/tests/conformance/bounded-recipes-v1.json
+        --differential ${PROJECT_SOURCE_DIR}/scripts/pdg/differential.py)
+set_tests_properties(pdg_conformance_runner_contract
+    PROPERTIES LABELS "pdg;conformance;differential;generated;infrastructure")
+
+add_test(NAME pdg_copc_semantic_comparator_contract
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/copc_semantic_test.py
+        --pdal $<TARGET_FILE:pdal>
+        --comparator ${PROJECT_SOURCE_DIR}/scripts/pdg/copc_semantic.py)
+set_tests_properties(pdg_copc_semantic_comparator_contract
+    PROPERTIES LABELS "pdg;conformance;differential;copc;semantic;infrastructure"
+        TIMEOUT 120)
+
+add_test(NAME pdg_frozen_release_artifact_contract
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/artifact_manifest_test.py
+        --tool ${PROJECT_SOURCE_DIR}/scripts/pdg/artifact_manifest.py)
+set_tests_properties(pdg_frozen_release_artifact_contract
+    PROPERTIES LABELS "pdg;benchmark;release;artifact;provenance;infrastructure")
+
+add_test(NAME pdg_3dep_preregistration_contract
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/three_dep_study_test.py
+        --tool ${PROJECT_SOURCE_DIR}/bench/3dep/study.py
+        --preregistration ${PROJECT_SOURCE_DIR}/bench/3dep/preregistration-v1.json)
+set_tests_properties(pdg_3dep_preregistration_contract
+    PROPERTIES LABELS "pdg;benchmark;3dep;preregistration;statistics;infrastructure")
 
 add_custom_target(pdg_differential_prerequisites
     DEPENDS pdal pdg_cli pdg_frozen_time)

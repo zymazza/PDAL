@@ -185,6 +185,7 @@ calibrationForcedDevicePlacementProfile(
 struct ShippedProfileSource
 {
     std::string_view name;
+    std::string_view sha256;
     std::string_view json;
 };
 [[nodiscard]] std::span<const ShippedProfileSource> shippedProfileSources();

@@ -124,10 +124,11 @@ set(_pdg_shipped_index 0)
 foreach(_pdg_profile IN LISTS PDG_SHIPPED_PROFILE_FILES)
     get_filename_component(_pdg_profile_name ${_pdg_profile} NAME)
     file(READ ${_pdg_profile} _pdg_profile_text)
+    file(SHA256 ${_pdg_profile} _pdg_profile_sha256)
     string(APPEND _pdg_shipped_body
         "constexpr std::string_view Profile${_pdg_shipped_index} = R\"pdgprofile(${_pdg_profile_text})pdgprofile\";\n")
     string(APPEND _pdg_shipped_entries
-        "    {\"${_pdg_profile_name}\", Profile${_pdg_shipped_index}},\n")
+        "    {\"${_pdg_profile_name}\", \"${_pdg_profile_sha256}\", Profile${_pdg_shipped_index}},\n")
     math(EXPR _pdg_shipped_index "${_pdg_shipped_index} + 1")
 endforeach()
 file(WRITE ${PDG_SHIPPED_PROFILES_CPP}.in
@@ -304,6 +305,30 @@ target_compile_features(pdg_cli PRIVATE cxx_std_20)
 target_link_libraries(pdg_cli PRIVATE pdg_dispatch)
 add_dependencies(pdg_cli pdg_engine)
 
+add_library(pdg_frozen_time SHARED cli/FrozenTime.c)
+target_compile_definitions(pdg_frozen_time PRIVATE _GNU_SOURCE)
+target_compile_options(pdg_frozen_time PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(pdg_frozen_time PRIVATE ${CMAKE_DL_LIBS})
+add_dependencies(pdg_cli pdg_frozen_time)
+
+set(PDG_VERIFY_HELPER "${PDAL_OUTPUT_BIN_DIR}/pdg-verify.py")
+set(PDG_BENCHMARK_HELPER "${PDAL_OUTPUT_BIN_DIR}/pdg-benchmark-reference.py")
+add_custom_command(
+    OUTPUT "${PDG_VERIFY_HELPER}" "${PDG_BENCHMARK_HELPER}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/verify.py
+        "${PDG_VERIFY_HELPER}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/benchmark_reference.py
+        "${PDG_BENCHMARK_HELPER}"
+    DEPENDS
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/verify.py
+        ${PROJECT_SOURCE_DIR}/scripts/pdg/benchmark_reference.py
+    COMMENT "Packaging pdg verify helpers beside the build-tree launcher")
+add_custom_target(pdg_verify_helpers
+    DEPENDS "${PDG_VERIFY_HELPER}" "${PDG_BENCHMARK_HELPER}")
+add_dependencies(pdg_cli pdg_verify_helpers)
+
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
     add_custom_target(pdg_check_dimensions
@@ -318,5 +343,15 @@ install(TARGETS pdg_core pdg_cli pdg_engine
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS pdg_frozen_time
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/pdg)
+install(PROGRAMS
+    ${PROJECT_SOURCE_DIR}/scripts/pdg/verify.py
+    DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/pdg
+    RENAME pdg-verify.py)
+install(PROGRAMS
+    ${PROJECT_SOURCE_DIR}/scripts/pdg/benchmark_reference.py
+    DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/pdg
+    RENAME pdg-benchmark-reference.py)
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/pdg
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

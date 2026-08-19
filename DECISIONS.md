@@ -12620,3 +12620,94 @@ the final full-size B0285 reports prove the named VEIL and AHN4 pairs. Interior
 selection is a profile prediction, not a published speedup: each public
 performance claim still requires a same-machine pinned-oracle measurement and
 retained report. Evidence: B0285 and the resident-selection matrix.
+
+## D0286 — Public proof is versioned, frozen, population-scoped, and reproducible
+
+The August 2026 reports contained strong exactness and cross-machine evidence,
+but four distinct claims were too easy to blur: repository-run comparison,
+release-artifact proof, population generalization, and unrelated third-party
+validation. The 1.7x shipped profiles had also not been rerun on the ten sweep
+machines after the historical 3x proof, and the 47M exploratory benchmark used
+one timed observation per cell.
+
+**Decision.** Name and version the complete-process compatibility lane as the
+PDG Conformance Suite. Its default comparator is byte equality over files,
+streams, status, and deterministic repeats. `copc-canonical-v1` is an explicit
+supplemental semantic comparator allowed only with a per-case pinned-oracle
+nondeterminism reason; it does not relax the default product contract. Expand
+the checked-in bounded recipe to exactly 2,048 stable cases rather than use an
+open-ended random generator, and reject undeclared paths, network stages, and
+unbounded artifacts.
+
+Close the exact runnable candidate, independently built pinned oracle,
+placement profiles, benchmark code, pipeline bytes, and frozen-time helper in
+`pdg-frozen-release-artifact-v1` before performance timing. Any added, removed,
+or changed payload byte fails both the pre-run and post-run checks. The ten-GPU
+1.7x re-proof must use that payload without rebuilding and at least three
+measured pairs, including large-cloud rows. The active shipped profile id,
+embedded-source filename, and compiled source SHA-256 must match the closed
+profile bytes before timing.
+
+Preregister the 3DEP population experiment before selection or timing: 40
+unique projects, deterministic performance-blind project/tile ranking, one
+observation per project, exact r6 bytes, RTX 4090, one warm-up and three pairs,
+and success only at `PDAL/PDG >= 10`. Missing, failed, inexact, and slow
+attempts are failures. Acceptance is a one-sided 95% exact Clopper–Pearson
+lower bound strictly above 0.90; 29/29 is the minimum all-success result and
+40/40 yields about 0.9278. Acceptance regenerates the selection from the
+frozen catalog and recomputes medians and speedups from successful, finite raw
+run records rather than trusting asserted summaries.
+
+Package `pdg verify` to produce local JSON and self-contained HTML containing
+binary/library/helper hashes, versions, device/host/driver facts, input and
+pipeline hashes, placement status, raw timings, exactness, output hashes, and
+the rerun command. It never uploads or contacts validators, and it states that
+an author-run artifact is not unrelated third-party validation.
+
+**Consequences.** The implementation and focused infrastructure contracts are
+release-ready evidence machinery, not new performance measurements. The ten-
+machine 1.7x rerun, the selected/downloaded 3DEP corpus and 40-project result,
+and unrelated-user reproductions remain explicitly open. No `BENCHMARKS.md`
+entry or performance claim is created until those gates actually run with
+retained raw artifacts. Historical reports keep their original values and are
+relabeled at the claim boundary rather than retroactively strengthened.
+
+## D0287 — The frozen 1.7x re-proof replaces calibration-based public expectations
+
+D0286 required the exact 1.7x shipped-profile artifact to be timed without a
+worker rebuild. B0286 completes that gate and contradicts two convenient
+expectations in the earlier plain-language report: a universal 7--12x 1M r6
+band and an RTX 3090 result near 2.5x regardless of placement.
+
+**Decision.** Lead public performance material with the B0286 frozen-artifact
+results. At 1M, state that seven of ten r6 cells measure 7.4--10.2x, RTX 3060
+and RTX 4090 measure 6.363x and 6.531x, and RTX 3090 is the explicit exception
+at 0.986x. State the complete fourteen-workflow total-wall range of
+0.987--1.430x; do not promise that every user receives a CPU-side speedup.
+
+Limit the 47,478,228-point r6 claim to the seven actually measured classes:
+A10, A100 40 GB, L40S, RTX 3090, RTX 4090, RTX 5090 and RTX A6000. Their exact
+three-pair median range is 6.813--11.601x. Do not imply a result for RTX 3060,
+RTX 4060 Ti or RTX 4080 at that size, and do not turn seven hardware cells on
+one AHN4 tile into a 3DEP-project population claim.
+
+Use the same conformance formulation in every front-page location: PDG
+preserves pinned-PDAL semantics; deterministic outputs are byte-identical,
+while an inherently nondeterministic container is compared with its explicit
+canonical comparator. Physical COPC hierarchy assignment and coarse previews
+are diagnostic-only, but full canonical points, semantic metadata, hierarchy
+invariants and the exact bounded query remain gating. A release-wide pass also
+requires every process to return its declared status; matching crashes do not
+pass by accident.
+
+Retain B0278's 3x tables only as labelled historical evidence. Calibration
+results remain placement inputs, not substitutes for a shipped-file timing.
+The preregistered 40-project 3DEP study and unrelated-user reproduction remain
+open; `pdg verify` prepares evidence and must continue to record author-run
+validation as `not-performed` externally.
+
+**Consequences.** The most prominent 1M statement is narrower but defensible,
+the RTX 3090's 0.986x/8.944x scale dependence is explicit, and 47M is never
+described as a ten-card sweep. B0286's hardened conformance result supersedes
+the rejected permissive diagnostic that counted 92 matching failures. The
+frozen rerun cost about $8.28 including rejected preflight deployments.

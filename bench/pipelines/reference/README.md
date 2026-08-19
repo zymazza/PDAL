@@ -35,7 +35,10 @@ Fixtures are built from the retained uncompressed LAS bench data by
 recompressing with the pinned oracle, so no new source data is introduced and
 the existing hash-pinned inputs remain authoritative. The local fixture recipe
 also creates the deterministic EPSG:3857 RGB raster and heterogeneous merge
-pair without modifying the source corpus:
+pair without modifying the source corpus. It regenerates the input COPC with
+the pinned oracle, frozen time, `threads=1`, and `fixed_seed=true`; that makes
+the fixture byte-stable, while workflow-produced COPC containers continue to
+use canonical semantic comparison:
 
 ```sh
 python3 scripts/pdg/prepare_reference_fixtures.py \

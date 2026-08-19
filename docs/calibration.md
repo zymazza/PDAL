@@ -93,7 +93,9 @@ default. `placementCalibrationFor` consults, in order:
    coefficients seen.
 
 `pdg calibrate --status` prints `active_profile_tier` (embedded / local /
-shipped / generic / none) and `pdg doctor` shows the tier next to the profile
+shipped / generic / none) and, for a compiled shipped/generic profile, its
+embedded source filename and SHA-256. Release re-proof compares that hash to
+the closed profile payload. `pdg doctor` shows the tier next to the profile
 id. A local profile always takes precedence over the shipped and generic
 tiers, so `pdg calibrate` remains the way to tighten placement to a
 particular CPU or dataset; it is no longer a prerequisite.

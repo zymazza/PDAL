@@ -101,6 +101,73 @@ int runEngine(int argc, char** argv)
     return execProgram(engine, argc, argv, "PDG engine", false);
 }
 
+int runVerify(int argc, char** argv)
+{
+    const std::filesystem::path self = executablePath(argv[0]);
+    const std::filesystem::path binaryDirectory =
+        self.empty() ? std::filesystem::path{} : self.parent_path();
+    std::filesystem::path helper = binaryDirectory / "pdg-verify.py";
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(helper, error) || error)
+    {
+        // Installed layouts keep implementation helpers out of the public
+        // binary directory.  Build trees copy the same bytes beside `pdg`.
+        helper = binaryDirectory.parent_path() / "libexec" / "pdg" /
+                 "pdg-verify.py";
+    }
+    if (!std::filesystem::is_regular_file(helper, error) || error)
+    {
+        std::cerr << "pdg: verification helper is not installed: " << helper
+                  << '\n';
+        return 127;
+    }
+
+    const std::string candidate =
+        (self.empty() ? std::filesystem::path(argv[0]) : self).string();
+    const std::string oracle = oraclePath(argv[0]).string();
+    const bool configuredOracle = []
+    {
+        const char* value = std::getenv("PDG_ORACLE_PDAL");
+        return value && *value;
+    }();
+    bool acceptsConfiguredOracle = false;
+    for (int index = 2; index < argc; ++index)
+    {
+        if (std::string_view(argv[index]) == "--accept-configured-oracle")
+            acceptsConfiguredOracle = true;
+    }
+    if (configuredOracle && !acceptsConfiguredOracle)
+    {
+        std::cerr << "pdg: PDG_ORACLE_PDAL is set; verification will not "
+                     "silently attest a redirected oracle. Re-run with "
+                     "--accept-configured-oracle to record and use it.\n";
+        return 2;
+    }
+    const std::string helperText = helper.string();
+    std::vector<std::string> owned{"python3", helperText};
+    for (int index = 2; index < argc; ++index)
+        owned.emplace_back(argv[index]);
+    // Inject resolved roles last so user arguments cannot substitute a
+    // different candidate or oracle while retaining the `pdg verify` label.
+    owned.emplace_back("--candidate");
+    owned.push_back(candidate);
+    owned.emplace_back("--oracle");
+    owned.push_back(oracle);
+    owned.emplace_back("--oracle-source");
+    owned.push_back(configuredOracle ? "accepted-PDG_ORACLE_PDAL"
+                                     : "sibling-pdal");
+    std::vector<char*> arguments;
+    arguments.reserve(owned.size() + 1U);
+    for (std::string& value : owned)
+        arguments.push_back(value.data());
+    arguments.push_back(nullptr);
+    ::execvp(arguments[0], arguments.data());
+    const int executionError = errno;
+    std::cerr << "pdg: unable to execute verification helper " << helper
+              << ": " << std::strerror(executionError) << '\n';
+    return executionError == ENOENT ? 127 : 126;
+}
+
 bool supportedPipelineOptions(int argc, char** argv)
 {
     for (int index = 3; index < argc; ++index)
@@ -311,6 +378,16 @@ int main(int argc, char** argv, char** environmentPointers)
         for (int index = 1; index + 1 < argc; ++index)
             argv[index] = argv[index + 1];
         argv[--argc] = nullptr;
+    }
+    if (argc >= 2 && std::string_view(argv[1]) == "verify")
+    {
+        if (fastFlag)
+        {
+            std::cerr << "pdg: verify proves default exact mode; --fast is not "
+                         "accepted\n";
+            return 2;
+        }
+        return runVerify(argc, argv);
     }
     if (pdg::cli::dispatchEnvironmentRequiresEngine(environment))
     {

@@ -73,6 +73,7 @@ def run_pipeline(oracle: Path, document: dict, environment: dict[str, str]) -> N
 def make_point_fixtures(args: argparse.Namespace, environment: dict[str, str]) -> list[Path]:
     source = args.source_laz.resolve()
     uncompressed = (args.output_dir / "ref-1m.las").resolve()
+    copc = (args.output_dir / "ref-1m.copc.laz").resolve()
     merge_a = (args.output_dir / "ref-merge-a.laz").resolve()
     merge_b = (args.output_dir / "ref-merge-b.laz").resolve()
 
@@ -90,6 +91,17 @@ def make_point_fixtures(args: argparse.Namespace, environment: dict[str, str]) -
         {"type": "readers.las", "filename": str(source)},
         dict(common_writer, filename=str(uncompressed),
              dataformat_id=7, compression=False),
+    ]}, environment)
+
+    # COPC's default parallel writer does not promise stable container bytes.
+    # Keep the input fixture independently regenerable with a fixed seed and
+    # one writer thread. Output COPC conformance remains canonical.
+    run_pipeline(args.oracle, {"pipeline": [
+        {"type": "readers.las", "filename": str(source)},
+        {"type": "writers.copc", "filename": str(copc),
+         "threads": 1, "fixed_seed": True,
+         "scale_x": 0.01, "scale_y": 0.01, "scale_z": 0.01,
+         "offset_x": 0.0, "offset_y": 0.0, "offset_z": 0.0},
     ]}, environment)
 
     # West and east halves are disjoint.  The east input is reverse-X sorted
@@ -112,7 +124,7 @@ def make_point_fixtures(args: argparse.Namespace, environment: dict[str, str]) -
          "scale_x": 0.01, "scale_y": 0.01, "scale_z": 0.01,
          "offset_x": 0.0, "offset_y": 0.0, "offset_z": 0.0},
     ]}, environment)
-    return [uncompressed, merge_a, merge_b]
+    return [uncompressed, copc, merge_a, merge_b]
 
 
 def make_orthophoto(output: Path) -> None:

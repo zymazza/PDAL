@@ -19565,3 +19565,111 @@ compiled placement/provenance audits, 45/45 focused units in Host Debug, CUDA
 Release, and ASan/UBSan, all 28 physical selection cases, the three benchmark
 harness contracts, and the end-to-end physical calibration proof. No CUDA
 translation unit changed, so no new Compute Sanitizer claim is made.
+
+## B0286 — Frozen 1.7x release re-proof, hardened conformance, and portable verification
+
+Date: 2026-08-19 EDT. Decision: D0286/D0287. This is the first timing entry for
+the exact 1.7x shipped-profile release artifact. The no-rebuild closure has
+release id `pdg-1.7-reproof-a7391d105b71-evidence-v2`, candidate SHA-256
+`3e734d39662a985e8cb7b06d6cc72d464a162ad87504a93b67f95345549043bd`,
+independently built pinned-oracle SHA-256
+`6e1b06cf2227f98d5934a886c57e4a2b559b6d0c893918d7345e882324119a39`,
+manifest SHA-256
+`01443c1245f81843766b7b6250fefe3d22fd0d48b513378ba4b25219608312f6`,
+and payload-tree SHA-256
+`ceffa6cd41a6fe7626f86dc4bf080fd0f5b931c03e04ce3e0d4a940bee71b4d7`.
+The source archive SHA-256 is
+`a7391d105b710efe63476bdeb23c38527362a806227b400a75c37f0a60203026`;
+the dirty worktree means that archive hash, not source commit
+`cc12b04eb0a02f082270ed8a7d0689c44a31c7fc` alone, identifies the source.
+
+The candidate, oracle, profile files, pipeline bytes, harness, frozen-time
+helper and fixtures were closed before accepted timing. Every worker checked
+the payload before and after measurement, selected its embedded shipped profile
+with a 1.7x margin, used no local profile, and never rebuilt the payload. The
+1M fixture archive SHA-256 is
+`ca909b7f7e864c065d907ed06aa1501b8dc076f0b6c211d9cfe7dd0cf7782024`.
+Each cell used one untimed warm-up and three alternating complete-process
+pairs. All fourteen workflows completed on every machine with no missing,
+invalid or inexact comparison.
+
+| GPU / host | Equal-workload GM | Total wall | r6 features |
+| --- | ---: | ---: | ---: |
+| A10 / Xeon Gold 6342 | 1.146x | 1.377x | **7.410x** |
+| A100 40 GB / EPYC 7T83 | 1.156x | 1.371x | **7.942x** |
+| L40S / Xeon Gold 6430 | 1.149x | 1.385x | **7.913x** |
+| RTX 3060 / Core i5-12400F | 1.146x | 1.365x | **6.363x** |
+| RTX 3090 / EPYC 7R32 | **0.983x** | **0.987x** | **0.986x** |
+| RTX 4060 Ti / EPYC 7K62 | 1.154x | 1.371x | **8.629x** |
+| RTX 4080 / EPYC 7742 | 1.176x | 1.397x | **10.110x** |
+| RTX 4090 / Core i5-14500 | 1.119x | 1.347x | **6.531x** |
+| RTX 5090 / Ryzen 7 7800X3D | 1.163x | 1.393x | **9.695x** |
+| RTX A6000 / Xeon E5-2699 v4 | 1.164x | 1.430x | **10.230x** |
+
+The current r6 statement is therefore: seven of ten cells are 7.4--10.2x,
+RTX 3060 and RTX 4090 are about 6.4x, and RTX 3090 is the explicit 1M
+exception at 0.986x. The complete-suite total-wall range is 0.987--1.430x;
+this artifact does not support a universal CPU-side speedup statement.
+
+### 47,478,228-point AHN4 r6 graph
+
+The real format-8/44 LAZ input SHA-256 is
+`b4a4334cdcd850f41d103917f596860bc6bf26612a7f129d79121f472ac5b9ec`.
+Only seven named machines were run at this size. Every row has three pairs,
+exact artifacts/streams/status, and output SHA-256
+`8d8b81018219f2183e6de1d59269f5f0bcb26d629d1d59986849c83e3ca45238`.
+
+| GPU | Pinned PDAL median | PDG median | Median speedup | Paired mean +/- 2 SE |
+| --- | ---: | ---: | ---: | ---: |
+| A10 | 714.414 s | 83.840 s | **8.521x** | 8.310 +/- 0.396x |
+| A100 40 GB | 725.837 s | 73.840 s | **9.830x** | 10.015 +/- 1.770x |
+| L40S | 818.073 s | 104.690 s | **7.814x** | 7.766 +/- 0.321x |
+| RTX 3090 | 892.964 s | 99.839 s | **8.944x** | 8.923 +/- 0.140x |
+| RTX 4090 | 432.764 s | 63.522 s | **6.813x** | 6.839 +/- 0.122x |
+| RTX 5090 | 459.573 s | 39.617 s | **11.601x** | 11.693 +/- 0.205x |
+| RTX A6000 | 1122.234 s | 113.876 s | **9.855x** | 9.689 +/- 0.514x |
+
+This is a seven-card 6.81--11.60x range, not a ten-card large-cloud result.
+The current RTX 3090 evidence is deliberately two-part: 0.986x at 1M and
+8.944x at 47.5M.
+
+### Conformance, COPC, and `pdg verify`
+
+The first frozen diagnostic conformance run is rejected as release evidence:
+its runner accepted 92 matching nonzero process outcomes, including 16
+matching aborts. The hardened runner requires a declared status and the matrix
+was corrected so all cases are valid successful executions. The qualifying
+frozen-binary rerun passed **2,048/2,048** cases with zero unexplained
+differences and all 4,096 product executions returning zero. Manifest SHA-256:
+`e0d880fcd33413fc4d2daae67b4ada4bb189d964664dfbe771a1637c65468a1f`;
+raw report SHA-256:
+`1453f7afaa2ad8846db4eba83b3c15c73b323e7db21811c68e91a0510745e824`;
+gzip SHA-256:
+`6ba382ffbec6eeae9186c861a7331bfdf72d8138d47e4af4823ec24202ef16bf`.
+
+A real one-million-point pinned-PDAL COPC pair proves byte nondeterminism:
+container SHA-256 values differ, while the canonical full-record digest
+`40f0919627ac9f02e9d9311fb54b9c347980dbd7667d1741768b882bad133f51`,
+semantic metadata, hierarchy invariants and exact center query agree. Physical
+hierarchy assignment and the coarse preview differ and remain reported as
+diagnostics. Accepted semantic report SHA-256:
+`94e348cc24c1dd38a2768df248c1d3b8c566a97d8bd64724b183dccb4a1d465b`.
+
+The packaged author-run `pdg verify` artifact on the RTX 4090 is exact and
+valid, detects no binary drift, and records
+`external_validation.status = not-performed`. Its small 250K fixture honestly
+measures **0.785296x**. JSON SHA-256:
+`961bcb72f869d6ed186232b1a6ab5205051f487335c595e587d0a71dada7d124`;
+HTML SHA-256:
+`928ee06296b427783df88c46e82ae147f62d1a7622807f8dc83947fd2c392cee`.
+
+Two deployment attempts failed preflight before accepted aggregate timing:
+one used a wrong COPC fixture; the next lacked required GDAL/PROJ runtime
+tools. Both were rejected. Vast credit moved from `50.7409784967` to
+`42.4604191779`, so the complete re-proof cost about **$8.28**, well below the
+estimated $22. Raw reports, machine/profile facts, manifests and checksums are
+published under `docs/reports/b0286-frozen-reproof/`.
+
+No 3DEP catalog was selected or timed and no unrelated party was contacted.
+This entry proves the frozen artifact on the named machines and fixtures; it
+does not prove the preregistered population claim or third-party validation.

@@ -559,6 +559,28 @@ int printStatus(std::ostream& out)
     // D0279: shipped GPU-class and generic tiers.
     const PlacementCalibrationProfile* shipped = shippedPlacementProfileFor(key);
     const PlacementCalibrationProfile* generic = genericPlacementProfileFor(key);
+    const std::string_view activeTier =
+        active ? placementProfileTier(active) : std::string_view("none");
+    std::string_view activeProfileSource = "none";
+    std::string_view activeProfileSha256 = "unavailable";
+    if (active && (activeTier == "shipped" || activeTier == "generic"))
+    {
+        for (const LocalPlacementProfile& profile : shippedProfiles())
+        {
+            if (profile.id != active->id)
+                continue;
+            activeProfileSource = profile.sourcePath;
+            for (const ShippedProfileSource& source : shippedProfileSources())
+            {
+                if (source.name == activeProfileSource)
+                {
+                    activeProfileSha256 = source.sha256;
+                    break;
+                }
+            }
+            break;
+        }
+    }
     out << "shipped_profile: "
         << (shipped ? std::string(shipped->id) : std::string("none for this GPU"))
         << '\n'
@@ -570,8 +592,11 @@ int printStatus(std::ostream& out)
         << (active ? std::string(active->id) : std::string("none (host path)"))
         << '\n'
         << "active_profile_tier: "
-        << (active ? std::string(placementProfileTier(active))
-                   : std::string("none"))
+        << activeTier
+        << '\n'
+        << "active_profile_source: " << activeProfileSource
+        << '\n'
+        << "active_profile_sha256: " << activeProfileSha256
         << '\n';
     return 0;
 }

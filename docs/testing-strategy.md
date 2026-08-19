@@ -183,6 +183,25 @@ new replacement preserved upstream behavior.
 
 ### 0.1 Full-tool and execution-boundary conformance
 
+The public release lane is named the **PDG Conformance Suite** and is specified
+in `docs/conformance.md`. `scripts/pdg/conformance.py` consumes versioned,
+offline manifests and emits a schema-versioned complete-process report. The
+checked-in `bounded-recipes-v1.json` expands to exactly 2,048 deterministic
+boundary cases with hard case, artifact-count, byte, and timeout caps. This is
+a finite reviewable matrix, not an open-ended random-input generator.
+
+`bytes` remains the default and authoritative comparison. The explicitly
+selected `copc-canonical-v1` mode is supplemental evidence only for a case that
+documents pinned-oracle container nondeterminism. It gates decoded header/VLR
+semantics, COPC information and hierarchy invariants, the canonical full point
+multiset, and an exact bounded query. Physical hierarchy-node assignment and a
+coarse preview remain diagnostic because concurrent pinned-PDAL writes can vary
+them for the same points. The comparator never reclassifies the product's
+default byte contract. A release-wide conformance claim requires a complete
+report with zero unexplained semantic differences and every product process at
+its declared exit status; partial diagnostic runs are labelled partial and
+cannot satisfy the gate.
+
 Treat the tool as more than its current native-stage count. Every release gate
 must validate all three execution outcomes independently:
 

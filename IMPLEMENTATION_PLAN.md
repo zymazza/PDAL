@@ -3176,6 +3176,16 @@ recorded as catalog coverage, not as a release blocker.
   release, and explicit host copies.
 - Publish per-stage parity/fallback/performance pages and a generated
   conformance report.
+- Evidence slice complete: the named, versioned PDG Conformance Suite,
+  bounded 2,048-case generator, opt-in canonical COPC comparator, frozen
+  release-artifact manifest, packaged `pdg verify` JSON/HTML reporter, exact
+  1.7x re-proof protocol, and preregistered 40-project 3DEP analysis are
+  implemented. B0286 executes the exact frozen 1.7x artifact on all ten named
+  machines at 1M, on seven named machines at 47.5M, and through the hardened
+  2,048/2,048 conformance gate; the retained author-run `pdg verify` artifact
+  is also exact and valid. The preregistered 3DEP data collection and
+  unrelated-user reproductions remain open execution gates and are not
+  represented as completed measurements.
 - Build reproducible packages, SBOM, notices, deterministic regression corpus,
   benchmark bundle, and release CI. Resolve the public naming gate before
   publication.
